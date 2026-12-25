@@ -453,29 +453,36 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Enable/disable system features"
       },
       "enable.trackHistory": {
-        label: "Track History"
+        label: "Track History",
+        helpText: "Show changes to a record's fields on its timeline."
       },
       "enable.fieldHistory": {
         label: "Field History",
         helpText: "Old → new values of changed fields on the record activity timeline. Default is on. Off turns values off for the whole object, whatever a field says."
       },
       "enable.searchable": {
-        label: "Searchable"
+        label: "Searchable",
+        helpText: "Include the records of this object in global search."
       },
       "enable.apiEnabled": {
-        label: "Api Enabled"
+        label: "Api Enabled",
+        helpText: "Serve the records of this object through the API. When this is off, pages that read them through the API stop working too."
       },
       "enable.files": {
-        label: "Files"
+        label: "Files",
+        helpText: "Show an attachments panel on records. When this is off, no file can be attached to them."
       },
       "enable.feeds": {
-        label: "Feeds"
+        label: "Feeds",
+        helpText: "Let people comment on records. When this is off, new comments are refused."
       },
       "enable.activities": {
-        label: "Activities"
+        label: "Activities",
+        helpText: "Keep a timeline of when a record was created, changed or deleted."
       },
       "enable.clone": {
-        label: "Clone"
+        label: "Clone",
+        helpText: "Let people make a copy of a record."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Approvals Visible To Readers",
@@ -668,13 +675,37 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "List",
         helpText: "The list page toolbar, as {\"pinned\": [...], \"more\": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing."
       },
+      "actionLayout.list.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+      },
+      "actionLayout.list.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
+      },
       "actionLayout.record": {
         label: "Record",
         helpText: "The record header (record page, side preview, phone bar), as {\"pinned\": [...], \"more\": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing."
       },
+      "actionLayout.record.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+      },
+      "actionLayout.record.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
+      },
       "actionLayout.selection": {
         label: "Selection",
         helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. With this set, a view's own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Buttons",
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+      },
+      "actionLayout.selection.more": {
+        label: "More menu",
+        helpText: "Names of the actions at the top of the More menu, in this order. The others follow in their usual order."
       },
       editMode: {
         label: "Edit Mode",
@@ -1193,10 +1224,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case identifier (immutable after creation)"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this hook."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the hook does and why, for the people who maintain it."
       },
       object: {
         label: "Object",
@@ -1284,6 +1317,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "On Error",
+        helpText: "What happens when the hook fails. Abort refuses the operation and shows the error; Log records the error and goes on.",
         options: {
           abort: "Abort",
           log: "Log"
@@ -1892,6 +1926,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Appearance",
         helpText: "Allowed visualizations (Grid / Kanban / Calendar / …) and description visibility"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Show description",
+        helpText: "Show the description above the list."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Allowed visualizations",
+        helpText: "The ways people may look at this list. With one chosen, the page stays on it."
+      },
       "interfaceConfig.userFilters": {
         label: "User Filters",
         helpText: "End-user filter bar: None (no bar) / Tabs (named presets) / Dropdown (per-field). None removes the config."
@@ -1900,19 +1942,94 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "User Actions",
         helpText: "Toolbar toggles (search, sort, filter, row height)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Sort",
+        helpText: "Allow users to sort records"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Search",
+        helpText: "Allow users to search records"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filter",
+        helpText: "Allow users to filter records"
+      },
+      "interfaceConfig.userActions.refresh": {
+        label: "Refresh",
+        helpText: "Show a button that loads the list again. Only the wide toolbar has it; the compact one, which is the default, does not."
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Row Height",
+        helpText: "Let people change how tall the rows are."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Group",
+        helpText: "Let people change how the list is grouped."
+      },
+      "interfaceConfig.userActions.addRecordForm": {
+        label: "Add Record Form",
+        helpText: "Add records through a form instead of inline"
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Edit Inline",
+        helpText: "Let people who may edit a record change it in the list itself."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Hide Fields",
+        helpText: "Let people hide and show columns for themselves."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Row Color",
+        helpText: "Let people color the rows from the toolbar."
+      },
+      "interfaceConfig.userActions.buttons": {
+        label: "Buttons",
+        helpText: "Names of the extra action buttons in the toolbar."
+      },
       "interfaceConfig.addRecord": {
         label: "Add Record",
         helpText: "Add-record entry point"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Enabled"
+        label: "Enabled",
+        helpText: "Show the button that adds a record."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Position"
+        label: "Position",
+        helpText: "Where the button that adds a record stands.",
+        options: {
+          top: "In the toolbar",
+          bottom: "Under the list",
+          both: "Both"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Empty State",
         helpText: "What the page shows when its list has no rows: a heading, a message, an icon and one link. Set here, it replaces the source view's empty state."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Heading",
+        helpText: "The heading shown when the list has no rows."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Message",
+        helpText: "A line of text under the heading, for example what to do next."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Icon",
+        helpText: "The icon above the heading. Left empty, the standard one is shown."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Link",
+        helpText: "One link under the message, for example to a how-to page."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Link text",
+        helpText: "The words people click."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Address",
+        helpText: "The page or web address the link opens."
       },
       "interfaceConfig.buttons": {
         label: "Buttons",
@@ -1946,6 +2063,18 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "Aria",
         helpText: "Accessibility attributes (ARIA labels, roles)"
+      },
+      "aria.ariaLabel": {
+        label: "Name for screen readers",
+        helpText: "What a screen reader calls this page."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Described by",
+        helpText: "ID of the element on the page whose text describes the page further."
+      },
+      "aria.role": {
+        label: "Role",
+        helpText: "What a screen reader takes this page for, such as main or region. Leave it empty if you are not sure."
       }
     }
   },
@@ -1987,7 +2116,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The title people see for this dashboard."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One sentence on what this dashboard shows, displayed under its title."
       },
       columns: {
         label: "Columns",
@@ -2567,6 +2697,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Branding",
         helpText: "Primary/secondary colors, logo, theme"
       },
+      "branding.primaryColor": {
+        label: "Primary color",
+        helpText: "The main color of the page while this app is open, as a hex code such as #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Accent color",
+        helpText: "The color behind highlighted items while this app is open, as a hex code."
+      },
+      "branding.logo": {
+        label: "Logo",
+        helpText: "Web address of the logo. Use a square image of at least 64 pixels, SVG if you can."
+      },
+      "branding.favicon": {
+        label: "Browser tab icon",
+        helpText: "Web address of the icon on the browser tab while this app is open."
+      },
       requiredPermissions: {
         label: "Required Permissions",
         helpText: "Permissions needed to access this app"
@@ -2937,7 +3083,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case unique identifier"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this report."
       },
       description: {
         label: "Description",
@@ -3031,6 +3178,143 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Chart",
         helpText: "Chart type and settings."
+      },
+      "chart.type": {
+        label: "Chart type",
+        helpText: "How the chart is drawn. A chart needs this, a horizontal axis and a vertical axis."
+      },
+      "chart.title": {
+        label: "Title",
+        helpText: "The heading above the chart."
+      },
+      "chart.subtitle": {
+        label: "Subtitle",
+        helpText: "A smaller line under the heading."
+      },
+      "chart.description": {
+        label: "Description for screen readers",
+        helpText: "What the chart shows, read aloud by a screen reader."
+      },
+      "chart.xAxis": {
+        label: "Horizontal axis (group)",
+        helpText: "Name of the data source dimension the chart is grouped by."
+      },
+      "chart.yAxis": {
+        label: "Vertical axis (metric)",
+        helpText: "Name of the data source measure the chart shows."
+      },
+      "chart.series": {
+        label: "Series",
+        helpText: "Changes the look of single series. Each row names the measure it changes, or one value of the split below."
+      },
+      "chart.series.name": {
+        label: "Name"
+      },
+      "chart.series.label": {
+        label: "Label"
+      },
+      "chart.series.type": {
+        label: "Chart type"
+      },
+      "chart.series.color": {
+        label: "Color"
+      },
+      "chart.series.stack": {
+        label: "Stack group"
+      },
+      "chart.series.yAxis": {
+        label: "Side of the axis",
+        options: {
+          left: "Left",
+          right: "Right"
+        }
+      },
+      "chart.series.variant": {
+        label: "Role",
+        options: {
+          primary: "Main",
+          comparison: "Comparison"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Dash pattern"
+      },
+      "chart.series.opacity": {
+        label: "Opacity"
+      },
+      "chart.colors": {
+        label: "Colors",
+        helpText: "The colors of the chart, in the order they are used."
+      },
+      "chart.height": {
+        label: "Height (px)",
+        helpText: "A fixed height in pixels. Left empty, the chart fits its place."
+      },
+      "chart.showLegend": {
+        label: "Show legend",
+        helpText: "Show which color stands for what."
+      },
+      "chart.showDataLabels": {
+        label: "Show values",
+        helpText: "Write the numbers on the chart."
+      },
+      "chart.annotations": {
+        label: "Reference lines and bands",
+        helpText: "Lines or bands drawn over the chart, for example a target."
+      },
+      "chart.annotations.type": {
+        label: "Kind",
+        options: {
+          line: "Line",
+          region: "Band"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Axis",
+        options: {
+          x: "Horizontal",
+          y: "Vertical"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Value"
+      },
+      "chart.annotations.endValue": {
+        label: "End value"
+      },
+      "chart.annotations.color": {
+        label: "Color"
+      },
+      "chart.annotations.label": {
+        label: "Label"
+      },
+      "chart.annotations.style": {
+        label: "Line style",
+        options: {
+          solid: "Solid",
+          dashed: "Dashed",
+          dotted: "Dotted"
+        }
+      },
+      "chart.interaction": {
+        label: "Interaction",
+        helpText: "What people can do on the chart."
+      },
+      "chart.interaction.tooltips": {
+        label: "Show details on hover",
+        helpText: "Show the numbers under the pointer."
+      },
+      "chart.interaction.brush": {
+        label: "Range selector",
+        helpText: "Show a slider under the chart that zooms into a part of it."
+      },
+      "chart.seriesBy": {
+        label: "Split by",
+        helpText: "Name of a second dimension; the chart draws one series for each of its values. It must differ from the horizontal axis. Pie, donut, funnel, treemap and Sankey charts take none."
+      },
+      "chart.showEmptyGroups": {
+        label: "Show empty groups",
+        helpText: "Also show the choices of the horizontal axis that have no records. Works on bar, column, line, area, radar and combo charts."
       },
       dateRange: {
         label: "Date Range",
@@ -3355,6 +3639,35 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       errorHandling: {
         label: "Error Handling",
         helpText: "What to do when a node fails (fail, retry, continue)"
+      },
+      "errorHandling.strategy": {
+        label: "When a step fails",
+        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
+        options: {
+          fail: "Stop",
+          retry: "Try again",
+          continue: "Continue"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to try again, 1 to 10. Fill this in when the flow tries again."
+      },
+      "errorHandling.backoffMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. 1 keeps every wait the same."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two retries is longer than this, in milliseconds."
+      },
+      "errorHandling.jitter": {
+        label: "Vary the wait",
+        helpText: "Shorten each wait by a random amount, so that runs that failed together do not all retry at the same moment."
       },
       successMessage: {
         label: "Success Message",
@@ -3991,17 +4304,94 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Model",
         helpText: "AI model configuration (model name, temperature, etc.)"
       },
+      "model.model": {
+        label: "Model name",
+        helpText: "The AI model this agent uses. Left empty, it uses the default model of this environment."
+      },
+      "model.temperature": {
+        label: "Temperature",
+        helpText: "How much the answers vary, 0 to 2. Lower is steadier, higher is freer. Left empty, it is 0.7."
+      },
+      "model.maxTokens": {
+        label: "Longest answer (tokens)",
+        helpText: "The longest answer the model may write, in tokens."
+      },
+      "model.topP": {
+        label: "Top P",
+        helpText: "Another way to say how much the answers vary, above 0 up to 1. Set this or the temperature, not both; some models take neither."
+      },
       planning: {
         label: "Planning",
         helpText: "Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10)."
+      },
+      "planning.maxIterations": {
+        label: "Step limit",
+        helpText: "How many times one run may call the model before it stops, 1 to 1000. Left empty, it is 10."
       },
       memory: {
         label: "Memory",
         helpText: "Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime."
       },
+      "memory.longTerm": {
+        label: "Long-term memory",
+        helpText: "Notes kept for each person and recalled at the start of a conversation."
+      },
+      "memory.longTerm.enabled": {
+        label: "Enabled",
+        helpText: "Keep notes from one conversation to the next. When this is on, fill in the two numbers below."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Notes kept",
+        helpText: "How many notes are kept for each person. The oldest are dropped first."
+      },
+      "memory.reflectionInterval": {
+        label: "Replies between notes",
+        helpText: "A new note is written each time the agent has given this many replies. Leave it empty while long-term memory is off."
+      },
       structuredOutput: {
         label: "Structured Output",
         helpText: "Output contract for the agent's final answer: JSON format, the JSON Schema it is checked against, retries, fallback format and transform steps. Enforced by the cloud AI runtime."
+      },
+      "structuredOutput.format": {
+        label: "Format",
+        helpText: "What the final answer must be. Fill this in whenever you set anything else here.",
+        options: {
+          json_object: "JSON object",
+          json_schema: "JSON that follows a schema"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON schema",
+        helpText: "The shape the answer must have, written as a JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Strict",
+        helpText: "The answer must match the schema exactly."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Try again when the check fails",
+        helpText: "Ask the model again when its answer does not pass the check."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to ask the model again. Left empty, it is 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Fallback format",
+        helpText: "When the retries are used up, the last answer is checked against this format instead.",
+        options: {
+          json_object: "JSON object",
+          json_schema: "JSON that follows a schema"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Steps on the answer",
+        helpText: "What is done to the answer before it is used.",
+        options: {
+          trim: "Trim spaces",
+          parse_json: "Read as JSON",
+          validate: "Check against the schema"
+        }
       },
       skills: {
         label: "Skills",
@@ -4056,8 +4446,17 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Guardrails",
         helpText: "Safety rules and content policies"
       },
-      "model.model": {
-        label: "Model"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Token limit",
+        helpText: "The most tokens one turn may use. The turn stops when it is reached."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Time limit (seconds)",
+        helpText: "The longest one turn may take, in seconds."
+      },
+      "guardrails.blockedTopics": {
+        label: "Blocked tools and actions",
+        helpText: "What the agent may not use. Enter the exact name of a tool, a tool category, or action_ followed by the kind of action."
       }
     }
   },

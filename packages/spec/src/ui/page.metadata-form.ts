@@ -164,7 +164,16 @@ export const pageForm = defineMetadataForm({
             },
             { field: 'levels', helpText: 'Hierarchy levels to display (tree-like sources)' },
             // ── Appearance ──
-            { field: 'appearance', type: 'composite', disclosure: 'popover', helpText: 'Allowed visualizations (Grid / Kanban / Calendar / …) and description visibility' },
+            {
+              field: 'appearance',
+              type: 'composite',
+              disclosure: 'popover',
+              helpText: 'Allowed visualizations (Grid / Kanban / Calendar / …) and description visibility',
+              fields: [
+                { field: 'showDescription', label: 'Show description', helpText: 'Show the description above the list.' },
+                { field: 'allowedVisualizations', label: 'Allowed visualizations', helpText: 'The ways people may look at this list. With one chosen, the page stays on it.' },
+              ],
+            },
             // ── User filters ──
             {
               field: 'userFilters',
@@ -172,7 +181,25 @@ export const pageForm = defineMetadataForm({
               helpText: 'End-user filter bar: None (no bar) / Tabs (named presets) / Dropdown (per-field). None removes the config.',
             },
             // ── User actions ──
-            { field: 'userActions', type: 'composite', disclosure: 'popover', helpText: 'Toolbar toggles (search, sort, filter, row height)' },
+            {
+              field: 'userActions',
+              type: 'composite',
+              disclosure: 'popover',
+              helpText: 'Toolbar toggles (search, sort, filter, row height)',
+              fields: [
+                { field: 'sort', label: 'Sort', helpText: 'Allow users to sort records' },
+                { field: 'search', label: 'Search', helpText: 'Allow users to search records' },
+                { field: 'filter', label: 'Filter', helpText: 'Allow users to filter records' },
+                { field: 'refresh', label: 'Refresh', helpText: 'Show a button that loads the list again. Only the wide toolbar has it; the compact one, which is the default, does not.' },
+                { field: 'rowHeight', label: 'Row Height', helpText: 'Let people change how tall the rows are.' },
+                { field: 'group', label: 'Group', helpText: 'Let people change how the list is grouped.' },
+                { field: 'addRecordForm', label: 'Add Record Form', helpText: 'Add records through a form instead of inline' },
+                { field: 'editInline', label: 'Edit Inline', helpText: 'Let people who may edit a record change it in the list itself.' },
+                { field: 'hideFields', label: 'Hide Fields', helpText: 'Let people hide and show columns for themselves.' },
+                { field: 'rowColor', label: 'Row Color', helpText: 'Let people color the rows from the toolbar.' },
+                { field: 'buttons', label: 'Buttons', helpText: 'Names of the extra action buttons in the toolbar.' },
+              ],
+            },
             // [#24692] The two live keys only: `mode` / `formView` are tombstones
             // on `AddRecordConfigSchema`, and `enabled` is required.
             {
@@ -180,13 +207,40 @@ export const pageForm = defineMetadataForm({
               type: 'composite',
               disclosure: 'popover',
               helpText: 'Add-record entry point',
-              fields: [{ field: 'enabled' }, { field: 'position' }],
+              fields: [
+                { field: 'enabled', helpText: 'Show the button that adds a record.' },
+                { field: 'position', helpText: 'Where the button that adds a record stands.', options: [
+                  { label: 'In the toolbar', value: 'top' },
+                  { label: 'Under the list', value: 'bottom' },
+                  { label: 'Both', value: 'both' },
+                ] },
+              ],
             },
             // The list page's own empty state — the list view's `EmptyStateSchema`,
             // by reference, so the same popover shape as `appearance` above. The
             // console's list page draws it in place of the source view's, whole
             // (`cfg.emptyState ?? view.emptyState` in objectui's InterfaceListPage).
-            { field: 'emptyState', type: 'composite', disclosure: 'popover', helpText: "What the page shows when its list has no rows: a heading, a message, an icon and one link. Set here, it replaces the source view's empty state." },
+            {
+              field: 'emptyState',
+              type: 'composite',
+              disclosure: 'popover',
+              helpText: "What the page shows when its list has no rows: a heading, a message, an icon and one link. Set here, it replaces the source view's empty state.",
+              fields: [
+                { field: 'title', label: 'Heading', helpText: 'The heading shown when the list has no rows.' },
+                { field: 'message', label: 'Message', helpText: 'A line of text under the heading, for example what to do next.' },
+                { field: 'icon', label: 'Icon', helpText: 'The icon above the heading. Left empty, the standard one is shown.' },
+                {
+                  field: 'link',
+                  label: 'Link',
+                  type: 'composite',
+                  helpText: 'One link under the message, for example to a how-to page.',
+                  fields: [
+                    { field: 'label', label: 'Link text', helpText: 'The words people click.' },
+                    { field: 'url', label: 'Address', helpText: 'The page or web address the link opens.' },
+                  ],
+                },
+              ],
+            },
             // Buttons ARE object actions — pick from the source object's actions.
             { field: 'buttons', widget: 'action-multi', dependsOn: 'source', helpText: "Toolbar buttons — pick from this object's actions" },
             {
@@ -221,7 +275,16 @@ export const pageForm = defineMetadataForm({
         // input for an unwritable key is the false-compliant UI half of a retirement, and
         // its helpText shipped translated into four locale bundles. Page audience is the
         // permission set's; there is nothing to author here.
-        { field: 'aria', type: 'composite', helpText: 'Accessibility attributes (ARIA labels, roles)' },
+        {
+          field: 'aria',
+          type: 'composite',
+          helpText: 'Accessibility attributes (ARIA labels, roles)',
+          fields: [
+            { field: 'ariaLabel', label: 'Name for screen readers', helpText: 'What a screen reader calls this page.' },
+            { field: 'ariaDescribedBy', label: 'Described by', helpText: 'ID of the element on the page whose text describes the page further.' },
+            { field: 'role', label: 'Role', helpText: 'What a screen reader takes this page for, such as main or region. Leave it empty if you are not sure.' },
+          ],
+        },
       ],
     },
   ],

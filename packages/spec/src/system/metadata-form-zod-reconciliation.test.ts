@@ -114,6 +114,7 @@
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
+import { resolveMetadataFormLabels } from './i18n-resolver';
 import { METADATA_FORM_REGISTRY } from './metadata-form-registry';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
@@ -1963,5 +1964,111 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 describe('a type drawn from its declared form keeps it (#44830)', () => {
   it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Whose words a row shows (#45707)
+// ────────────────────────────────────────────────────────────────────────────
+
+/** Is the value a list or a map? Studio draws those as a table or a code box. */
+function holdsMany(schema: unknown): boolean {
+  const s = schema as any;
+  const d = s?.def ?? s?._def;
+  if (d?.type === 'array' || d?.type === 'record') return true;
+  if (d?.type === 'lazy') return holdsMany(d.getter());
+  if (d?.type === 'pipe') return holdsMany(d.in);
+  return d?.innerType ? holdsMany(d.innerType) : false;
+}
+
+/**
+ * The rows Studio draws from the schema's own text, by dotted path: a row with
+ * no `helpText` shows the `.describe()` of its key, and an object row with no
+ * `fields` builds its sub-rows from the schema, names and help both. Those
+ * texts are written for developers and are English in every language, because
+ * the catalogs hold only what a form declares.
+ *
+ * Rows inside a repeater or a record editor are not read: Studio shows no
+ * schema text there. Neither is an object row with a registered widget of its
+ * own, which draws itself; `json` over an object is a nested form, not a widget.
+ */
+function rowsInSchemaWords(form: any, root: unknown): string[] {
+  const out: string[] = [];
+  const walk = (entries: any[], parent: unknown, prefix: string) => {
+    for (const entry of entries) {
+      const path = `${prefix}${entry.field}`;
+      const node = subSchemaOf(parent, entry.field);
+      if (!entry.helpText) out.push(`${path}: no help`);
+      if (entry.type === 'repeater' || entry.type === 'record') continue;
+      const u = unwrap(node);
+      const drawsObject = entry.type === 'composite'
+        || (!entry.type && !holdsMany(node) && (!entry.widget || entry.widget === 'json') && (u?.def ?? u?._def)?.type === 'object');
+      if (entry.fields?.length) walk(entry.fields, node, `${path}.`);
+      else if (drawsObject && authorableKeysOf(node)?.length) out.push(`${path}: sub-rows from the schema`);
+    }
+  };
+  for (const section of form.sections ?? []) walk(section.fields ?? [], root, '');
+  return out;
+}
+
+/**
+ * The rows still in schema words, by type. The list only shrinks: a row that
+ * gets its words is deleted here, and a new one is given words instead.
+ */
+const STILL_IN_SCHEMA_WORDS: Readonly<Record<string, readonly string[]>> = {
+  action: ['ai: sub-rows from the schema'],
+  email_template: [
+    'label: no help',
+    'description: no help',
+    'subject: no help',
+    'bodyHtml: no help',
+    'bodyText: no help',
+    'fromOverride: sub-rows from the schema',
+  ],
+  permission: ['adminScope: sub-rows from the schema'],
+  position: ['label: no help', 'description: no help'],
+  // The view form follows in its own change of #45707.
+  view: [
+    'label: no help',
+    'description: no help',
+    ...['kanban', 'calendar', 'gantt', 'gallery', 'timeline', 'chart'].flatMap((layout) => [
+      `${layout}: no help`,
+      `${layout}: sub-rows from the schema`,
+    ]),
+  ],
+};
+
+describe("a form row shows the form's words, never the schema's (#45707)", () => {
+  it.each(TYPES)('`%s`', (type) => {
+    const found = rowsInSchemaWords(METADATA_FORM_REGISTRY[type], getMetadataTypeSchema(type as any));
+    expect(found).toEqual(STILL_IN_SCHEMA_WORDS[type] ?? []);
+  });
+
+  // A form that names no sub-rows gets them from the catalog's leftover keys, and
+  // `agent.model` had one left, `model.model`: Studio offered the model alone.
+  it('the served agent form offers all four model settings in every language', () => {
+    const bundle = { 'zh-CN': { metadataForms: { agent: { label: 'AI 智能体', fields: { 'model.model': { label: '模型' } } } } } };
+    const served = resolveMetadataFormLabels(METADATA_FORM_REGISTRY.agent as any, 'agent', bundle as any, { locale: 'zh-CN' });
+    const model = served.sections.flatMap((s: any) => s.fields).find((f: any) => f.field === 'model');
+    expect(model.fields.map((f: any) => f.field)).toEqual(['model', 'temperature', 'maxTokens', 'topP']);
+    expect(model.fields[0].label).toBe('模型');
+  });
+
+  it('positive control: a row with no help and an object row with no sub-rows are both named', () => {
+    const root = z.object({
+      title: z.string().optional().describe('For developers'),
+      look: z.object({ color: z.string() }).optional(),
+      rows: z.array(z.object({ name: z.string() })).optional(),
+    });
+    const form = {
+      sections: [{
+        fields: [
+          { field: 'title' },
+          { field: 'look', type: 'composite', helpText: 'How it looks.' },
+          { field: 'rows', type: 'repeater', helpText: 'The rows.', fields: [{ field: 'name', label: 'Name' }] },
+        ],
+      }],
+    };
+    expect(rowsInSchemaWords(form, root)).toEqual(['title: no help', 'look: sub-rows from the schema']);
   });
 });

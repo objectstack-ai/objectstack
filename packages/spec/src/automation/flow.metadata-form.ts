@@ -104,7 +104,25 @@ export const flowForm = defineMetadataForm({
         // Who may START the flow — the action form's `requiredPermissions` face
         // (`string-tags`), since it is the same key and the same check.
         { field: 'requiredPermissions', widget: 'string-tags', colSpan: 2, helpText: 'Capabilities (permission-set systemPermissions) a caller must hold — every one listed — to start this flow. Every start door (the trigger route, a flow action over REST and MCP, a flow endpoint) refuses anyone else with 403, and an action that starts this flow inherits the list. A parent flow\'s subflow or map step that starts this flow checks the same list against the user the run acts for. A run with no user starts it as the system does only when a schedule, a time-relative sweep or the system itself at a start door began it; every other run with no user, a record-change run among them, is treated as holding none of these capabilities, so the step fails.' },
-        { field: 'errorHandling', type: 'composite', colSpan: 2, helpText: 'What to do when a node fails (fail, retry, continue)' },
+        {
+          field: 'errorHandling',
+          type: 'composite',
+          colSpan: 2,
+          helpText: 'What to do when a node fails (fail, retry, continue)',
+          // The retry rows carry the job form's words: it is the same retry policy.
+          fields: [
+            { field: 'strategy', label: 'When a step fails', helpText: 'Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.', options: [
+              { label: 'Stop', value: 'fail' },
+              { label: 'Try again', value: 'retry' },
+              { label: 'Continue', value: 'continue' },
+            ] },
+            { field: 'maxRetries', label: 'Number of retries', helpText: 'How many times to try again, 1 to 10. Fill this in when the flow tries again.' },
+            { field: 'backoffMs', label: 'First wait (ms)', helpText: 'How long to wait before the first retry, in milliseconds.' },
+            { field: 'backoffMultiplier', label: 'Wait multiplier', helpText: 'Each later wait is the one before it times this number. 1 keeps every wait the same.' },
+            { field: 'maxRetryDelayMs', label: 'Longest wait (ms)', helpText: 'No wait between two retries is longer than this, in milliseconds.' },
+            { field: 'jitter', label: 'Vary the wait', helpText: 'Shorten each wait by a random amount, so that runs that failed together do not all retry at the same moment.' },
+          ],
+        },
         // #19331 — both messages are declared by FlowSchema and were offered by
         // no control. The copy states the reach the runtime actually gives them:
         // they ride AutomationResult for EVERY terminal run, not only screen

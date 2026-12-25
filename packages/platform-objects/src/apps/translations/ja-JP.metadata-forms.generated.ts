@@ -453,29 +453,36 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "システム機能の有効/無効"
       },
       "enable.trackHistory": {
-        label: "履歴追跡"
+        label: "履歴追跡",
+        helpText: "レコードのフィールドの変更をタイムラインに表示します。"
       },
       "enable.fieldHistory": {
         label: "フィールド変更値",
         helpText: "変更されたフィールドの旧値 → 新値をレコードのアクティビティタイムラインに表示します。既定はオンです。オフにすると、フィールドの設定にかかわらずオブジェクト全体で値が表示されなくなります。"
       },
       "enable.searchable": {
-        label: "検索可能"
+        label: "検索可能",
+        helpText: "このオブジェクトのレコードを全体検索の対象にします。"
       },
       "enable.apiEnabled": {
-        label: "API 有効"
+        label: "API 有効",
+        helpText: "このオブジェクトのレコードを API で提供します。オフにすると、API で読み取るページも使えなくなります。"
       },
       "enable.files": {
-        label: "ファイル"
+        label: "ファイル",
+        helpText: "レコードに添付ファイルのパネルを表示します。オフにすると、ファイルを添付できません。"
       },
       "enable.feeds": {
-        label: "フィード"
+        label: "フィード",
+        helpText: "ユーザーがレコードにコメントできるようにします。オフにすると、新しいコメントは拒否されます。"
       },
       "enable.activities": {
-        label: "アクティビティ"
+        label: "アクティビティ",
+        helpText: "レコードがいつ作成、変更、削除されたかをタイムラインに残します。"
       },
       "enable.clone": {
-        label: "クローン"
+        label: "クローン",
+        helpText: "ユーザーがレコードをコピーできるようにします。"
       },
       "enable.approvalsVisibleToReaders": {
         label: "閲覧者に承認を表示",
@@ -668,13 +675,37 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "リスト",
         helpText: "リストページのツールバー。{\"pinned\": [...], \"more\": [...]} の形で書きます：リストのツールバーに配置されたアクション名。$import / $export は pinned にのみ書けます。固定は最大 3 個。固定しない場合も、ページは独自のインポート / エクスポートメニューを表示します。os validate は、このオブジェクトのアクションでない名前やリストのツールバーに配置されていない名前を拒否します。そのような名前は何も表示しません。"
       },
+      "actionLayout.list.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.list.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
+      },
       "actionLayout.record": {
         label: "レコード",
         helpText: "レコードヘッダー（レコードページ、サイドプレビュー、スマートフォンの下部バー）。{\"pinned\": [...], \"more\": [...]} の形で書きます：レコードヘッダーまたはその「その他」メニューに配置されたアクション名。固定は最大 3 個。os validate は、このオブジェクトのアクションでない名前やレコードページに配置されていない名前を拒否します。そのような名前は何も表示しません。"
       },
+      "actionLayout.record.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.record.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
+      },
       "actionLayout.selection": {
         label: "選択",
         helpText: "グリッドで 2 行以上を選択したときに表示される選択バー（このオブジェクトのすべてのグリッドビューに表示）。{\"pinned\": [...], \"more\": [...]} の形で、selection に配置したアクション名を書きます。固定は最大 3 件。[] は何も固定せず、削除を含むすべてのアクションがバーの「その他」に入ります。設定すると、ビュー独自の一括アクション定義は「その他」の先頭に、未設定ならバーの先頭に並びます。os validate は、このオブジェクトのアクションでない名前や selection に配置されていない名前を拒否します。そのような名前は表示されません。"
+      },
+      "actionLayout.selection.pinned": {
+        label: "ボタン",
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+      },
+      "actionLayout.selection.more": {
+        label: "「その他」メニュー",
+        helpText: "「その他」メニューの先頭に並べるアクションの名前です。この順に並び、残りはいつもの順で続きます。"
       },
       editMode: {
         label: "編集の開き方",
@@ -1193,10 +1224,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 識別子（作成後は変更不可）"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "ユーザーに表示されるこのフックの名前です。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "フックが何をするか、なぜ必要かを、保守する人のために書きます。"
       },
       object: {
         label: "オブジェクト",
@@ -1284,6 +1317,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       onError: {
         label: "エラー時",
+        helpText: "フックが失敗したときの動作です。「中止」は操作を拒否してエラーを表示し、「ログに記録」はエラーを記録して続行します。",
         options: {
           abort: "中止",
           log: "ログに記録"
@@ -1892,6 +1926,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "外観",
         helpText: "使用可能な可視化（Grid / Kanban / Calendar / …）と説明の表示可否"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "説明を表示",
+        helpText: "リストの上に説明を表示します。"
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "許可する表示形式",
+        helpText: "このリストの見方として選べる形式です。1 つだけ選ぶと、ページはその形式に固定されます。"
+      },
       "interfaceConfig.userFilters": {
         label: "ユーザーフィルター",
         helpText: "エンドユーザー用フィルターバー：None（バーなし）/ Tabs（名前付きプリセット）/ Dropdown（フィールド単位）。None は設定を削除します。"
@@ -1900,19 +1942,94 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ユーザーアクション",
         helpText: "ツールバーの切り替え（検索、並べ替え、フィルター、行の高さ）"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "並び替え",
+        helpText: "ユーザーにレコードの並び替えを許可します"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "検索",
+        helpText: "ユーザーにレコードの検索を許可します"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "フィルター",
+        helpText: "ユーザーにレコードの絞り込みを許可します"
+      },
+      "interfaceConfig.userActions.refresh": {
+        label: "再読み込み",
+        helpText: "リストを読み込み直すボタンを表示します。幅広のツールバーにだけあり、既定のコンパクトなツールバーにはありません。"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "行の高さ",
+        helpText: "ユーザーが行の高さを変えられるようにします。"
+      },
+      "interfaceConfig.userActions.group": {
+        label: "グループ化",
+        helpText: "ユーザーがリストのグループ化を変えられるようにします。"
+      },
+      "interfaceConfig.userActions.addRecordForm": {
+        label: "フォームでレコードを追加",
+        helpText: "インラインではなくフォームでレコードを追加します"
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "インライン編集",
+        helpText: "レコードを編集できるユーザーが、リスト上で直接変更できるようにします。"
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "フィールドを非表示",
+        helpText: "ユーザーが自分用に列を非表示にしたり表示したりできるようにします。"
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "行の色",
+        helpText: "ユーザーがツールバーから行に色を付けられるようにします。"
+      },
+      "interfaceConfig.userActions.buttons": {
+        label: "ボタン",
+        helpText: "ツールバーに追加で表示するアクションボタンの名前です。"
+      },
       "interfaceConfig.addRecord": {
         label: "レコードを追加",
         helpText: "レコード追加の入口"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "有効"
+        label: "有効",
+        helpText: "レコードを追加するボタンを表示します。"
       },
       "interfaceConfig.addRecord.position": {
-        label: "位置"
+        label: "位置",
+        helpText: "レコードを追加するボタンの場所です。",
+        options: {
+          top: "ツールバー",
+          bottom: "リストの下",
+          both: "両方"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "空の状態",
         helpText: "リストにレコードがないときにページに表示する内容：見出し、メッセージ、アイコン、リンク 1 つ。ここで設定すると、ソースビューの空の状態を置き換えます。"
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "見出し",
+        helpText: "リストにレコードがないときに表示する見出しです。"
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "メッセージ",
+        helpText: "見出しの下に表示する 1 行の文です。たとえば次にすることを書きます。"
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "アイコン",
+        helpText: "見出しの上のアイコンです。空の場合は標準のアイコンを表示します。"
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "リンク",
+        helpText: "メッセージの下に置くリンク 1 つです。たとえば使い方のページへのリンクです。"
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "リンクの文字",
+        helpText: "クリックする文字です。"
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "リンク先",
+        helpText: "リンクで開くページまたは URL です。"
       },
       "interfaceConfig.buttons": {
         label: "ボタン",
@@ -1946,6 +2063,18 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       aria: {
         label: "アクセシビリティ",
         helpText: "アクセシビリティ属性（ARIA ラベル、ロール）"
+      },
+      "aria.ariaLabel": {
+        label: "スクリーンリーダー用の名前",
+        helpText: "スクリーンリーダーが読み上げるこのページの名前です。"
+      },
+      "aria.ariaDescribedBy": {
+        label: "説明する要素",
+        helpText: "このページを詳しく説明する文がある、ページ上の要素の ID です。"
+      },
+      "aria.role": {
+        label: "役割",
+        helpText: "スクリーンリーダーがこのページを何として扱うかです。main や region などを指定します。わからない場合は空のままにします。"
       }
     }
   },
@@ -1987,7 +2116,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "利用者に表示されるダッシュボードのタイトル。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このダッシュボードで何がわかるかを一文で。タイトルの下に表示されます。"
       },
       columns: {
         label: "列",
@@ -2567,6 +2697,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ブランド",
         helpText: "プライマリ/セカンダリカラー、ロゴ、テーマ"
       },
+      "branding.primaryColor": {
+        label: "メインカラー",
+        helpText: "このアプリを開いている間のページの主な色です。#1D4ED8 のような 16 進コードで指定します。"
+      },
+      "branding.accentColor": {
+        label: "アクセントカラー",
+        helpText: "このアプリを開いている間、強調された項目の背景に使う色です。16 進コードで指定します。"
+      },
+      "branding.logo": {
+        label: "ロゴ",
+        helpText: "ロゴ画像の URL です。64 ピクセル以上の正方形の画像を使ってください。できれば SVG にします。"
+      },
+      "branding.favicon": {
+        label: "ブラウザーのタブのアイコン",
+        helpText: "このアプリを開いている間、ブラウザーのタブに表示するアイコンの URL です。"
+      },
       requiredPermissions: {
         label: "必要な権限",
         helpText: "このアプリへのアクセスに必要な権限"
@@ -2937,7 +3083,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case の一意識別子"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "ユーザーに表示されるこのレポートの名前です。"
       },
       description: {
         label: "説明",
@@ -3031,6 +3178,143 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       chart: {
         label: "チャート",
         helpText: "チャートの種類と設定。"
+      },
+      "chart.type": {
+        label: "グラフの種類",
+        helpText: "グラフの描き方です。グラフにはこの項目と横軸、縦軸が必要です。"
+      },
+      "chart.title": {
+        label: "タイトル",
+        helpText: "グラフの上に表示する見出しです。"
+      },
+      "chart.subtitle": {
+        label: "サブタイトル",
+        helpText: "見出しの下に小さく表示する文です。"
+      },
+      "chart.description": {
+        label: "スクリーンリーダー用の説明",
+        helpText: "グラフが何を示すかを書きます。スクリーンリーダーが読み上げます。"
+      },
+      "chart.xAxis": {
+        label: "横軸（グループ）",
+        helpText: "グラフをまとめる、データソースのディメンションの名前です。"
+      },
+      "chart.yAxis": {
+        label: "縦軸（指標）",
+        helpText: "グラフに表示する、データソースのメジャーの名前です。"
+      },
+      "chart.series": {
+        label: "系列",
+        helpText: "特定の系列の見た目を変えます。各行には、変更するメジャーの名前、または下の「分割」の値を 1 つ書きます。"
+      },
+      "chart.series.name": {
+        label: "名前"
+      },
+      "chart.series.label": {
+        label: "ラベル"
+      },
+      "chart.series.type": {
+        label: "グラフの種類"
+      },
+      "chart.series.color": {
+        label: "色"
+      },
+      "chart.series.stack": {
+        label: "積み上げグループ"
+      },
+      "chart.series.yAxis": {
+        label: "軸の側",
+        options: {
+          left: "左",
+          right: "右"
+        }
+      },
+      "chart.series.variant": {
+        label: "役割",
+        options: {
+          primary: "メイン",
+          comparison: "比較"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "破線のパターン"
+      },
+      "chart.series.opacity": {
+        label: "不透明度"
+      },
+      "chart.colors": {
+        label: "色",
+        helpText: "グラフで使う色です。使う順に並べます。"
+      },
+      "chart.height": {
+        label: "高さ（px）",
+        helpText: "固定の高さをピクセルで指定します。空の場合は置き場所に合わせます。"
+      },
+      "chart.showLegend": {
+        label: "凡例を表示",
+        helpText: "どの色が何を表すかを表示します。"
+      },
+      "chart.showDataLabels": {
+        label: "値を表示",
+        helpText: "グラフに数値を書き込みます。"
+      },
+      "chart.annotations": {
+        label: "基準線と帯",
+        helpText: "グラフに重ねて描く線や帯です。たとえば目標値を示します。"
+      },
+      "chart.annotations.type": {
+        label: "種類",
+        options: {
+          line: "線",
+          region: "帯"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "軸",
+        options: {
+          x: "横軸",
+          y: "縦軸"
+        }
+      },
+      "chart.annotations.value": {
+        label: "値"
+      },
+      "chart.annotations.endValue": {
+        label: "終了値"
+      },
+      "chart.annotations.color": {
+        label: "色"
+      },
+      "chart.annotations.label": {
+        label: "ラベル"
+      },
+      "chart.annotations.style": {
+        label: "線のスタイル",
+        options: {
+          solid: "実線",
+          dashed: "破線",
+          dotted: "点線"
+        }
+      },
+      "chart.interaction": {
+        label: "操作",
+        helpText: "ユーザーがグラフ上でできることです。"
+      },
+      "chart.interaction.tooltips": {
+        label: "ポイント時に詳細を表示",
+        helpText: "ポインターの位置の数値を表示します。"
+      },
+      "chart.interaction.brush": {
+        label: "範囲の選択",
+        helpText: "グラフの一部を拡大するスライダーを下に表示します。"
+      },
+      "chart.seriesBy": {
+        label: "分割",
+        helpText: "2 つ目のディメンションの名前です。その値ごとに系列を 1 つ描きます。横軸と同じものは使えません。円、ドーナツ、ファネル、ツリーマップ、サンキーでは使えません。"
+      },
+      "chart.showEmptyGroups": {
+        label: "空のグループを表示",
+        helpText: "横軸の選択肢のうち、レコードがないものも表示します。棒、縦棒、横棒、折れ線、面積、レーダー、複合グラフで有効です。"
       },
       dateRange: {
         label: "日付範囲",
@@ -3355,6 +3639,35 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       errorHandling: {
         label: "エラー処理",
         helpText: "ノード失敗時の処理（fail, retry, continue）"
+      },
+      "errorHandling.strategy": {
+        label: "ステップが失敗したとき",
+        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
+        options: {
+          fail: "停止",
+          retry: "再試行",
+          continue: "続行"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "再試行回数",
+        helpText: "もう一度試す回数です（1～10）。フローを再試行する場合に入力してください。"
+      },
+      "errorHandling.backoffMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。1 にすると毎回同じです。"
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "再試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "errorHandling.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "各待ち時間をランダムに短くし、同時に失敗した実行が一斉に再試行しないようにします。"
       },
       successMessage: {
         label: "成功メッセージ",
@@ -3991,17 +4304,94 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "モデル",
         helpText: "AI モデル設定（model name, temperature など）"
       },
+      "model.model": {
+        label: "モデル",
+        helpText: "この AI エージェントが使う AI モデルです。空の場合はこの環境の既定のモデルを使います。"
+      },
+      "model.temperature": {
+        label: "温度",
+        helpText: "回答のばらつきの大きさです（0～2）。低いほど安定し、高いほど自由になります。空の場合は 0.7 です。"
+      },
+      "model.maxTokens": {
+        label: "回答の上限（トークン）",
+        helpText: "モデルが書ける最も長い回答を、トークン数で指定します。"
+      },
+      "model.topP": {
+        label: "Top P 値",
+        helpText: "回答のばらつきを決めるもう 1 つの方法です（0 より大きく 1 以下）。温度とどちらか一方だけを設定してください。どちらも受け付けないモデルもあります。"
+      },
       planning: {
         label: "計画",
         helpText: "自律推論設定: 暴走ループを止めるヒューズで、モデル呼び出し回数（1 回のモデル呼び出しとそれが要求するツール呼び出しの一括）で数え、達するとエージェントは停止します（1〜1000、既定値 10）。"
+      },
+      "planning.maxIterations": {
+        label: "ステップの上限",
+        helpText: "1 回の実行でモデルを呼び出せる回数です（1～1000）。達すると停止します。空の場合は 10 です。"
       },
       memory: {
         label: "メモリ",
         helpText: "長期メモリ: ユーザーごとに保持される要約ノート。各会話の前に呼び出され、配信済みのやり取り reflectionInterval 回ごとに 1 回のリフレクションで書き込まれます。長期メモリを有効にする場合、maxEntries と reflectionInterval は必須です。クラウド AI ランタイムが適用します。"
       },
+      "memory.longTerm": {
+        label: "長期メモリ",
+        helpText: "ユーザーごとに保存し、会話の始めに呼び出すノートです。"
+      },
+      "memory.longTerm.enabled": {
+        label: "有効",
+        helpText: "ノートを次の会話まで残します。有効にしたら、下の 2 つの数も入力してください。"
+      },
+      "memory.longTerm.maxEntries": {
+        label: "残すノートの数",
+        helpText: "ユーザーごとに残すノートの数です。古いものから削除されます。"
+      },
+      "memory.reflectionInterval": {
+        label: "ノートを書く間隔（返信数）",
+        helpText: "エージェントがこの回数だけ返信するたびに、新しいノートを書きます。長期メモリを使わない場合は空のままにします。"
+      },
       structuredOutput: {
         label: "構造化出力",
         helpText: "エージェントの最終回答に対する出力契約: JSON 形式、回答の検証に使う JSON Schema、リトライ、フォールバック形式、変換ステップ。クラウド AI ランタイムが適用します。"
+      },
+      "structuredOutput.format": {
+        label: "形式",
+        helpText: "最終的な回答の形です。ここでほかの項目を設定する場合は必ず入力してください。",
+        options: {
+          json_object: "JSON オブジェクト",
+          json_schema: "スキーマに従う JSON"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON スキーマ",
+        helpText: "回答が持つべき構造を JSON Schema で書きます。"
+      },
+      "structuredOutput.strict": {
+        label: "厳密に一致",
+        helpText: "回答はスキーマと完全に一致する必要があります。"
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "確認に通らないときに再試行",
+        helpText: "回答が確認に通らないとき、モデルにもう一度尋ねます。"
+      },
+      "structuredOutput.maxRetries": {
+        label: "再試行回数",
+        helpText: "モデルにもう一度尋ねる回数です。空の場合は 3 です。"
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "代わりの形式",
+        helpText: "再試行を使い切ると、最後の回答をこの形式で確認します。",
+        options: {
+          json_object: "JSON オブジェクト",
+          json_schema: "スキーマに従う JSON"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "回答への処理",
+        helpText: "回答を使う前に行う処理です。",
+        options: {
+          trim: "前後の空白を削除",
+          parse_json: "JSON として読み取る",
+          validate: "スキーマで確認"
+        }
       },
       skills: {
         label: "スキル",
@@ -4056,8 +4446,17 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ガードレール",
         helpText: "安全ルールとコンテンツポリシー"
       },
-      "model.model": {
-        label: "モデル"
+      "guardrails.maxTokensPerInvocation": {
+        label: "トークンの上限",
+        helpText: "1 回のやり取りで使えるトークンの最大数です。達すると停止します。"
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "時間の上限（秒）",
+        helpText: "1 回のやり取りにかけられる最長の時間です（秒）。"
+      },
+      "guardrails.blockedTopics": {
+        label: "禁止するツールとアクション",
+        helpText: "エージェントが使えないものです。ツールの正確な名前、ツールのカテゴリ、または action_ に続けてアクションの種類を入力します。"
       }
     }
   },

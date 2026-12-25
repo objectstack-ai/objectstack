@@ -94,3 +94,32 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
     });
   }
 });
+
+/**
+ * The types whose nested settings Studio drew from the schema's text until
+ * #45707 (`view` follows). Every leaf is read, the older ones included.
+ */
+const SETTINGS_TYPES = ['agent', 'app', 'dashboard', 'flow', 'hook', 'object', 'page', 'report'] as const;
+
+/**
+ * The languages that share words with English. A one-word label may be the same
+ * word there ("Navigation", "Description"), so only longer texts are held to
+ * differ; a language with its own script has no such excuse.
+ */
+const SHARES_WORDS: ReadonlySet<string> = new Set(['de', 'es-ES', 'fr', 'pt-BR']);
+
+describe.each(SETTINGS_TYPES)('objectstack#45707: the settings of the %s form read in the reader’s language', (type) => {
+  const source = leaves(enMetadataForms, type);
+
+  for (const [locale, forms] of Object.entries(LOCALES)) {
+    it(`${locale}: every leaf is translated`, () => {
+      const translated = leaves(forms, type);
+      const echoes = [...source].filter(
+        ([path, en]) =>
+          !translated.get(path) ||
+          (translated.get(path) === en && (en.includes(' ') || !SHARES_WORDS.has(locale))),
+      );
+      expect(echoes.map(([path]) => path)).toEqual([]);
+    });
+  }
+});

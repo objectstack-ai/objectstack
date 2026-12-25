@@ -960,17 +960,47 @@ const ENUM_FIELD_TO_META: Record<string, keyof typeof FLOW_META_ZH> = {
 };
 
 /**
+ * The chart types, by the names the dashboard widget's Type select shows. A form
+ * option's value cannot carry the hyphen of `horizontal-bar` and `solid-gauge`,
+ * so a form's chart type row declares no options and reads these.
+ */
+export const CHART_TYPE_NAME_KEY: Readonly<Record<string, string>> = {
+  bar: 'engine.inspector.widget.type.bar',
+  'horizontal-bar': 'engine.inspector.widget.type.horizontalBar',
+  column: 'engine.inspector.widget.type.column',
+  line: 'engine.inspector.widget.type.line',
+  area: 'engine.inspector.widget.type.area',
+  pie: 'engine.inspector.widget.type.pie',
+  donut: 'engine.inspector.widget.type.donut',
+  funnel: 'engine.inspector.widget.type.funnel',
+  scatter: 'engine.inspector.widget.type.scatter',
+  treemap: 'engine.inspector.widget.type.treemap',
+  sankey: 'engine.inspector.widget.type.sankey',
+  combo: 'engine.inspector.widget.type.combo',
+  gauge: 'engine.inspector.widget.type.gauge',
+  'solid-gauge': 'engine.inspector.widget.type.solidGauge',
+  metric: 'engine.inspector.widget.type.metric',
+  kpi: 'engine.inspector.widget.type.kpi',
+  bullet: 'engine.inspector.widget.type.bullet',
+  radar: 'engine.inspector.widget.type.radar',
+  table: 'engine.inspector.widget.type.table',
+  pivot: 'engine.inspector.widget.type.pivot',
+};
+
+/**
  * Enum values the strings table names in every language it carries, English
  * included: field name -> value -> key. For a value whose name the form cannot
  * hold, because a form option's value has to start with a lower-case letter
- * (`_self`, `_blank`). The menu link's `target` reads the words the app
- * navigation inspector shows for the same setting.
+ * and cannot carry a hyphen (`_self`, `_blank`, `horizontal-bar`). The menu
+ * link's `target` reads the words the app navigation inspector shows for the
+ * same setting; a chart's `type` reads {@link CHART_TYPE_NAME_KEY}.
  */
 const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
   target: {
     _self: 'engine.inspector.appNav.urlTargetSelf',
     _blank: 'engine.inspector.appNav.urlTargetBlank',
   },
+  type: CHART_TYPE_NAME_KEY,
 };
 
 /**

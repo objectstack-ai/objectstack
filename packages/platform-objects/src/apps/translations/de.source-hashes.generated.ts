@@ -63,6 +63,7 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.object.fields.lifecycle.storage.shards.label": "739988affb36b2e0",
   "metadataForms.object.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.object.fields.userActions.import.label": "05c80d3a61ec3290",
+  "metadataForms.page.fields.interfaceConfig.userActions.filter.label": "802895ec427fc6af",
   "metadataForms.page.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.page.sections.layout.label": "7f508ea1bb2c3a6b",
   "metadataForms.permission.fields.fields.helpText": "887a0bae04a950e2",
