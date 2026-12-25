@@ -487,7 +487,7 @@ describe("Setup → Recycle bin: an action the object's required permission refu
     ['control: no apiOperations on the entry', undefined, 2, true],
   ])('one object, %s', async (_label, operations, restores, empties) => {
     renderPage('en', lead(operations), '?object=crm_lead');
-    expect(await screen.findAllByTestId('recycle-bin-entry')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByTestId('recycle-bin-entry')).toHaveLength(2));
     expect(restoreButtons()).toHaveLength(restores);
     expect(screen.queryByTestId('recycle-bin-empty-action') !== null).toBe(empties);
   });
