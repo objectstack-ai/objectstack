@@ -1706,6 +1706,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
   'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.recordId': 'Record ID',
   'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
   'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
