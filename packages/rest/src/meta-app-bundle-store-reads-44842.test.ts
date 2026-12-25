@@ -18,6 +18,9 @@
  * `@objectstack/metadata-protocol`) and the customized case goes red.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -31,7 +34,7 @@ const SYSTEM = { context: { isSystem: true } };
 /** The two names an app's bundle is asked under: its own, and its package's. */
 const SPELLINGS = [['the app name', 'big'], ['the package id', PKG]] as const;
 
-type Caller = 'admin' | 'member';
+type Caller = 'admin' | 'member' | 'author';
 
 /** An app that opens `size` objects, each with two views, `size` pages and `size` dashboards. */
 function manifest(size: number) {
@@ -60,17 +63,19 @@ function manifest(size: number) {
 }
 
 const engines: ObjectQL[] = [];
+const folders: string[] = [];
 afterEach(async () => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
     for (const engine of engines.splice(0)) await engine.destroy().catch(() => undefined);
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-/** One mounted server holding an app of `size`. */
-async function boot(size: number) {
+/** One mounted server holding an app of `size`, over a store of its own or the one in `filename`. */
+async function boot(size: number, filename = ':memory:') {
     const engine = new ObjectQL();
     engines.push(engine);
-    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
     engine.registerDriver(driver, true);
     await engine.init();
     for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
@@ -90,20 +95,20 @@ async function boot(size: number) {
     };
     const rest: any = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
     let caller: Caller = 'admin';
-    rest.resolveExecCtx = async () => ({ userId: caller, tenantId: 'org_1', systemPermissions: [] });
+    rest.resolveExecCtx = async () => ({ userId: caller, tenantId: 'org_1', systemPermissions: caller === 'author' ? ['manage_metadata'] : [] });
     rest.objectQLProvider = async () => engine;
     /** A member reads every object, and no field `salary`. */
     rest.securityServiceProvider = async () => ({
         resolvePermissionSetNames: async () => [],
         canReadObject: async () => true,
-        getReadableFields: async () => (caller === 'admin' ? ['name', 'salary'] : ['name']),
+        getReadableFields: async () => (caller === 'member' ? ['name'] : ['name', 'salary']),
     });
     rest.registerRoutes();
-    const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/app/:appId/bundle');
 
     let sentHeaders: Record<string, string> = {};
-    /** The bundle as `who` is sent it. */
-    const bundle = async (appId: string, who: Caller = 'admin') => {
+    /** What the door at `method path` answers `who`. */
+    const call = async (method: string, path: string, req: Record<string, unknown>, who: Caller) => {
+        const route = rest.getRoutes().find((r: any) => r.method === method && r.path === `/api/v1/meta/${path}`);
         caller = who;
         const res: any = { statusCode: 200, body: undefined };
         sentHeaders = {};
@@ -111,9 +116,12 @@ async function boot(size: number) {
         res.json = (body: any) => { res.body = body; return res; };
         res.header = res.setHeader = (name: string, value: string) => { sentHeaders[name.toLowerCase()] = value; return res; };
         res.send = () => res; res.write = () => true; res.end = () => {};
-        await route.handler({
-            method: 'GET', path: `/api/v1/meta/app/${appId}/bundle`, params: { appId }, query: {}, body: {}, headers: {},
-        }, res);
+        await route.handler({ method, query: {}, body: {}, headers: {}, ...req }, res);
+        return res;
+    };
+    /** The bundle as `who` is sent it. */
+    const bundle = async (appId: string, who: Caller = 'admin') => {
+        const res = await call('GET', 'app/:appId/bundle', { path: `/api/v1/meta/app/${appId}/bundle`, params: { appId } }, who);
         expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
         return res.body;
     };
@@ -133,7 +141,7 @@ async function boot(size: number) {
     };
     /** The validator of the last bundle sent. */
     const etag = () => sentHeaders.etag;
-    return { engine, driver, protocol, bundle, counted, store, etag };
+    return { engine, driver, protocol, bundle, call, counted, store, etag };
 }
 
 /**
@@ -295,5 +303,57 @@ describe('[#44842] the version of a served item is its served row\'s', () => {
         await host.store('page', 'elsewhere', { label: 'Elsewhere', type: 'home', regions: [] });
         const after = await host.served();
         expect([after.item.label, after.version]).toEqual(['Second', second.version]);
+    });
+
+    it('at the door: a save that sends back a body another server has replaced is refused, and the other change stands', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'os-44842-'));
+        folders.push(folder);
+        const filename = join(folder, 'shared.db');
+        const [here, there] = [await boot(3, filename), await boot(3, filename)];
+        const own = 'com.acme.own';
+        for (const host of [here, there]) host.engine.registry.installPackage({ id: own, name: own, version: '1.0.0' } as any, 'code');
+        const at = { path: '/api/v1/meta/dashboard/own_board', params: { type: 'dashboard', name: 'own_board' }, query: { package: own } };
+        const read = async (host: typeof here) => {
+            const res = await host.call('GET', ':type/:name', at, 'author');
+            expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+            return res.body;
+        };
+        const save = (host: typeof here, label: string, version?: string) => host.call('PUT', ':type/:name', {
+            ...at, body: { name: 'own_board', label, widgets: [] }, headers: version === undefined ? {} : { 'if-match': version },
+        }, 'author');
+
+        expect((await save(here, 'First')).body).toMatchObject({ success: true });
+        expect((await read(here)).item.label).toBe('First');
+        // The other server writes; this one still holds the rows it read.
+        expect((await save(there, 'Theirs')).body).toMatchObject({ success: true });
+        const seen = await read(here);
+        expect(seen.item.label).toBe('First');
+
+        const refused = await save(here, 'Mine, over the first', seen.version);
+        expect([refused.statusCode, refused.body.code]).toEqual([409, 'METADATA_CONFLICT']);
+        const theirs = await read(there);
+        expect(theirs.item.label).toBe('Theirs');
+        // The refusal names the version stored now, and a save over it is taken.
+        expect(refused.body.currentVersion).toBe(theirs.version);
+        expect((await save(here, 'Mine, over theirs', refused.body.currentVersion)).body).toMatchObject({ success: true });
+        expect((await read(here)).item.label).toBe('Mine, over theirs');
+    });
+
+    it('Setup\'s write of a default visibility pins the row it changes, not one read before another server\'s write', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'os-44842-'));
+        folders.push(folder);
+        const [here, there] = [await boot(3, join(folder, 'shared.db')), await boot(3, join(folder, 'shared.db'))];
+        const set = async (host: typeof here, sharingModel: string) => {
+            await (host.protocol as any).ensureCustomizationPackage({ basePackageId: PKG });
+            return (host.protocol as any).writeObjectDefaultVisibility({ object: 'big_o1', packageId: `${PKG}.custom`, sharingModel });
+        };
+        const served = async (host: typeof here) => (await host.protocol.getMetaItem({ type: 'object_extension', name: 'big_o1', packageId: `${PKG}.custom` }) as any).item?.sharingModel;
+        expect(await set(here, 'public_read')).toMatchObject({ published: 'written' });
+        expect(await served(here)).toBe('public_read');
+        expect(await set(there, 'public_read_write')).toMatchObject({ published: 'written' });
+        // CONTROL: this server still holds the row it read.
+        expect(await served(here)).toBe('public_read');
+        expect(await set(here, 'private')).toMatchObject({ published: 'written' });
+        expect(await served(here)).toBe('private');
     });
 });
