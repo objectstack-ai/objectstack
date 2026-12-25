@@ -21,7 +21,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from '@objectstack/objectql';
@@ -70,6 +70,19 @@ afterEach(async () => {
     for (const engine of engines.splice(0)) await engine.destroy().catch(() => undefined);
     for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
+
+/**
+ * The first bundle of a process loads the modules a read needs, which takes
+ * seconds on a loaded machine and says nothing about the statements. It is
+ * paid here, under a limit of its own, so no case is clocked on it.
+ */
+beforeAll(async () => {
+    const host = await boot(1);
+    for (const [, appId] of SPELLINGS) await host.bundle(appId);
+    await host.store('dashboard', 'big_d0', { label: 'Renamed', widgets: [] });
+    await host.bundle(PKG);
+    for (const engine of engines.splice(0)) await engine.destroy().catch(() => undefined);
+}, 120_000);
 
 /** One mounted server holding an app of `size`, over a store of its own or the one in `filename`. */
 async function boot(size: number, filename = ':memory:') {

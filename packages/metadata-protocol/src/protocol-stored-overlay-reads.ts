@@ -404,9 +404,12 @@ export async function primeItemActiveRows(
  *     alone derives (`SysMetadataRepository.servedVersion`). Every save stamps
  *     one.
  *
- * The token names the row whose body is served. Read on its own, it could be
- * newer than the body beside it, and a save sending it back would overwrite a
- * change its author never saw.
+ * The token is made of the row the read holds, at the save's address, so it is
+ * never newer than the rows the body was chosen from. Read on its own, it could
+ * be, and a save sending it back would overwrite a change its author never saw.
+ * It is still the stored row's where that row is declined and another body is
+ * served (an object or a page its package ships), and where the store is asked
+ * (above) it can be newer than the body, as before.
  */
 export async function servedVersionToken(
     host: Pick<ProtocolHost, 'engine' | 'readVersionToken' | 'receiptVersion'>,
