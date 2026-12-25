@@ -135,7 +135,9 @@ describe('the paging that is saved', () => {
 
   it('a way nobody tried is the one to test next', () => {
     expect(untriedWay(report({ paging: { state: 'complete', ...way }, calls: 1 }))).toEqual(way);
-    for (const over of [{ paging: { state: 'complete', ...way }, calls: 2 }, { paging: { state: 'complete', ...marked }, calls: 1 }, { paging: { state: 'complete' }, calls: 1 }, { paging: { state: 'repeated', ...way }, calls: 1 }] as const) {
+    // The page is sent before the place that says whether there is more is read.
+    expect(untriedWay(report({ paging: { state: 'complete', ...marked }, calls: 1 }))).toEqual(marked);
+    for (const over of [{ paging: { state: 'complete', ...way }, calls: 2 }, { paging: { state: 'complete', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, calls: 1 }, { paging: { state: 'complete' }, calls: 1 }, { paging: { state: 'repeated', ...way }, calls: 1 }] as const) {
       expect(untriedWay(report(over))).toBeNull();
     }
   });

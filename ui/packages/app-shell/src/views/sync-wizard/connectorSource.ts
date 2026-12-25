@@ -128,24 +128,26 @@ const wayOf = ({ style, param, nextPath }: ConnectorSourceTrialReport['paging'])
   (style && style !== 'none' && param ? { style, param, ...(nextPath ? { nextPath } : {}) } : null);
 
 /**
- * The way to a second page that a report names and nobody tried: the first
- * answer said that it is everything, and names no place that says so. A pull
- * asks for page 2 there every time, so the way is tested before it is saved.
+ * The way to a second page that the report of a test without `paging` names and
+ * nobody tried: the first answer said that it is everything. A pull sends the
+ * page or the offset with its first request already, and a service can refuse
+ * it or count from 0, so the way is tested before it is saved. A cursor is sent
+ * only once an answer holds one.
  */
 export function untriedWay({ paging, calls }: ConnectorSourceTrialReport): Paging | null {
-  return paging.state === 'complete' && calls < 2 && !paging.nextPath ? wayOf(paging) : null;
+  return paging.state === 'complete' && calls < 2 && paging.style !== 'cursor' ? wayOf(paging) : null;
 }
 
 /**
  * The `paging` block a report stands for, or `null` where it does not show that
  * every page can be read. An answer that is everything today shows it only with
- * the way to a second page, because its source grows: that a source never pages
- * is the person's to say.
+ * the way to a second page, tried or read from the place it names, because its
+ * source grows: that a source never pages is the person's to say.
  */
-export function provenPaging(report: ConnectorSourceTrialReport): Paging | null {
-  const { state, style } = report.paging;
+export function provenPaging({ paging, calls }: ConnectorSourceTrialReport): Paging | null {
+  const { state, style, nextPath } = paging;
   if (state === 'not_tried') return style === 'none' ? { style } : null;
-  return (state === 'proven' || state === 'complete') && !untriedWay(report) ? wayOf(report.paging) : null;
+  return state === 'proven' || (state === 'complete' && (calls > 1 || nextPath)) ? wayOf(paging) : null;
 }
 
 export type Problem = NonNullable<ConnectorSourceTrialReport['fields'][number]['problem']>;

@@ -790,16 +790,17 @@ not asked, and `error.details.reason` says why.
 | `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
 | `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
 
-**Trust `paging` only at `proven` or `complete`.** A `complete` with no `nextPath` after
-one call names a parameter that nobody tried, and a pull always asks for page 2 there:
-send the test again with that `paging`. One with no `style` does not say how the source
-pages once it holds more. At any other `state` a pull would
-miss records, or that cannot be ruled out: `repeated` means that the source does not
-page by this parameter, `marker_missing` that no next page is named at `nextPath`,
-`second_page_empty` that the source says there is more and sent none, and
-`marker_is_link` that the next page is named by a link, which a pull cannot follow. Send
-the test again with the `paging` the source's own documentation names. A source that
-counts its pages from 0 is named (`zero_based`) only when its answer says so.
+**Trust `paging` only at `proven` or `complete`.** A test without `paging` that answers
+`complete` by `page` or `offset` after one call names a parameter that was not sent yet,
+and a pull sends it with its first request: send the test again with that `paging`. A
+`complete` with no `style` does not say how the source pages once it holds more. At any
+other `state` a pull would miss records, or that cannot be ruled out: `repeated` means
+that the source does not page by this parameter, `marker_missing` that no next page is
+named at `nextPath`, `second_page_empty` that the source says there is more and sent
+none, and `marker_is_link` that the next page is named by a link, which a pull cannot
+follow. Send the test again with the `paging` the source's own documentation names. A
+source that counts its pages from 0 is named (`zero_based`) only when its answer says
+so.
 
 To test the parameter that asks for changed records, send `watermark` with the
 `field`, the parameter's name as `param`, and the `testFrom` of that field as

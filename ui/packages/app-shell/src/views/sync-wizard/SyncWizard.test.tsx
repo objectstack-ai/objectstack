@@ -427,6 +427,47 @@ describe('the sync wizard on a web service', () => {
     expect(saved()[1].item.connectorSource).toMatchObject({ paging: { style: 'page', param: 'page' } });
   });
 
+  const FLAGGED = { ...UNTRIED, paging: { ...UNTRIED.paging, nextPath: 'body.has_more' } };
+
+  it('a short list whose flag says "no more" is asked for by its page too, and then keeps the flag', async () => {
+    const onCreated = await openService({ body: FLAGGED }, { body: FLAGGED });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()).toHaveLength(2);
+    expect(tests()[1].paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.has_more' });
+    click('next'); click('next'); click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ paging: { style: 'page', param: 'page', nextPath: 'body.has_more' } });
+  });
+
+  const NOTHING = { ...SHORT, recordsPath: undefined, records: 0, fields: [], sample: [], keys: [], changeTimes: [], paging: { state: 'not_tried' } };
+  it.each([
+    ['a flag, and a service that refuses the parameter', FLAGGED, { body: { ...NOTHING, outcome: 'rejected', sourceStatus: 400 } }, ' (400)', 2],
+    ['a flag, and a service that counts its pages from 0', FLAGGED, { body: { ...NOTHING, outcome: 'no_records', sourceStatus: 200 } }, '', 2],
+    ['a total, and a service that refuses the parameter', UNTRIED, { body: { ...NOTHING, outcome: 'rejected', sourceStatus: 400 } }, ' (400)', 2],
+    ['a parameter declared in a form that a sync cannot send', UNTRIED, { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: 'raw', details: { reason: 'input_schema_mismatch' } } } }, '', 1],
+  ])('keeps the records of a short list when its page cannot be asked for: %s', async (_, first, second, status, calls) => {
+    const onCreated = await openService({ body: first }, second, { body: { ...SHORT, paging: { state: 'not_tried', style: 'none' } } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.second_page_failed', L, { status }))).toBeInTheDocument();
+    expect(screen.getByText(tFormat('engine.studio.sync.readCount', L, { n: 3, calls }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('paging')));
+    fireEvent.click(await screen.findByRole('option', { name: s('byNone') }));
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next'); click('next'); click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource.paging).toEqual({ style: 'none' });
+  });
+
+  it('a test of page 2 that is not sent for another reason is refused as a whole', async () => {
+    await openService({ body: UNTRIED }, { status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } });
+    click('test');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
   it('a short list that comes again as page 2 goes on only once the person says that the service does not page', async () => {
     await openService(
       { body: UNTRIED }, { body: { ...UNTRIED, calls: 2, paging: { state: 'repeated', style: 'page', param: 'page' } } },

@@ -34,7 +34,7 @@ import {
   type ServiceProposal,
   type ServiceRead,
 } from './connectorSource.js';
-import { readServices, testSource, type SyncApi } from './syncDoors.js';
+import { readServices, SyncDoorError, testSource, type SyncApi } from './syncDoors.js';
 import { ColumnPicker, PICKER, Warn } from './syncWizardParts.js';
 
 const HINT = 'text-xs text-muted-foreground';
@@ -157,8 +157,15 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
         let { calls } = report;
         const way = body.paging ? null : untriedWay(report);
         if (way) {
-          report = await testSource(api, { ...body, recordsPath: report.recordsPath, paging: way });
-          calls += report.calls;
+          const second = await testSource(api, { ...body, recordsPath: report.recordsPath, paging: way }).catch((e: unknown) => {
+            // The service declares the parameter in a form that a sync cannot send.
+            if (e instanceof SyncDoorError && e.details?.reason === 'input_schema_mismatch') return null;
+            throw e;
+          });
+          calls += second?.calls ?? 0;
+          // The records were read without the parameter: an answer to it that holds none speaks of the paging only.
+          const refused = second?.sourceStatus !== undefined && second.sourceStatus >= 400 ? { sourceStatus: second.sourceStatus } : {};
+          report = second?.outcome === 'records' ? second : { ...report, paging: { ...way, state: 'second_page_failed', ...refused } };
         }
         if (romanizerPending(`${next.path} ${report.fields.map((f) => f.name).join(' ')}`)) await loadHanRomanizer();
         return { report, calls };
