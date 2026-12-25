@@ -110,11 +110,19 @@ describe('CommentsPanel', () => {
     expect(onDeleteComment).toHaveBeenCalledWith('c1');
   });
 
-  it('More → Edit turns the comment into an editor that saves', async () => {
+  it('More → Edit turns the comment into an editor that has the focus and saves', async () => {
     const { onEditComment } = renderPanel();
     fireEvent.pointerDown(actionIn('c1', 'more')!, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-    const editor = within(commentEl('c1')).getByDisplayValue('first thread');
+    const menu = await screen.findByRole('menu');
+    // The menu gives the focus back a moment after it is gone, on this event.
+    const gaveBack = new Promise((done) => {
+      menu.addEventListener('focusScope.autoFocusOnUnmount', done, { once: true });
+    });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }));
+    await act(() => gaveBack);
+    const editor = within(commentEl('c1')).getByDisplayValue<HTMLTextAreaElement>('first thread');
+    expect(editor).toHaveFocus();
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([12, 12]);
     fireEvent.change(editor, { target: { value: 'first thread, edited' } });
     fireEvent.click(within(commentEl('c1')).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onEditComment).toHaveBeenCalledWith('c1', 'first thread, edited'));
@@ -182,6 +190,9 @@ describe('CommentsPanel', () => {
     fireEvent.keyDown(item, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
+    // Nothing was picked: the focus is back on More, and no editor opened.
+    await waitFor(() => expect(actionIn('c1', 'more')).toHaveFocus());
+    expect(within(commentEl('c1')).queryByRole('textbox')).toBeNull();
   });
 
   it('says when there are no comments yet, and invites the first', () => {
