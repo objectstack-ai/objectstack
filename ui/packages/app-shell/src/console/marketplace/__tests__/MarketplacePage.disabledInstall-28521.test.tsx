@@ -70,6 +70,8 @@ vi.mock('../waitForServedApp', async (importOriginal) => ({
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
 import { listInstalledPackages, readMarketplaceInstalls } from '../marketplaceApi';
+// Pay the source's dynamic load during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const INSTALLED_PATH = '/api/v1/cloud-connection/installed';
 const INSTALL_PATH = '/api/v1/cloud-connection/install';
@@ -162,8 +164,7 @@ describe('the control plane lists an uninstalled package; the console does not c
   it('Setup → Packages reads only the installed rows', async () => {
     await boot([row('disabled'), row('enabled', 'com.acme.psa')]);
     const installs = await readMarketplaceInstalls();
-    expect(installs.source).toBe('cloud');
-    expect(installs.items.map((i) => i.manifestId)).toEqual(['com.acme.psa']);
+    expect(installs.items.map((i) => [i.manifestId, i.listSource])).toEqual([['com.acme.psa', 'cloud']]);
   });
 
   it('the org card offers Reinstall, which the install door answers by re-enabling the row', async () => {

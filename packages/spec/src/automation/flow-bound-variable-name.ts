@@ -11,7 +11,7 @@
  *
  *  - a node's `outputVariable` (`get_record`, `create_record`, `map`,
  *    `script`, `subflow`) and a `try_catch` node's `errorVariable` (#22502);
- *  - a `loop` or `map` node's `iteratorVariable` and `indexVariable`, which
+ *  - a `loop`, `map` or `create_record` node's `iteratorVariable` and `indexVariable`, which
  *    bind the current item and its index in the enclosing scope;
  *  - an object-form `screen` node's `idVariable`, and a `screen` field's
  *    `name` — the resume that submits the screen writes the saved record's id,
@@ -88,8 +88,8 @@ export const ENGINE_ERROR_VARIABLE = '$error';
 const BINDING_CLAUSES = {
   outputVariable: 'an `outputVariable` may not bind one',
   errorVariable: '',
-  iteratorVariable: 'a `loop` or `map` `iteratorVariable` may not bind one',
-  indexVariable: 'a `loop` or `map` `indexVariable` may not bind one',
+  iteratorVariable: 'a `loop`, `map` or `create_record` `iteratorVariable` may not bind one',
+  indexVariable: 'a `loop`, `map` or `create_record` `indexVariable` may not bind one',
   idVariable:
     'an object-form `screen` `idVariable` may not bind one (the resume that submits the screen could not write it)',
   variableName: 'a flow may not declare a variable under one',

@@ -98,7 +98,7 @@ function ProviderIcon({ id, iconUrl }: { id: string; iconUrl?: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (iconUrl && failedUrl !== iconUrl) {
     return (
-      <span className="mr-2 flex h-4 w-4 items-center justify-center">
+      <span className="me-2 flex h-4 w-4 items-center justify-center">
         <img
           src={iconUrl}
           alt=""
@@ -112,9 +112,9 @@ function ProviderIcon({ id, iconUrl }: { id: string; iconUrl?: string }) {
     );
   }
   const icon = PROVIDER_ICON[id];
-  if (icon) return <span className="mr-2 flex h-4 w-4 items-center justify-center">{icon}</span>;
+  if (icon) return <span className="me-2 flex h-4 w-4 items-center justify-center">{icon}</span>;
   return (
-    <span className="mr-2 flex h-4 w-4 items-center justify-center rounded-sm bg-muted text-[10px] font-bold uppercase">
+    <span className="me-2 flex h-4 w-4 items-center justify-center rounded-sm bg-muted text-[10px] font-bold uppercase">
       {id[0]}
     </span>
   );

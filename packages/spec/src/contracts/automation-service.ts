@@ -702,11 +702,13 @@ export interface AutomationResult {
      *    1. A concurrent resume of this run, or of the called run its signal
      *       was handed down to, is already running; this duplicate was refused
      *       so side effects cannot run twice. The other resume is doing the
-     *       work, so callers should treat it as benign.
+     *       work, so callers should treat it as benign, and read the run again
+     *       before resuming it.
      *    2. The run waits at a `subflow` node for a run it called, which has no
      *       pause to read and is not known to have ended: it is being resumed,
-     *       or its history has no end for it. The caller sends the resume again
-     *       once the called run has paused again or ended. When the answer
+     *       or its history has no end for it. The caller reads the run again
+     *       before resuming it, once the called run has paused again or ended:
+     *       it can be at another step by then. When the answer
      *       stays (the process resuming the called run stopped, its result
      *       could not be handed over, or the store keeps no history), retrying
      *       does not help and an operator cancels this run.
@@ -1027,6 +1029,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     output?: Record<string, unknown>;
     /**
@@ -1042,6 +1046,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run follows the way its own values lead.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run follows the way that result leads.
      */
     branchLabel?: string;
     /**
@@ -1052,6 +1058,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     variables?: Record<string, unknown>;
     /**
@@ -2009,13 +2017,22 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
     /**
      * The rows the write targets. For an update or a delete, the live rows (or
      * placeholder ids) it would change, as the named user's scope reads them.
-     * For a create, the one placeholder id the run binds to the new row.
+     * For a create, the one placeholder id the run binds to the new row, or
+     * for a `create_record` with a `collection` one per item, in item order.
      */
     recordIds: string[];
     /**
-     * The field values as the node computed them; absent for a delete.
+     * The field values as the node computed them; absent for a delete, and for
+     * a `create_record` with a `collection`, whose values are in {@link rows}.
      */
     values?: Record<string, unknown>;
+    /**
+     * A `create_record` with a `collection`: the field values of each record,
+     * in the order of `recordIds`, the first 200. Absent on every other write.
+     */
+    rows?: Record<string, unknown>[];
+    /** `true` when the step makes more records than `rows` shows. */
+    rowsTruncated?: true;
     /** The named user's permission for this write, as far as a dry run judges it. */
     permission: FlowDryRunWritePermission;
 }

@@ -1820,21 +1820,25 @@ export class RemoteTransport {
     return rows;
   }
 
-  async create(object: string, data: Record<string, unknown>, table: string = object): Promise<Record<string, unknown>> {
+  /**
+   * `keyed`: the caller has given the row its key, so one without an `id` is
+   * sent without, and gets the number the database makes (#44882).
+   */
+  async create(object: string, data: Record<string, unknown>, table: string = object, keyed = false): Promise<Record<string, unknown>> {
     await this.ensureConnected();
-    const { toInsert, insert, readBack } = this.insertStatements(data, table);
+    const { toInsert, insert, readBack } = this.insertStatements(data, table, keyed);
     const rows = this.mapRows(await this.sendRowWrite(insert, readBack));
     return rows[0] || toInsert;
   }
 
   /** One row's INSERT, and the read of the stored row that answers its caller. */
-  private insertStatements(data: Record<string, unknown>, table: string): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
+  private insertStatements(data: Record<string, unknown>, table: string, keyed: boolean): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
     const { _id, ...rest } = data as any;
     const toInsert = { ...rest };
 
     if (_id !== undefined && toInsert.id === undefined) {
       toInsert.id = _id;
-    } else if (toInsert.id === undefined) {
+    } else if (toInsert.id === undefined && !keyed) {
       toInsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
@@ -1842,10 +1846,15 @@ export class RemoteTransport {
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toInsert[col]));
 
-    const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+    const sql = columns.length === 0
+      ? `INSERT INTO ${this.tableSql(table)} DEFAULT VALUES`
+      : `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
 
-    // Read the inserted row back, to return the complete record.
-    const readBack = { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
+    // Read the inserted row back, to return the complete record. The database
+    // makes only a rowid key, so the last rowid of the connection names the row.
+    const readBack = toInsert.id === undefined
+      ? { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = last_insert_rowid()`, args: [] }
+      : { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
     return { toInsert, insert: { sql, args: values }, readBack };
   }
 
@@ -2003,6 +2012,7 @@ export class RemoteTransport {
     table: string = object,
     insertOnlyColumns: readonly string[] = [],
     fence?: { column: string; value: unknown },
+    keyed = false,
   ): Promise<Record<string, unknown> | null> {
     await this.ensureConnected();
 
@@ -2011,14 +2021,23 @@ export class RemoteTransport {
 
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
-    } else if (toUpsert.id === undefined) {
+    } else if (toUpsert.id === undefined && !keyed) {
       toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
+    }
+
+    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
+    // [#44882] A row whose key the database makes, and that leaves its conflict
+    // key empty, matches no stored row, so it is a plain INSERT, as on the knex
+    // path (#43023): with a merge clause, a column default that meets a stored
+    // row would overwrite it. A target that nothing backs is still refused.
+    if (toUpsert.id === undefined && mergeKeys.some((k) => toUpsert[k] === undefined || toUpsert[k] === null)) {
+      if (!mergeKeys.includes('id')) await this.assertConflictTargetBacked(object, table, mergeKeys);
+      return this.create(object, toUpsert, table, true);
     }
 
     const columns = Object.keys(toUpsert);
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toUpsert[col]));
-    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
 
     // Build ON CONFLICT ... DO UPDATE SET
     const updateCols = columns.filter((c) => !mergeKeys.includes(c) && !insertOnlyColumns.includes(c));
@@ -2077,6 +2096,24 @@ export class RemoteTransport {
     const rows = this.mapRows(result);
     if (fence) return rows[0] ?? null;
     return rows[0] || toUpsert;
+  }
+
+  /**
+   * Refuse a conflict target no PRIMARY KEY or UNIQUE index backs, for an
+   * upsert that sends no `ON CONFLICT` clause of its own. SQLite judges the
+   * clause when it compiles, so an INSERT of no rows asks it and writes nothing.
+   */
+  private async assertConflictTargetBacked(object: string, table: string, mergeKeys: string[]): Promise<void> {
+    const target = mergeKeys.map((k) => `"${k}"`).join(', ');
+    try {
+      await this.sendStatement({
+        sql: `INSERT INTO ${this.tableSql(table)} (${target}) SELECT ${mergeKeys.map(() => 'NULL').join(', ')} WHERE 0 ON CONFLICT(${target}) DO NOTHING`,
+        args: [],
+      });
+    } catch (e) {
+      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
+      throw e;
+    }
   }
 
   async delete(
@@ -2169,10 +2206,11 @@ export class RemoteTransport {
     object: string,
     dataArray: Record<string, unknown>[],
     table: string = object,
+    keyed = false,
   ): Promise<Record<string, unknown>[]> {
     if (dataArray.length === 0) return [];
     await this.ensureConnected();
-    const rows = dataArray.map((data) => this.insertStatements(data, table));
+    const rows = dataArray.map((data) => this.insertStatements(data, table, keyed));
     let results: ResultSet[];
     try {
       results = await this.sendBatch(rows.flatMap(({ insert, readBack }) => [insert, readBack]), 'write');

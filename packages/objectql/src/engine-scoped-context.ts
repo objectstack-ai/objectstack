@@ -44,7 +44,7 @@ import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerO
 import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { beginShortUnit, opensShortUnit } from './short-unit.js';
+import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { UnscopedHookApi } from './hook-run-as.js';
@@ -309,7 +309,7 @@ export class ScopedContextFacet {
       }
       // [#21274] The engine surface's twin (`ObjectQL.transaction`), the
       // stale-roll-up conversion included.
-      throw redactPropagatedDriverFault(rolledBackRefusal(error));
+      throw redactPropagatedDriverFault(rolledBackRefusal(endedEarly(trx) ?? error));
     }
     // Committed: start the waiting runs, outside the `try`, never awaited,
     // then run the ones this owner awaits (#42804), as the engine surface does.
@@ -451,6 +451,9 @@ export class ScopedContextFacet {
       closeTrioTransactionScope(handle);
       settleTrioCommitQueue(handle, false);
     }
+    // [#44544] A body rolls back because it caught an error. This is the true one.
+    const early = endedEarly(handle);
+    if (early) throw early;
   }
 
   /** The body of `ScopedContext#serveFormulaField`; the method's docblock there is its contract. */

@@ -820,8 +820,19 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   create_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
-    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record.' }),
-    cfg('outputVariable', 'Output variable', 'text', { placeholder: 'newRecord' }),
+    // A value slot, as on `loop` and `map` (rendered from the spec's ledger).
+    // Its presence is what makes the node create a list.
+    cfg('collection', 'Create one per item of', 'expression', {
+      placeholder: 'people',
+      help: 'Leave empty to create one record. With a list, one record is created per item, at most 10,000: a CEL expression evaluating to a list (e.g. people), or the items as a JSON array.',
+    }),
+    cfg('iteratorVariable', 'Item variable', 'text', { placeholder: 'item', help: 'With a list: the name of the current item in the field values below.' }),
+    cfg('indexVariable', 'Index variable', 'text', { placeholder: 'index', help: 'With a list: an optional name for the current position, from 0, in the field values below.' }),
+    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record. With a list, computed once per item.' }),
+    cfg('outputVariable', 'Output variable', 'text', {
+      placeholder: 'newRecord',
+      help: 'Holds the created record. With a list, holds total, created, refused, ids and refusals.',
+    }),
   ],
   update_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),

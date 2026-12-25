@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#44638] The row a by-id update works its stored expressions out from.
+ * [#44638, #44793] The rows an update works its stored expressions out from.
  *
  * `update()` reads the row before the `beforeUpdate` hooks, without a lock. A
  * stored expression (a field with a column and an `expression`) used to be
@@ -38,6 +38,14 @@
  * transaction that is open on another datasource. That closes the time the
  * hooks take, and leaves the moment between this read and the statement.
  *
+ * [#44793] A predicate (`multi: true`) update is the same write over the rows
+ * its condition matches, and it stored the same wrong results. It calls
+ * {@link onFreshMatchedRows}, which reads those rows again in one read for the
+ * batch (ADR-0058 Amendment II.4). What stays on the first read is what ran on
+ * it before the payload was final: `previous` in `beforeUpdate`, the
+ * `readonlyWhen` strip, the closed-state lock, and the header of the parent
+ * each row hangs off.
+ *
  * An `increment` has read its row again already and is never read here. Where
  * it could not lock that row (`incrementGuard`, `compare`), its statement
  * compares the inputs of the expressions it stores as well as the number it
@@ -49,11 +57,12 @@ import {
   NON_TEXT_STORED_VALUE_TYPES, REFERENCE_VALUE_TYPES, SINGLE_OPTION_TYPES, STRING_VALUE_TYPES,
   driverSupportsTransactions, isMultiValueField,
 } from '@objectstack/spec/data';
-import type { DriverOptions } from '@objectstack/spec/data';
+import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
 import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
+import { reachOf } from './predicate-write-rows.js';
 import { provisionedNoOperatorObjectColumn } from './no-operator-object-door.js';
 import { storedExpressionsReading } from './engine-top-level.js';
 import type { FormulaPlanEntry } from './engine-top-level.js';
@@ -74,7 +83,7 @@ export function storesAnExpression(plan: FormulaPlanEntry[], payload: Readonly<R
   return plan.some((entry) => written.has(entry.name)) || storedExpressionsReading(plan, written).length > 0;
 }
 
-export interface FreshRowWrite {
+export interface FreshRowWrite<Read = Row> {
   engine: ObjectQL;
   driver: IDataDriver;
   /** The object's registered schema. */
@@ -82,18 +91,18 @@ export interface FreshRowWrite {
   context: ExecutionContext | undefined;
   /** The statement's own options; their `transaction`, when set, is the open one the write rides. */
   driverOptions: DriverOptions | undefined;
-  /** Read the row, with `lockRows` where `locked`; refuses a row that is gone. */
-  read: (locked: boolean) => Promise<Row>;
+  /** Read again, with `lockRows` where `locked`. A by-id update refuses a row that is gone here. */
+  read: (locked: boolean) => Promise<Read>;
 }
 
 /**
- * Read the row again and run `settle` on it: the rest of the write, the
+ * Read again and run `settle` on what was read: the rest of the write, the
  * statement included. `settle` gets the driver options its statement must use,
  * which name the transaction holding the row.
  */
-export async function onFreshRow<T>(
-  w: FreshRowWrite,
-  settle: (row: Row, driverOptions: DriverOptions | undefined) => Promise<T>,
+export async function onFreshRow<T, Read = Row>(
+  w: FreshRowWrite<Read>,
+  settle: (read: Read, driverOptions: DriverOptions | undefined) => Promise<T>,
 ): Promise<T> {
   const { driver, driverOptions } = w;
   const open = driverOptions?.transaction !== undefined && driverOptions.transaction !== null;
@@ -120,6 +129,58 @@ export async function onFreshRow<T>(
     throw error;
   }
   return settled;
+}
+
+export interface FreshMatchedRowsWrite extends Omit<FreshRowWrite, 'read'> {
+  /** The composed, row-scoped condition the write binds. */
+  ast: QueryAST;
+  /** The rows the first read returned; `null` when nothing has read them yet. */
+  first: Row[] | null;
+  /** The most ids one statement binds. */
+  idLimit: number;
+  /** Read the rows `reach` selects, with `lockRows` where `locked`. */
+  read: (reach: QueryAST, locked: boolean) => Promise<Row[]>;
+}
+
+/** The matched rows of a predicate write as its statement finds them. */
+export interface FreshMatchedRows {
+  /** In the order of the first read, so a refusal names the row it named before. */
+  rows: Row[];
+  /** The same row as the first read returned it; `undefined` for a row that came to match since. */
+  firstReadOf: (row: Row) => Row | undefined;
+}
+
+/**
+ * [#44793] {@link onFreshRow} for a predicate write: read its matched rows
+ * again, all in one read, and run `settle` on them.
+ *
+ * The read keeps to the rows the first one returned ({@link reachOf}), so it
+ * can drop a row and never add one. Where the condition runs alone, a row that
+ * came to match since is among them: the statement reaches it too, so it is
+ * settled and judged with the others. A first read that matched nothing is not
+ * repeated, and the write then reaches no row.
+ */
+export async function onFreshMatchedRows<T>(
+  w: FreshMatchedRowsWrite,
+  settle: (matched: FreshMatchedRows, driverOptions: DriverOptions | undefined) => Promise<T>,
+): Promise<T> {
+  const { first, ast } = w;
+  const position = new Map((first ?? []).map((row, index) => [String(row?.id), index] as const));
+  const firstReadOf = (row: Row): Row | undefined => {
+    const index = position.get(String(row?.id));
+    return index === undefined ? undefined : first![index];
+  };
+  if (first?.length === 0) return settle({ rows: [], firstReadOf }, w.driverOptions);
+  const reach = first ? reachOf(ast, first, w.schema, w.idLimit) : ast;
+  const place = (row: Row): number => position.get(String(row?.id)) ?? position.size;
+  return onFreshRow({
+    ...w,
+    read: async (locked) => {
+      // Locked in id order, so two such writes over the same rows queue instead of deadlocking.
+      const rows = await w.read(locked ? { ...reach, orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST : reach, locked);
+      return { rows: first ? [...rows].sort((a, b) => place(a) - place(b)) : rows, firstReadOf };
+    },
+  }, settle);
 }
 
 /**

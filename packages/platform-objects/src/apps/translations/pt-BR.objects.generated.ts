@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Apenas para agrupamento e relatórios; não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Para agrupamento e relatórios. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",
@@ -1304,6 +1304,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Localização",
         help: "Estado/província e cidade onde esta unidade fica, por exemplo 浙江省绍兴市. O assistente de IA usa esse valor para responder a políticas que variam conforme o local, como diárias de viagem diferentes dentro e fora do estado. Deixe em branco para usar a da unidade superior. O valor é lido uma vez por conversa, então uma alteração vale a partir da próxima conversa."
+      },
+      legal_name: {
+        label: "Razão social",
+        help: "Nome completo registrado da empresa, como é impresso em contratos e faturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal da empresa, como é impresso nas faturas."
+      },
+      registered_address: {
+        label: "Endereço registrado",
+        help: "Endereço registrado da empresa, escrito como deve ser impresso."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco e agência que mantêm a conta de recebimento da empresa."
+      },
+      bank_account: {
+        label: "Conta bancária",
+        help: "Conta em que os clientes pagam. Por padrão, todos os membros internos podem vê-la e somente administradores podem alterá-la."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo impresso nos documentos da empresa."
       },
       parent_business_unit_id: {
         label: "Unidade de negócios pai",
@@ -4995,7 +5019,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Hash da organização, do usuário e da chave da gravação."
+        help: "Com uma chave do solicitante: hash da organização, do usuário e dessa chave. Caso contrário, um ID aleatório."
       },
       state: {
         label: "Situação",
@@ -5015,7 +5039,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Criado em",
-        help: "Quando a gravação começou."
+        help: "Quando esta linha foi gravada."
       }
     }
   },

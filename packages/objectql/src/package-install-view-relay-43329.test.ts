@@ -8,10 +8,11 @@
  *
  * The write that got past the relay is one inside an open transaction. The
  * statement moves the overlay cache's generation before the commit, so a read
- * in between returns the old row under the generation it is judged by. The
- * store here answers a read outside a transaction with the committed rows
- * only, as PostgreSQL does. Each case stops at a named read or commit
- * (`hooks`); none sleeps until something has probably happened.
+ * in between returned the old row under the generation it was judged by. Where
+ * the cache is on, the commit now moves it again (#44842). The store here
+ * answers a read outside a transaction with the committed rows only, as
+ * PostgreSQL does. Each case stops at a named read or commit (`hooks`); none
+ * sleeps until something has probably happened.
  *
  * Why in `objectql`: the engine, its registry, the transactions and the delete
  * and save doors are the real ones, and `metadata-protocol` tests cannot import
