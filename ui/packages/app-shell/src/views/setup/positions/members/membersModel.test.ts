@@ -172,10 +172,28 @@ describe('adding re-uses an ended row instead of tripping the unique index', () 
   ];
 
   it('skips a holder, replaces an ended row of the organization, and writes a fresh row otherwise', () => {
-    expect(planAdditions(['u1', 'u2', 'u3', 'u4', 'u5', 'u3'], rows, NOW, 'org_1')).toEqual([
+    expect(planAdditions(['u1', 'u2', 'u3', 'u4', 'u5', 'u3'], rows, null, NOW, 'org_1')).toEqual([
       { userId: 'u3', replaces: 'over' },
       { userId: 'u4', replaces: null },
       { userId: 'u5', replaces: null },
+    ]);
+  });
+
+  it('[#44073] judges the department the add is for: a row in another one, or without one, neither skips nor is replaced', () => {
+    const inUnits = [
+      row({ id: 'east', userId: 'u1', businessUnitId: 'bu_east' }),
+      row({ id: 'east_over', userId: 'u2', businessUnitId: 'bu_east', validUntil: NOW - DAY }),
+      row({ id: 'none', userId: 'u3' }),
+    ];
+    const people = ['u1', 'u2', 'u3'];
+    expect(planAdditions(people, inUnits, 'bu_east', NOW, 'org_1')).toEqual([
+      { userId: 'u2', replaces: 'east_over' },
+      { userId: 'u3', replaces: null },
+    ]);
+    expect(planAdditions(people, inUnits, 'bu_south', NOW, 'org_1')).toEqual(people.map((userId) => ({ userId, replaces: null })));
+    expect(planAdditions(people, inUnits, null, NOW, 'org_1')).toEqual([
+      { userId: 'u1', replaces: null },
+      { userId: 'u2', replaces: null },
     ]);
   });
 
@@ -268,7 +286,7 @@ describe('objectstack#41805 — a move and a re-add are one atomic batch', () =>
   });
 
   it("a person's ended row of the new position is removed in the same batch, before the new row", () => {
-    const ended = row({ id: 'old_mgr', userId: 'u1', position: 'sales_manager', validUntil: NOW - DAY });
+    const ended = row({ id: 'old_mgr', userId: 'u1', position: 'sales_manager', businessUnitId: 'bu_east', validUntil: NOW - DAY });
     const plan = planMove(current, 'sales_rep', 'sales_manager', [ended], choice, NOW, zone);
     expect(plan).not.toBeTypeOf('string');
     if (typeof plan === 'string') return;
@@ -281,9 +299,18 @@ describe('objectstack#41805 — a move and a re-add are one atomic batch', () =>
   });
 
   it('a person who already holds the new position, or a move onto the same one, is refused before any write', () => {
-    const holding = row({ id: 'mgr', userId: 'u1', position: 'sales_manager' });
+    const holding = row({ id: 'mgr', userId: 'u1', position: 'sales_manager', businessUnitId: 'bu_east' });
     expect(planMove(current, 'sales_rep', 'sales_manager', [holding], choice, NOW, zone)).toBe('alreadyHolds');
     expect(planMove(current, 'sales_rep', 'sales_rep', [], choice, NOW, zone)).toBe('samePosition');
+  });
+
+  it('[#44073] a row of the new position in another department neither refuses the move nor is removed by it', () => {
+    const south = row({ id: 'south', userId: 'u1', position: 'sales_manager', businessUnitId: 'bu_south' });
+    const southEnded = { ...south, validUntil: NOW - DAY };
+    for (const there of [south, southEnded]) {
+      const plan = planMove(current, 'sales_rep', 'sales_manager', [there], choice, NOW, zone);
+      expect(plan).toMatchObject({ steps: ['removal', 'assignment'] });
+    }
   });
 
   it('re-adding a person whose row has ended removes that row and writes a fresh one, in one batch', () => {

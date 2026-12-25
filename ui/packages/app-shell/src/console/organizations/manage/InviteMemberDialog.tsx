@@ -32,7 +32,10 @@ import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
-import { canPlaceFrom } from '../../../views/delegablePlacement.js';
+import { assignablePositionsOf, canPlaceFrom } from '../../../views/delegablePlacement.js';
+
+/** The unit picker's "No placement" row: a Select item cannot carry an empty value. */
+const NO_PLACEMENT = '__none__';
 
 interface InviteMemberDialogProps {
   organizationId: string;
@@ -69,7 +72,7 @@ export function InviteMemberDialog({
   // The invitation may carry the unit the invitee lands in and the positions
   // they get on acceptance. The options are NARROWED to what this issuer may
   // actually delegate (`my-delegable-scope`); the server still authorizes the
-  // pair against their adminScope, so this is convenience, not the boundary.
+  // placement against their adminScope, so this is convenience, not the boundary.
   // No delegable authority (or no runtime exposing it) ⇒ the whole section is
   // hidden rather than offering a form the server would refuse.
   const [delegable, setDelegable] = useState<DelegableScope | null>(null);
@@ -105,6 +108,7 @@ export function InviteMemberDialog({
 
   // One reading with Setup's Invite User dialog (`delegablePlacement.ts`).
   const canPlace = canPlaceFrom(delegable);
+  const assignablePositions = canPlace ? assignablePositionsOf(delegable) : [];
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -117,11 +121,10 @@ export function InviteMemberDialog({
           organizationId,
           email: email.trim(),
           role,
-          // Placement travels only when BOTH halves are chosen — a unit with
-          // no positions (or the reverse) is not a placement, and sending a
-          // half-intent would have the server reject an otherwise fine invite.
-          ...(canPlace && businessUnitId && positions.length > 0
-            ? { businessUnitId, positions }
+          // A unit alone is a placement: the invitee joins it. Positions are
+          // offered only once a unit is chosen, so they never travel alone.
+          ...(canPlace && businessUnitId
+            ? { businessUnitId, ...(positions.length > 0 ? { positions } : {}) }
             : {}),
         });
         notifyDataChanged({ objectName: 'sys_invitation' });
@@ -290,7 +293,15 @@ export function InviteMemberDialog({
                     <Label htmlFor="invite-business-unit" className="text-xs">
                       {t('organization.invitations.businessUnitLabel', { defaultValue: 'Business unit' })}
                     </Label>
-                    <Select value={businessUnitId} onValueChange={setBusinessUnitId}>
+                    <Select
+                      value={businessUnitId}
+                      onValueChange={(v) => {
+                        const unit = v === NO_PLACEMENT ? '' : v;
+                        setBusinessUnitId(unit);
+                        // Positions are held in the unit: taken back with it.
+                        if (!unit) setPositions([]);
+                      }}
+                    >
                       <SelectTrigger id="invite-business-unit" data-testid="invite-business-unit-select">
                         <SelectValue
                           placeholder={t('organization.invitations.businessUnitPlaceholder', {
@@ -299,6 +310,11 @@ export function InviteMemberDialog({
                         />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value={NO_PLACEMENT} data-testid="invite-business-unit-none">
+                          {t('organization.invitations.businessUnitPlaceholder', {
+                            defaultValue: 'No placement',
+                          })}
+                        </SelectItem>
                         {delegable!.placeableBusinessUnitIds.map((id) => (
                           <SelectItem key={id} value={id}>
                             {id}
@@ -308,13 +324,13 @@ export function InviteMemberDialog({
                     </Select>
                   </div>
 
-                  {businessUnitId && (
+                  {businessUnitId && assignablePositions.length > 0 && (
                     <div className="grid gap-2" data-testid="invite-positions">
                       <Label className="text-xs">
                         {t('organization.invitations.positionsLabel', { defaultValue: 'Positions' })}
                       </Label>
                       <div className="flex flex-wrap gap-2">
-                        {delegable!.assignablePositions.map((name) => {
+                        {assignablePositions.map((name) => {
                           const selected = positions.includes(name);
                           return (
                             <Button

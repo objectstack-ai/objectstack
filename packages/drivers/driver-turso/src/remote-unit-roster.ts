@@ -39,6 +39,7 @@ export const REMOTE_UNIT_ANSWERS = {
   updateMany: 'in',
   deleteMany: 'in',
   issueAutonumbers: 'in',
+  databaseMakesKey: 'in',
   listPhysicalColumns: 'in',
   // Statements on rows. Schema work and transaction control are refused (`runsInUnit`).
   execute: 'in',

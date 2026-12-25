@@ -48,7 +48,7 @@ const EN = {
   'obj.restrictPick': 'Choose a field',
   'obj.fieldRemove': 'Remove restriction',
   'obj.add': '+ Add object',
-  'obj.addPick': 'Choose an object',
+  'obj.groupPlatform': 'Platform objects',
   'obj.empty': 'No object permissions yet.',
   'obj.hint': '“Object default” = the object’s “who sees records by default” in the access overview.',
   'obj.wildcard': 'All objects',
@@ -155,7 +155,6 @@ const EN = {
   'adj.addHint': 'Need another app’s objects? Add that app’s permission set to the position instead of adding its objects here one by one.',
   'adj.addSearch': 'Search objects by name',
   'adj.addNone': 'No object matches.',
-  'adj.addCancel': 'Cancel',
 
   'adj.compare.title': 'Compare with app default: {label}',
   'adj.compare.intro': 'On the left is what is in force now (with your adjustments); on the right is the {app} default. Only the cells that differ are listed. Read-only.',
@@ -248,7 +247,7 @@ const ZH: Record<OwnKey, string> = {
   'obj.restrictPick': '选择字段',
   'obj.fieldRemove': '取消限制',
   'obj.add': '＋ 添加对象',
-  'obj.addPick': '选择对象',
+  'obj.groupPlatform': '平台对象',
   'obj.empty': '还没有对象权限。',
   'obj.hint': '「按对象默认」= 访问总览里这个对象的「默认谁能看到记录」。',
   'obj.wildcard': '全部对象',
@@ -352,7 +351,6 @@ const ZH: Record<OwnKey, string> = {
   'adj.addHint': '想让他们用另一个应用的对象？把那个应用的权限集加到岗位上，比在这里逐个添加对象更好。',
   'adj.addSearch': '按名称搜索对象',
   'adj.addNone': '没有匹配的对象。',
-  'adj.addCancel': '取消',
 
   'adj.compare.title': '对照应用默认：{label}',
   'adj.compare.intro': '左边是现在生效的（含你的调整），右边是 {app} 的默认。只列出不同的格子。只读。',

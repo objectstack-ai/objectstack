@@ -207,6 +207,8 @@ const zhHant = {
       // 撤銷 / 邏輯回滾
       undoImport: '撤銷匯入',
       undoing: '撤銷中…',
+      undoingProgress: '撤銷中，已處理 {{processed}}/{{total}}…',
+      undoInterrupted: '撤銷在第 {{processed}}/{{total}} 行時中斷。再次撤銷會繼續處理剩下的行。',
       reverted: '已撤銷',
       undoPartial: '{{count}} 行未能撤銷。再次撤銷只會重試這些行。',
       undoPartial_one: '{{count}} 行未能撤銷。再次撤銷只會重試這一行。',

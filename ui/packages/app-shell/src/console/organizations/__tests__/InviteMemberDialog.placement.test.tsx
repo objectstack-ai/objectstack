@@ -4,15 +4,15 @@
  * InviteMemberDialog — scoped-invitation placement (framework ADR-0105 D8).
  *
  * The placement section NARROWS to what the issuer may actually delegate
- * (`security/my-delegable-scope`); the server still authorizes the pair
+ * (`security/my-delegable-scope`); the server still authorizes the placement
  * against the issuer's `adminScope`. So the behaviours worth pinning are the
  * ones a user would notice going wrong:
  *
  *   1. no delegated authority (or no runtime exposing it) ⇒ no placement UI at
  *      all — never a form the server would refuse;
  *   2. the options offered are exactly the delegable ones;
- *   3. a chosen placement reaches `inviteMember`, and a HALF-chosen one does
- *      not (a unit with no positions is not a placement).
+ *   3. a chosen placement reaches `inviteMember`, a unit alone included, and
+ *      one taken back does not (objectstack#45315).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -151,8 +151,11 @@ describe('InviteMemberDialog — placement (ADR-0105 D8)', () => {
     });
   });
 
-  it('a unit with no positions is NOT a placement — the invite goes out plain', async () => {
-    describeDelegableScope.mockResolvedValue(DELEGABLE);
+  it.each([
+    ['with positions left unchosen', DELEGABLE],
+    ['when the issuer has no position to assign', { ...DELEGABLE, assignablePositions: [] }],
+  ])('sends a unit alone, %s', async (_case, scope) => {
+    describeDelegableScope.mockResolvedValue(scope);
     const { container } = renderDialog();
     await screen.findByTestId('invite-placement-section');
 
@@ -160,6 +163,36 @@ describe('InviteMemberDialog — placement (ADR-0105 D8)', () => {
     fireEvent.change(within(screen.getByTestId('invite-placement-section')).getByTestId('select'), {
       target: { value: 'bu_plant_a' },
     });
+    expect(screen.queryAllByTestId('invite-positions')).toHaveLength(scope.assignablePositions.length);
+    fireEvent.submit(container.querySelector('form')!);
+
+    await waitFor(() => expect(inviteMember).toHaveBeenCalledTimes(1));
+    expect(inviteMember).toHaveBeenCalledWith({
+      organizationId: 'org-42',
+      email: 'p@x.test',
+      role: 'member',
+      businessUnitId: 'bu_plant_a',
+    });
+  });
+
+  it('a placement taken back with "No placement" is not sent, positions included', async () => {
+    describeDelegableScope.mockResolvedValue(DELEGABLE);
+    const { container } = renderDialog();
+    const section = await screen.findByTestId('invite-placement-section');
+
+    fillEmail();
+    const unitSelect = within(section).getByTestId('select');
+    fireEvent.change(unitSelect, { target: { value: 'bu_plant_a' } });
+    fireEvent.click(await screen.findByTestId('invite-position-qc_inspector'));
+    fireEvent.change(unitSelect, { target: { value: '__none__' } });
+    expect(screen.queryByTestId('invite-positions')).not.toBeInTheDocument();
+
+    // Another unit starts with no position chosen.
+    fireEvent.change(unitSelect, { target: { value: 'bu_plant_a_qc' } });
+    await waitFor(() =>
+      expect(screen.getByTestId('invite-position-qc_inspector')).toHaveAttribute('aria-pressed', 'false'),
+    );
+    fireEvent.change(unitSelect, { target: { value: '__none__' } });
     fireEvent.submit(container.querySelector('form')!);
 
     await waitFor(() => expect(inviteMember).toHaveBeenCalledTimes(1));

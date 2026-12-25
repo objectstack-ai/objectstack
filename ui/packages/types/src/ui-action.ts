@@ -1399,6 +1399,14 @@ export interface ActionResult {
   error?: string;
 
   /**
+   * The locale-pack key `error` is the English source of, when the sentence is
+   * the console's own and not the server's (a crash the server withholds,
+   * objectstack#42846). A host that shows `error` to the user translates it
+   * through this key; with no key, `error` is shown as it is.
+   */
+  errorKey?: string;
+
+  /**
    * The per-field entries of a refused write, as the server answered them
    * (`error.details.fields`): one per failed rule, located on the field it
    * names. Set only on a failed result whose refusal carried such a list, so

@@ -15,7 +15,13 @@ import { stampSearchPinyinEnabled } from '@objectstack/types';
 import { isDeclaredByHost } from '@objectstack/types/node';
 import { describeAiAutoInjectRefusal, mountsAiServicePlugin, resolveAiServiceLoad } from './ai-service-auto-inject.js';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
-import { createInstalledPackagesProbe, type InstalledPackagesProbe } from './installed-packages-reading.js';
+import {
+  createInstalledPackagesProbe,
+  installLocalDoorFor,
+  unavailableDatasource,
+  uncomposedInstalledPackagesReading,
+  type InstalledPackagesProbe,
+} from './installed-packages-reading.js';
 import {
   describeInstalledPluginLeftOut,
   describeRefusedInstalledPlugin,
@@ -1630,10 +1636,12 @@ export async function buildSchemaMigrationPlugins(opts: {
   /**
    * [#44895] Also register the packages installed on the running deployment
    * (the install-local ledger), as the served boot does on `kernel:ready`, and
-   * write nothing. Needs {@link servedPlatform}, which composes the door that
-   * holds the ledger. The caller reports what the reading could not register.
+   * write nothing. Read through the door composed here, or through the one
+   * `serve` would mount when {@link servedPlatform} did not compose it (#44990).
    */
   installedPackages?: boolean;
+  /** [#44990] With {@link installedPackages}: connect their declared datasources too, on a boot that plans those. */
+  connectInstalledDatasources?: boolean;
   /**
    * Also compose the plugins `os plugin install` installed, which `os serve`
    * registers after the config's `plugins` (`registerInstalledPlugins`): loaded
@@ -1662,7 +1670,16 @@ export async function buildSchemaMigrationPlugins(opts: {
   // Or unless plugins are installed, or the caller asked for the installed
   // packages: a bare `os serve` or `os start` registers both kinds too.
   const anyInstalled = installed !== null && installed.load.loaded.length + installed.load.refused.length + installed.leftOut.length > 0;
-  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && !opts.installedPackages && !anyInstalled) return NOTHING_COMPOSED;
+  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && !anyInstalled) {
+    if (!opts.installedPackages) return NOTHING_COMPOSED;
+    // [#44990] ⛔ Not for a boot that plans tables (`plan`, `apply`,
+    // `unmapped-columns`): run from a wrong directory it would list the columns
+    // the project adds to the platform's tables as orphaned, to be dropped. Each
+    // install record is named as not examined there.
+    if (opts.connectInstalledDatasources) {
+      return { ...NOTHING_COMPOSED, installedPackages: { plugin: null, reading: await uncomposedInstalledPackagesReading() } };
+    }
+  }
 
   // #13332 — armed FIRST, so its `init()` is ordered ahead of every host
   // plugin's: `resolvePluginOrder` is a DFS in registration order, and a host
@@ -1894,8 +1911,12 @@ export async function buildSchemaMigrationPlugins(opts: {
   }
 
   // [#44895] Last, so the ledger is read over everything composed above.
-  const installedPackages = opts.installedPackages
-    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins])
+  // [#44990] Not on an unloadable config: the door it wires is unknown, and that
+  // path is refused on its own terms.
+  const installedPackages = opts.installedPackages && !(hostConfigPath && !hostConfigLoaded)
+    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins], {
+        connectDatasources: opts.connectInstalledDatasources === true,
+      })
     : undefined;
   if (installedPackages?.plugin) plugins.push(installedPackages.plugin);
 
@@ -2186,31 +2207,14 @@ async function composeServedPlatform(input: {
   // [#40004] `serve` mounts `MarketplaceInstallLocalPlugin` on both arms of its
   // marketplace wiring, the air-gapped `OS_CLOUD_URL=off` one included, and its
   // `init()` declares `sys_unmanaged_copy` (the door's record of the copies it
-  // makes). Read through `serve`'s own rule ({@link Serve.planMarketplaceWiring}),
+  // makes). Read through `serve`'s own rule ({@link installLocalDoorFor}),
   // never a copy of it: a host that wires its own door keeps it, and a runtime
   // host kernel mounts none. Only this door: the cloud arm's other mounts are
   // not composed here.
-  {
-    const { resolveCloudUrl, MarketplaceInstallLocalPlugin } = (await import(
-      /* webpackIgnore: true */ '@objectstack/cloud-connection'
-    )) as {
-      resolveCloudUrl: () => string;
-      MarketplaceInstallLocalPlugin: new (config?: { controlPlaneUrl?: string }) => object;
-    };
-    const isRuntimeHostKernel = all().some(
-      (p) => pluginName(p) === 'com.objectstack.runtime.objectos-environment'
-        || (p as { constructor?: { name?: string } } | null)?.constructor?.name === 'ObjectOSEnvironmentPlugin',
-    );
-    // Imported here, not at the top: `serve` reaches this module's neighbours.
-    const { default: Serve } = await import('../commands/serve.js');
-    const marketplaceUrl = resolveCloudUrl();
-    const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins: all() });
-    if (wiring.cloudInstallLocal || wiring.offlineInstallLocal) {
-      plugins.push(composeProviderForDeclarations(new MarketplaceInstallLocalPlugin({
-        controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE,
-      })));
-      composedNames.push('MarketplaceInstallLocalPlugin');
-    }
+  const installDoor = await installLocalDoorFor(all());
+  if (installDoor !== null) {
+    plugins.push(composeProviderForDeclarations(installDoor));
+    composedNames.push('MarketplaceInstallLocalPlugin');
   }
 
   // ── `serve` 5 — the capability providers: `requires` + the always-on slate ──
@@ -2663,6 +2667,16 @@ export async function measureComposedCoverage(
     // diff one if it wanted to. Counted apart from a real gap rather than
     // folded into it.
     if (isFederatedObject(obj)) { federated++; continue; }
+    // [#44990] Never planned against the primary the engine would fall back to.
+    const unavailable = unavailableDatasource(kernel, obj.name);
+    if (unavailable !== null) {
+      unbound++;
+      notes.push(
+        `${obj.name} of the installed app ${unavailable.package} is NOT in the plan below: the datasource `
+        + `'${unavailable.datasource}' it is kept in could not be connected here.`,
+      );
+      continue;
+    }
     const driver = engine.getDriverForObject(obj.name);
     if (!driver) { unbound++; continue; }
     if (!plannedDrivers.includes(driver)) { otherDriver++; continue; }

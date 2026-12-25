@@ -23,6 +23,8 @@ vi.mock('../previews/useObjectFields', () => ({
 import { FlowEdgeInspector } from './FlowEdgeInspector';
 import { describeEdgeConnectionRefusal } from '../previews/flow-problems';
 import type { MetadataSelection } from '../preview-registry';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 afterEach(() => {
   cleanup();
@@ -62,7 +64,7 @@ function renderEdge(d: Record<string, unknown>, id: string, readOnly = false) {
   return { onPatch, onSelectionChange };
 }
 
-async function pick(field: 'From' | 'To', optionStartsWith: string) {
+async function pick(field: 'From' | 'To' | 'Approval branch', optionStartsWith: string) {
   fireEvent.keyDown(screen.getByRole('combobox', { name: field }), { key: 'ArrowDown' });
   await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(0));
   const option = screen.getAllByRole('option').find((o) => (o.textContent ?? '').startsWith(optionStartsWith));
@@ -138,5 +140,41 @@ describe('From / To refuse what the canvas’s connect drag refuses, and say why
     renderEdge(draft(), 'e2', true);
     expect(screen.getByRole('combobox', { name: 'From' })).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'To' })).toBeDisabled();
+  });
+});
+
+describe('the branch out of an approval or a revise window is picked, never typed (objectstack#45339)', () => {
+  const loop = (label?: string) => ({
+    nodes: [
+      { id: 'review', type: 'approval', label: 'Review' },
+      { id: 'window', type: 'approval_revise', label: 'Awaiting revision' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'review', target: 'end', label: 'Approve' },
+      { id: 'e2', source: 'window', target: 'review', type: 'back', ...(label === undefined ? {} : { label }) },
+    ],
+  });
+  const branch = () => screen.getByRole('combobox', { name: 'Approval branch' });
+
+  it('a revise window offers its one branch, and picking it repairs a mistyped label', async () => {
+    const d = loop('Resubmit');
+    const { onPatch } = renderEdge(d, 'e2');
+    expect(branch().textContent).toContain('Custom');
+    await pick('Approval branch', 'Resubmit');
+    expect((onPatch.mock.calls[0][0] as { edges: unknown[] }).edges).toEqual([d.edges[0], { ...d.edges[1], label: 'resubmit' }]);
+  });
+
+  it('shows the stored branch only for the exact word, on both kinds of step', () => {
+    renderEdge(loop('resubmit'), 'e2');
+    expect(branch().textContent).toContain('Resubmit');
+    cleanup();
+    renderEdge(loop(), 'e1');
+    expect(branch().textContent).toContain('Custom');
+  });
+
+  it('control: another step offers no approval branch', () => {
+    renderEdge(draft(), 'e2');
+    expect(screen.queryByRole('combobox', { name: 'Approval branch' })).toBeNull();
   });
 });

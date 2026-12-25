@@ -416,7 +416,9 @@ const zhHant = {
         title: "把 {{name}} 從「{{position}}」移除？",
         titleDelegation: "提前結束 {{name}} 的代理？",
         body: "{{name}} 將立即失去這個職位帶來的權限。",
+        bodyKeeps: "只結束這一條任職。{{name}} 仍通過以下任職擔任這個職位：",
         done: "{{name}} 已移除",
+        doneKeeps: "已移除 {{name}} 的這條任職，此人在這個職位還有其他任職",
         doneDelegation: "{{name}} 已結束代理",
       },
       edit: {
@@ -426,6 +428,7 @@ const zhHant = {
         done: "已儲存",
         reAddDone: "已重新新增 {{name}}，立即生效",
         unchanged: "沒有任何修改。",
+        holdsThere: "{{name}} 在所選部門已有這個職位的任職。",
         reAddWhere: "已結束的記錄會在同一次請求裡換成新記錄：要麼都完成，要麼什麼都不變。",
       },
       move: {
@@ -439,6 +442,7 @@ const zhHant = {
         holds: "已擔任",
         outsideScope: "不在你可以分配的範圍內",
         where: "一次完成：{{name}} 離開「{{position}}」並加入新職位；任何一步被拒絕，什麼都不會改變。",
+        whereKeeps: "一次完成：只把這一條任職調到新職位；任何一步被拒絕，什麼都不會改變。{{name}} 仍通過以下任職擔任「{{position}}」：",
         confirm: "調崗",
         done: "已把 {{name}} 調到「{{position}}」",
       },
@@ -458,6 +462,7 @@ const zhHant = {
         outsideAuthority: "這超出了你能管理的範圍，需要整個組織的管理員來修改。",
         outsideAuthorityDetail: "這超出了你能管理的範圍，需要整個組織的管理員來修改。（伺服器說明：{{detail}}）",
         conflict: "這個職位的成員剛被別人改過，已重新讀取。請再操作一次。",
+        oneRowPerPerson: "此人已有一條這個職位的任職，而目前每人只能有一條，不論哪個部門。你可以修改現有任職的所屬部門；如果它已結束，請在它上面點「重新新增」。要讓一個人在幾個部門擔任這個職位，需要負責系統執行的人先更新資料庫（「os migrate apply」）。",
         working: "正在儲存…",
       },
     },

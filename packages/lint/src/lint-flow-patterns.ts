@@ -154,6 +154,7 @@
  */
 
 import {
+  APPROVAL_BRANCH_LABELS,
   APPROVAL_NODE_TYPE,
   APPROVAL_REVISE_NODE_TYPE,
   collectFlowGraphs,
@@ -383,8 +384,9 @@ export const FLOW_TRY_CATCH_WITHOUT_CATCH = 'flow-try-catch-without-catch';
 /**
  * An `approval` node whose out-edges do not claim both decisions. `error`: the
  * engine routes the decision by out-edge `label`, matched exactly, and a
- * decision no edge claims falls back to EVERY out-edge. See
- * {@link scanApprovalDecisionEdges}.
+ * decision no edge claims falls back to EVERY out-edge. The way out of a revise
+ * window is judged with it: a resubmit no labelled out-edge claims is refused.
+ * See {@link scanApprovalDecisionEdges}.
  */
 export const FLOW_APPROVAL_DECISION_UNROUTED = 'flow-approval-decision-unrouted';
 /**
@@ -1888,6 +1890,12 @@ function scanBulkUpdatesMovingStoredInputs(
  * same decision. An approval with no out-edge at all ends the flow on either
  * decision and is not reported; a `fault` edge routes failures, not decisions,
  * and is not counted.
+ *
+ * The revise window an approval sends a request back to is the same reading one
+ * step on: a resubmit names `resubmit`, and a window whose out-edges carry labels
+ * without that one (`Resubmit`, `重新提交`) refuses it, so a returned request
+ * cannot be submitted again. A window whose out-edges carry no label at all takes
+ * the resubmit and is not reported (`branchesNotNaming`, the engine's rule).
  */
 function scanApprovalDecisionEdges(
   at: string,
@@ -1915,6 +1923,27 @@ function scanApprovalDecisionEdges(
       hint:
         "Label the out-edge the approved request takes `label: 'approve'` and the rejected one " +
         "`label: 'reject'`, exactly as written.",
+      rule: FLOW_APPROVAL_DECISION_UNROUTED,
+    });
+  }
+  const resubmit = APPROVAL_BRANCH_LABELS.resubmit;
+  for (const node of nodes) {
+    if (node.type !== APPROVAL_REVISE_NODE_TYPE || typeof node.id !== 'string') continue;
+    const labels = new Set(
+      edges
+        .filter((e) => e.source === node.id && e.type !== 'fault')
+        .flatMap((e) => (typeof e.label === 'string' && e.label !== '' ? [e.label] : [])),
+    );
+    if (labels.size === 0 || labels.has(resubmit)) continue;
+    findings.push({
+      severity: 'error',
+      where: `${at} · revise window '${node.id}'`,
+      ...(sites?.nodes.get(node) ? { path: sites.nodes.get(node)!.path } : {}),
+      message:
+        `revise window '${node.id}' has no out-edge labelled '${resubmit}' ` +
+        `(its out-edge labels: ${[...labels].map((l) => `'${l}'`).join(', ')}). A resubmit is routed by an exact ` +
+        'edge label, so a request returned for changes could not be submitted again.',
+      hint: `Label the out-edge that leads back to the approval \`label: '${resubmit}'\`, exactly as written.`,
       rule: FLOW_APPROVAL_DECISION_UNROUTED,
     });
   }

@@ -23,7 +23,9 @@
 import type {
   CommentThreadsQueryRequest,
   CommentThreadsQueryResponse,
+  ImportJobProgress,
   ImportJobStatus,
+  ImportJobSummary,
   ImportRowResult,
   ImportWriteMode,
   RecordLock,
@@ -1467,6 +1469,8 @@ export interface ImportJobProgressInfo {
   undoable?: boolean;
   /** ISO-8601 timestamp of when the job was undone / rolled back. */
   revertedAt?: string;
+  /** The last undo of this job: how far it got, and once it ended, the rows it did not revert. */
+  undo?: ImportJobProgress['undo'];
   /** Failure detail when `status === 'failed'`. */
   error?: string;
   /** ISO-8601 start timestamp. */
@@ -1509,6 +1513,8 @@ export interface ImportJobSummaryInfo {
   undoable?: boolean;
   /** ISO-8601 timestamp of when the job was undone / rolled back. */
   revertedAt?: string;
+  /** The last undo of this job: how far it got. */
+  undo?: ImportJobSummary['undo'];
 }
 
 /**
@@ -1517,6 +1523,8 @@ export interface ImportJobSummaryInfo {
  * hand-written copy it replaces lacked `failures`, so the wizard never read
  * the rows a partial undo left unreverted. `success` is false when any row is
  * listed in `failures`; the job then stays undoable for exactly those rows.
+ * It is false with `running: true` while a long undo goes on in the background:
+ * the outcome is then in the job's progress, under `undo` and `revertedAt`.
  */
 export type ImportJobUndoResult = UndoImportJobResponse;
 
@@ -1655,8 +1663,17 @@ export interface BulkWriteRowError {
    * `string`, per the record-id rule on {@link DataSource}.
    */
   id: string;
-  /** Why it failed, as the server reported it, in human-readable form. */
+  /**
+   * Why it failed: the server's whole message, which may lead with a machine
+   * code. This is the text to keep in a record of the run, such as an error CSV.
+   */
   error: string;
+  /**
+   * The words the server marked for the end user (`ApiErrorSchema.userMessage`),
+   * verbatim and already in the reader's language. Set only when the refusal
+   * carried them; a surface shows this in place of `error`.
+   */
+  userMessage?: string;
 }
 
 /**
