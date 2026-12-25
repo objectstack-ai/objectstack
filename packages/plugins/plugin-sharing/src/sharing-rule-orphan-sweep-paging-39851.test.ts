@@ -261,7 +261,7 @@ interface Bench {
   sweep(served?: { declared?: string[]; organizations?: string[] | null; refused?: string }): Promise<number>;
   /** The ids of the grants still stored. */
   left(): Promise<string[]>;
-  /** The statements a sweep sent and the rows they returned, since the last store. */
+  /** The statements sent and the rows they returned, since the last store. */
   cost(): { statements: number; rows: number };
   failOnRead(n: number): void;
   close(): Promise<void>;
@@ -342,13 +342,14 @@ describe('what the sweep reads follows the rules, not the grants', () => {
       await bench.store(live, [...live, 'share_declared'].flatMap((rule) =>
         Array.from({ length: perRule }, (_, i) => inOrg(`${rule}_${pad(i)}`, rule))));
       expect(await bench.sweep({ declared: ['share_declared'], organizations: [ORG] })).toBe(0);
+      const cost = bench.cost();
       expect(await bench.left()).toHaveLength(4 * perRule);
-      return bench.cost();
+      return cost;
     };
     const few = await costOf(25);
     expect(await costOf(400)).toEqual(few);
-    // The rules by id, twice over at most, and a group per rule and organization.
-    expect(few.rows).toBeLessThan(20);
+    // The three rules' ids, a group per rule the grants name, one per organization of the declared one.
+    expect(few).toEqual({ statements: 8, rows: 9 });
   });
 });
 
