@@ -3566,7 +3566,7 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',

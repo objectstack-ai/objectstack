@@ -2347,7 +2347,7 @@ const fr = {
     },
     objectData: {
       badge: "Données",
-      description: "Extrait de données défini par l'URL — non lié à une vue enregistrée.",
+      description: "Affiche uniquement les enregistrements qui correspondent aux filtres ci-dessous.",
       filteredBy: "Filtré par",
       removeFilter: "Supprimer le filtre {{field}}",
       saveAsView: "Enregistrer comme vue",

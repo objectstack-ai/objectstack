@@ -3011,7 +3011,7 @@ const zhHant = {
     },
     objectData: {
       badge: '資料',
-      description: '由 URL 定義的資料切面——不繫結任何已儲存檢視。',
+      description: '只顯示符合下方篩選條件的記錄。',
       filteredBy: '篩選條件',
       removeFilter: '移除篩選 {{field}}',
       saveAsView: '另存為檢視',

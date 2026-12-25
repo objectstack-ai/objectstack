@@ -2346,7 +2346,7 @@ const pt = {
     },
     objectData: {
       badge: "Dados",
-      description: "Recorte de dados definido pela URL — não vinculado a nenhuma visão salva.",
+      description: "Mostra apenas os registros que atendem aos filtros abaixo.",
       filteredBy: "Filtrado por",
       removeFilter: "Remover o filtro {{field}}",
       saveAsView: "Salvar como visão",

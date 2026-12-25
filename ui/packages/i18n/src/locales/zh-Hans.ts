@@ -3011,7 +3011,7 @@ const zh = {
     },
     objectData: {
       badge: '数据',
-      description: '由 URL 定义的数据切面——不绑定任何已保存视图。',
+      description: '只显示符合下方筛选条件的记录。',
       filteredBy: '筛选条件',
       removeFilter: '移除筛选 {{field}}',
       saveAsView: '另存为视图',
