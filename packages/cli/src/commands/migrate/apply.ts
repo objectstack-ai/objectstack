@@ -37,6 +37,13 @@ import {
   refuseWhenHostConfigUnloadable,
   type SchemaMigrationComposition,
 } from '../../utils/schema-migration-plugins.js';
+import { keepInstalledAppColumns, printKeptInstalledColumns } from '../../utils/installed-app-columns.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+  unreadInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../utils/sqlite-occupancy.js';
 import { ceremonyOrganizationColumnDrops, organizationOwnershipBirthOf } from '../../utils/organization-ownership-drop-gate.js';
@@ -243,6 +250,9 @@ export default class MigrateApply extends Command {
         // `datasourceMapping` rule routes objects to, connected as `os serve`
         // connects it, reconciled where they live.
         composeDeclaredDatasources: true,
+        // [#44990] …and the plan's INSTALLED packages, whose fields on another
+        // app's table would otherwise be dropped as orphaned.
+        composeInstalledPackages: true,
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -259,6 +269,12 @@ export default class MigrateApply extends Command {
         return;
       }
 
+      // [#22579] Over every datasource this run reconciles: the primary and the
+      // `telemetry` sibling, each entry applied where it was found. [#44990] Less
+      // the columns of installed apps (`installed-app-columns.ts`), as in the
+      // plan: what is kept never reaches the driver.
+      const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
+
       // [#22581] The database this run reconciles and who named it, on every
       // payload below — the in-sync and refusal paths included, since "nothing
       // to apply" is only as good as the database it was read from.
@@ -272,6 +288,11 @@ export default class MigrateApply extends Command {
         databaseSource: stack.dbSource,
         ...(stack.telemetryDatabase !== null ? { telemetryDatabase: stack.telemetryDatabase } : {}),
         ...(schemaSyncSkipped ? { schemaSync: 'skipped' as const } : {}),
+        // [#44990] …and the installed packages it was read with (`null`: no
+        // install record was looked at), and the columns of theirs that no
+        // run drops: never in `skipped`, never counted.
+        installedPackages: installedPackagesOf(stack.composition),
+        keptInstalledColumns: kept,
       };
 
       // What the object set was composed from (#12938) — printed BEFORE the
@@ -285,12 +306,11 @@ export default class MigrateApply extends Command {
         if (stack.telemetryDatabase !== null) printInfo(describeTelemetryDatabase(stack.telemetryDatabase));
         if (schemaSyncSkipped) printWarning(SKIPPED_SCHEMA_SYNC_NOTE);
         for (const note of stack.composition.notes) console.log(chalk.dim(`      ${note}`));
+        printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
         console.log('');
+        printKeptInstalledColumns(kept);
       }
 
-      // [#22579] Over every datasource this run reconciles: the primary and the
-      // `telemetry` sibling, each entry applied where it was found.
-      const drift = await stack.detectManagedDrift();
       const grouped = groupByCategory(drift);
       // Additive work the boot sync was held back from doing. Not drift — it
       // is what `initObjects` does on its own — but it IS a change to the
@@ -343,7 +363,8 @@ export default class MigrateApply extends Command {
             {
               ...target, applied: [], skipped: [], created: [],
               // [#42938] A listed index here is refused or unread, so this is no "in sync".
-              message: unexamined > 0 || schemaSyncSkipped || indexSteps.length > 0 ? 'in_sync_partial' : 'in_sync',
+              message: unexamined > 0 || schemaSyncSkipped || indexSteps.length > 0
+                || unreadInstalledPackages(stack.composition) > 0 ? 'in_sync_partial' : 'in_sync',
               ...indexPayload,
               ...compositionPayload,
             },
@@ -375,7 +396,10 @@ export default class MigrateApply extends Command {
           printWarning(unsettled);
           return;
         }
-        printSuccess('Physical schema is already in sync with metadata — nothing to apply.');
+        const incomplete = incompleteAnswer(stack.composition, 'Nothing to apply');
+        if (incomplete !== null) printWarning(incomplete);
+        else if (kept.length > 0) printSuccess(`Nothing to apply. ${kept.length} column(s) of installed apps are kept (see above).`);
+        else printSuccess('Physical schema is already in sync with metadata — nothing to apply.');
         return;
       }
 
