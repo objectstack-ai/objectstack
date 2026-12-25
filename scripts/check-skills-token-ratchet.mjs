@@ -3829,7 +3829,27 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
   // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
   // headroom; no other row moves.
-  ['skills/objectstack-ask/SKILL.md', 2040],
+  // 2040 -> 2142, the card that gives metric queries the stored-value rule
+  // and names the `notAnOption` note of `query_dataset`, `query_records` and
+  // `aggregate_records`, together with one row of a scenario-round list: an
+  // answer taken from another place. Step 3 gains one bullet (the rule for
+  // both steps, and the note); step 4 says that a like-named `sys_` object is
+  // the platform's record, sends a field the question names and the object
+  // does not list to step 5, names `aggregate_records` beside the two reads
+  // that carry `withheldFields`, and forbids another field in its place;
+  // step 5 says the missing thing may be hidden. Raise path the standing
+  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST: step 4 said the stored-value rule for object queries
+  // only ("Read its fields before you filter: a field with `options` is
+  // filtered by the option's `value`, never its label.", -117 bytes); it
+  // keeps one home, the step 3 bullet, which both steps read. The missing
+  // field is sent to step 5 instead of being taught a second time. No other
+  // restatement is left outside step 2, which this card does not touch. Net
+  // +407: 8180 -> 8587 bytes, less the 20-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 20) / 4) == ceil(8567 / 4)
+  // = 2142 (+102), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2142],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape
