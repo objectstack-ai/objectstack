@@ -14,7 +14,7 @@ import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
 import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
-import { editsNotSent, keepSentEdits, useKeptEditsOfGoneRecords, withoutKeys } from './keptCellEdits';
+import { editsAtRest, keepUnderWay, underWayEdits, useKeptEditsOfGoneRecords, withoutEdit, withoutKeys } from './keptCellEdits';
 import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
@@ -2276,28 +2276,36 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const [autosaveTick, setAutosaveTick] = useState(0);
   // What each running autosave sent, by record: `inFlightRef` as render reads it.
   const [sendingEdits, setSendingEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
+  // The commits that wait for the host's answer (`asksRef` as render reads it).
+  const [askedEdits, setAskedEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
   // objectstack#44855 — on a record page, its actions wait for a cell that is
-  // saving, and for one that is not: a refusal kept it, or it waits for its
-  // row's running save (objectstack#45197). Leaving drops those, so the page
-  // asks first and may drop them here.
-  const unsentEdits = editsNotSent(pendingChanges, sendingEdits);
-  const restingEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !sendingEdits.has(rowKey)));
-  /** Drop every kept edit of these rows, with what their refusals said. */
-  const dropKeptRows = (rowKeys: readonly PendingRowKey[]) => {
-    setPendingChanges((prev) => withoutKeys(prev, rowKeys));
+  // under way (being saved, or waiting for the host's answer, which writes it
+  // also once the list was left), and for one that is not: a refusal kept it,
+  // or it waits for its row's running save (objectstack#45197). Leaving drops
+  // those, so the page asks first and may drop them here.
+  const underWay = underWayEdits(sendingEdits, askedEdits);
+  const atRest = editsAtRest(pendingChanges, underWay);
+  const restingEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !underWay.has(rowKey)));
+  const dropRefusalsOf = (rowKeys: readonly PendingRowKey[]) => {
     setCellErrors((prev) => withoutKeys(prev, rowKeys));
     setRowRefusals((prev) => withoutKeys(prev, rowKeys));
     setFailureNotice((prev) => (prev && rowKeys.includes(prev.rowKey) ? null : prev));
   };
-  // An edit nobody has sent holds the page also while another one is being saved.
+  /** Drop every kept edit of these rows, with what their refusals said. */
+  const dropKeptRows = (rowKeys: readonly PendingRowKey[]) => {
+    setPendingChanges((prev) => withoutKeys(prev, rowKeys));
+    dropRefusalsOf(rowKeys);
+  };
+  // An edit at rest holds the page also while another one is being saved.
   useReportRecordChanges({
-    unsaved: unsentEdits,
-    saving: !unsentEdits && sendingEdits.size > 0,
+    unsaved: atRest,
+    saving: !atRest && underWay.size > 0,
     discard: () => {
-      dropKeptRows(Array.from(restingEdits.keys()));
-      // A row being saved keeps what its save sent, and nothing follows it.
-      for (const rowKey of sendingEdits.keys()) saveAgainRef.current.delete(rowKey);
-      setPendingChanges((prev) => keepSentEdits(prev, sendingEdits));
+      // What a running save sent stays, and nothing follows it.
+      for (const ask of Array.from(asksRef.current)) takeBackAsk(ask);
+      saveAgainRef.current.clear();
+      setPendingChanges((prev) => keepUnderWay(prev, sendingEdits));
+      dropRefusalsOf(Array.from(pendingChanges.keys()));
     },
   });
   // objectstack#45197 — a kept edit goes with its record.
@@ -3288,7 +3296,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   /** The question about a cell is over: its mark goes, unless a save of the cell is running. */
   const endAsk = (ask: AskedCommit) => {
     asksRef.current.delete(ask);
+    setAskedEdits((prev) => withoutEdit(prev, ask.rowKey, ask.columnKey));
     setCellSaveState(ask.rowKey, [ask.columnKey], isOnTheWire(ask.rowKey, ask.columnKey) ? 'saving' : null);
+  };
+
+  /**
+   * A commit still asked about is dropped: no answer writes it any more. The
+   * host hears it as a commit back to the stored value, which takes the place
+   * of the one it was asking about, so it opens no dialog for that one either.
+   */
+  const takeBackAsk = (ask: AskedCommit) => {
+    endAsk(ask);
+    const answer = cellSelection?.confirmCommit?.(ask.row, ask.columnKey, ask.row?.[ask.columnKey], ask.startedOn);
+    void answer?.then(undefined, () => { /* nothing waits for it */ });
   };
 
   /**
@@ -3316,6 +3336,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (!asked) return true;
     const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept, replaced: older ?? replaced };
     asksRef.current.add(ask);
+    setAskedEdits((prev) => underWayEdits(prev, new Map([[rowKey, { [columnKey]: value }]])));
     clearCellError(rowKey, columnKey);
     setCellSaveState(rowKey, [columnKey], 'saving');
     settleCommitConfirmation(asked, ask);

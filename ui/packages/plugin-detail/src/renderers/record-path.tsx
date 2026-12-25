@@ -827,7 +827,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           />
         </button>
         {phoneListOpen && stageChange.pressable && stageChange.held && (
-          <p id={phoneHeldId} data-stage-held-reason="" className="mt-1 text-xs text-muted-foreground">
+          <p id={phoneHeldId} data-stage-held-reason="" className="mb-2 mt-1 text-xs text-muted-foreground">
             {stageChange.held}
           </p>
         )}

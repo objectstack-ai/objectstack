@@ -173,4 +173,53 @@ describe('data-table — a kept edit whose record is gone (objectstack#45197)', 
       expect(t.onRowSave).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('asks at every read that comes back empty', async () => {
+    const isRecordGone = vi.fn(async () => false);
+    const t = renderTable({ isRecordGone }, refuse());
+    t.type(1, 'Beta 2');
+    await waitFor(() => expect(page.hold).toBe('unsaved'));
+    await t.read([]);
+    expect(isRecordGone).toHaveBeenCalledTimes(1);
+    isRecordGone.mockResolvedValueOnce(true);
+    await t.read([]);
+    await waitFor(() => expect(page.hold).toBeNull());
+  });
+
+  describe('a commit that waits for the host\'s answer', () => {
+    async function commitAsked(onRowSave: (...args: any[]) => Promise<void>) {
+      let answer: (yes: boolean) => void = () => {};
+      const confirmCommit = vi.fn((): Promise<boolean> | null => null)
+        .mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+      const t = renderTable({ confirmCommit }, onRowSave);
+      t.type(0, 'late memo', 1);
+      await waitFor(() => expect(confirmCommit).toHaveBeenCalledTimes(1));
+      return { ...t, confirmCommit, answer: (yes: boolean) => act(async () => { answer(yes); }) };
+    }
+
+    it('is under way: alone it is not offered to be dropped, and it is written once answered', async () => {
+      const onRowSave = vi.fn(async (_index: number, _changes: unknown) => {});
+      const t = await commitAsked(onRowSave);
+      expect(page.hold).toBe('saving');
+      await t.answer(true);
+      await waitFor(() => expect(page.hold).toBeNull());
+      expect(onRowSave.mock.calls.map((call) => call[1])).toEqual([{ note: 'late memo' }]);
+    });
+
+    it('is dropped with a refused one: a yes that comes later writes nothing', async () => {
+      const onRowSave = vi.fn(async () => { throw new Error('No stock'); });
+      const t = await commitAsked(onRowSave);
+      t.type(0, 'Alpha 2');
+      await waitFor(() => expect(page.hold).toBe('unsaved'));
+      expect(onRowSave).toHaveBeenCalledTimes(1);
+      act(() => page.discard());
+      expect(page.hold).toBeNull();
+      // The host is told: the cell is back to its stored value.
+      expect(t.confirmCommit).toHaveBeenLastCalledWith(ROWS[0], 'note', 'a', ROWS[0]);
+      await t.answer(true);
+      expect(page.hold).toBeNull();
+      expect(onRowSave).toHaveBeenCalledTimes(1);
+      expect(t.container.textContent).toContain('Alphaa');
+    });
+  });
 });

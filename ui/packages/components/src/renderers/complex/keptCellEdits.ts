@@ -30,9 +30,12 @@ export interface KeptEditsOfGoneRecords {
   drop: (rowKeys: readonly unknown[]) => void;
 }
 
-/** The same rows: a grouped grid hands over a new array on every render. */
+/**
+ * The same rows: a grouped grid hands over a new array on every render. Two
+ * empty arrays cannot tell, so a new one counts as a new read.
+ */
 const sameRows = (a: readonly unknown[], b: readonly unknown[]): boolean =>
-  a === b || (a.length === b.length && a.every((row, i) => row === b[i]));
+  a === b || (a.length > 0 && a.length === b.length && a.every((row, i) => row === b[i]));
 
 /**
  * Asks once per read about each kept row the read left out, and drops the edits
@@ -74,34 +77,46 @@ export function useKeptEditsOfGoneRecords(args: KeptEditsOfGoneRecords): void {
 }
 
 type Edits = Record<string, unknown>;
+type EditsByRow = ReadonlyMap<unknown, Edits>;
 
-/** Whether any pending edit is not the value its row's running save sent. */
-export function editsNotSent(
-  pending: ReadonlyMap<unknown, { changes: Edits }>,
-  sending: ReadonlyMap<unknown, Edits>,
-): boolean {
+/** Both together, cell by cell; for a cell in both, what `later` holds. */
+export function underWayEdits(earlier: EditsByRow, later: EditsByRow): EditsByRow {
+  if (later.size === 0) return earlier;
+  const all = new Map(earlier);
+  for (const [rowKey, edits] of later) all.set(rowKey, { ...all.get(rowKey), ...edits });
+  return all;
+}
+
+/** `edits` without this cell; `edits` itself when it does not hold it. */
+export function withoutEdit(edits: EditsByRow, rowKey: unknown, columnKey: string): EditsByRow {
+  const row = edits.get(rowKey);
+  if (!row || !(columnKey in row)) return edits;
+  const next = new Map(edits);
+  const { [columnKey]: _ended, ...rest } = row;
+  if (Object.keys(rest).length > 0) next.set(rowKey, rest);
+  else next.delete(rowKey);
+  return next;
+}
+
+/** Whether any pending edit is not the value under way for its cell. */
+export function editsAtRest(pending: ReadonlyMap<unknown, { changes: Edits }>, underWay: EditsByRow): boolean {
   return Array.from(pending).some(([rowKey, { changes }]) => {
-    const sent = sending.get(rowKey);
-    return !sent || Object.keys(changes).some((key) => !(key in sent) || !Object.is(changes[key], sent[key]));
+    const moving = underWay.get(rowKey);
+    return !moving || Object.keys(changes).some((key) => !(key in moving) || !Object.is(changes[key], moving[key]));
   });
 }
 
 /**
- * The pending edits of each row being saved, back to what its save sent: the
- * save still needs those when it settles. Every other row is left as it is.
+ * The pending edits without those at rest: a cell under way goes back to the
+ * value that is, which its save still needs when it settles.
  */
-export function keepSentEdits<E extends { changes: Edits }>(
-  pending: Map<unknown, E>,
-  sending: ReadonlyMap<unknown, Edits>,
-): Map<unknown, E> {
-  if (!editsNotSent(new Map(Array.from(pending).filter(([rowKey]) => sending.has(rowKey))), sending)) return pending;
-  const next = new Map(pending);
-  for (const [rowKey, sent] of sending) {
-    const row = pending.get(rowKey);
-    if (!row) continue;
-    const keys = Object.keys(row.changes).filter((key) => key in sent);
-    if (keys.length > 0) next.set(rowKey, { ...row, changes: Object.fromEntries(keys.map((key) => [key, sent[key]])) });
-    else next.delete(rowKey);
+export function keepUnderWay<E extends { changes: Edits }>(pending: Map<unknown, E>, underWay: EditsByRow): Map<unknown, E> {
+  if (!editsAtRest(pending, underWay)) return pending;
+  const next = new Map<unknown, E>();
+  for (const [rowKey, row] of pending) {
+    const moving = underWay.get(rowKey) ?? {};
+    const keys = Object.keys(row.changes).filter((key) => key in moving);
+    if (keys.length > 0) next.set(rowKey, { ...row, changes: Object.fromEntries(keys.map((key) => [key, moving[key]])) });
   }
   return next;
 }
