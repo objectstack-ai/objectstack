@@ -60,14 +60,13 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * set grants the object the scope above still confines the read to the vouched
  * ids. The master itself is never opened: nothing here scopes a read of it.
  *
- * ⛔ READ only. A write asks the read door about other rows than the one it
- * addresses by id: the master-detail write gate reads masters
+ * ⛔ READ only. The master-detail write gate asks the read door about other
+ * rows than the one a write addresses by id: masters
  * (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
- * admit a write on READ of the master) and the rows a predicate write selects,
- * and the predicate write is narrowed to the rows the caller reads. Those
- * questions are asked under {@link askedByAWrite}, where the disjunct stands
- * down, so no write is admitted, widened or refused because a step waits on
- * the caller.
+ * admit a write on READ of the master), and the rows a predicate write
+ * selects, which are then the rows it is narrowed to. The gate runs under
+ * {@link askedByAWrite}, where the disjunct stands down, so no write is
+ * admitted, widened or refused because a step waits on the caller.
  */
 
 /** The operations that read; the middleware dispatches no other read verb. */
@@ -126,7 +125,7 @@ export async function pendingApproverReadAdmission(
   return { scope: { id: { $in: ids } }, requestIds };
 }
 
-/** Set while a write asks the read door which rows it may act on or under; see the module header. */
+/** Set while the master-detail write gate asks the read door which rows a write may act on or under. */
 const ASKED_BY_A_WRITE = new AsyncLocalStorage<true>();
 
 /** Ask the read door on a write's behalf: the pending approver's disjunct stands down for `question`. */
