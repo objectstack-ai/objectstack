@@ -38,7 +38,7 @@ afterEach(() => {
 describe('the import dialog, once the import is done', () => {
   const importOrders = async () => {
     render(<ImportObjectDialog datasource="erp" table={TABLE} open onOpenChange={() => {}} />);
-    expect(await screen.findByTestId('import-review-notes')).toHaveTextContent(LOSSY.note);
+    await waitFor(() => expect(screen.getByTestId('import-review-notes')).toHaveTextContent(LOSSY.note));
     fireEvent.click(screen.getByRole('button', { name: /import as object/i }));
     await screen.findByText('erp_orders');
   };
