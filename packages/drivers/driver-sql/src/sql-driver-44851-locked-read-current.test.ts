@@ -13,11 +13,11 @@
  * ⚠️ `older` is a reading, not a promise. Work that must see the commit cannot
  * rest on such a cell, and a change that makes one `current` corrects the cell.
  *
- * **Which level a transaction runs at.** `SqlDriver.beginTransaction()` takes no
- * argument: the `isolationLevel` its contract declares is not read, and the
- * engine passes none. So the server's or the session's default applies. The
- * other levels are what an operator can configure, and are set here the same
- * way, on the session.
+ * **Which level a transaction runs at.** Here none is asked for, so the
+ * server's or the session's default applies. The other levels are what an
+ * operator can configure, and are set here the same way, on the session. The
+ * engine asks for `read committed` ([#44872]); that a level asked for is the one
+ * the transaction runs at is `sql-driver-44872-isolation-level.test.ts`.
  *
  * **SQLite** has no levels and no row lock. Its answer depends on the journal
  * mode, and is measured with two drivers on one file, as two processes would be.

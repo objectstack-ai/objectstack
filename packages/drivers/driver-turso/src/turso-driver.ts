@@ -61,6 +61,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverIncrementChange, DriverQuery, SaveReceipt } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
@@ -4475,14 +4476,14 @@ export class TursoDriver extends SqlDriver {
   // reason `turso-driver-doors-declared-types.test.ts` structurally types its
   // knex slice). Deriving it from the base is also the stronger pin — it cannot
   // drift from whatever `SqlDriver` publishes.
-  override async beginTransaction(): ReturnType<SqlDriver['beginTransaction']> {
+  override async beginTransaction(options?: { isolationLevel?: IsolationLevel }): ReturnType<SqlDriver['beginTransaction']> {
     if (this.isRemote) {
       refuseRemoteTransaction(
         '`beginTransaction()`',
         'The handle this used to return was decorative: no remote data method could receive it.',
       );
     }
-    return super.beginTransaction();
+    return super.beginTransaction(options);
   }
 
   // ⭐ [#18616] `commit`/`rollback` refuse on the remote arm too, and that is

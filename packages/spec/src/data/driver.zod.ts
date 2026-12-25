@@ -1025,7 +1025,10 @@ export const DriverInterfaceSchema = lazySchema(() => z.object({
    * receive `options.transaction` declares `transactionsUnsupported` above,
    * and the engine never calls this on it.
    *
-   * @param options - Isolation level and other settings.
+   * @param options - `isolationLevel`: the level the transaction runs at, or a
+   *   stricter one where the database has only that. A level the driver cannot
+   *   give is refused (`NOT_IMPLEMENTED`), never replaced by a weaker one.
+   *   Without it the database's own default applies.
    * @returns A transaction handle to be passed to subsequent operations via `options.transaction`.
    */
   beginTransaction: z.function()
