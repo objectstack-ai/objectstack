@@ -204,7 +204,42 @@ os dev --database file:./data/test.db --auth-secret $(openssl rand -hex 32)
 | `--compile` / `--no-compile` | — | Compile `objectstack.config.ts` → `dist/objectstack.json` before starting, under this boot's environment — default on, so a config value read from the environment (such as a self URL built from `OS_PORT`) is the same in the served metadata and in what runs. `--no-compile` boots the existing artifact as built (still compiled when it is missing). Ignored with `--artifact` |
 | `--fresh` | — | Ephemeral `OS_HOME` in the OS tempdir (clean DB, uploads root, and other `OS_HOME`-keyed state), auto-deleted on exit; implies `--seed-admin`. See the scope note below |
 | `--seed-admin` / `--no-seed-admin` | — | Seed a dev admin (`admin@objectos.ai` / `admin123`) on an empty DB — default on; override with `--admin-email` / `--admin-password` |
+| `--studio-files` | — | Keep the packages you create in Studio as files in this project, instead of in the database. Off by default; see below |
 | `-v, --verbose` | — | Verbose output |
+
+##### Studio packages as project files
+
+By default a package you create and publish in Studio is stored in the
+database. With `--studio-files`, the project's own files are where it lives:
+
+```bash
+os dev --studio-files
+```
+
+- **Create** a package in Studio and `packages/<id>/index.ts` appears. It is part
+  of the project at once: `objectstack.config.ts` needs no line for it.
+- **Publish** writes one file for each object, list view and app that changed,
+  and removes the file of one you deleted. The build judges the change first; if
+  it refuses, you see its message and no file changes.
+- **Edit** a file yourself and the running server picks it up without a restart.
+  Reload an open page to see it.
+- **Commit** the folder with the rest of the project. `os build` includes it.
+
+Drafts stay in the database until you publish. A few things are refused, always
+with the name of the item or the file:
+
+- anything other than an object, a list view or an app in such a package;
+- a file that changed after you opened your draft of it;
+- a file that holds more than plain values, such as a function or a variable.
+  Edit that one by hand.
+
+Packages that were already in the database stay there. The flag needs a project
+(`objectstack.config.ts`) and does not combine with `--artifact`.
+
+Any folder named after a package id, `packages/<id>/index.ts` with
+`export default defineStack({ manifest: { id: '<id>', … } })`, is loaded by
+every command that reads the project, with or without the flag. A folder whose
+name is not a package id, such as `packages/web`, is not.
 
 ##### A 17.x or 18.0 pre-release development database is upgraded in place
 

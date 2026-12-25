@@ -413,6 +413,19 @@ export {
     META_ITEM_SUBRESOURCE_SEGMENTS, judgesPackageLessRows, packageLessRowOwners, pairMemberOwners, type CallerPackageAddress, type MetaItemAddress,
 } from './protocol-exact-qualifier.js';
 export type { PackageWritabilityEngine } from './package-writability.js';
+export {
+    createsPackagesAsFiles,
+    PackageSourceRefusal,
+    packageSourceActRefusal,
+    packageSourceFilesOf,
+} from './package-source-files.js';
+export type {
+    PackageSourceChange,
+    PackageSourceFiles,
+    PackageSourceItem,
+    PackageSourceItemRef,
+    PackageSourceRefusalReason,
+} from './package-source-files.js';
 
 // [#28409, ADR-0146 D8 item 2] "Is this stored row the served override of base
 // X's name": the one predicate the effective read asks, exported so the flow

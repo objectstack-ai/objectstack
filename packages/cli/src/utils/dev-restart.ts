@@ -64,6 +64,8 @@ export function assessArtifactStaleness(opts: {
     artifactPath: string;
     configPath: string;
     srcDir?: string;
+    /** The project's own packages (`packages/ID/`), read into the artifact like `src/`. */
+    packageDirs?: readonly string[];
     /**
      * Walk budget — directory entries visited before the walk stops. A dev
      * project's `src/` is small; the cap only guards against pathological
@@ -114,11 +116,11 @@ export function assessArtifactStaleness(opts: {
             else if (ent.isFile()) consider(p);
         }
     };
-    if (opts.srcDir) {
+    for (const dir of [...(opts.srcDir ? [opts.srcDir] : []), ...(opts.packageDirs ?? [])]) {
         try {
-            if (fs.statSync(opts.srcDir).isDirectory()) walk(opts.srcDir);
+            if (fs.statSync(dir).isDirectory()) walk(dir);
         } catch {
-            /* no src dir — config-only project */
+            /* no such dir — config-only project */
         }
     }
 

@@ -2635,7 +2635,7 @@ export function selfTest() {
       .filter((abs) => builtEntrypointSpawns(abs, readFileSync(abs, 'utf8')).spawns > 0)
       .map((abs) => relative(REPO_ROOT, abs).split(sep).join('/'))
       .sort();
-    t('the built-entrypoint population is exactly the twenty-seven files that spawn bin/run.js',
+    t('the built-entrypoint population is exactly the twenty-eight files that spawn bin/run.js',
       JSON.stringify(builtFiles) === JSON.stringify([
         // [#36646] Joined the population deliberately: its `os dev` boots need
         // no source loader, which costs each child seconds of transpiling. Its
@@ -2675,6 +2675,11 @@ export function selfTest() {
         // child — measured on the BUILT packages as the card's reproduction
         // ran them. Its spawn hands the child `NODE_ENV: undefined`.
         'packages/cli/test/dev-start-shared-data-key.integration.test.ts',
+        // [#45441] Joined the population deliberately: its subject is what `os dev
+        // --studio-files` writes, builds and serves in a real project, over the
+        // same built packages `os build` and `os start` then read. Its spawns
+        // hand the child `NODE_ENV: undefined`.
+        'packages/cli/test/dev-studio-files.integration.test.ts',
         // [#12271] Joined the population deliberately, and it is the one member
         // whose subject is the ENTRY rather than `serve`: it spawns `bin/run.js`
         // with an ambient `development` / `test` child to assert that the

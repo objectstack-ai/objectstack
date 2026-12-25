@@ -88,6 +88,7 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { heldNameDeleteVerdict } from './protocol-held-name.js';
+import { packageFilesOfItem } from './protocol-package-file-publish.js';
 import { isPositionAdjustmentWrite, positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
@@ -703,6 +704,32 @@ export class ProtocolDiffDeleteLoadFacet {
         // [ADR-0131 D6, #39652] The route: see {@link deleteTakesRepositoryPath},
         // which the boot census asks too ({@link refusesPackagelessRemoval}).
         const useRepoPath = deleteTakesRepositoryPath(host, singularTypeForRepo, artifactBacked);
+
+        // The item is a file of a package kept as project files: the delete
+        // removes the file, and there is no row to remove.
+        const inFiles = request.state === 'draft'
+            ? undefined
+            : packageFilesOfItem(host, { type: singularTypeForRepo, name: request.name }, request.packageId);
+        if (inFiles) {
+            await inFiles.files.publish({
+                packageId: inFiles.packageId, items: [], removed: [{ type: singularTypeForRepo, name: request.name }],
+            });
+            if (host.shouldDropStorage(request.type, request.name, request.dropStorage, 'active')) {
+                await host.dropObjectStorage(singularTypeForRepo, request.name);
+            }
+            await host.recordMetadataAudit({
+                type: request.type, name: request.name, organizationId: null,
+                operation: 'delete', outcome: 'allowed', code: 'ok',
+                ...(request.actor ? { actor: request.actor } : {}),
+                source: 'protocol.deleteMetaItem', note: 'active',
+            });
+            return {
+                success: true,
+                reset: true,
+                seq: 0,
+                message: `Deleted ${singularTypeForRepo} '${request.name}' from ${inFiles.files.directoryOf(inFiles.packageId)} (package=${inFiles.packageId}). It no longer exists.`,
+            };
+        }
 
         // ADR-0008 — overlay-allowed types route through SysMetadataRepository
         // so the delete (a) is wrapped in engine.transaction(), (b) appends a

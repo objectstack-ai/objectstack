@@ -85,6 +85,7 @@ import { isWritablePackage, READ_ONLY_PACKAGE_SCOPES, refuseNamespaceObjectNameC
 // at `POST /packages` too, ahead of both its install limbs; and, the same way,
 // its [ADR-0029 D7] refusal of a runtime-created package's navigation contributions.
 import { customizationPairManifestRefusal, runtimeNavigationContributionsRefusal } from '@objectstack/metadata-protocol';
+import { createsPackagesAsFiles, packageSourceActRefusal, packageSourceFilesOf } from '@objectstack/metadata-protocol';
 import { isPlatformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#28117] The one reader of a manifest's declared dependency ids (ADR-0141),
 // shared with the registry's co-owner gate.
@@ -1094,6 +1095,14 @@ function requireWritablePackage(
     /** Verb for the message, e.g. `'disable'` / `'delete'`. */
     action: string,
 ): HttpDispatcherResult | null {
+    // A package the project keeps as files is writable by its items' publish
+    // alone. Every act asked here would change the running server and not the
+    // files, so the next start would undo it.
+    const files = packageSourceFilesOf(engine, id);
+    if (files) {
+        const refusal = packageSourceActRefusal(files, id, action);
+        return { handled: true, response: deps.error(refusal.message, refusal.status, { code: refusal.code, packageId: id }) };
+    }
     if (isWritablePackage(engine, id)) return null;
     return {
         handled: true,
@@ -3058,6 +3067,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         manifest: manifestToStore,
                         settings,
                         ...(isOrganizationCustomizationManifest(manifest) ? { admitOrganizationCustomization: true } : {}),
+                        // Where the project keeps its packages as files, a new
+                        // package is created there (`os dev --studio-files`).
+                        ...(createsPackagesAsFiles(qlService) ? { asProjectFiles: true } : {}),
                     });
                     pkg = out?.package ?? out;
                 } else {

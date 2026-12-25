@@ -12,7 +12,9 @@ export { MetadataManager, type WatchCallback, type MetadataManagerOptions, type 
 
 // Plugin
 export {
+  ARTIFACT_RELOAD_SERVICE,
   MetadataPlugin,
+  type ArtifactReloadService,
   unclaimedTopLevel,
   type UnclaimedTopLevel,
   type UnclaimedTopLevelItem,

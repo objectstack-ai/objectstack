@@ -97,6 +97,7 @@ import type { IObjectQLEngine } from '@objectstack/core';
 // the same function `saveMetaItem`'s ADR-0070 D1 gate and the `/packages`
 // lifecycle gate read, so a third read-only signal added there reaches this
 // door too (that shared-rule argument is the module's whole reason to exist).
+import { packageSourceFilesOf } from './package-source-files.js';
 import { isWritablePackage } from './package-writability.js';
 import { isOriginGatedType, managedItemSealedSentence, packagedBaseRegimePrescription } from './packaged-base-regime.js';
 // [#22877] The bundled type's member — the column, and the one derivation of
@@ -1526,6 +1527,20 @@ export class SysMetadataRepository implements MetadataRepository {
       // before anything is written, as the direct save is (#23165).
       if (ambiguousPackages) {
         throw packagelessAddressAmbiguityRefusal('save', ref.type, ref.name, ambiguousPackages);
+      }
+      // A package kept as project files has its published definitions there
+      // and nowhere else. The doors write the file; a door that does not (a
+      // revert, a restore, an import) is refused here rather than leaving a
+      // stored row that hides the file.
+      const files = state === 'active' ? packageSourceFilesOf(this.engine, targetPackageId) : undefined;
+      if (files) {
+        throw Object.assign(
+          new Error(
+            `Cannot store ${ref.type}/${ref.name} as published in package '${targetPackageId}': its published definitions are the `
+              + `files in ${files.directoryOf(targetPackageId!)}. Publish a draft of the item, or change its file.`,
+          ),
+          { code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 },
+        );
       }
       // The row's stored stamp, as written: the parent link this write records
       // (`previous_checksum`, the event's `parentHash`) and the no-op check's

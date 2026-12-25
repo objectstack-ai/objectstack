@@ -684,6 +684,26 @@ async function registerArtifactBodyCollections(
     return totalRegistered;
 }
 
+/** The kernel service that reloads the local artifact on request: {@link ArtifactReloadService}. */
+export const ARTIFACT_RELOAD_SERVICE = 'artifact-reload';
+
+/**
+ * Reload the artifact this server runs from, now, and answer once every
+ * subscriber of `metadata:reloaded` has: what the artifact file watcher does on
+ * its own a moment after a rebuild, for a caller that wrote the file itself and
+ * has to know that the server answers with it. Registered beside the watcher,
+ * so only a server running from a local artifact file has it.
+ */
+export interface ArtifactReloadService {
+    readonly path: string;
+    reload(request: {
+        /** What changed, as `metadata:reloaded` names it. */
+        changed: readonly string[];
+        /** Also tell open pages to reload, as the watcher does. */
+        refreshBrowsers: boolean;
+    }): Promise<void>;
+}
+
 /**
  * The one line a boot prints when it registered a residual — the same
  * sentence through either door, with the door's own noun and remedy: an
@@ -844,6 +864,11 @@ export class MetadataPlugin implements Plugin {
      * `name` and are skipped by `_parseAndRegisterArtifact`'s register loop.
      */
     private lastParsedMetadata?: Record<string, unknown[]>;
+    /**
+     * The artifact text the last {@link ArtifactReloadService} reload took. The
+     * file watcher sees that same write a moment later and leaves it alone.
+     */
+    private takenArtifact?: string;
 
     /**
      * Once-per-process dedupe for the summaries the versioned artifact window
@@ -1148,6 +1173,17 @@ export class MetadataPlugin implements Plugin {
                 // artifact mode). Default: on when artifactSource is
                 // present, off otherwise.
                 const src = this.options.artifactSource;
+                if (src?.mode === 'local-file' && !/^https?:\/\//i.test(src.path)) {
+                    const service: ArtifactReloadService = {
+                        path: src.path,
+                        reload: async ({ changed, refreshBrowsers }) => {
+                            this.takenArtifact = await readFile(src.path, 'utf8');
+                            await this._reloadAndAnnounce(ctx, src, [...changed]);
+                            if (refreshBrowsers) hub?.broadcastReload('artifact-file-changed', [...changed]);
+                        },
+                    };
+                    ctx.registerService(ARTIFACT_RELOAD_SERVICE, service);
+                }
                 const wantArtifactWatch = this.options.artifactWatch
                     ?? (src?.mode === 'local-file');
                 if (src?.mode === 'local-file' && wantArtifactWatch && !/^https?:\/\//i.test(src.path)) {
@@ -1172,6 +1208,8 @@ export class MetadataPlugin implements Plugin {
                             if (pending) return;
                             pending = true;
                             try {
+                                if (this.takenArtifact !== undefined && this.takenArtifact === await readFile(src.path, 'utf8').catch(() => undefined)) return;
+                                this.takenArtifact = undefined;
                                 await this._reloadAndAnnounce(ctx, src, [src.path]);
                                 // Optional for the same reason the wiring
                                 // above is: with the door closed there are no

@@ -207,6 +207,7 @@ import {
 // [#22579] The project's `.env*` files, loaded by the one function `os migrate`'s
 // boot (`bootSchemaStack`) loads them through too.
 import { loadProjectEnvFiles } from '../utils/schema-migrate.js';
+import { createStudioFilesPlugin, takeStudioFilesChannel } from '../studio-files/plugin.js';
 // Metric NAMES and the metrics-service name, from the package that owns both.
 // `buildServeObservability()` below reaches the same package through a dynamic
 // `import()` with a "not installed — silently skip" catch; this STATIC import
@@ -4324,6 +4325,13 @@ export default class Serve extends Command {
         runtimeAssetsDir,
         runtimeAssetsDirFromEnv ? 'OS_RUNTIME_ASSETS_DIR' : 'cwd',
       ));
+
+      // `os dev --studio-files`: Studio publishes into the project's files.
+      // The channel is `os dev`'s to set, and only a `--dev` boot reads it.
+      if (takeStudioFilesChannel() && isDev) {
+        await kernel.use(createStudioFilesPlugin({ root: path.dirname(absolutePath), binPath: process.argv[1], nodeEnv: launchNodeEnv }));
+        trackPlugin('StudioFiles');
+      }
 
       // Unknown-environment hostname guard.
       //

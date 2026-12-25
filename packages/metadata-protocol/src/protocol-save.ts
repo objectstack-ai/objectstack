@@ -119,6 +119,8 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
+import { packageSourceFilesOf } from './package-source-files.js';
+import { packageFileSideEffects, packageFilesOfItem, saveItemToPackageFiles } from './protocol-package-file-publish.js';
 import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
@@ -466,6 +468,13 @@ export class ProtocolSaveFacet {
         // the request alone — see {@link refuseUnmintableMetaType} for the
         // scoping, its exemption, and the measurements behind it.
         await host.refuseUnmintableMetaType(request);
+        // An item defined by the files of a package has no stored row to bind a
+        // save naming no package, so the files bind it, before any gate reads
+        // the package the save goes into.
+        if (request.packageId == null && request.source === undefined && request.writeFace !== 'package-duplicate') {
+            const holder = packageFilesOfItem(host, { type: pluralToSingular(request.type), name: request.name }, null);
+            if (holder) request = { ...request, packageId: holder.packageId };
+        }
         // What the history row, the audit row and the watch event record as the
         // origin of this write. Defaults to this method — the ordinary Studio /
         // REST / SDK save. The only caller that overrides it is
@@ -2483,9 +2492,16 @@ export class ProtocolSaveFacet {
             repo, ref, request,
             { mode: mode === 'draft' ? 'draft' : 'publish', member: itemDiscriminator(singularTypeForRepo, request.item) },
         );
+        // A package kept as project files: a published item is a file there,
+        // so the name is taken by it too, and a save made live is written to it.
+        const packageFiles = packageSourceFilesOf(host.engine, request.packageId);
+        const fileItem = { type: singularTypeForRepo, name: request.name };
         if (createOnly) {
             const taken = await createOnlyCheck();
             if (taken) throw await createOnlyConflict(host, taken.conflict, request, taken.holder, writeSource);
+            if (packageFiles?.hasItem(request.packageId!, fileItem)) {
+                throw await createOnlyConflict(host, new ConflictError(ref, null, null), request, { lifecycle: 'active', packageId: request.packageId! }, writeSource);
+            }
         }
         let parentVersion: string | null;
         // [#23495] The package a draft save naming no package writes into, as
@@ -2677,6 +2693,25 @@ export class ProtocolSaveFacet {
             };
             return typeof host.engine?.transaction === 'function' ? retireOverlayCacheOnRollback(host.engine, () => host.engine.transaction!(run)) : run();
         };
+        if (packageFiles && mode === 'publish') {
+            const version = await saveItemToPackageFiles(host, packageFiles, request.packageId!, { ...fileItem, body: request.item });
+            await host.recordMetadataAudit({
+                type: request.type, name: request.name, organizationId: null,
+                operation: 'save', outcome: 'allowed', code: 'ok',
+                ...(request.actor ? { actor: request.actor } : {}),
+                source: writeSource, note: 'active',
+            });
+            const { storageRefused } = await packageFileSideEffects(host, singularTypeForRepo, request.name);
+            if (storageRefused) saveNotices.push(storageRefused);
+            return {
+                success: true,
+                version: await host.receiptVersion(version),
+                seq: 0,
+                ...(saveNotices.length > 0 ? { advisories: saveNotices } : {}),
+                state: 'active' as const,
+                message: `Saved ${singularTypeForRepo} '${request.name}' to ${packageFiles.directoryOf(request.packageId!)} (state=active)`,
+            };
+        }
         try {
             // [#39998] A create re-asks its question inside the put's
             // transaction, so a row of the other lifecycle stored since the
@@ -2709,6 +2744,7 @@ export class ProtocolSaveFacet {
                     }
                     : {}),
             })));
+            if (packageFiles) await packageFiles.draftSaved(request.packageId!, fileItem, parentVersion === null);
             // [ADR-0159 D5] The registry heal of each old-shape row the write
             // removed or re-saved, after the commit.
             await healOldShapeFormRowRemovals(host, removedOldShapeRows);

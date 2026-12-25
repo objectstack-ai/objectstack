@@ -85,6 +85,8 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal, withPermissionSetAdjustmentPass } from './protocol-permission-set-adjustment-judge.js';
 import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal, withPositionAdjustmentPass } from './protocol-position-adjustment-judge.js';
+import { packageSourceFilesOf } from './package-source-files.js';
+import { packageFileOfPublish, packageFileSideEffects, publishDraftsToPackageFiles, publishItemToPackageFile } from './protocol-package-file-publish.js';
 
 /**
  * [#32396] A promotion a package publish wrote: what {@link undoLandedPromotions}
@@ -454,7 +456,7 @@ export class ProtocolHistoryAndPublishFacet {
     }
 
     /** [#28355] The body of {@link publishMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async publishMetaItemUnaudited(host: Pick<ProtocolHost, 'emitMetaItemPublished' | 'engine' | 'packagelessOverlayWriteRefusal' | 'promoteDraftForPublish' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPendingDenialAudit' | 'refuseOrganizationScopedWrite' | 'refuseUngrammaticalMetaItemName' | 'runPublishSideEffects'>, request: PublishMetaItemRequest): Promise<{
+    static async publishMetaItemUnaudited(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'emitMetaItemPublished' | 'engine' | 'ensureObjectStorage' | 'getOverlayRepo' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'packagelessOverlayWriteRefusal' | 'readMetaItem' | 'promoteDraftForPublish' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPendingDenialAudit' | 'refuseOrganizationScopedWrite' | 'refuseUngrammaticalMetaItemName' | 'runPublishSideEffects'>, request: PublishMetaItemRequest): Promise<{
             success: boolean;
             version: string;
             seq: number;
@@ -618,7 +620,14 @@ export class ProtocolHistoryAndPublishFacet {
         // [ADR-0168 D3.3] The copy carries the permission-set adjustment door's pass, when the request does.
         // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
         const promotion = withPositionAdjustmentPass(request, withPermissionSetAdjustmentPass(request, { ...request, member, registryQuestion: PROMOTION_REGISTRY_QUESTION['item-publish'] }));
-        const { singularType, advisories, result } = await host.promoteDraftForPublish(promotion)
+        // A package kept as project files: the draft is written into its file, and no active row is.
+        const heldPackageId = await packageFileOfPublish(host, promotion);
+        const inFile = heldPackageId !== undefined;
+        const promoting: Promise<Pick<Awaited<ReturnType<typeof host.promoteDraftForPublish>>, 'singularType' | 'advisories'> & {
+            result?: { version: string; seq: number; packageId: string | null; item: { body: unknown } };
+            storedExpressions?: StoredExpressionFillCapture;
+        }> = inFile ? publishItemToPackageFile(host, heldPackageId, promotion) : host.promoteDraftForPublish(promotion);
+        const { singularType, advisories, result, storedExpressions: servedBefore } = await promoting
             .catch(async (err: unknown) => {
                 await host.recordPendingDenialAudit(err);
                 throw err;
@@ -669,7 +678,9 @@ export class ProtocolHistoryAndPublishFacet {
             // [#21207] Keyed, never the stored content hash (`receiptVersion`).
             version: await host.receiptVersion(result.version),
             seq: result.seq,
-            message: `Published draft — type=${request.type}, name=${request.name} [seq=${result.seq}]`,
+            message: inFile
+                ? `Published draft to ${packageSourceFilesOf(host.engine, heldPackageId)!.directoryOf(heldPackageId)} — type=${request.type}, name=${request.name}`
+                : `Published draft — type=${request.type}, name=${request.name} [seq=${result.seq}]`,
             // [#9176] Omitted-when-empty, never `advisories: []` — a clean
             // publish's response bytes are unchanged, and absence means
             // "nothing to report", never "the gate did not run" (#4717's
@@ -678,10 +689,10 @@ export class ProtocolHistoryAndPublishFacet {
         };
         // [#32527] The object's stored computed fields as served BEFORE the
         // side effects make this promotion live: what the fill below diffs against.
-        const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
+        const storedExpressions = inFile ? servedBefore : captureStoredExpressionChange(host.engine, singularType, request.name);
         // [ADR-0153 D3] Which pull jobs write the same records, as served before this promotion.
         const sharedSyncs = captureSharedSyncs(host.engine, singularType);
-        const effects = await host.runPublishSideEffects({
+        const effects: Awaited<ReturnType<typeof host.runPublishSideEffects>> = inFile ? await packageFileSideEffects(host, singularType, request.name) : await host.runPublishSideEffects({
             singularType,
             name: request.name,
             body: result.item.body,
@@ -706,7 +717,8 @@ export class ProtocolHistoryAndPublishFacet {
         // it must see the finished state: the active row, its table, and any
         // materialized rows. Before the return so the caller's 2xx means the
         // re-bind was attempted, not merely queued.
-        await host.emitMetaItemPublished({
+        // A publish into the package's files was announced by their reload.
+        if (!inFile) await host.emitMetaItemPublished({
             type: singularType,
             name: request.name,
             organizationId: null,
@@ -1962,7 +1974,7 @@ export class ProtocolHistoryAndPublishFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#publishPackageDrafts`; the method's docblock there is its contract. */
-    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureOverlayIndex' | 'expandStoredViewContainers' | 'facade' | 'findEnvironmentRow' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'readActiveOverlayRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects' | 'storedOverlayEntries'>, request: {
+    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'expandStoredViewContainers' | 'facade' | 'findEnvironmentRow' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'readActiveOverlayRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects' | 'storedOverlayEntries'>, request: {
         packageId: string;
         actor?: string;
         /**
@@ -2526,8 +2538,13 @@ export class ProtocolHistoryAndPublishFacet {
              * then carries no `advisories` key at all.
              */
             advisories: RuntimeAuthoringIssue[];
+            /** Set by a publish into the package's files: the computed fields as served before it. */
+            storedExpressions?: StoredExpressionFillCapture;
         };
         const promoted: PromotedDraft[] = [];
+        // The package's published definitions are project files: the batch is
+        // written there as one unit, and no active row or commit is.
+        const packageFiles = packageSourceFilesOf(this.engine, request.packageId);
         // [#32369] The promoted objects as the registry registers them, and the
         // order the unit admits them in (assigned inside the transaction).
         let promotedObjects: BatchObjectRow[] = [];
@@ -2619,8 +2636,12 @@ export class ProtocolHistoryAndPublishFacet {
             return err;
         };
         try {
+            if (packageFiles) {
+                const landed = await publishDraftsToPackageFiles(this, packageFiles, request.packageId, ordered, promotionRequest, tagCausal);
+                promoted.push(...landed.map((l) => ({ ...l, seq: 0 })));
+            }
             // ═══ [#32396] Phase 0 — judge the whole batch, write nothing ═══
-            if (!canRollBack) {
+            if (!canRollBack && !packageFiles) {
                 const judgedObjects: BatchObjectRow[] = [];
                 const judgedDrafts: Array<(typeof ordered)[number]> = [];
                 for (const d of ordered) {
@@ -2642,7 +2663,7 @@ export class ProtocolHistoryAndPublishFacet {
                 const [firstRefused] = judgeBatchObjectRegistrations(this, judgedObjects).refused;
                 if (firstRefused) throw tagCausal(firstRefused[1], judgedDrafts[firstRefused[0]]!);
             }
-            await inTxn(async () => {
+            if (!packageFiles) await inTxn(async () => {
                 // [#40196] Every name this batch promotes is locked first, in
                 // the store's one order (`sys-metadata-name-lock.ts`), under
                 // the type each promotion's put locks it by: another publish
@@ -2921,7 +2942,9 @@ export class ProtocolHistoryAndPublishFacet {
             // [#32396] How the batch came to have landed nothing — said as it
             // happened: the engine's rollback, the undo of the promotions this
             // runtime could not roll back, or a refusal before any promotion.
-            const howNothingLanded = canRollBack
+            const howNothingLanded = packageFiles
+                ? `no file in ${packageFiles.directoryOf(request.packageId)} was changed`
+                : canRollBack
                 ? 'the transaction rolled back'
                 : undone
                     ? 'every draft promoted before it was put back as a pending draft'
@@ -3031,7 +3054,7 @@ export class ProtocolHistoryAndPublishFacet {
         // the side effects diffs against.
         const storedExpressions = new Map<string, { capture: StoredExpressionFillCapture; at: number }>();
         promoted.forEach((p, at) => {
-            const capture = captureStoredExpressionChange(this.engine, p.singularType, p.d.name);
+            const capture = packageFiles ? p.storedExpressions : captureStoredExpressionChange(this.engine, p.singularType, p.d.name);
             if (capture && !storedExpressions.has(capture.object)) storedExpressions.set(capture.object, { capture, at });
         });
         // [ADR-0153 D3] Which pull jobs write the same records, as served
@@ -3058,7 +3081,9 @@ export class ProtocolHistoryAndPublishFacet {
             };
             published.push(element);
             try {
-                const eff = await this.runPublishSideEffects({
+                const eff: Awaited<ReturnType<typeof this.runPublishSideEffects>> = packageFiles
+                    ? await packageFileSideEffects(this, p.singularType, p.d.name)
+                    : await this.runPublishSideEffects({
                     singularType: p.singularType,
                     name: p.d.name,
                     body: p.body,

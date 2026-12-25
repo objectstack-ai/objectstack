@@ -179,8 +179,8 @@ afterEach(() => {
 
 /**
  * Mount the editor over one layered envelope and return the control.
- * Every fixture carries a non-null `overlay` — the button only renders for
- * an entry that HAS a customization to reset or delete.
+ * The button renders for an entry that has something to remove: a stored
+ * `overlay` row, or an authored item the server keeps in a file.
  */
 async function mountWithEnvelope(layered: Record<string, unknown>, binding?: string) {
   // The package the page's writes name, read off the window's address.
@@ -255,6 +255,46 @@ describe('ResourceEditPage — one server verdict drives icon, confirm and branc
       'object/showcase_account is deleted. This cannot be undone.',
     ]);
     await waitFor(() => expect(pathname()).toBe(LIST_PATH));
+  });
+
+  /**
+   * An item authored in a package the server keeps as project files
+   * (`os dev --studio-files`): served from the file, so there is no stored row,
+   * and the server says there is nothing to reset to.
+   */
+  const HELD_IN_A_FILE = {
+    code: { ...objectDef, _packageId: 'com.acme.leave', _provenance: 'org' },
+    overlay: null,
+    overlayScope: null,
+    effective: objectDef,
+    provenance: 'org',
+    packageId: 'com.acme.leave',
+    editable: true,
+    deletable: true,
+    resettable: false,
+  };
+
+  it('no stored row, authored here — renders Delete and deletes the item', async () => {
+    const btn = await mountWithEnvelope(HELD_IN_A_FILE, 'com.acme.leave');
+
+    expect(btn).toHaveAttribute('title', 'Delete');
+
+    await clickAndConfirm(btn);
+
+    await waitFor(() => expect(mockClient.reset).toHaveBeenCalledWith('object', 'showcase_account', { packageId: 'com.acme.leave' }));
+    await waitFor(() => expect(pathname()).toBe(LIST_PATH));
+  });
+
+  it.each([
+    ['a packaged item', { provenance: 'package', resettable: true }],
+    ['a packaged item with no verdict', { provenance: 'package', resettable: undefined }],
+    ['an item the server says may not be deleted', { deletable: false }],
+  ])('no stored row, %s — offers neither', async (_case, override) => {
+    const envelope = { ...HELD_IN_A_FILE, ...override };
+    layeredImpl.current = vi.fn(async () => ({ ...envelope, code: { ...envelope.code, _provenance: envelope.provenance } }));
+    render(editorUnderRoute());
+    await screen.findAllByText('Account');
+    expect(screen.queryByTestId('reset-or-delete-button')).toBeNull();
   });
 
   it('resettable:true — renders Reset overlay, ASKS reset, and stays put', async () => {
