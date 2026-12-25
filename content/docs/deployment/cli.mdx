@@ -1664,6 +1664,16 @@ the one that cannot be read.
 
 A stored form that the switch leaves as it is does not hold it. Once the app loads,
 run `os migrate protocol --to 19 --apply` again: that run moves what the app adds.
+Two things to know before you switch without the app:
+
+- The second run can be refused, by a stored row that would have stopped the first
+  one had the app been read. It then writes nothing and the server keeps starting,
+  but the deployment has already switched, and the action it prints is written for
+  the release before the upgrade.
+- Until the second run succeeds, a form left in the shape before protocol 19 is not
+  served. Once the app loads, the app's own form of that name is not served either.
+
+Getting the app to load before the switch avoids both.
 
 `os migrate stored-forms` answers `canSwitch: false` for the same forms.
 `os migrate security-catalog-overlays` exits `1`, since what the cold boot refuses
@@ -1674,12 +1684,14 @@ app. In a directory with neither a config nor a compiled artifact,
 `os migrate apply --allow-destructive` examines no app and is not refused for one,
 although `notRead` names them. The other runs stop there too.
 
-An install record that cannot be read has to be repaired, or removed. For any other
-app there are two ways on: uninstall it on the release you are running, or install
-a version that the new release loads. A running server of the new release takes it with
-[`os package install`](#os-package-install). Before the switch to protocol 19 no
-such server starts on the deployment's database, so use one on an empty
-database, with a copy of the install ledger:
+An install record that cannot be read has to be repaired, or removed. Removing it
+uninstalls the app by hand: no run waits for the app any more, and the switch places
+its stored forms without knowing which forms it ships. Repair the record where you
+mean to keep the app. For any other app there are two ways on: uninstall it on the
+release you are running, or install a version that the new release loads. A running
+server of the new release takes it with [`os package install`](#os-package-install).
+Before the switch to protocol 19 no such server starts on the deployment's database,
+so use one on an empty database, with a copy of the install ledger:
 
 1. Stop the deployment, and copy its install ledger, the directory the run prints,
    into a new home:
