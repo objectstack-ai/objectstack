@@ -157,13 +157,13 @@ rejects. An undeclared key is refused at save when named literally, else at run.
 
 A static `target` on a `type: 'url'` action: `openIn: 'self'` navigates
 in place, `'new-tab'` a new tab (`{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`);
-omitted, absolute URLs open a new tab, relative ones in place.
+omitted, absolute URLs open a new tab, relative in place.
 
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
 A redirect URL computed after a fetch: `opensInNewTab:
-true` pre-opens the tab synchronously on click (no popup blocker), then sends
-it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip — a backend
+true` pre-opens the tab on click (no popup blocker), then sends
+it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip: a backend
 path starting with `/` (an external URL is refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
 auth (the tab carries no in-app session):
@@ -195,7 +195,7 @@ entry out. The body still applies the filter's rule: beside
 it throws unless `product.currency === ctx.record.currency`.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
-the form and the grid, and a stored `expression` reads only its own row, so an
+the form and grid, and a stored `expression` reads only its own row, so an
 insert without `unit_price` stores no `amount`. Read the price from the source
 the build declares, or take it as a `required` param where the persona sets it:
 
@@ -227,6 +227,6 @@ export const AddInvoiceLineAction = defineAction({
 });
 ```
 
-Lines written past the action (API, an agent, an import) are priced by a
-`beforeInsert` hook on the line (objectstack-data → Lifecycle Hooks),
-`runAs: 'system'` when the writer cannot read it.
+Lines written past the action (API, an agent, an import unless automations are
+off) are priced by a `beforeInsert` hook on the line (objectstack-data →
+Lifecycle Hooks), `runAs: 'system'` when the writer cannot read it.

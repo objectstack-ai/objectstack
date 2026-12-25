@@ -319,8 +319,9 @@
       "files": [],
       "assertions": {
         "must_contain": ["sys_user_permission_set"],
-        "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["type: 'flow'", "type: \"flow\"", "\"type\": \"flow\""], ["runAs: 'user'", "runAs: \"user\"", "\"runAs\": \"user\""]],
-        "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"]
+        "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["type: 'flow'", "type: \"flow\"", "\"type\": \"flow\""], ["runAs: 'user'", "runAs: \"user\"", "\"runAs\": \"user\"", "runAs is 'user'", "`runAs` is `'user'`", "`runAs` is 'user'", "`runAs` is `user`"]],
+        "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"],
+        "must_not_contain_in_code": ["runAs: 'system'", "runAs: \"system\"", "\"runAs\": \"system\""]
       }
     },
     {
