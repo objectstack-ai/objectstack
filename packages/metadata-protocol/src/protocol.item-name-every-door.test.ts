@@ -453,7 +453,7 @@ describe('[#21470] the restore doors refuse a stored version whose `name` is not
         h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 2 }], DASH_PKG));
         vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        const res = await h.protocol.revertCommit({ commitId: 'c1' });
+        const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(0);
         expect(res.failed).toHaveLength(1);
@@ -470,7 +470,7 @@ describe('[#21470] the restore doors refuse a stored version whose `name` is not
         await threeVersionsWithResidueAtV2(h);
         h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 1 }], DASH_PKG));
 
-        const res = await h.protocol.revertCommit({ commitId: 'c1' });
+        const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(1);
         expect(res.failed).toEqual([]);
@@ -838,7 +838,7 @@ describe('[ADR-0086 D3] the restore doors refuse a stored version whose body `pa
         h.serveCommit(commitRow([{ type: 'permission', name: 'probe_member', existedBefore: true, prevVersion: 2 }], BOUND));
         vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        const res = await h.protocol.revertCommit({ commitId: 'c1' });
+        const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(0);
         expect(res.failed).toHaveLength(1);
@@ -855,7 +855,7 @@ describe('[ADR-0086 D3] the restore doors refuse a stored version whose body `pa
         await threeSetVersionsWithOwnerResidueAtV2(h, BOUND, BOUND);
         h.serveCommit(commitRow([{ type: 'permission', name: 'probe_member', existedBefore: true, prevVersion: 2 }], BOUND));
 
-        const res = await h.protocol.revertCommit({ commitId: 'c1' });
+        const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(1);
         expect(res.failed).toEqual([]);

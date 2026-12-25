@@ -90,7 +90,11 @@ function engineOver(store: SuspendedRunStore, booted = true): AutomationEngine {
     engine.registerNodeExecutor({
         type: 'ask',
         descriptor: defineActionDescriptor({ type: 'ask', version: '1.0.0', name: 'Ask', supportsPause: true, resumeAuthority: 'any' }),
-        async execute() { return { success: true, suspend: true }; },
+        async execute(node) {
+            // The step asks for the answer by name, so a resume may supply it.
+            const screen = { nodeId: node.id, title: 'Ask', fields: [{ name: 'answer', label: 'Answer', type: 'text' }] };
+            return { success: true, suspend: true, screen };
+        },
     });
     engine.registerNodeExecutor({
         type: 'check',

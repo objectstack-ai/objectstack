@@ -3573,6 +3573,7 @@ const en = {
       passwordsNote: 'Temporary passwords — shown once, never stored. Save them now; each user must change theirs at first sign-in.',
       passwordsMore: 'More entries omitted — use the download.',
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
+      businessUnitHint: 'Business unit: map a column with the code or the name of each user\'s business unit. The user joins it, and the positions on the row are held there. A unit that does not exist, or that several units match, is reported on its row without the unit and its positions, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
       deliveryTitle: 'How each created user signs in',
@@ -3584,11 +3585,18 @@ const en = {
       notSavedTitle: 'Imported, but part of the row was not saved',
       notSaved: {
         fields: 'Fields',
+        businessUnit: 'Business Unit',
         positions: 'Positions',
         manager: 'Manager',
         notAllowed: 'you may not change it',
         duplicate: 'the value is already in use',
         notFound: 'not found',
+        ambiguous: 'several business units match',
+        switchedOff: 'the business unit is switched off',
+        membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
+        unitNotAssigned: 'the business unit was not assigned',
+        heldElsewhere: 'already held in another business unit',
+        heldWithoutUnit: 'already held, with no business unit',
         unreadable: 'the cell could not be read',
       },
       ignoredTitle: 'Columns the import did not save, and how many rows had a value',
@@ -5476,6 +5484,20 @@ const en = {
       revertAction: 'Revert',
       reverted: 'Reverted — the change has been undone.',
       revertFailed: 'Revert failed',
+      revertPartial: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+      revertedKept: 'Reverted — the later edits were kept.',
+      keptAll: 'Nothing was reverted — the later edits were kept.',
+      changedSince: {
+        title: 'Later changes could be lost',
+        description:
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+        edited: 'Edited',
+        deleted: 'Deleted',
+        recreated: 'Deleted and created again',
+        unknown: 'Cannot tell whether it was changed',
+        replace: 'Revert everything',
+        keep: 'Keep the later edits',
+      },
       // The WRITE half of the same fact. Not "try again": the revert may have
       // landed before the 503, and re-issuing appends a second revert commit.
       revertUnavailable:
@@ -7310,6 +7332,12 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#45350 — what the person reads under `apiUnreadable`, by why the
+      // read failed, when the server marked no sentence for them.
+      apiUnauthorized: 'Your session has expired or you are signed out. Sign in again to view this data.',
+      apiForbidden: 'You don’t have permission to view this data.',
+      apiNotFound: 'This data doesn’t exist, or you don’t have access to it.',
+      apiUnreachable: 'This data can’t be reached right now. Check your connection and try again.',
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',

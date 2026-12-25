@@ -45,3 +45,12 @@ export function opensShortUnit(driver: unknown): driver is ShortUnitDriver {
 export function beginShortUnit(driver: ShortUnitDriver, receipt?: SaveReceipt): Promise<unknown> {
   return driver.beginShortTransaction({ maxWaitMs: SHORT_UNIT_WAIT_MS, ...(receipt ? { receipt } : {}) });
 }
+
+/**
+ * [#44544] Why the short unit of `handle` ended by itself, if it did: then this
+ * is the answer to the save. Inside, a check that cannot read may refuse the row
+ * in its own words ("no such order"), which would be false.
+ */
+export function endedEarly(handle: unknown): Error | undefined {
+  return (handle as { endedEarly?: Error } | null | undefined)?.endedEarly;
+}

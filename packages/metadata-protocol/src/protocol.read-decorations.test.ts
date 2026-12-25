@@ -608,8 +608,16 @@ describe('[#20101] a page saved without `type` stores and serves the declared de
         expect(DECLARED).toBe('record');
     });
 
+    // [#44031] The page is saved into a package, so its object is judged inside
+    // that package's closure: the registry serves it.
+    const invoiceEngine = () => {
+        const stub = makeStubEngine();
+        stub.engine.registry.listItems = (type: string) => (type === 'object' ? [{ name: 'crm_invoice', label: 'Invoice' }] : []);
+        return stub;
+    };
+
     it('publish and draft saves store it, and the list and the single read serve it', async () => {
-        const { engine, rows } = makeStubEngine();
+        const { engine, rows } = invoiceEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'invoice_record', item: typelessPage('invoice_record') });
@@ -641,7 +649,7 @@ describe('[#20101] a page saved without `type` stores and serves the declared de
     });
 
     it('GET → PUT of the served page is byte-identical: same stored body, same checksum, same version', async () => {
-        const { engine, rows } = makeStubEngine();
+        const { engine, rows } = invoiceEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'invoice_record', item: typelessPage('invoice_record') });

@@ -54,7 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`) is not, `400` in Studio, MCP or a pair: look it up from your object, or in code extend `sys_user`, no `__c` ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, added fields and validation rules ending in `__c`; a kernel object (scope `system`/`cloud`) is not at runtime, `400`, except `sys_user`/`sys_organization` from one package: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -127,8 +127,8 @@ TypeScript; **objectstack-formula**).
 - A yes/no flag is `{ type: 'boolean', defaultValue: false }`. `required` on
   it refuses only `null`, so it never means "must be checked": that is a
   `validations[]` rule.
-- A dynamic default (`defaultValue: 'current_user'`) resolves when
-  the record is SAVED with the field empty, not as a pre-filled form.
+- A dynamic default (`defaultValue: 'current_user'`) fills a field
+  SAVED empty on create.
 
 More: [Field Types](./rules/field-types.md#choosing-a-type).
 
@@ -160,4 +160,4 @@ Set grants take `readScope` (`private` reads), `writeScope` (`private`,
 `public_read` writes; `public_read_write` deletes): `own` (default),
 `own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
 paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
-and stack `requires: ['hierarchy-security']`.
+and stack `requires: ['hierarchy-security']`: [Security](./rules/security.md).

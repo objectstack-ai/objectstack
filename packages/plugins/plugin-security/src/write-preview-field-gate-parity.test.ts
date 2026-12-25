@@ -429,6 +429,15 @@ describe('#18682 — the preview answers nobody the FLS write gate refuses', () 
       expect(preview.results?.[0]?.valid).toBe(false);
       expect(JSON.stringify(preview.results?.[0]?.errors ?? [])).not.toContain(RULE_MESSAGE);
     });
+
+    it('[#44848] validate() reads nothing for the refused row of a set whose other row is admitted', async () => {
+      const preview = await h.engine.validate(
+        'crm_opportunity', [{ ...PARTNER_PAYLOAD }, { name: 'plain', amount: 1 }], { mode: 'insert', context: CALLER } as any,
+      );
+      expect(h.relatedReads()).toBe(0);
+      expect(preview.results?.[0]).toMatchObject({ valid: false, errors: [{ field: 'account', code: 'PERMISSION_DENIED' }] });
+      expect(preview.results?.[1]?.errors ?? []).not.toContainEqual(expect.objectContaining({ code: 'PERMISSION_DENIED' }));
+    });
   });
 
   describe('W6u — update, the same caller against a row they may edit', () => {
