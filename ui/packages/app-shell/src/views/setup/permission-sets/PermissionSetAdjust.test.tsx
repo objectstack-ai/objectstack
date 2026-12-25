@@ -215,11 +215,11 @@ describe('[#41801] the saved adjustment is shown from the served cells', () => {
 
   it('the page draws the set in force, marks the changed cell, and says 「已调整 1 处 · 对照应用默认 · 全部恢复」', () => {
     mount('/crm_sales_user/objects');
-    expect(screen.getByTestId('permission-set-adjusted-badge')).toHaveTextContent(fill(ZH['adj.badge'], { n: 1 }));
+    expect(screen.getByTestId('permission-set-adjusted-badge')).toHaveTextContent(fill(ZH['list.adjusted'], { n: 1 }));
     const header = screen.getByTestId('permission-set-adjusted-header');
-    expect(header).toHaveTextContent(fill(ZH['adj.header'], { n: 1 }));
-    expect(header).toHaveTextContent(ZH['adj.compare']);
-    expect(header).toHaveTextContent(ZH['adj.restoreAll']);
+    expect(header).toHaveTextContent(fill(ZH['adj.header'], { count: 1 }));
+    expect(header).toHaveTextContent(ZH['adj.compare.open']);
+    expect(header).toHaveTextContent(ZH['adj.restoreAll.open']);
     expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent(fill(ZH['adj.intro'], { app: 'CRM', n: 1 }));
     // R1: the cell in force, not the app's item.
     expect(flagOf('crm_account', 'allowExport')).not.toBeChecked();
@@ -276,7 +276,7 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(screen.queryByTestId('permission-set-read-only-line')).toBeNull();
     fireEvent.click(flagOf('crm_account', 'allowEdit'));
     expect(flagOf('crm_account', 'allowEdit').closest('[data-testid="permission-set-marked-cell"]')).toHaveAttribute('title', '应用默认：允许');
-    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(fill(ZH['save.dirty'], { n: 18 }));
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(fill(ZH['save.dirty'], { count: 18 }));
     // The per-cell restore puts the app's value back.
     const editCell = flagOf('crm_account', 'allowEdit').closest('[data-testid="permission-set-marked-cell"]')!;
     fireEvent.click(within(editCell as HTMLElement).getByTestId('permission-set-cell-restore'));
@@ -813,6 +813,7 @@ describe('[#42594] the audience floor in 「调整」 mode', () => {
 
     it(`a set bound to 全体成员 blocks the save on the page and asks the door nothing (${locale})`, () => {
       held.locale = locale;
+      installServedBundle(tables, locale);
       data = served({ sets: [{ ...SALES, _usedByPositions: ['sales_rep', 'sales_mgr', 'finance_approver', 'everyone'] }, ...SETS.slice(1)] });
       mount('/crm_sales_user/objects');
       fireEvent.click(screen.getByTestId('permission-set-adjust'));
@@ -825,6 +826,7 @@ describe('[#42594] the audience floor in 「调整」 mode', () => {
 
     it(`the door's audience_floor refusal reads in the UI's language, beside the cell and in the bar (${locale})`, async () => {
       held.locale = locale;
+      installServedBundle(tables, locale);
       door.submitAdjustment.mockResolvedValue({ kind: 'refused', status: 400, code: 'VALIDATION_ERROR', reason: 'audience_floor',
         path: 'objects.crm_account.allowDelete', message: DOOR_SENTENCE });
       mount('/crm_sales_user/objects');
@@ -832,8 +834,8 @@ describe('[#42594] the audience floor in 「调整」 mode', () => {
       fireEvent.click(flagOf('crm_account', 'allowDelete'));
       fireEvent.click(screen.getByTestId('permission-set-save'));
       const refusal = await screen.findByTestId('permission-set-cell-refused');
-      expect(refusal).toHaveTextContent(copy['adj.audienceFloor']);
-      expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(copy['adj.audienceFloor']);
+      expect(refusal).toHaveTextContent(copy['adj.audienceFloor.publicPage']);
+      expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(copy['adj.audienceFloor.publicPage']);
       expect(screen.getByTestId('permission-set-save-error').textContent).not.toContain('Nothing was saved');
     });
   }

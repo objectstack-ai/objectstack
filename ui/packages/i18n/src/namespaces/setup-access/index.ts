@@ -22,12 +22,9 @@
  *     says itself;
  *   - `setupAccess.accessOverview.*` — the access overview, its dialogs, and
  *     the list of who a save really affects (`views/setup/accessOverview/`);
- *   - `setupAccess.permissionSets.*` — the permission sets list and its
- *     dialogs, and what one set's page says outside its editor
+ *   - `setupAccess.permissionSets.*` — the permission sets list, one set's
+ *     page with its editor and its adjustments, and their dialogs
  *     (`views/setup/permission-sets/`).
- *
- * The editor of one permission set and its adjustments still read a
- * two-language table of their own; they move into `permissionSets` too.
  *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.

@@ -754,6 +754,21 @@ describe('the meta item a pillar keeps takes its room before the title does (obj
     expect(titleBox()).toBeGreaterThanOrEqual(READABLE);
   });
 
+  it('once the actions have a line of their own, the kept item starts that line; widened, it is back in the row (objectstack#45504)', () => {
+    layout.row = 330;
+    render(<FoldingLeaf meta={<span data-studio-meta-keep="">Status: Stopped</span>} />);
+    const slot = () => document.querySelector('[data-slot="meta"]')!;
+    const actions = () => document.querySelector('[data-slot="item-actions"]')!;
+    expect(actions()).toHaveAttribute('data-own-line');
+    expect(actions().firstElementChild).toBe(slot());
+    expect(slot()).toHaveTextContent('Status: Stopped');
+    // It is no action: the room for one line again is read without counting it twice.
+    resizeRow(632);
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    expect(slot().parentElement).toBe(screen.getByTestId('hdr-title').parentElement);
+    expect(document.querySelectorAll('[data-slot="meta"]')).toHaveLength(1);
+  });
+
   it('CONTROL: a meta that keeps no item takes only what is left: nothing folds', () => {
     render(<FoldingLeaf meta={<span>3 fields</span>} />);
     expect(screen.getByTestId('probe-tools')).toBeInTheDocument();

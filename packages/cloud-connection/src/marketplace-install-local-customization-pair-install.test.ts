@@ -339,6 +339,17 @@ describe('[ADR-0168 D2] install-local — a pair install names each access adjus
         expect(h.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('access adjustment(s)'))).toBe(false);
     });
 
+    // The save door asks before a live field goes. The file replaces the pair's
+    // extension by design, and this route has no way to answer the question.
+    it('an object extension is checked and written with `force`; every other item without it', async () => {
+        const h = await mount(dir);
+        expect((await h.install(withExtension('public_read'))).status).toBe(200);
+        const forced = (calls: any[]) => calls.map((r) => [r.type, r.force]);
+        const expected = [['object_extension', true], ['view', undefined], ['dashboard', undefined]];
+        expect(forced(judge.mock.calls.map(([, request]) => request))).toEqual(expected);
+        expect(forced(h.saveMetaItem.mock.calls.map(([request]: any[]) => request))).toEqual(expected);
+    });
+
     it('a body that drops the held sharing model names it as not set', async () => {
         const h = await mount(dir, { heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private' }] });
         const res = await h.install(exportedPair({ objectExtensions: [{ extend: 'showcase_task', label: 'Task (ours)' }] }));
@@ -1095,6 +1106,8 @@ describe('install-local — the organization customization package is installed 
                 expect(requests.length).toBeGreaterThan(0);
                 for (const r of requests as any[]) {
                     expect(r.requestObjectExtensions.map((e: any) => e.extend), `${r.type} '${r.name}'`).toEqual(['sys_user', 'sys_organization']);
+                    // The file replaces the extensions held here: the save door is not to ask about a field it drops.
+                    expect(r.force, `${r.type} '${r.name}'`).toBe(r.type === 'object_extension' ? true : undefined);
                 }
             }
         });

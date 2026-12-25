@@ -107,6 +107,16 @@ describe('a phone board opens on its first non-empty column (#27418)', () => {
     expect(scroller().scrollLeft).toBe(0);
   });
 
+  it.each([1, -1])('the dots follow the stage in view, also right to left, where the scroll counts down (sign %i, objectstack#44676)', (sign) => {
+    stubBoardGeometry(390);
+    render(board(stages({ prospect: ['p1'] })));
+    Object.defineProperty(scroller(), 'clientWidth', { configurable: true, value: 390 });
+    scroller().scrollLeft = sign * 2 * COLUMN_PITCH;
+    fireEvent.scroll(scroller());
+    const dots = Array.from(document.querySelectorAll('[aria-hidden="true"] > span.rounded-full'));
+    expect(dots.map((dot) => dot.classList.contains('w-4'))).toEqual([false, false, true, false, false]);
+  });
+
   it('waits for the records to settle, then moves once', () => {
     stubBoardGeometry(390);
     const { rerender } = render(board(stages({}), false));

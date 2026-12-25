@@ -1086,7 +1086,7 @@ function BlockRow({
             />
             <div
               className={cn(
-                'pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
+                'pointer-events-none absolute end-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
                 selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
               )}
             >
@@ -1173,7 +1173,7 @@ function NestedChildren({
                     />
                     <div
                       className={cn(
-                        'pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
+                        'pointer-events-none absolute end-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
                         childSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                       )}
                     >
