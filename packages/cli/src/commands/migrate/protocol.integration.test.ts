@@ -56,6 +56,8 @@ import '@objectstack/driver-turso';
 import '@objectstack/spec/migrations';
 // The switch's marker writer loads during collection, not in a case's clocked window.
 import '@objectstack/platform-objects/system';
+// …and the reading of the installed apps, which the switch reaches through a dynamic import.
+import '@objectstack/cloud-connection';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
