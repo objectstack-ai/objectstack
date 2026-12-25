@@ -162,14 +162,6 @@ export class KnowledgeService implements IKnowledgeService {
   private readonly builds = new Map<string, KnowledgeBuildRecord>();
   /** The durable id of the build each source runs on this node now ({@link rebuildOf}), by index key. */
   private readonly runningBuildIds = new Map<string, string>();
-  /** The label each sync-state row this node has written names its source by ({@link recordSources}), by index key. */
-  private readonly syncStateRecorded = new Map<string, string>();
-  /**
-   * The chain of writes that name each sync-state row, by index key: one at a
-   * time, each reading the label its source has when its turn comes, so a write
-   * the database answers late never puts an older label back.
-   */
-  private readonly syncStateTails = new Map<string, Promise<void>>();
   /** Set once a sync-state write failed: said once, at `error` ({@link syncStateWriteFailed}). */
   private syncStateWriteReported = false;
   /**
@@ -1751,8 +1743,6 @@ export class KnowledgeService implements IKnowledgeService {
       syncRow: (...a) => service.syncRow(...a),
       syncRows: (...a) => service.syncRows(...a),
       syncStateIdentity: (...a) => service.syncStateIdentity(...a),
-      get syncStateRecorded() { return service.syncStateRecorded; },
-      get syncStateTails() { return service.syncStateTails; },
       syncStateWriteFailed: (...a) => service.syncStateWriteFailed(...a),
       get syncStateWriteReported() { return service.syncStateWriteReported; },
       set syncStateWriteReported(v) { service.syncStateWriteReported = v; },

@@ -75,6 +75,7 @@ import {
 } from './knowledge-service-top-level.js';
 import type { KnowledgeService } from './knowledge-service.js';
 import { syncBacklogOf } from './knowledge-sync-backlog.js';
+import { syncStateLabelsOf } from './knowledge-sync-state-labels.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -128,8 +129,6 @@ export interface KnowledgeRecordSyncHost {
   readonly syncRow: KnowledgeService['syncRow'];
   readonly syncRows: KnowledgeService['syncRows'];
   readonly syncStateIdentity: KnowledgeService['syncStateIdentity'];
-  readonly syncStateRecorded: KnowledgeService['syncStateRecorded'];
-  readonly syncStateTails: KnowledgeService['syncStateTails'];
   readonly syncStateWriteFailed: KnowledgeService['syncStateWriteFailed'];
   readonly whereUnenforceableReported: KnowledgeService['whereUnenforceableReported'];
   readonly writeSynced: KnowledgeService['writeSynced'];
@@ -137,23 +136,21 @@ export interface KnowledgeRecordSyncHost {
 
 /** The body of {@link KnowledgeService.recordSources}; the member's docblock there is its contract. */
 export async function recordSources(
-  this: Pick<
-    KnowledgeRecordSyncHost,
-    'options' | 'registry' | 'syncStateIdentity' | 'syncStateRecorded' | 'syncStateTails' | 'syncStateWriteFailed'
-  >,
+  this: Pick<KnowledgeRecordSyncHost, 'options' | 'registry' | 'syncStateIdentity' | 'syncStateWriteFailed'>,
 ): Promise<void> {
   const store = this.options.syncState;
   if (!store) return;
+  const labels = syncStateLabelsOf(this);
   for (const { key } of this.registry.entries()) {
-    await chainAfter(this.syncStateTails, key, async () => {
+    await labels.inTurn(key, async () => {
       // Read at its turn: the source may have been registered again, or removed, since the list was read.
       const entry = this.registry.byIndexKey(key);
       if (!entry) return;
       const { label } = entry.authored;
-      if (this.syncStateRecorded.get(key) === label) return;
+      if (labels.get(key) === label) return;
       try {
         await store.ensure(this.syncStateIdentity(entry));
-        this.syncStateRecorded.set(key, label);
+        labels.set(key, label);
       } catch (err) {
         this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
       }
