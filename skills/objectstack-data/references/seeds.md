@@ -196,8 +196,8 @@ with `mappingName` and writes only the columns it maps.
   repeats its key, belongs to the document above. The lines' object has a `master_detail`
   to the document. A document is written with its lines or not at all.
 - `absentLines: 'delete'`: required with `upsert` and `update`, refused with `insert`. The
-  file's lines replace the stored ones, so the lines' object is
-  `sharingModel: 'controlled_by_parent'`.
+  file's lines replace the stored ones (a document with no line in the file keeps its own),
+  so the lines' object is `sharingModel: 'controlled_by_parent'`.
 - `blankKeyFields: ['customer']`: a row blank in that `upsertKey` field matches only a
   record blank there (the price for everybody); without it an upsert creates the row again
   at every import. ⛔ Not a field the object fills itself on create (a default, an

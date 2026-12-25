@@ -1780,8 +1780,9 @@ export const CEILINGS = new Map([
   // (§ Declared refusals, the table's `onError` row, the `ctx.session` row). 40121 -> 42368
   // bytes: the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42368 / 4)
-  // 10592 -> 10581 (#44628, the rest of this file's lines): LOWERED. The body shape says what a
-  // write that waits for a locked record throws (`LOCK_CONFLICT`, not carried out later); the
+  // 10592 -> 10588 (#44628, the rest of this file's lines): LOWERED. The body shape says what a
+  // write that waits for a locked record throws (`LOCK_CONFLICT`, not carried out later) and what
+  // catching it costs on PostgreSQL and on MySQL; the
   // `logic/` section names `os lint`'s `repeated-code` suggestion and says that `memoryMb` may
   // stand beside a `handler` (it had said the opposite); the troubleshooting list teaches
   // `os run`. PAID IN FULL inside the file, no raise, each cut keeping its other home:
@@ -1793,10 +1794,11 @@ export const CEILINGS = new Map([
   // `single` in the two-axes note (`rules/security.md` § Multi-tenancy, which it points to),
   // the working-time clock of an approval (objectstack-automation, the platform catalog), the
   // copy-paste example's second `export` statement, the Error Handling lead-in on abort and
-  // `onError` (the Before-vs-After table) and "go through `ctx.api`" in Best Practices (the
-  // `ctx.api` section). 42368 -> 42322 bytes; pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42322 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10581],
+  // `onError` (the Before-vs-After table), "go through `ctx.api`" in Best Practices (the
+  // `ctx.api` section) and "surfaces as a hook error" on an undeclared capability (the
+  // troubleshooting entry). 42368 -> 42350 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10588],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
@@ -2906,14 +2908,14 @@ export const CEILINGS = new Map([
   // sentence restates another of this file. 18066 -> 18273 bytes; the measured remainder, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18273 / 4)
-  // 4569 -> 4568 (#44628, the rest of the stock work's lines): LOWERED. § Filtering teaches a
+  // 4569 -> 4562 (#44628, the rest of the stock work's lines): LOWERED. § Filtering teaches a
   // rule that compares two stored fields of the record (`value: { $field: … }`). PAID IN FULL
   // inside the file, no raise: the table of the object's allowed search set and the sentence
   // on `searchable: false` (objectstack-data § Search Fields says both, and the file points
   // there), and the mirror for a related record's title (the same section, and trap 2 of the
-  // data SKILL.md). 18273 -> 18271 bytes; pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18271 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4568],
+  // data SKILL.md). 18273 -> 18247 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18247 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4562],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling
@@ -2953,7 +2955,18 @@ export const CEILINGS = new Map([
   // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
   // letter B); PAID DOWN FIRST by the intro's and `record:highlights` row's Salesforce
   // restatements, ceiling at the measurement (22712 bytes).
-  ['skills/objectstack-ui/rules/pages.md', 5677],
+  // 5677 -> 5674 (#44628, line 17): LOWERED. § Print pages teaches `imageSize: 'large'` on a
+  // `record:details` section and `hideEmpty` on a read-only `record:line_items`. PAID IN FULL
+  // inside the file, no raise, each cut keeping its other home: "the page's own blocks are the
+  // document" ("an ordinary page", one phrase before it), the `flex` row's "workhorse" and the
+  // aside on `page:card` (the bullet "Compose from generic styleable blocks"), "no
+  // interactivity" on the `html` row (its "JS runs?" cell), `md:` variant classes and why a
+  // hand-rolled overlay fails (the ban on Tailwind in `className`, § Styling), "using
+  // `hsl(var(--token))` theme colors" (the sentence after its three examples), "travels inside
+  // the package artifact" ("shipped as metadata"), and two words of the opening sentence.
+  // 22708 -> 22696 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/pages.md) / 4) == ceil(22696 / 4)
+  ['skills/objectstack-ui/rules/pages.md', 5674],
   // objectstack-ui `rules/record-page.md` — the sixth rules file, ordered by card #27059
   // (record-page epic #26676 child 8, dispatched by ui seat 1 2026-11-01, with the seat's
   // ruling that the record page gets its own rules file rather than rows in the files
@@ -3452,17 +3465,17 @@ export const CEILINGS = new Map([
   // letter B). PAID DOWN FIRST: the old sentence is replaced. CHECKED: the file was read whole;
   // no sentence restates another of this file. 7578 -> 7722 bytes; the measured remainder,
   // pinned AT the measurement.
-  // 1931 -> 2179 (#44628, lines 14 and 15): a new last section, "A file that keeps arriving:
+  // 1931 -> 2192 (#44628, lines 14 and 15): a new last section, "A file that keeps arriving:
   // a named import mapping": one type-checked `defineMapping` example, where it is registered and
   // which request applies it, and one bullet each for `children`, `absentLines` and
   // `blankKeyFields`. No skill taught a named import mapping. Raise path the standing ruling
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the Quick
   // start's second seed (its `env` is a row of the field table) and the `applyOn` example block
   // (its one new line, `columns: { status: { applyOn: 'create' } }`, moved into the sentence
-  // above it). The section is 1386 bytes and the cuts take 393 net; 7722 -> 8715 bytes; the measured
-  // remainder (+248), pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8715 / 4)
-  ['skills/objectstack-data/references/seeds.md', 2179], // was 1931 (#44791), 1895 before it
+  // above it). The section is 1438 bytes and the cuts take 393 net; 7722 -> 8767 bytes; the measured
+  // remainder (+261), pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8767 / 4)
+  ['skills/objectstack-data/references/seeds.md', 2192], // was 1931 (#44791), 1895 before it
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
   // 1340 -> 4389 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,

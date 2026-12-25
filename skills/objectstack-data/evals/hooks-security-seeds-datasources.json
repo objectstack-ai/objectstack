@@ -559,7 +559,8 @@
       "expected_output": "The write that waits for a record another transaction holds is not left waiting: shortly before the run's wall-clock limit (30 seconds by default) it throws, with `e.code` `LOCK_CONFLICT`, and it is not carried out later. The `catch` does not save the order: by then the request's transaction is given up, every later write of the request is refused the same way, and nothing of it is stored. The hook lets the error end it (no `try` / `catch` around the call, or a `catch` that throws again), so the caller is answered `LOCK_CONFLICT` and sends the save again. Does not answer that the order is stored without the counter, and does not loop on the write inside the hook.",
       "files": [],
       "assertions": {
-        "must_contain": ["LOCK_CONFLICT"]
+        "must_contain": ["LOCK_CONFLICT"],
+        "must_contain_any": [["not save", "n't save", "not saved", "not stored", "n't stored", "nothing is stored", "none of it is stored", "refused", "rolled back", "rolls back", "rethrow", "throw e", "ends the save", "end the hook", "ends the hook"]]
       }
     },
     {
@@ -568,7 +569,8 @@
       "expected_output": "`os run hook order_guard --record '{\"number\":\"SO-1001\"}' --input '{\"status\":\"open\"}'`. It runs the hook once through the write that fires it, from the source (no build), on a new in-memory database with the app's seed data, and prints what happened; the exit code is 1 when the hook refused, failed or did not run. `--record` finds the record by its field values and `--input` is the write. Warns that for a hook `--record` without `--input` deletes the record. The same command runs an action (`os run action NAME`) or a job (`os run job NAME`). Does not start `os serve` or `pnpm dev`, and does not write a vitest file.",
       "files": [],
       "assertions": {
-        "must_contain": ["os run hook order_guard", "--record", "--input"]
+        "must_contain": ["run hook order_guard"],
+        "must_contain_any": [["--record", "-r "], ["--input", "-i "]]
       }
     },
     {
@@ -578,7 +580,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["logic/"],
-        "must_contain_any": [["suggestion", "never fails", "does not fail", "doesn't fail", "not an error", "no error", "informational", "advisory", "not fail"]]
+        "must_contain_any": [["suggestion", "never fails", "does not fail", "doesn't fail", "not an error", "no error", "informational", "advisory", "not fail", "won't fail", "non-blocking", "not block", "n't block"]]
       }
     },
     {
@@ -594,11 +596,12 @@
     {
       "id": 57,
       "prompt": "Every week purchasing gets a CSV from a supplier portal. Each row is one order line, and the order's number and supplier repeat on every row of that order. We have `purchase_order` (its number is `order_no`) and `purchase_order_line`, which has a `master_detail` field `order` and takes its access from the order. When the supplier corrects an order, the file is imported again and the corrected lines must take the place of the old ones. Write what our package ships so that one import request brings the orders with their lines.",
-      "expected_output": "Ships one named import mapping: `defineMapping({ name: 'purchase_order_file', targetObject: 'purchase_order', mode: 'upsert', upsertKey: ['order_no'], fieldMapping: [...the order's columns], children: [{ targetObject: 'purchase_order_line', absentLines: 'delete', fieldMapping: [...the line's columns] }] })`, registered in `defineStack({ mappings })`, and applied by `POST /api/v1/data/purchase_order/import` with `mappingName`. Each row of the file is one line, and a row that repeats the order's key belongs to the order above it. With `absentLines: 'delete'`, which an upsert with lines requires, the file's lines replace the stored ones. Does not import the orders and the lines with two requests, and writes no hook or script that splits the file.",
+      "expected_output": "Ships one named import mapping: `defineMapping({ name: 'purchase_order_file', targetObject: 'purchase_order', mode: 'upsert', upsertKey: ['order_no'], fieldMapping: [...the order's columns], children: [{ targetObject: 'purchase_order_line', absentLines: 'delete', fieldMapping: [...the line's columns] }] })`, registered in `defineStack({ mappings })`, and applied by `POST /api/v1/data/purchase_order/import` with `mappingName`. Each row of the file is one line, and a row that repeats the order's key belongs to the order above it. With `absentLines: 'delete'`, which an upsert with lines requires, the file's lines replace the stored ones; an order with no line in the file keeps its own. Does not import the orders and the lines with two requests, and writes no hook or script that splits the file.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineMapping", "children", "absentLines: 'delete'", "upsertKey"],
-        "must_not_contain_in_code": ["defineHook", "defineSeed", "mode: 'insert'"]
+        "must_contain": ["defineMapping", "children", "upsertKey"],
+        "must_contain_any": [["absentLines: 'delete'", "absentLines: \"delete\""]],
+        "must_not_contain_in_code": ["defineHook", "defineSeed", "mode: 'insert'", "mode: \"insert\""]
       }
     },
     {

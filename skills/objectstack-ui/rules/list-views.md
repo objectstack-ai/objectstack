@@ -112,9 +112,8 @@ A rule compares two stored fields of the record:
 `{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }`, with
 `equals`, `not_equals`, the four orderings, `before` or `after`. Both are the list's own
 object's and of one kind (a date and a datetime are two); a formula, a list, a file or a
-related record's field is refused (`filter-field-comparison-refused`). Nothing is
-converted: compare home amounts, or base quantities. An ordering never matches where
-either field is empty.
+related record's field is refused at validate. Nothing is converted: compare home amounts,
+or base quantities. An ordering never matches where either field is empty.
 
 A group holds flat rules only and never `or: []`; `$or`,
 `any` / `anyOf`, `logic` / `conditions` on a rule are refused naming this shape.

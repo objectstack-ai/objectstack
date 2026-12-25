@@ -202,8 +202,9 @@ body: {
 - `language: 'expression'` is a pure CEL formula for a computed value or
   predicate — no IO, no `ctx.api`.
 - A write that waits for a record another transaction holds (PostgreSQL, MySQL) throws
-  `e.code` `LOCK_CONFLICT` shortly before the run's 30 s wall-clock limit and is not carried
-  out later. A hook lets it end the hook: every later write of the request is refused too.
+  `e.code` `LOCK_CONFLICT` shortly before the run's wall-clock limit (30 s by default) and is
+  not carried out later. A hook lets it end the hook: once it is caught, PostgreSQL refuses
+  every later write of the request, and MySQL stores the request without this one.
 
 ### What lives on the sandbox `ctx`
 
@@ -318,8 +319,7 @@ table below whose token is missing is refused at save
 token the message names, or remove the call. The rule reads a call on `ctx`,
 on a local bound once to it (`const log = ctx.log`) or on a handle bound once
 to `.object(…)`; one spelled another way **throws inside the VM** —
-`capability '<token>' not granted to hook '<name>' …` — which surfaces as a
-hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
+`capability '<token>' not granted to hook '<name>' …`. The legal tokens (`HookBodyCapability`):
 
 | Token | Unlocks |
 |:-|:-|
