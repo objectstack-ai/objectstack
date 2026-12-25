@@ -140,10 +140,12 @@ function tokenize(s: string): Tok[] | null {
   return toks;
 }
 
+/** The cell an identifier names: `quantity` for `record.quantity` / `quantity`. */
+const cellOfRef = (id: string): string => (id.startsWith('record.') ? id.slice('record.'.length) : id);
+
 /** Resolve an identifier (`record.quantity` / `quantity`) to a numeric cell. */
 function resolveRef(id: string, row: Row): number | null {
-  const field = id.startsWith('record.') ? id.slice('record.'.length) : id;
-  const raw = row?.[field];
+  const raw = row?.[cellOfRef(id)];
   if (raw === null || raw === undefined || raw === '') return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
@@ -151,10 +153,32 @@ function resolveRef(id: string, row: Row): number | null {
 
 /** Evaluate an arithmetic `expr` against `row`. null when blank/unparseable. */
 export function evalArith(expr: string, row: Row): number | null {
+  return runArith(expr, (id) => resolveRef(id, row)).value;
+}
+
+/**
+ * Can a line work `expr` out from its own cells: arithmetic
+ * ({@link evalArith}'s) over cells of the row? `false` for a function call, a
+ * comparison or a field of a referenced record, which only the server
+ * evaluates. A blank cell is not asked here: it is the row's state, not the
+ * expression's.
+ */
+export function isRowArithmetic(expr: string): boolean {
+  let ownCells = true;
+  const { parsed } = runArith(expr, (id) => {
+    if (cellOfRef(id).includes('.')) ownCells = false;
+    return 1;
+  });
+  return parsed && ownCells;
+}
+
+/** `parsed`: the whole of `expr` is arithmetic. `value`: its result, null when not, or when a referenced cell is blank. */
+function runArith(expr: string, refOf: (id: string) => number | null): { parsed: boolean; value: number | null } {
   const toks = tokenize(expr);
-  if (!toks || toks.length === 0) return null;
+  if (!toks || toks.length === 0) return { parsed: false, value: null };
   let pos = 0;
   let bad = false;
+  let blank = false;
   const peek = () => toks[pos];
   const next = () => toks[pos++];
 
@@ -164,7 +188,7 @@ export function evalArith(expr: string, row: Row): number | null {
     if (tk.t === 'op' && tk.v === '-') { next(); return -factor(); }
     if (tk.t === 'op' && tk.v === '+') { next(); return factor(); }
     if (tk.t === 'num') { next(); return Number(tk.v); }
-    if (tk.t === 'id') { next(); const v = resolveRef(tk.v, row); if (v === null) { bad = true; return NaN; } return v; }
+    if (tk.t === 'id') { next(); const v = refOf(tk.v); if (v === null) { blank = true; return NaN; } return v; }
     if (tk.t === 'lp') {
       next();
       const v = expression();
@@ -193,15 +217,10 @@ export function evalArith(expr: string, row: Row): number | null {
     return v;
   }
   const result = expression();
-  if (bad || pos !== toks.length || !Number.isFinite(result)) return null;
-  return result;
+  const parsed = !bad && pos === toks.length;
+  return { parsed, value: parsed && !blank && Number.isFinite(result) ? result : null };
 }
 
-/**
- * Recompute every {@link GridColumn.computed} cell in `row` from its sibling
- * inputs, returning a new row. Called after each edit so computed columns and
- * the running total stay live, and so the computed value persists in the batch.
- */
 /**
  * Build the row patch for a lookup-cell selection: set the FK column to the
  * chosen record's id, and (unless the column opts out with `autofill: false`)
@@ -405,7 +424,29 @@ export function currencyOfColumn(
     : columnCurrency(tenantCurrency);
 }
 
+/** `computed` with each column after the ones its expression reads, whatever order they are listed in. */
+function operandsFirst(computed: readonly GridColumn[]): GridColumn[] {
+  const byName = new Map(computed.map((c) => [c.name, c]));
+  const ordered = new Set<GridColumn>();
+  const visit = (c: GridColumn, readers: readonly GridColumn[]) => {
+    if (ordered.has(c) || readers.includes(c)) return;
+    for (const tok of tokenize(c.expr!) ?? []) {
+      const operand = tok.t === 'id' ? byName.get(cellOfRef(tok.v)) : undefined;
+      if (operand) visit(operand, [...readers, c]);
+    }
+    ordered.add(c);
+  };
+  for (const c of computed) visit(c, []);
+  return [...ordered];
+}
+
 /**
+ * Recompute every {@link GridColumn.computed} cell in `row` from its sibling
+ * inputs, returning a new row. Called after each edit so computed columns and
+ * the running total stay live, and so the computed value persists in the batch.
+ * `columns` need not be drawn: an amount behind the column chooser or left out
+ * of the grid is worked out the same (objectstack#45096).
+ *
  * @param tenantCurrency the tenant's default currency (`useLocalization()`),
  *   the resolver's last step for a `currency` column — see
  *   {@link storedFractionScale}.
@@ -414,7 +455,7 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
   const computedCols = columns.filter((c) => c.computed && c.expr);
   if (computedCols.length === 0) return row;
   const next = { ...row };
-  for (const c of computedCols) {
+  for (const c of operandsFirst(computedCols)) {
     const v = evalArith(c.expr!, next);
     if (v === null) { next[c.name] = null; continue; }
     const scale = storedFractionScale(c, tenantCurrency, columnCurrencies);
