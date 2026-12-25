@@ -92,6 +92,11 @@ export type {
 // "Save conflict" dialog, for the record page's edit state (objectstack#43692):
 // one guarded path for the forms and the page.
 export { useOccSave } from './occSave';
+// One save per document until it is confirmed, and the line that says where it
+// stands, for the same edit state (objectstack#45565).
+export { useRepeatableSave } from './useRepeatableSave';
+export type { SaveStep } from './useRepeatableSave';
+export { SaveConfirming } from './SaveConfirming';
 export { masterDetailBaseRecords } from './masterDetailVersions';
 export { childLinesOpenUnderParentHandLock, deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
 export type { DerivedDetail, InlineMode, ChildObjectSchemaLike } from './deriveMasterDetail';

@@ -4075,6 +4075,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Erreurs"
       },
+      document_counts: {
+        label: "Documents et lignes",
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Les compteurs ci-dessus sont des lignes du fichier"
+      },
       write_mode: {
         label: "Mode d’écriture",
         options: {

@@ -56,7 +56,7 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // TSDoc is its public statement (commit a92b1793c). rest is the only enforcer, so it reads
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
 import { IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
-import { runImport } from '@objectstack/core';
+import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
     referenceFieldNames,
@@ -69,7 +69,8 @@ import {
     type ExportCellMeta,
 } from './export-format.js';
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
-import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
+import { importControlOptOutRefusal, prepareImportRequest, type PreparedImport } from './import-prepare.js';
+import { admitDocumentImport, type PreparedImportDocuments } from './import-documents.js';
 import {
     ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
     interruptedEnding, isUndoRunning, isUndoStarted, settleImportJob, versionOf,
@@ -260,6 +261,8 @@ export interface DataActionRouteHost {
     readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly cancelledImportJobs: RestServer['cancelledImportJobs'];
+    readonly objectQLProvider: RestServer['objectQLProvider'];
+    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveProtocol: RestServer['resolveProtocol'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
@@ -366,6 +369,22 @@ async function assertImportObjectExists(p: any, objectName: string, environmentI
     if (item !== null && typeof item === 'object') return;
     throw objectNotFoundError(objectName);
 }
+
+/** Run one import: what the two routes hand in beside the parsed request. */
+type ImportRun = (options: Omit<RunImportOptions, keyof PreparedImport>) => Promise<ImportRunSummary | ImportDocumentSummary>;
+
+/** How this request is run, row by row or document by document (#44963); `undefined` once a refusal was sent. */
+async function importRunOf(
+    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[0], prepared: PreparedImport & { documents?: PreparedImportDocuments },
+): Promise<ImportRun | undefined> {
+    const { documents, ...rows } = prepared;
+    if (!documents) return (options) => runImport({ ...rows, ...options });
+    return admitDocumentImport.call(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
+}
+
+/** The counts of documents and lines, present only where the mapping brings both. */
+const documentCounts = (summary: ImportRunSummary | ImportDocumentSummary): Partial<Pick<ImportDocumentSummary, 'documents' | 'lines'>> =>
+    ('documents' in summary ? { documents: summary.documents, lines: summary.lines } : {});
 
 /**
  * [#30955] The export door's half of the ledger's `export` row: the event this
@@ -697,8 +716,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Delegate the per-row coercion + upsert loop to the shared
                 // runner (also used by the async import-job worker).
-                const summary = await runImport({
-                    p, objectName, environmentId, context, ...prep.prepared,
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prep.prepared);
+                if (!run) return;
+                const summary = await run({
+                    p, objectName, environmentId, context,
                     // #3957 — lets the row report resolve a deployment's
                     // `validation.field.*` message overrides.
                     translate: await this.resolveMessageTranslator(environmentId, req),
@@ -719,6 +740,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     created: summary.created,
                     updated: summary.updated,
                     skipped: summary.skipped,
+                    ...documentCounts(summary),
                     results: summary.results,
                 });
             } catch (error: any) {
@@ -839,6 +861,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // (insert→create, update→update, upsert→create∧update).
                 if (await this.enforceApiAccess(req, res, p, environmentId, 'import', context, { writeMode: prepared.writeMode })) return;
 
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prepared);
+                if (!run) return;
+
                 const jobId = newImportJobId();
                 const createdAt = new Date().toISOString();
                 const createdBy = String((context as any)?.userId ?? (context as any)?.user?.id ?? '') || undefined;
@@ -937,8 +962,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     await patch({ status: 'running', started_at: new Date().toISOString() });
                     job.start();
                     try {
-                        const summary = await runImport({
-                            p, objectName, environmentId, context, ...prepared,
+                        const summary = await run({
+                            p, objectName, environmentId, context,
                             translate: messageTranslator,
                             captureUndo,
                             undoLog: job.undoLog,
@@ -1012,6 +1037,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             updated_count: summary.updated,
                             skipped_count: summary.skipped,
                             error_count: summary.errors,
+                            ...(prepared.documents ? { document_counts: documentCounts(summary) } : {}),
                             results: capImportResults(summary.results),
                             completed_at: new Date().toISOString(),
                         });

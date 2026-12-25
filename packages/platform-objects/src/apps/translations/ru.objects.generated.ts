@@ -4075,6 +4075,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Ошибки"
       },
+      document_counts: {
+        label: "Документы и строки",
+        help: "Заполняется, когда импорт документов вместе с их строками завершён: сколько документов и сколько строк. Счётчики выше — это строки файла"
+      },
       write_mode: {
         label: "Режим записи",
         options: {

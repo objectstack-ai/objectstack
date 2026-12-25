@@ -1695,3 +1695,7 @@ export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
 // An action open to AI that deletes without `ai.requiresConfirmation: true`.
 export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
 export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';
+
+// A reference a delete clears, beside a validation rule that reads through a reference.
+export { validateClearedReferenceRuleReads, CLEARED_REFERENCE_RULE_READS } from './validate-cleared-reference-rule-reads.js';
+export type { ClearedReferenceRuleReadsFinding } from './validate-cleared-reference-rule-reads.js';

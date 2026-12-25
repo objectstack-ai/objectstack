@@ -336,3 +336,24 @@ describe.each(KERNELS)('[#43916] a stored form bound to no package beside an app
     expect(running).toEqual(['alpha own']);
   }, LIMIT);
 });
+
+/**
+ * [#44485] The app is uninstalled on the running server, beside the stored
+ * form bound to no app: the list names the stored form under no app, as the
+ * read of it by name does. The service still held the booted app's
+ * registration, and the list stamped the stored form with the app's id.
+ */
+describe.each(KERNELS)('[#44485] the stored form after the app that shipped the name is uninstalled: $kernel', ({ env }) => {
+  describe.each(ARRIVALS)('$arrival', ({ booted, installs }) => {
+    it('the list names no app on it, as the read by name does', async () => {
+      const { running, restart } = await runThenRestart(env, { ships: ONE, booted, installs, rows: [{ body: form('stored') }] }, async (server) => {
+        await server.reads(ALPHA);
+        server.engine.registry.uninstallPackage(ALPHA);
+        const { at, bare } = await server.reads(ALPHA);
+        return { bare, at: { read: at.read, list: at.list.includes('@alpha') ? at.list : 'no alpha' } };
+      });
+      const expected = { bare: everywhere('stored@-'), at: { read: 'stored@-', list: 'no alpha' } };
+      expect({ running, restart }).toEqual({ running: expected, restart: expected });
+    }, LIMIT);
+  });
+});
