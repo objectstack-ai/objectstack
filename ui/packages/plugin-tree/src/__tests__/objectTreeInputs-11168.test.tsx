@@ -408,6 +408,34 @@ describe('`object-tree.filter` — the members are `{ field, operator, value }` 
   });
 });
 
+// ── sort ────────────────────────────────────────────────────────────────────
+
+describe('`object-tree.sort` — the members are `{ field, order }` entries (objectstack#43597)', () => {
+  it('`field` orders the records under one parent, and `order` is read', async () => {
+    mount({ tree: TREE, staticData: ROWS, sort: [{ field: 'owner', order: 'desc' }] });
+    expect(await drawn()).toEqual(['Acme@0', 'Engineering@1', 'Legacy Ops@1']);
+    cleanup();
+    mount({ tree: TREE, staticData: ROWS, sort: [{ field: 'owner', order: 'asc' }] });
+    expect(await drawn()).toEqual(['Acme@0', 'Legacy Ops@1', 'Engineering@1']);
+  });
+
+  it('entries rank in their written order: the second settles the first one\'s ties', async () => {
+    const sort = [{ field: 'parent_id', order: 'asc' }, { field: 'name', order: 'desc' }];
+    mount({ tree: TREE, staticData: ROWS, sort });
+    expect(await drawn()).toEqual(['Acme@0', 'Legacy Ops@1', 'Engineering@1']);
+  });
+
+  it('on the object query the entries reach `$orderby`; with no `sort` the query carries none', async () => {
+    const ds = mount({ tree: TREE, objectName: OBJECT, sort: [{ field: 'name', order: 'desc' }] });
+    await drawn();
+    expect(ds.find.mock.calls[0][1]?.$orderby).toEqual({ name: 'desc' });
+    cleanup();
+    const control = mount({ tree: TREE, objectName: OBJECT });
+    await drawn();
+    expect(control.find.mock.calls[0][1]).not.toHaveProperty('$orderby');
+  });
+});
+
 // ── navigation ──────────────────────────────────────────────────────────────
 
 /** Mount one tree with an authored `navigation` (or none), click its root row, and hand back the `window.open` spy. */
