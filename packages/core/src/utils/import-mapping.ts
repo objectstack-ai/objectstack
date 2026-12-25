@@ -343,9 +343,7 @@ export function fieldsWithoutSourceColumn(
 
 /**
  * [#44963] For each raw row, does it fill a column this mapping reads? A
- * `constant` entry fills no cell, and a blank cell is what cell coercion calls
- * blank. How an import tells a row that names a document from one that goes on
- * with the document above it.
+ * `constant` entry fills no cell, and a blank cell is what cell coercion calls blank.
  */
 export function rowsFillingMapping(
     rows: ReadonlyArray<Record<string, unknown>>,

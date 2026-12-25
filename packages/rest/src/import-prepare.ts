@@ -634,11 +634,9 @@ export function applyLocalizedFieldLabels(
 }
 
 /**
- * Read an object's field metadata, so that cells coerce to storage values
- * (booleans, numbers, dates to ISO, a select label to its code) and lookup names
- * resolve to record ids. Best-effort: a failed read leaves `metaMap` empty,
- * and every value passes through untouched. `schema` is what a named mapping's
- * targets are judged against (#20150).
+ * Read an object's field metadata, so that cells coerce to storage values and
+ * lookup names resolve to record ids. Best-effort: a failed read leaves `metaMap`
+ * empty and every value as sent. A named mapping's targets are judged against `schema` (#20150).
  */
 async function readImportObject(
     p: any, name: string, environmentId: string | undefined, localizeSchema: ((schema: any) => Promise<any> | any) | undefined,

@@ -6716,9 +6716,8 @@ function validateCrossReferences(
           );
         }
       }
-      // [#44963] The lines of a document: judged by the function the import door asks too.
-      // A lines object only `artifactObjects` names is a sibling package's: its fields are
-      // not here to be judged, so the door judges them.
+      // [#44963] The lines of a document, judged as the import door judges them. The fields of
+      // an object only `artifactObjects` names are not here, so the door alone judges those.
       const lines = m.children?.[0]?.targetObject;
       const linesObject = lines === undefined ? undefined : artifactObjectOf(config, lines);
       if (lines !== undefined && !linesObject && artifactScope.has(lines)) continue;

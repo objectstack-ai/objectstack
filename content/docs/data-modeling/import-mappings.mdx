@@ -474,6 +474,11 @@ error, every other row of the document reports `DOCUMENT_REFUSED` and names that
 import goes on with the next document. Correct the row and import the document again with all of
 its rows.
 
+A document that arrives in one of its object's `closedStates`, such as an old order that is
+confirmed already, would refuse its own lines. So it is written without that value first, then its
+lines, and the value last, in the same transaction. The person who imports needs the right to change
+the document, not only to create it, and its flows and webhooks see a create and an update.
+
 The database must be able to undo a write. On one that cannot, the import is refused with
 `501 NOT_IMPLEMENTED` before any row, on a dry run too.
 
@@ -487,6 +492,8 @@ says so with `absentLines: 'delete'`, which these two modes require.
 - A document that has no line in the file, only its own columns, keeps its stored lines.
 - The delete and the write run as the person who imports, with every rule of the two objects. An
   order that is confirmed, and so no longer lets its lines change, is refused and stays as it is.
+- When the document has a line that the person cannot see, because a row rule hides it, the document
+  is refused with `RECORD_NOT_FOUND` on its first row and stays as it is.
 - Each line is a new record with a new id. When other records refer to a line, such as a receipt
   that names the order line it received, the reference's own delete behaviour decides: a
   `restrict` refuses the document.

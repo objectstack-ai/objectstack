@@ -133,18 +133,29 @@ describe('which rows are one document', () => {
 });
 
 describe('writing one document', () => {
-  it('deletes the stored lines, then writes the document, then its lines; a write that closes it goes last', async () => {
+  it('an insert whose mapping has a key refuses a document that leaves it blank, on a dry run too', async () => {
+    for (const dryRun of [true, false]) {
+      const done = await load([['', 'Sale', '', 'p1', 1], ['B', 'Sale', '', 'p1', 1]], { writeMode: 'insert', dryRun });
+      expect(codes(done)).toEqual(['BLANK_MATCH_KEY', 'created']);
+    }
+    expect(store.orders.map((o) => o.no)).toEqual(['B']);
+  });
+
+  it('deletes the stored lines, then writes the document, then its lines; the values that close it go last', async () => {
     await load([['A', '', '', 'old', 1]]);
     store.calls = [];
     await load([['A', '', 'open', 'p1', 1], ['', '', '', 'p2', 1]], { closedStates: { note: ['done'] } });
     expect(store.calls).toEqual(['delete line', 'update order', 'create 2 line']);
     store.calls = [];
     await load([['A', '', 'done', 'p3', 1]], { closedStates: { note: ['done'] } });
-    expect(store.calls).toEqual(['delete line', 'delete line', 'create 1 line', 'update order']);
-    // A new one is written first even when it is closed from the start: its lines need it.
-    store.calls = [];
-    await load([['B', '', 'done', 'p3', 1]], { closedStates: { note: ['done'] } });
-    expect(store.calls).toEqual(['create order', 'create 1 line']);
+    expect(store.calls).toEqual(['delete line', 'delete line', 'update order', 'create 1 line', 'update order']);
+    // A new one that is closed from the start is made open; the lock does not bind the system.
+    for (const [no, context, calls] of [['B', {}, ['create order', 'create 1 line', 'update order']], ['C', { isSystem: true }, ['create order', 'create 1 line']]] as const) {
+      store.calls = [];
+      await load([[no, '', 'done', 'p3', 1]], { closedStates: { note: ['done'] }, context });
+      expect(store.calls).toEqual(calls);
+      expect(store.orders.at(-1)).toMatchObject({ no, note: 'done' });
+    }
   });
 
   it('deletes the stored lines with one write, and by id those it passed over, so that one refuses for itself', async () => {

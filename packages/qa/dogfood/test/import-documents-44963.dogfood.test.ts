@@ -104,12 +104,13 @@ const app = defineStack({
 
 const full = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const everything = { ...Object.fromEntries(objects.map((o) => [o.name, full])), sys_import_job: { allowRead: true } };
-const setOf = (name: string, over: Row = {}) => PermissionSetSchema.parse({ name, label: name, objects: { ...everything, ...over } });
-/** Three ordinary people: one with every right, one who may not delete a line, one who may not create one. */
+const setOf = (name: string, over: Row = {}, rules: Row[] = []) => PermissionSetSchema.parse({ name, label: name, objects: { ...everything, ...over }, rowLevelSecurity: rules });
+/** Ordinary people: one with every right, one who may not delete a line, one who may not create one, one from whom a row rule hides some lines. */
 const PEOPLE = {
   clerk: setOf('idc_clerk'),
   keeper: setOf('idc_keeper', { [LINE]: { ...full, allowDelete: false } }),
   header: setOf('idc_header', { [LINE]: { ...full, allowCreate: false } }),
+  narrow: setOf('idc_narrow', {}, [{ name: 'idc_no_secret', object: LINE, operation: 'all', using: "record.product != 'Secret'" }]),
 };
 type Person = keyof typeof PEOPLE;
 const SYS = { context: { isSystem: true } };
@@ -249,6 +250,12 @@ for (const cell of CELLS) {
     });
 
     it('a confirmed order refuses its import; an import that confirms one brings its lines first', async () => {
+      // An old order moved in is confirmed from the start.
+      const old = csv('E-2,Acme,Confirmed,,Bolt,1,10', ',,,,Nut,2,20');
+      for (const dryRun of [true, false]) expect((await load(old, { dryRun })).answer).toMatchObject({ created: 2, errors: 0, lines: { created: 2, deleted: 0 } });
+      expect(await order('E-2')).toMatchObject({ status: 'confirmed', total: 30 });
+      expect(await linesOf('E-2')).toEqual(['Bolt×1', 'Nut×2']);
+
       const closing = await load(csv('E-1,Acme,,,Bolt,1,10'));
       expect(closing.answer.created, closing.text).toBe(1);
       const confirmed = await load(csv('E-1,Acme,Confirmed,,Nut,2,20'));
@@ -295,6 +302,17 @@ for (const cell of CELLS) {
       const other = await load(csv('G-1,Acme,,,Nut,2,20'), {}, 'keeper');
       expect(other.answer.errors, other.text).toBe(1);
       expect(await linesOf('G-1')).toEqual(lines);
+    });
+
+    it('an order with a stored line the person cannot see is refused, not written beside it', async () => {
+      expect((await load(csv('G-4,Acme,,,Bolt,1,10'), {}, 'narrow')).answer.created).toBe(1);
+      await ql.insert(LINE, { order: (await order('G-4'))!.id, product: 'Secret', qty: 1 }, SYS);
+      const file = csv('G-4,Acme,,changed,Nut,2,20');
+      // The dry run counts the lines the person sees, and tells nothing of the other.
+      expect((await load(file, { dryRun: true }, 'narrow')).answer.lines).toEqual({ created: 1, deleted: 1 });
+      expect(codes((await load(file, {}, 'narrow')).answer)).toEqual(['RECORD_NOT_FOUND']);
+      expect(await order('G-4')).not.toMatchObject({ note: 'changed' });
+      expect(await linesOf('G-4')).toEqual(['Bolt×1', 'Secret×1']);
     });
 
     it('refuses the request before any row: keys the mapping decides, lines the API does not expose, lines that may not be replaced', async () => {

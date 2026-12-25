@@ -125,15 +125,12 @@
  * stored, nothing can tell, and the import does not send it again. `{{label}}`
  * is the key field's.
  *
- * The `import_document_*` sentences are for an import whose mapping brings a
- * document together with its lines (`children`, `core/import-documents.ts`).
- * `_refused` is on each row of a document that was not written, beside the row
- * at fault (`{{rows}}`), which keeps its own error (`DOCUMENT_REFUSED`).
- * `_rows_disagree`, `_split`, `_no_head` and `_too_many_lines` are what the
- * file itself has wrong (`DOCUMENT_ROWS_INVALID`), and `_outcome_unknown` is a
- * commit the database never confirmed. `_judged_on_import` is a dry run's
- * warning. The document's object is named by its label: `{{object}}` where
- * `{{label}}` names fields of it, `{{label}}` in the others.
+ * The `import_document_*` sentences are for a mapping that brings a document
+ * together with its lines (`children`, `core/import-documents.ts`): `_refused`
+ * on the rows beside the row at fault (`{{rows}}`), `_judged_on_import` a dry
+ * run's warning, `_outcome_unknown` a commit never confirmed, the others what
+ * the file has wrong. The document's object is named by its label: `{{object}}`
+ * where `{{label}}` names fields of it, `{{label}}` in the others.
  *
  * `public_form_file_refused` is the public form submit door's sentence for a
  * value in a file field (`POST /forms/:slug/submit`, wire code

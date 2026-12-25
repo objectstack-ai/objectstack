@@ -4,9 +4,8 @@
  * [#44963] Import documents together with their lines: a mapping with `children`.
  *
  * A row of the file is one LINE; the columns of the mapping's own `fieldMapping`
- * name the DOCUMENT it belongs to. `runImport` writes a row as one record, this
- * module the rows of one document as one unit. Reading a cell, finding a stored
- * record and saying a refused write are `runImport`'s own.
+ * name the DOCUMENT it belongs to. The rows of one document are written as one
+ * unit; reading a cell, finding a stored record and wording a refusal are `runImport`'s own.
  *
  * ## Which rows are one document
  *
@@ -26,26 +25,26 @@
  * `DOCUMENT_REFUSED` and name it, and the import goes on with the next
  * document. Progress, cancel and stop are looked at between documents only.
  *
- * ⛔ Every cell is read BEFORE the transaction is opened. Reading a lookup cell
- * asks the target by one field after another, and one it does not have is an
- * error the reader ignores; inside a transaction PostgreSQL would refuse every
- * statement after it.
+ * ⛔ Every cell is read BEFORE the transaction is opened. A lookup cell asks its
+ * target field by field and ignores the error of one it does not have; inside a
+ * transaction PostgreSQL would refuse every statement after it.
  *
  * ## A stored document
  *
  * Its lines have no key, so the lines of the file take the place of the stored
  * ones: those are deleted first, as the caller, and the object's own delete
- * rules run for each. Then the document, then the new lines. A write that closes
- * the document (ADR-0162) goes last, because a closed document refuses its
- * lines. A document with no line in the file keeps its lines.
+ * rules run for each. Then the document, then the new lines. A document with no
+ * line in the file keeps its lines.
+ *
+ * A closed document refuses its lines (ADR-0162), so the values that close it are
+ * written last, on a new document too, as a person would do it.
  *
  * ## A dry run
  *
- * The document is judged as `runImport` judges a row, a line cell by cell and
- * field by field only: its document is not stored yet, or still holds the lines
- * this import would remove. Each document says so in a warning. Not the real
- * write rolled back: the app's hooks would run, and a message they send is not
- * taken back.
+ * The document is judged as `runImport` judges a row, a line by its own fields
+ * only: its document is not stored yet, or still holds the lines this import
+ * would remove. A warning says so. Not the real write rolled back: a message
+ * the app's hooks send is not taken back.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -168,21 +167,18 @@ function isTransactionAborted(error: unknown): boolean {
   return false;
 }
 
-/** Does writing `data` put the record into one of its object's closed states? (ADR-0162; the Console asks the same of a form.) */
-function closesRecord(data: Readonly<Record<string, unknown>>, closedStates: unknown): boolean {
-  if (closedStates === null || typeof closedStates !== 'object' || Array.isArray(closedStates)) return false;
-  return Object.entries(closedStates as Record<string, unknown>).some(([field, values]) =>
-    Array.isArray(values) && Object.prototype.hasOwnProperty.call(data, field) && values.includes(data[field]));
+/** `data` in two parts: the values that put the record into one of its object's closed states (ADR-0162), and the rest. */
+function partClosing(data: Readonly<Record<string, any>>, closedStates: unknown): { open: Record<string, any>; closing: Record<string, any> } {
+  const closed = (closedStates ?? {}) as Record<string, unknown>;
+  const closes = ([field, value]: [string, unknown]) => Array.isArray(closed[field]) && (closed[field] as unknown[]).includes(value);
+  const all = Object.entries(data);
+  return { open: Object.fromEntries(all.filter((e) => !closes(e))), closing: Object.fromEntries(all.filter(closes)) };
 }
 
 /** One cell as two rows of a file are compared by it. */
 const cellText = (value: unknown): string => (typeof value === 'string' ? value.trim() : JSON.stringify(value) ?? '');
 
-/**
- * What a dry run may say about a line whose document it cannot see: the
- * field-level findings. A rule may read the document, a state move may depend
- * on it, and a code beside an amount may come from it.
- */
+/** What a dry run may say about a line whose document it cannot see: what no value of the document can change. */
 const LINE_FINDINGS: ReadonlySet<string> = new Set<string>([
   ...FieldErrorCode.options.filter((code) => code !== 'rule_violation' && code !== 'invalid_transition'),
   'PERMISSION_DENIED',
@@ -344,7 +340,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       findRows(await p.findData(importReadRequest({ object: objectName, query: { object: objectName, where, limit } }, opts))),
   });
 
-  /** The ids of the lines a stored document has, as far as the caller sees them. */
+  /** The ids of the lines a stored document has, as far as `ctx` sees them. */
   const storedLines = async (documentId: string, ctx: any): Promise<string[]> => {
     const ids: string[] = [];
     for (;;) {
@@ -378,7 +374,11 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (head.errors.length > 0) faults.push(cellFaults(first, head.errors));
       else {
         faults.push(...await disagreements(doc, head.data));
-        if (writeMode !== 'insert') {
+        if (writeMode === 'insert') {
+          // Without its key the document would be added again at every import.
+          const blank = keySets.length > 0 && !keySetOf(keySets, head.data, blankKeyFields);
+          if (blank) faults.push(matchFault(first, { match: 'blank', keySet: [] })!);
+        } else {
           const found = await find(head);
           const fault = matchFault(first, found);
           if (fault) faults.push(fault);
@@ -414,10 +414,13 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     return kept;
   };
 
+  /** The document's own values, and those that wait for its lines. The closed-state lock does not bind the system. */
+  const headParts = ({ head, lines: newLines }: PreparedDocument) =>
+    (newLines.length > 0 && !context?.isSystem ? partClosing(head.data, closedStates) : { open: { ...head.data }, closing: {} });
+
   /**
-   * Write one document in the transaction `ctx` belongs to. Throws its faults,
-   * so that all of it is undone. With `together`, the lines go to the engine as
-   * `runImport` sends its rows, many in one call, each with its own answer.
+   * Write one document in the transaction `ctx` belongs to; its faults are thrown, so that all of it
+   * is undone. With `together`, many lines go to the engine in one call, each with its own answer.
    */
   const write = async (doc: ImportedDocument, prepared: PreparedDocument, ctx: any, together: boolean): Promise<WrittenDocument> => {
     const { head, existing, lines: newLines } = prepared;
@@ -443,13 +446,12 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const settle = (): void => { if (faults.length > 0) throw new DocumentRefusal(faults); };
 
     let id = existing ? String(existing.id) : undefined;
-    const writeHead = () => step(first, objectName, async () => {
+    const writeHead = (data: Record<string, any>) => step(first, objectName, async () => {
       const headContext = contextFor(ctx, head.keptOptionValues);
-      if (existing) {
-        dropped(first, responseDrops(await p.updateData({ object: objectName, id: id!, data: { ...head.data }, context: headContext, ...environment })));
+      if (id !== undefined) {
+        dropped(first, responseDrops(await p.updateData({ object: objectName, id, data, context: headContext, ...environment })));
         return;
       }
-      const data = { ...head.data };
       if ((data.id == null || data.id === '') && doc.newId) data.id = doc.newId;
       const answer = await p.createData({ object: objectName, data, context: headContext, ...environment });
       id = extractRecordId(answer);
@@ -458,21 +460,23 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
 
     let deleted = 0;
     if (existing && newLines.length > 0) {
+      // One that a row rule hides from the caller is read too, or it would stay beside the new
+      // ones. It is deleted as the caller below, and so refuses the document.
+      const all = { ...ctx, isSystem: true };
       await step(first, lines.objectName, async () => {
-        let stored = await storedLines(id!, ctx);
+        let stored = await storedLines(id!, all);
         deleted = stored.length;
         while (deleteLines && stored.length > 0) {
           const some = stored.splice(0, LINE_PAGE);
           // Lines the caller may not delete are passed over, not refused. Deleted by id below, they say why.
-          if (await deleteLines(some, ctx) !== some.length) { stored = await storedLines(id!, ctx); break; }
+          if (await deleteLines(some, ctx) !== some.length) { stored = await storedLines(id!, all); break; }
         }
         for (const line of stored) await p.deleteData({ object: lines.objectName, id: line, context: ctx, ...environment });
       });
       settle();
     }
-    // A new document is created before its lines whatever it says: they need it.
-    const closesLast = !!existing && newLines.length > 0 && closesRecord(head.data, closedStates);
-    if (!closesLast) await writeHead();
+    const { open, closing } = headParts(prepared);
+    await writeHead(open);
     settle();
     const lineOf = (read: ReadRow) => ({ ...read.data, [lines.relationshipField]: id });
     for (let at = 0; together && at < newLines.length; at += LINE_PAGE) {
@@ -507,7 +511,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (!goesOn) break;
     }
     settle();
-    if (closesLast) await writeHead();
+    if (Object.keys(closing).length > 0) await writeHead(closing);
     settle();
     return { id, deleted, drops };
   };
@@ -551,7 +555,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (events?.length) drops.set(row, [...(drops.get(row) ?? []), ...events]);
     };
     try {
-      const data = existing ? { ...head.data, id: existing.id } : head.data;
+      const data = existing ? { ...head.data, id: existing.id } : headParts(prepared).open;
       const [verdict] = await verdictsOf(objectName, [data], existing ? 'update' : 'insert', head.keptOptionValues);
       if (verdict && !verdict.valid) faults.push(findingFault(first, verdict.errors));
       note(first, verdict?.warnings, verdict?.droppedFields);
