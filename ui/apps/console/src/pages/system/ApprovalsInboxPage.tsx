@@ -690,15 +690,15 @@ function RecordCell({ r, href, linkState, figureField, deadLabel, unresolvableLa
 
 /**
  * objectui#12816 — the inline Approve / Reject column is pinned to the table's
- * right edge, the way the console's lists pin their Actions column: inside the
+ * end edge, the way the console's lists pin their Actions column: inside the
  * `seam="pinned"` overflow box the pinned cells draw the shared seam shadow on
- * their own left edge while columns scroll under them. The cell's fill is the
+ * their own start edge while columns scroll under them. The cell's fill is the
  * card's, so a table that does not scroll looks as before; the row's hover and
  * keyboard-focus tints are layered back over that fill by an `::after` behind
  * the cell's content (the sticky cell is its own stacking context, so `-z-10`
  * stays inside it).
  */
-const PINNED_ACTIONS_CLASSES = `sticky right-0 z-10 bg-card after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:opacity-0 in-[tr:hover]:after:opacity-100 ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
+const PINNED_ACTIONS_CLASSES = `sticky end-0 z-10 bg-card after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:opacity-0 in-[tr:hover]:after:opacity-100 ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
 
 function InlineActions({
   r,
@@ -1917,9 +1917,9 @@ function ApprovalsQueue() {
                       PINNED_ACTIONS_CLASSES,
                       // The focused row's inset ring is drawn by the row,
                       // under this opaque cell: the cell redraws the ring's
-                      // top, right and bottom edges itself.
+                      // top, end and bottom edges itself.
                       focusIndex === i
-                        ? 'after:bg-accent/30 after:opacity-100 in-[tr:hover]:after:bg-accent/50 shadow-[inset_0_2px_0_var(--color-ring),inset_-2px_0_0_var(--color-ring),inset_0_-2px_0_var(--color-ring)]'
+                        ? 'after:bg-accent/30 after:opacity-100 in-[tr:hover]:after:bg-accent/50 shadow-[inset_0_2px_0_var(--color-ring),inset_-2px_0_0_var(--color-ring),inset_0_-2px_0_var(--color-ring)] rtl:shadow-[inset_0_2px_0_var(--color-ring),inset_2px_0_0_var(--color-ring),inset_0_-2px_0_var(--color-ring)]'
                         : 'after:bg-accent/50',
                     )}
                   >

@@ -575,7 +575,7 @@ export function ChatDockConversation({
       // 「All」 switch. A host that lists its own rows (the ai:chat page's
       // filter) keeps exactly those, with no switch.
       appPackageId={historyRowFilter ? undefined : ambientApp}
-      className={presentation === 'full' ? 'w-72 shrink-0 border-r' : 'border-r-0'}
+      className={presentation === 'full' ? 'w-72 shrink-0 border-e' : 'border-e-0'}
     />
   );
 

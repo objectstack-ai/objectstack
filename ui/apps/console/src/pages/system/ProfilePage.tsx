@@ -438,7 +438,7 @@ function AppLockCard() {
       <button
         type="button"
         onClick={() => void nativeOpenAppLockSettings()}
-        className="flex w-full min-h-11 items-center gap-3 rounded-[inherit] px-4 py-4 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-6"
+        className="flex w-full min-h-11 items-center gap-3 rounded-[inherit] px-4 py-4 text-start hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-6"
         data-testid="profile-app-lock-row"
       >
         <Fingerprint className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

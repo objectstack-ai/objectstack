@@ -27,7 +27,9 @@ export function UpdateAvailableBadge({
       data-testid={testId}
     >
       <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
-      {t('marketplace.detail.updateAvailable', { defaultValue: 'Update available' })} → v{version}
+      <span>
+        {t('marketplace.detail.updateAvailable', { defaultValue: 'Update available' })} <span className="rtl:inline-block rtl:-scale-x-100">→</span> v{version}
+      </span>
     </Badge>
   );
 }

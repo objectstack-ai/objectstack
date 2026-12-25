@@ -1405,7 +1405,7 @@ export function ObjectValidationsPanel({
               addPreset(preset, plan);
               setAddOpen(false);
             }}
-            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-start hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           >
             <span id={`${presetIds}-${preset.id}-label`} className="text-[12px]">
               {t(preset.labelKey, locale)}
@@ -1422,7 +1422,7 @@ export function ObjectValidationsPanel({
           // Names the list only while it is on the page.
           aria-controls={advancedOpen ? `${presetIds}-advanced` : undefined}
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-[12px] text-muted-foreground hover:bg-muted"
+          className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-start text-[12px] text-muted-foreground hover:bg-muted"
         >
           {advancedOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           {t('engine.studio.rules.advanced', locale)}
@@ -1441,7 +1441,7 @@ export function ObjectValidationsPanel({
                   addRule(rt.value);
                   setAddOpen(false);
                 }}
-                className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-muted"
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-start text-[12px] hover:bg-muted"
               >
                 {t(rt.labelKey, locale)}
               </button>
@@ -1516,7 +1516,7 @@ export function ObjectValidationsPanel({
                 setNameTaken(null);
               }}
               className={
-                'flex w-full items-start gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                'flex w-full items-start gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                 (effectiveSelected === keyOf(r) ? 'bg-muted' : 'hover:bg-muted/50')
               }
             >

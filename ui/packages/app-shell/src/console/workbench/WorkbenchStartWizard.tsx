@@ -434,7 +434,7 @@ function ScenarioCard({
       aria-busy={installing || undefined}
       data-testid={`workbench-start-scenario-${scenario.packageId}`}
       className={cn(
-        'group flex h-full w-full flex-col gap-2 rounded-lg border bg-background p-3 text-left transition-colors',
+        'group flex h-full w-full flex-col gap-2 rounded-lg border bg-background p-3 text-start transition-colors',
         'hover:border-primary/60 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         'disabled:cursor-not-allowed disabled:opacity-60',
       )}
