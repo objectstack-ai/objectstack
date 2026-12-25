@@ -247,6 +247,13 @@ A value: a CEL value envelope `{ dialect: 'cel', source }` evaluated by the expr
 | **limit** | `integer` | optional | Max records to return — a positive integer; >1 switches to a multi-record query |
 | **outputVariable** | `string` | optional | Flow variable the result is bound to — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
 
+### Nested Shape: `GetRecordConfig.sort[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | One field of the object read, by its field name (lowercase snake_case) |
+| **order** | `Enum<'asc' \| 'desc'>` | optional (default: `"asc"`) |  |
+
 
 ---
 

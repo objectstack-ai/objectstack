@@ -48,6 +48,7 @@ const LINE = {
   fields: {
     title: { name: 'title', label: 'Title', type: 'text' },
     line_no: { name: 'line_no', label: 'Line number', type: 'number' },
+    _rank: { name: '_rank', label: 'Rank', type: 'number' },
     section: { name: 'section', label: 'Section', type: 'text' },
     doubled: { name: 'doubled', label: 'Doubled', type: 'formula', formula: 'line_no * 2' },
   },
@@ -59,16 +60,16 @@ const LINE = {
  * directions these cases ask for.
  */
 const ROWS = [
-  { title: 'third', line_no: 30, section: 'b' },
-  { title: 'first', line_no: 10, section: 'b' },
-  { title: 'fourth', line_no: 40, section: 'a' },
-  { title: 'second', line_no: 20, section: 'a' },
+  { title: 'third', line_no: 30, _rank: 1, section: 'b' },
+  { title: 'first', line_no: 10, _rank: 2, section: 'b' },
+  { title: 'fourth', line_no: 40, _rank: 3, section: 'a' },
+  { title: 'second', line_no: 20, _rank: 4, section: 'a' },
 ];
 
 type Sort = Array<{ field: string; order?: 'asc' | 'desc' }>;
 
-/** What the config contract says of a sort entry whose `field` is not one field name. */
-const ONE_FIELD = 'A sort names one field of the object the node reads';
+/** What the config contract says of a sort entry whose `field` is not one field name: the spec's field-name rule. */
+const ONE_FIELD = 'must match pattern /^[a-z_][a-z0-9_]*$/';
 
 /**
  * The real `get_record` executor over `ql`, asked directly: the node's own
@@ -200,6 +201,18 @@ describe('get_record reads its records in the order `sort` names', () => {
   it('a loop visits the records ascending, and descending', async () => {
     expect(await visitedBy([{ field: 'line_no', order: 'asc' }])).toEqual(['first', 'second', 'third', 'fourth']);
     expect(await visitedBy([{ field: 'line_no', order: 'desc' }])).toEqual(['fourth', 'third', 'second', 'first']);
+  });
+
+  it('a field whose name starts with an underscore sorts, and so does a platform column', async () => {
+    expect(await visitedBy([{ field: '_rank', order: 'desc' }])).toEqual(['second', 'fourth', 'first', 'third']);
+    const ids = async (order: 'asc' | 'desc') => {
+      const { res } = await run({ limit: 50, sort: [{ field: 'id', order }] });
+      expect(res.success, JSON.stringify(res.error ?? res)).toBe(true);
+      return res.output.rec.map((r: { id: string }) => r.id);
+    };
+    const ascending = await ids('asc');
+    expect(ascending).toEqual([...ascending].sort());
+    expect(await ids('desc')).toEqual([...ascending].reverse());
   });
 
   it('an entry with no `order` is ascending', async () => {

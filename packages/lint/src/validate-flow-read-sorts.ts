@@ -47,7 +47,7 @@
 // metadata against what the stack declares), so `os validate`, `os lint`,
 // `os compile` and the runtime publish door for a flow all report it.
 
-import { isVirtualSearchField } from '@objectstack/spec/data';
+import { FieldSchema, isVirtualSearchField } from '@objectstack/spec/data';
 
 import { walkFlowNodes, flowNodeLabel } from './flow-walk.js';
 import {
@@ -113,8 +113,8 @@ function userTextName(doc: unknown, fallback: string): string {
   return typeof label === 'string' && label.trim() !== '' ? label : fallback;
 }
 
-/** The key grammar of an object's field map: what the config contract accepts as a sort entry's `field`. */
-const ONE_FIELD_NAME = /^[a-z_][a-z0-9_]*$/;
+/** The spec's rule for a field name, which the config contract holds a sort entry's `field` to. */
+const isFieldName = (name: string): boolean => FieldSchema.shape.name.unwrap().safeParse(name).success;
 
 /** The three indexes one run of the rule reads, over the stack's objects. */
 interface ReadSortIndexes {
@@ -163,7 +163,7 @@ export function validateFlowReadSorts(stack: AnyRec): FlowReadSortFinding[] {
       const where = `flow "${flowName}" › ${regionTrail ? `${regionTrail} › ` : ''}node "${nodeName}"`;
 
       sort.forEach((entry: unknown, index) => {
-        if (!isRec(entry) || typeof entry.field !== 'string' || !ONE_FIELD_NAME.test(entry.field)) return;
+        if (!isRec(entry) || typeof entry.field !== 'string' || !isFieldName(entry.field)) return;
         const field = entry.field;
         const at = { where, path: `${nodePath}.config.sort[${index}].field` };
 

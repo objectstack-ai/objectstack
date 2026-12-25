@@ -100,6 +100,7 @@ import { EvaluatedExpressionSchema } from '../shared/expression.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { dependentRequired } from '../shared/refinement-projection';
+import { FieldSchema } from '../data/field.zod';
 import { SortNodeSchema } from '../data/query.zod';
 import { transportProjectionArray } from '../data/projection-names-a-field';
 import { refuseCatchallProtoKey, refuseRecordProtoKey } from '../shared/record-proto-key-guard';
@@ -708,17 +709,14 @@ const GET_RECORD_SORT_GUIDANCE =
 
 /**
  * One entry of the node's `sort`: the query's own sort node
- * ({@link SortNodeSchema}) whose `field` is one field name, in the key grammar
- * of an object's field map. A sort names one field of the object read, so any
- * other string (a blank, a dotted path, a padded or capitalised name) is
- * refused here, at every door that parses a flow and by the executor before it
- * reads anything.
+ * ({@link SortNodeSchema}) whose `field` is one field name, judged by the
+ * spec's own rule for one (`FieldSchema`'s `name`), so every name a field can
+ * have sorts, a platform column's leading underscore included. A sort names one
+ * field of the object read, so any other string is refused here, at every door
+ * that parses a flow and by the executor before it reads anything.
  */
 const getRecordSortEntrySchema = () => SortNodeSchema.extend({
-  field: z.string().regex(/^[a-z_][a-z0-9_]*$/, {
-    message: 'A sort names one field of the object the node reads, by its field name (lowercase snake_case, e.g. '
-      + '`line_no`). To order by a value of a related record, store that value in a field of the object and sort by it',
-  }),
+  field: FieldSchema.shape.name.unwrap().describe('One field of the object read, by its field name (lowercase snake_case)'),
 });
 
 /**

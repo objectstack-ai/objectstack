@@ -240,14 +240,13 @@ describe('GetRecordConfigSchema — `sort` is the query\'s own order', () => {
     }
   });
 
-  it.each(['', ' ', 'account.name', 'line.line_no', ' line_no', 'line_no ', 'Line_No', '-line_no', 'line_no desc'])(
-    'refuses %j: a sort names one field of the object read',
-    (field) => {
+  it('refuses any string that is not one field name, at the entry', () => {
+    for (const field of ['', ' ', 'account.name', 'line.line_no', ' line_no', 'line_no ', 'Line_No', '-line_no', 'line_no desc']) {
       const { error } = parse([{ field: 'name' }, { field }]);
-      expect(error?.issues.map((i) => i.path.join('.'))).toEqual(['sort.1.field']);
-      expect(error?.issues[0]!.message).toContain('A sort names one field of the object the node reads');
-    },
-  );
+      expect(error?.issues.map((i) => i.path.join('.')), JSON.stringify(field)).toEqual(['sort.1.field']);
+      expect(error?.issues[0]!.message, 'the field-name rule states itself').toContain('must match pattern');
+    }
+  });
 
   it('names `order` for the `direction` spelling, inside the entry', () => {
     const issue = parse([{ field: 'line_no', direction: 'desc' }]).error!.issues.find((i) => i.code === 'unrecognized_keys')!;

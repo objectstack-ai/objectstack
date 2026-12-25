@@ -45,6 +45,7 @@ vi.mock('../previews/useObjectFields', () => ({
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { FlowNodeInspector } from './FlowNodeInspector';
 import type { MetadataSelection } from '../preview-registry';
+import type { SupportedLocale } from '../i18n';
 
 await loadStudioCatalogue('zh');
 
@@ -80,7 +81,7 @@ afterEach(() => {
 
 type Config = Record<string, unknown>;
 
-function mount(source: 'offline' | 'engine', sort?: unknown, locale = 'en-US') {
+function mount(source: 'offline' | 'engine', sort?: unknown, locale: SupportedLocale = 'en-US') {
   stubs.configSchemas = source === 'engine' ? PUBLISHED : {};
   const initial = {
     id: 'lines', type: 'get_record', label: 'Lines',
