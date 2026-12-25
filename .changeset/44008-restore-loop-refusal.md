@@ -6,7 +6,6 @@ fix(objectql)!: a restore from the recycle bin that would close a parent loop is
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
-Skills-docs: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape changes, and no stored row or recycle-bin entry is read or rewritten by an upgrade. What narrows is the accept set of one kind of write: a restore that would leave a record below itself through a `tree` field is refused where its rows were stored. -->
 
