@@ -316,7 +316,8 @@ export type EngineFixedReadLeafClass =
  * (#28001, that shape again), {@link deferSummaryRecompute} (#33795,
  * ruling 6922040858) and {@link fixedReadLeafClassOf} (#35946, ruling
  * 7051956587). Their callers must work with an engine that lacks them, so the
- * optional mark states that requirement in the type.
+ * optional mark states that requirement in the type. A sixth,
+ * {@link canRequireTransaction} (#44854), is optional for the same reason.
  */
 export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     // ── Schema access ────────────────────────────────────────────────────
@@ -520,8 +521,50 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * `excludeObjects` is not.
              */
             accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
+            /**
+             * Run the write and this hook in one transaction (#44854, ADR-0170
+             * D5). The row and what the hook writes through `ctx.api` are
+             * committed together, another connection sees neither before that,
+             * and a hook that throws leaves the row unwritten. Valid on
+             * `beforeInsert` / `afterInsert` / `beforeUpdate` / `afterUpdate` /
+             * `beforeDelete` / `afterDelete`; refused on any other event.
+             *
+             * It covers every insert, update and delete of an object the hook
+             * is registered for: one record, a list of records, and a write by
+             * condition. A write inside a transaction that is already open
+             * joins it, and rolls back with it. A write to an object the hook
+             * is not registered for opens none.
+             *
+             * A transaction covers the default datasource alone. Where none can
+             * cover the write, the write is REFUSED with
+             * `ERR_TRANSACTION_UNSUPPORTED` before anything is written, so ask
+             * {@link canRequireTransaction} first.
+             *
+             * In a transaction opened for this option every hook of the write
+             * runs in a savepoint, those that did not ask included. A hook that
+             * catches a statement PostgreSQL refused therefore does not lose
+             * the write; what that hook itself wrote before is undone.
+             *
+             * An `async` hook runs after the commit, as it does everywhere.
+             *
+             * NOT mirrored onto the authorable `HookSchema`: the consumer is
+             * plugin code, and a metadata hook that can stop the write already
+             * runs in its transaction.
+             */
+            requireTransaction?: boolean;
         },
     ): void;
+    /**
+     * Can a write to `objectName` run in a transaction the engine opens, so that
+     * a hook on it may ask for `requireTransaction`? `false` for an object off
+     * the default datasource, for a driver without transactions, and for an
+     * object no driver serves. The answer is the engine's as it stands: ask when
+     * the datasources are connected.
+     *
+     * Optional (#44854): an engine without it ignores `requireTransaction`
+     * without a word, so an absent member means no.
+     */
+    canRequireTransaction?(objectName: string): boolean;
     unregisterHooksByPackage(packageId: string): number;
     /**
      * The third parameter is the owning `packageId`, or a record that also

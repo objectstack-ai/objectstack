@@ -206,7 +206,7 @@ export class UpdateFacet {
      // the row, the `after*` chain — runs inside the executor.
      let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-       ownUnit ? () => this.inAfterAbortUnit(body) : body;
+       ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // [ADR-0153 D4] The insert face's rule: a `_sync_` provenance column is the
@@ -313,7 +313,7 @@ export class UpdateFacet {
      const place = guard?.inLine ? incrementPlace(driver, object, id) : undefined;
      const inPlace = <T>(body: () => Promise<T>): (() => Promise<T>) => (place ? () => place.around(body) : body);
      if (increment) {
-       ownUnit = guard!.by === 'unit' || ownUnit;
+       if (guard!.by === 'unit') ownUnit ||= 'abort';
        data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context, { transaction })) };
      }
 

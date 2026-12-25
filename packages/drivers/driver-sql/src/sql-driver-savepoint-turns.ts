@@ -27,6 +27,14 @@
  * rolls back over a write it let in, that write is gone although it was answered
  * as done, so the transaction can no longer be committed
  * ({@link lostBesideSavepoint}): the caller is told, and nothing is half stored.
+ *
+ * ## A body that catches a refused statement and returns (#44854)
+ *
+ * PostgreSQL then refuses the RELEASE too (`25P02`), and with nothing rolled
+ * back to the savepoint the whole transaction stayed aborted: its COMMIT stored
+ * nothing. So such a savepoint is rolled back, and its caller gets the error the
+ * statement was refused with. The transaction around it goes on, without what
+ * the savepoint wrote.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -57,6 +65,8 @@ interface Savepoint {
   /** What it, or one inside it, has under way at the database now, and when the last of that was answered. */
   running: number;
   quietSince: number;
+  /** The first statement PostgreSQL refused in it: the savepoint can only be rolled back. */
+  refused?: { readonly error: unknown };
   /** Set once somebody waits, so a savepoint nobody waits for starts no timer. */
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -117,6 +127,16 @@ export function lostBesideSavepoint(trx: unknown): Error | undefined {
 /** `own` is the savepoint `trx` is the handle of, or `undefined` for the transaction's own handle. */
 function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined): void {
   const client = trx.client as Record<'query' | 'stream', Send>;
+  const abortsOnRefusal = (trx.client as { dialect?: unknown }).dialect === 'postgresql';
+  /** Note a refusal on the savepoint the statement went into, before the caller can catch it. */
+  const noted = (sent: Promise<unknown>): Promise<unknown> => {
+    const at = whole.innermost;
+    if (!abortsOnRefusal || !at) return sent;
+    return sent.catch((error: unknown) => {
+      if (isServerRefusal(error)) at.refused ??= { error };
+      throw error;
+    });
+  };
   for (const method of ['query', 'stream'] as const) {
     const send = client[method];
     const held: Send = async (connection, query, ...rest) => {
@@ -127,14 +147,14 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       if (!PLAIN_READ.test(String((query as { sql?: unknown }).sql))) {
         for (const at of outwards(whole.innermost)) if (!inside.has(at)) at.tookIn = true;
       }
-      return counted(inside, send(connection, query, ...rest));
+      return counted(inside, noted(send(connection, query, ...rest)));
     };
     client[method] = (connection, query, ...rest) => {
       // knex sends its own steps (COMMIT, ROLLBACK, RELEASE …) as a bare string.
       if (typeof query === 'string') return send(connection, query, ...rest);
       if (whole.innermost !== own) return held(connection, query, ...rest);
       const sent = send(connection, query, ...rest);
-      return own || calledIn.getStore() ? counted(insideOf(own), sent) : sent;
+      return own || calledIn.getStore() ? counted(insideOf(own), noted(sent)) : sent;
     };
   }
 
@@ -161,7 +181,9 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
         answered(line);
         try {
           guard(nested, whole, mine);
-          return await calledIn.run(new Set([...inside, mine]), () => body(nested));
+          const value = await calledIn.run(new Set([...inside, mine]), () => body(nested));
+          if (mine.refused) throw mine.refused.error;
+          return value;
         } finally {
           begun(line);
         }
@@ -174,6 +196,11 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       end(whole, mine);
     }
   };
+}
+
+/** Did the server refuse the statement? Its answer has an SQLSTATE; an error raised before sending aborts nothing. */
+function isServerRefusal(error: unknown): boolean {
+  return /^[0-9A-Z]{5}$/.test(String((error as { code?: unknown } | undefined)?.code));
 }
 
 /** `savepoint` has ended, and with it any that was left open inside it. */

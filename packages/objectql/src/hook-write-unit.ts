@@ -1,0 +1,170 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0169 D4, D6 "Engine"; ADR-0170 D5; #44854] The unit of work a hook asks
+ * for with `requireTransaction` (`IObjectQLEngine.registerHook`).
+ *
+ * The write door opened a unit only for a hook declared in metadata
+ * (`opensAfterAbortUnit`). A hook registered in code that must commit or roll
+ * back with the write it reacts to, as the withdrawal of a sharing rule's
+ * grants must, could not say so. Here is what the door asks about such a hook,
+ * and how hook bodies run in the unit it opens.
+ *
+ * ## Refused, never run without one
+ *
+ * The engine's transaction covers the default datasource alone. A write no unit
+ * can cover is refused as the door is entered, before a hook, a middleware or
+ * the driver runs ({@link refuseUncoveredWrite}). `canRequireTransaction` gives
+ * the same answer before anything is registered.
+ *
+ * ## Every hook body in a savepoint
+ *
+ * A unit opened because a hook asked surrounds every hook of the write, also
+ * those that asked for nothing and handle their own failures. On PostgreSQL one
+ * refused statement would then cost the whole write. So every hook body runs in
+ * a savepoint there, a nested write's included ({@link runHandlerInUnit}).
+ * ADR-0169 D4 says this of code-registered hooks; a metadata hook with
+ * `onError: 'log'` on the same object needs it as much.
+ *
+ * A body that catches the refusal and returns keeps the write, but what the body
+ * itself wrote is undone with its savepoint. That is logged at `error`.
+ *
+ * Units opened for any other reason (a caller's `transaction()`, a metadata
+ * hook that can abort) are as they were: no savepoint.
+ */
+
+import { driverSupportsTransactions } from '@objectstack/spec/data';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { HookEntry } from './engine-top-level.js';
+import { hookMatchesObject } from './engine-top-level.js';
+import { runInSavepoint } from './open-transaction.js';
+import { TransactionUnsupportedError } from './transaction-errors.js';
+import type { ObjectQL } from './engine.js';
+
+/** The events of a write: those a unit around the write surrounds. */
+const WRITE_EVENTS = [
+  'beforeInsert', 'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
+] as const;
+
+/**
+ * Why the write door opens a unit of its own: `'abort'` for a metadata hook
+ * that can abort or write early (#22782, #34412), `'required'` for a hook that
+ * asked. `false`: it opens none.
+ */
+export type OwnWriteUnit = false | 'abort' | 'required';
+
+/** The unit entry as the engine's ambient store holds it, with this module's one mark. */
+interface MarkedUnit { transaction?: unknown; hookSavepoints?: boolean }
+
+/** The `ObjectQL` members the functions below read, each typed as the class member. */
+interface UnitHost {
+  readonly defaultDriver: ObjectQL['defaultDriver'];
+  readonly drivers: ObjectQL['drivers'];
+  readonly facade: ObjectQL;
+  getDriver: ObjectQL['getDriver'];
+  readonly hooks: ObjectQL['hooks'];
+  readonly logger: ObjectQL['logger'];
+  transactionCoversDriverFor: ObjectQL['transactionCoversDriverFor'];
+  readonly txStore: ObjectQL['txStore'];
+}
+
+/**
+ * Refuse `requireTransaction` on an event no write unit surrounds: a read, or
+ * an event a plugin dispatches itself. Registered there it would promise
+ * something the engine does not do (ADR-0078).
+ */
+export function assertValidRequireTransaction(requireTransaction: boolean | undefined, event: string): void {
+  if (!requireTransaction || (WRITE_EVENTS as readonly string[]).includes(event)) return;
+  throw new Error(
+    `[ObjectQL] Hook '${event}' declares \`requireTransaction\`, which only a write can give: `
+    + `${WRITE_EVENTS.map((e) => `'${e}'`).join(' / ')}. On this event no transaction would be opened, `
+    + 'and the hook would run without the one it asks for. Register it on one of those events, or drop the option.',
+  );
+}
+
+/** Does a hook on this verb of `object` ask for the unit? */
+export function asksForUnit(
+  host: Pick<UnitHost, 'hooks'>,
+  events: readonly string[],
+  object: string,
+): boolean {
+  return events.some((event) =>
+    (host.hooks.get(event) ?? []).some((entry: HookEntry) => entry.requireTransaction === true && hookMatchesObject(entry, object)));
+}
+
+/** Can the engine open a unit that covers a write to `object`? The body of `ObjectQL#canRequireTransaction`. */
+export function canOpenUnitFor(host: Pick<UnitHost, 'defaultDriver' | 'drivers' | 'getDriver'>, object: string): boolean {
+  const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
+  try {
+    return host.getDriver(object) === defaultDriver && driverSupportsTransactions(defaultDriver);
+  } catch {
+    return false; // no driver serves the object
+  }
+}
+
+/**
+ * Throw when a write to `object`, which a hook wants in a transaction, would
+ * run in none: `open` is the handle of the unit it would join, if any. An
+ * object no driver serves is left to the write, which reports it.
+ */
+export function refuseUncoveredWrite(
+  host: Pick<UnitHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'transactionCoversDriverFor'>,
+  object: string,
+  open: ExecutionContext['transaction'],
+): void {
+  let datasource: string;
+  try {
+    datasource = host.getDriver(object).name;
+  } catch {
+    return;
+  }
+  if (open !== undefined ? host.transactionCoversDriverFor(object, open) : canOpenUnitFor(host, object)) return;
+  throw new TransactionUnsupportedError(
+    datasource,
+    `The write to '${object}' was refused before anything was written: a hook on it asks for a transaction `
+      + `(\`requireTransaction\`), and none covers the datasource '${datasource}'. A transaction covers the `
+      + 'default datasource alone, and only where its driver supports transactions. Store the object there, or '
+      + 'register the hook only where `canRequireTransaction` answers `true` for the object.',
+  );
+}
+
+/** Mark the unit just opened, so that hook bodies in it run in a savepoint. */
+export function markHookSavepoints(txStore: Pick<UnitHost['txStore'], 'getStore'>): void {
+  const unit = txStore.getStore() as MarkedUnit | undefined;
+  if (unit) unit.hookSavepoints = true;
+}
+
+/**
+ * Run one hook body of `event` on `object`: in a savepoint inside a unit a hook
+ * asked for, and as it is anywhere else. A savepoint's own entry carries the
+ * mark on, so a write the body makes has its hooks in savepoints too.
+ *
+ * A body that threw is thrown on. One that returned after catching a statement
+ * the database refused has its savepoint rolled back, and the write goes on.
+ */
+export async function runHandlerInUnit(
+  host: Pick<UnitHost, 'facade' | 'logger' | 'txStore'>,
+  hook: { event: string; object: string | undefined; name: string | undefined; packageId: string | undefined },
+  body: () => unknown,
+): Promise<void> {
+  if (!(host.txStore?.getStore() as MarkedUnit | undefined)?.hookSavepoints) {
+    await body();
+    return;
+  }
+  let returned = false;
+  try {
+    await runInSavepoint(host.facade, async () => {
+      await body();
+      returned = true;
+    });
+  } catch (error) {
+    if (!returned) throw error;
+    host.logger.error(
+      '[hook] A hook caught a statement the database refused and let the write go on, so what the hook itself wrote '
+        + 'was undone and is NOT stored. The write is stored and will look complete. Fix the refused statement, or run '
+        + 'it in its own savepoint (`runInSavepoint`), so that a refusal undoes nothing else.',
+      error instanceof Error ? error : undefined,
+      { event: hook.event, object: hook.object, hook: hook.name, packageId: hook.packageId },
+    );
+  }
+}
