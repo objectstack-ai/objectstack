@@ -127,6 +127,24 @@ describe('two pull jobs that fill one object by one key', () => {
     expect(published[0]!.userMessage).toContain('现在会写入“Order”中的同一批记录');
   }, 60_000);
 
+  it('names no job its reader could not read: a member with no grant at all is served both, whole', async () => {
+    // The notices and the purge answer name a job without asking who reads them,
+    // because a job is served to everyone signed in. A read gate on jobs turns
+    // this red: the name must then go only to a caller that gate admits.
+    const member = await stack.signUp('shared-sync-member@dogfood.test');
+    const names = await jobAndMappingOf(COPY);
+    for (const [pkg, name] of [[ORIGINAL, 'sync_hourly'], [COPY, names.job]] as const) {
+      const read = async (bearer: string) => {
+        const res = await stack.api(`/meta/job/${name}?package=${pkg}`, { headers: { authorization: `Bearer ${bearer}` } });
+        return { status: res.status, body: await res.json() };
+      };
+      const served = await read(member);
+      expect(served.status).toBe(200);
+      expect(JSON.stringify(served.body)).toContain('"label":"Sync orders"');
+      expect(served.body).toEqual((await read(token)).body);
+    }
+  }, 60_000);
+
   it('uninstalling the copy says that the original still writes its records', async () => {
     const answer = await ok('DELETE', `/packages/${COPY}`);
     expect(said(answer)).toEqual([expect.objectContaining({ rule: 'sync-records-left-shared' })]);

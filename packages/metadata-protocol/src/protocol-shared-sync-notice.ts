@@ -23,6 +23,11 @@
  * Which jobs share records is `writesSameRecords` (`@objectstack/core`), which
  * the purge asks too. Two jobs on one mapping share its read position and are
  * never told about each other.
+ *
+ * A notice names the other job to whoever made the write. It may: no read gate
+ * covers `job`, so everyone signed in is served every job whole
+ * (`shared-sync-target-notice.dogfood.test.ts` holds that). A gate added for
+ * jobs has to be asked here, and by the purge answer's `sharedWith`, too.
  */
 
 import { declaringPackageOf, pullJobTargets, writesSameRecords, type PullJobTarget } from '@objectstack/core';
