@@ -194,6 +194,7 @@ export function useGanttTranslation() {
     if (typeof hostValue === 'string' && hostValue !== key) return hostValue;
     return fallback(key, options);
   };
-  return { t, language };
+  // The way the page reads, `'ltr'` with no provider.
+  return { t, language, direction: result.direction };
 }
 

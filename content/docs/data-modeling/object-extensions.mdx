@@ -549,8 +549,19 @@ which the 18.3.0 ensure door created) stays served as it is; its line asks for n
 
 `sys_user` and `sys_organization` take fields from the organization customization package
 (`com.objectstack.organization-customization`), the one a deployment keeps its own
-[permission sets, positions and views](/docs/permissions/permission-sets) in. Save an
-`object_extension` into it, then publish:
+[permission sets, positions and views](/docs/permissions/permission-sets) in.
+
+In Studio, open **Organization customization**, then **Objects**. The list holds Users and
+Organizations. Open one: it is the page of [an installed package's
+object](#customizing-an-installed-packages-object), with the same **Add field**, the same validation
+rules and the same labels to change. The field layout and the actions are read-only there, because
+this package takes neither. A new label is saved as the field's own text, so in a language the
+platform translates people keep seeing the shipped translation.
+
+A published field is not put on a list by itself. On **Setup → Users**, add it under
+**View settings → Add column**, and save the view to share it.
+
+Over the API, save an `object_extension` into the package, then publish:
 
 ```bash
 curl -X PUT "$URL/api/v1/meta/object_extension/sys_user?package=com.objectstack.organization-customization&mode=draft" \
@@ -574,6 +585,9 @@ field type, a required field, validation rules, and new labels of the shipped fi
   because its field, a filter key or an operator does not exist or does not fit the field's type,
   or because its relationship field does not refer to one record of this object, is refused the same way, and
   so is one that is `unique`: each write of a child record would fail.
+- A roll-up on one of the two tables may read a field added to the other. A save, a publish or a
+  restore that takes such a field away, or changes it so that it no longer fits, is refused until the
+  roll-up no longer reads it. Deleting the whole extension of a table is not checked for this.
 
 Who can fill the fields in is decided [as for a developer's field](#fields-on-users-and-organizations):
 each person can edit the field on their own record, and platform administrators on everyone's,

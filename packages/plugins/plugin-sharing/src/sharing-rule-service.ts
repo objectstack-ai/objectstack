@@ -42,7 +42,7 @@ import {
 import type { SharingEngine } from './sharing-service.js';
 import type { SharingService } from './sharing-service.js';
 import { isInternalRecipientRefusal } from './sharing-service.js';
-import { isUniqueViolationError } from '@objectstack/types';
+import { isUniqueViolationError, type ShareLinkAnswerLocale } from '@objectstack/types';
 import { normalizeAccessLevel, normalizeStoredAccessLevel } from './access-level.js';
 import { accessLevelRank, isOneRowAt, rowsByGrant } from './share-grant-row.js';
 import {
@@ -1207,13 +1207,15 @@ export class SharingRuleService implements ISharingRuleService {
    * doors' own verdict ({@link SharingService.sharingRuleObjectRefusal}) —
    * handed to {@link listShareableObjects}, never restated — so an object
    * listed here is one `defineRule` and the `/data` door admit, and one left
-   * out is one they refuse with `SHARING_NOT_ENABLED`.
+   * out is one they refuse with `SHARING_NOT_ENABLED`. `request` is what the
+   * labels are read in; with none, each object is listed by its declared label.
    */
-  listShareableObjects(context: ExecutionContext): ShareableObject[] {
+  listShareableObjects(context: ExecutionContext, request?: ShareLinkAnswerLocale): ShareableObject[] {
     this.assertCanManageRules(context); // [ADR-0111 D6]
     return listShareableObjects(
       this.engine as SharingEngine & ShareableObjectsEngine,
       (object) => this.sharing.sharingRuleObjectRefusal(object),
+      request,
     );
   }
 

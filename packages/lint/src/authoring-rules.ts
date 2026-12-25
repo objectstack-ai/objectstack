@@ -451,7 +451,7 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */
@@ -528,15 +528,28 @@ export interface AuthoringRuleContext {
    * [#24668] a list view bound to it is refused `list-view-object-unknown`
    * (the reference-integrity suite reads a set `runtimeWriteType` beside an
    * absent `packageScope` as that whole collection). Read
-   * by three rules: `validateListViewFieldRefs` (through the reference-integrity
+   * by, among others: `validateListViewFieldRefs` (through the reference-integrity
    * suite), which refuses a list view bound outside the closure instead of
-   * skipping it, [#24669] `validateFlowTriggerReadiness`, which refuses a
+   * skipping it, [#44031] `validatePageObjectBindings` (through the same
+   * suite), which refuses a page, or a block on it, bound outside the closure,
+   * [#24669] `validateFlowTriggerReadiness`, which refuses a
    * flow whose trigger object is outside it instead of advising, and
    * [#30172] `validateEmailTemplateHoleGrammar`, which refuses an
    * `option:object.field` hole naming an object outside it with the closure
    * verdict and the declare-the-dependency remedy, not as an unknown object.
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] The name of every object the deployment holds, read off the
+   * host's whole collection before the package-closure narrowing: with
+   * `packageScope`, it tells an object nobody installed from one the package
+   * does not declare. Set by the runtime publish gate on a `page` write under
+   * a closure only; ABSENT everywhere else. Read by
+   * `validatePageObjectBindings` only (through the reference-integrity suite),
+   * which on a record page leaves a related list and a reference rail entry on
+   * an object nobody installed alone, as the Console leaves them out there.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty
@@ -1637,8 +1650,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // it is never cancelled; no context collection is added. Measured before
     // crossing: at 19.0.0 this door ran no suite and stored a group naming no
     // inbound relationship, which drew nothing (a narrowing).
+    // `permission` joins, NARROW by the same mechanism and ADVISORY: a
+    // permission-set write reaches exactly `validateDeciderWriteUngranted`,
+    // which judges the package's live approval flows, carried as subjects,
+    // against the written set and never refuses.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
     members: REFERENCE_INTEGRITY_RULES,
   },
