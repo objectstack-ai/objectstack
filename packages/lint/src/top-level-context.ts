@@ -2,7 +2,8 @@
 
 /**
  * [#45158] The objects only the TOP LEVEL of a multi-package stack declares, as
- * a run over ONE of its packages reads them.
+ * a run over ONE of its packages reads them; and [#45531] the fields extensions
+ * add to any object of such a stack ({@link withFieldsExtensionsAdd}).
  *
  * That run is handed the artifact's `packages[]` and, where the top level holds
  * items no package holds, one more entry (`artifactResolutionContext`,
@@ -15,7 +16,8 @@
  * each package's run; here it is only folded into the object it extends.
  */
 
-import { objectsAsServed, packagesOf } from './object-graph.js';
+import { deepEqualAuthored } from '@objectstack/spec/shared';
+import { objectsAsServed, packagesOf, recordsOf } from './object-graph.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -45,5 +47,65 @@ export function topLevelObjectsAsServed(stack: unknown): AnyRec[] {
     if (!Array.isArray(entry.objectExtensions) || !isRec(entry.manifest)) return [];
     const packages = [...entries, { manifest: { objectExtensions: entry.objectExtensions } }];
     return objectsAsServed({ objects: entry.manifest.objects, packages }).objects;
+  });
+}
+
+/**
+ * The `objectExtensions` the top level of a stack with `packages[]` declares
+ * itself. The run over the whole stack holds them at its top level, where a
+ * composed stack also repeats every package's entries; a repeat is told by its
+ * value, as the boot tells it (`unclaimedTopLevel`, `@objectstack/metadata`).
+ * A run over one package holds them in the context entry.
+ *
+ * An entry with a field that names a picklist no package declares is left out:
+ * the boot does not register it (`registerUnclaimedTopLevelExtensions`,
+ * `@objectstack/objectql`), so the object is served without its fields.
+ */
+function topLevelExtensionsOf(stack: AnyRec): unknown[] {
+  const entries = packagesOf(stack);
+  const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const inPackages = (key: string): unknown[] => entries.flatMap(({ manifest }) => (isRec(manifest) ? listOf(manifest[key]) : []));
+  const carried = inPackages('objectExtensions');
+  const picklists = new Set(inPackages('picklists').map((list) => (isRec(list) ? list.name : undefined)));
+  return [
+    ...listOf(stack.objectExtensions).filter((ext) => !carried.some((other) => deepEqualAuthored(other, ext))),
+    ...entries.flatMap((entry) => listOf(entry.objectExtensions)),
+  ].filter((ext) => isRec(ext) && recordsOf(ext.fields).every((f) => typeof f.picklist !== 'string' || picklists.has(f.picklist)));
+}
+
+/**
+ * [#45531] `objects`, as a rule reads them out of a stack with `packages[]`,
+ * each with the fields it lacks that an `objectExtensions` entry of any
+ * package or of the top level adds to it. One to one and in order; an object
+ * nothing adds to is returned as it is, and so is every object of a stack
+ * without `packages[]`, where {@link objectsAsServed} reads every extension.
+ *
+ * ⛔ Only adds. A field the object already carries keeps its definition, though
+ * the app may serve the extension's: judging it by the second declaration
+ * would refuse stacks that pass, and no ruling covers that refusal. For the
+ * same reason `id` is never added, nor a name `answered` gives (a column the
+ * rule already takes without a definition), and an object with no readable
+ * field map gets none.
+ */
+export function withFieldsExtensionsAdd(
+  stack: unknown,
+  objects: readonly AnyRec[],
+  answered: (object: AnyRec) => Iterable<string> = () => [],
+): AnyRec[] {
+  if (!isRec(stack) || stack.packages === undefined) return [...objects];
+  const packages = [...packagesOf(stack), { manifest: { objectExtensions: topLevelExtensionsOf(stack) } }];
+  const served = objectsAsServed({ objects: [...objects], packages }).objects;
+  return objects.map((object, i) => {
+    const { fields } = object;
+    if (served[i] === object || !fields || typeof fields !== 'object') return object;
+    const known = new Set(['id', ...recordsOf(fields).map((f) => String(f.name)), ...answered(object)]);
+    const added = recordsOf(served[i]!.fields).filter((f) => !known.has(String(f.name)));
+    if (added.length === 0) return object;
+    return {
+      ...object,
+      fields: Array.isArray(fields)
+        ? [...fields, ...added]
+        : { ...fields, ...Object.fromEntries(added.map((f) => [String(f.name), f])) },
+    };
   });
 }

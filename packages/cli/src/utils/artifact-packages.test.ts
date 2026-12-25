@@ -438,6 +438,47 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     expect(run(topLevel(body, top)).errors).toEqual([]);
   });
 
+  // [#45531] The object is another package's, and the field is one an extension adds to it.
+  it.each(['the package that uses it', 'another package', 'the top level'])(
+    'a source, a pull and a write-back take a field that %s adds to another package\'s object', (from) => {
+      const extension = { extend: 'pp_order', fields: { note: { type: 'text', label: 'Note' }, seen_at: { type: 'datetime', label: 'Seen' } } };
+      const federated = {
+        ...order(), datasource: 'erp', external: { remoteName: 'orders', columnMap: { order_no: 'id' } },
+        fields: { ...order().fields, id: { type: 'text', label: 'Id' } },
+      };
+      const copy = { ...order('pp_copy'), managedBy: 'synced', fields: { key: { type: 'text', label: 'Key' }, seen_at: { type: 'datetime', label: 'Seen' } } };
+      const added = (place: string): Rec => (from === place ? { objectExtensions: [extension] } : {});
+      const stack = (use: Rec, top: Rec = {}): Rec => ({
+        manifest: manifest('app'),
+        ...added('the top level'),
+        ...top,
+        packages: [
+          { manifest: { ...manifest('orders'), objects: [federated, copy] } },
+          { manifest: { ...manifest('desk', { dependencies: { 'com.example.pp.orders': '^1.0.0' } }), ...use, ...added('the package that uses it') } },
+          { manifest: { ...manifest('more', { dependencies: { 'com.example.pp.orders': '^1.0.0' } }), ...added('another package') } },
+        ],
+      });
+      const uses = (note: string, seen: string): Rec => ({
+        knowledgeSources: [{ name: 'src_orders', label: 'Source', source: { kind: 'object', object: 'pp_order', content: [note] } }],
+        mappings: [{
+          name: 'pull_orders', label: 'Pull', targetObject: 'pp_copy', mode: 'upsert', upsertKey: ['key'],
+          fieldMapping: [{ source: 'id', target: 'key' }, { source: seen, target: 'seen_at' }],
+          datasourceSource: { object: 'pp_order', watermark: { field: seen, start: '2026-01-01T00:00:00Z' }, full: true },
+        }],
+        agents: [{ name: 'triage', label: 'Triage', role: 'x', instructions: 'x', writeBack: { object: 'pp_order', field: note } }],
+      });
+      const judged = (parsed: Rec) => refusals(parsed).filter((rule) => /^(knowledge-source|sourced-mapping|agent-write-back)-/.test(rule)).sort();
+      const wrong = ['agent-write-back-field-unknown', 'knowledge-source-field-unknown', 'sourced-mapping-refused'];
+      // Without collections of these kinds at the top level the run over the
+      // whole stack judges the package's; with them, only the package's run does.
+      const ofItsOwn = { knowledgeSources: [], mappings: [], agents: [] };
+      for (const top of [{}, ofItsOwn, { objects: [order('pp_other')] }]) {
+        expect(judged(stack(uses('note', 'seen_at'), top))).toEqual([]);
+        expect(judged(stack(uses('nope', 'nope_at'), top))).toEqual(wrong);
+      }
+    },
+  );
+
   it('a composed artifact, whose top level only repeats its bodies, gets no entry beside its own', () => {
     // The flattened copy is each body's own item, so the rules read the same
     // `packages[]` the artifact carries and report the same findings.
