@@ -30,9 +30,11 @@ import { ActivityTimeline } from '../ActivityTimeline';
 import { CommentItem } from '../comments/CommentItem';
 import { ConcurrentUpdateDialog } from '../ConcurrentUpdateDialog';
 import { DetailView } from '../DetailView';
+import { FieldHistoryCard } from '../FieldHistory';
 import { HistoryTimeline } from '../HistoryTimeline';
 import { RecordActivityTimeline } from '../RecordActivityTimeline';
 import { RecordComments } from '../RecordComments';
+import { RecordMetaFooter } from '../RecordMetaFooter';
 import { RelatedList } from '../RelatedList';
 import { RelatedListCompactContext } from '../relatedListCompact';
 import { ThreadedReplies } from '../ThreadedReplies';
@@ -95,6 +97,23 @@ const relatedCard = (type: 'date' | 'datetime', stored: string) => {
       />
     </RelatedListCompactContext.Provider>
   );
+};
+
+/** The card of one field's changes, over the rows the server sends. */
+const fieldHistory = (row: Record<string, unknown>) => (
+  <FieldHistoryCard
+    dataSource={{ find: vi.fn(async () => ({ data: [{ id: 'r1', actor_name: 'Ada', ...row }] })) } as any}
+    objectName="account"
+    recordId="A9"
+    field="stage"
+  />
+);
+
+/** The full time behind "years ago" in the footer: focus opens its tooltip. */
+const readFooterTooltip = () => {
+  const trigger = document.querySelector('[data-testid="record-meta-footer"] time');
+  if (trigger && !document.querySelector('[role="tooltip"]')) fireEvent.focus(trigger);
+  return flat(document.querySelector('[role="tooltip"]')?.textContent);
 };
 
 interface Place {
@@ -182,6 +201,35 @@ const MOMENTS: Place[] = [
     node: () => relatedCard('datetime', INSTANT),
     read: readRelated,
     face: DAY,
+  },
+  {
+    place: 'RecordMetaFooter: the full time behind "years ago"',
+    node: () => <RecordMetaFooter data={{ id: 'A9', created_at: INSTANT, created_by: 'Ada' }} />,
+    read: readFooterTooltip,
+    face: TIME,
+  },
+  {
+    place: 'FieldHistory: a change',
+    node: () =>
+      fieldHistory({
+        type: 'updated',
+        timestamp: INSTANT,
+        metadata: JSON.stringify({
+          summary_message: {
+            key: 'fieldChanges',
+            object: 'account',
+            changes: [{ field: 'stage', from: { text: 'lost' }, to: { text: 'won' } }],
+          },
+        }),
+      }),
+    read: () => flat(document.querySelector('[data-field-history-entry] time')?.textContent),
+    face: TIME,
+  },
+  {
+    place: 'FieldHistory: who created the record',
+    node: () => fieldHistory({ type: 'created', timestamp: INSTANT }),
+    read: () => flat(document.querySelector('[data-field-history-created] time')?.textContent),
+    face: TIME,
   },
   { place: 'DetailView: the datetime chip', node: () => summaryChip('datetime', INSTANT), read: readChip, face: CHIP },
 ];
@@ -298,19 +346,19 @@ describe.runIf(DRIVEN).each([WEST, EAST])('record page times, browser in %s (obj
 });
 
 /**
- * A date object printed with `toLocaleString(locale)` and no zone reads the
- * browser's clock. A face `formatDate` / `formatDateTime` does not draw states
+ * A date object printed with `toLocaleString(locale)` or
+ * `Intl.DateTimeFormat(locale)` and no zone reads the browser's clock. A face `formatDate` / `formatDateTime` does not draw states
  * its `timeZone`.
  */
 describe('no source of this package prints a date without a zone (objectstack#44988)', () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
   const SRC = resolve(HERE, '..');
 
-  /** Each `toLocale*String(` call of `source`, by its arguments. */
+  /** Each `toLocale*String(` and `Intl.DateTimeFormat(` call of `source`, by its arguments. */
   const zonelessCalls = (source: string): string[] => {
     const code = source.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
     const calls: string[] = [];
-    for (const match of code.matchAll(/\.toLocale(?:Date|Time)?String\(/g)) {
+    for (const match of code.matchAll(/\.toLocale(?:Date|Time)?String\(|\bIntl\.DateTimeFormat\(/g)) {
       let depth = 1;
       let end = match.index + match[0].length;
       while (depth > 0 && end < code.length) {
@@ -326,7 +374,9 @@ describe('no source of this package prints a date without a zone (objectstack#44
 
   it('sees a call with no zone, and passes one that states it', () => {
     expect(zonelessCalls("d.toLocaleString(tag); e.toLocaleDateString(tag, { month: 'short' });")).toHaveLength(2);
+    expect(zonelessCalls("new Intl.DateTimeFormat(tag, { dateStyle: 'medium' }).format(d);")).toHaveLength(1);
     expect(zonelessCalls("d.toLocaleString(tag, { dateStyle: 'medium', timeZone });")).toEqual([]);
+    expect(zonelessCalls("new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone }).format(d);")).toEqual([]);
   });
 
   it('finds none in src', () => {

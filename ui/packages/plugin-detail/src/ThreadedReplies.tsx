@@ -44,6 +44,10 @@ export interface ThreadedRepliesProps {
   className?: string;
 }
 
+/**
+ * ThreadedReplies — Displays a collapsible thread of replies under a parent comment.
+ * Supports adding new replies and showing reply count.
+ */
 export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
   parentItem,
   replies,

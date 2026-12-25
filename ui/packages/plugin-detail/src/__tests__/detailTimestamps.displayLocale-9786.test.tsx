@@ -233,7 +233,7 @@ const SURFACES: Surface[] = [
 /**
  * `RecordMetaFooter` is kept out of the table above for a stated reason: its
  * absolute face is a `TooltipContent` child, which Radix does not put in the
- * DOM until the tooltip opens. The `Intl.DateTimeFormat` call still HAPPENS on
+ * DOM until the tooltip opens. The `formatDateTime` call still HAPPENS on
  * every render — a JSX child expression is evaluated when the element is
  * created — so it is measured through the tripwire instead of through the DOM.
  */
