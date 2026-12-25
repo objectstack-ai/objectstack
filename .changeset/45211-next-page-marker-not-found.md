@@ -5,7 +5,7 @@
 
 fix(automation): a connector pull whose next-page marker is nowhere in the answer no longer marks unread records deleted
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A mapping that pulls from a web service says where the next page is found in `connectorSource.paging.nextPath`. When that path was misspelt, a full pull read the first page only, reported `completed`, and marked every record after that page deleted.

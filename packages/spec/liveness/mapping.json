@@ -116,14 +116,14 @@
               "status": "live",
               "verifiedAt": "2026-12-22",
               "evidence": "packages/services/service-automation/src/connector-page-read.ts#readConnectorPages (read in each response)",
-              "note": "Where the next cursor, or the \"more pages\" marker, is read. Absent, null, false or empty text ends the read; without it a `page` / `offset` read ends at the first page with no records."
+              "note": "Where the next cursor, or the \"more pages\" marker, is read. Absent, null, false or empty text ends the read. Absent from the first page with records of a read from the source's start, the run is `degraded`, records `unjudged, next page marker not found`, marks nothing by absence and commits no position. Without `nextPath` a `page` / `offset` read ends at the first page with no records."
             }
           }
         },
         "deletePolicy": {
           "status": "live",
           "verifiedAt": "2026-11-24",
-          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3): under `'mark'` (absent reads as `'mark'`, no schema default) a pull stamps `_sync_deleted_at` on a row the source deleted and clears it when a later pull reads the row again; `'ignore'` leaves every row. A FULL connector pull (no `watermark`) marks by absence only when it declares `paging` (`none` included) and read to its last page; with no `paging` it records `unjudged, no paging declared`. An incremental source under `'mark'` with no `deletedField` is refused at parse (packages/spec/src/data/mapping.zod.ts#incrementalSourceDeleteRefusal) and again at run time (`delete_policy_unhonourable`). A `synced` target that withholds the provenance columns is refused under `'mark'`. Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
+          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3): under `'mark'` (absent reads as `'mark'`, no schema default) a pull stamps `_sync_deleted_at` on a row the source deleted and clears it when a later pull reads the row again; `'ignore'` leaves every row. A FULL connector pull (no `watermark`) marks by absence only when it declares `paging` (`none` included) and read to its last page; with no `paging` it records `unjudged, no paging declared`, and with nothing at `paging.nextPath` on its first page `unjudged, next page marker not found`. An incremental source under `'mark'` with no `deletedField` is refused at parse (packages/spec/src/data/mapping.zod.ts#incrementalSourceDeleteRefusal) and again at run time (`delete_policy_unhonourable`). A `synced` target that withholds the provenance columns is refused under `'mark'`. Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
           "evidence": "packages/services/service-automation/src/connector-pull.ts#pullOnce (the pull behind packages/services/service-automation/src/connector-pull.ts#pullConnectorSource; reads `deletePolicy` through packages/services/service-automation/src/sync-delete-mark.ts#syncDeletePolicyOf and marks through `SyncDeleteMarker`: `deletedField` row by row, then the absence mark of a complete full pull)"
         },
         "deletedField": {
