@@ -152,7 +152,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { SystemObjectName } from '@objectstack/spec/system';
 
 import type { ResolveUserAuthzGrantsOptions, UserAuthzGrants } from './resolve-authz-context.js';
-import { isWeakKey, openTransactionOf } from './open-transaction.js';
+import { isWeakKey, openTransactionOf, openUnitScopeOf } from './open-transaction.js';
 import { GRANTS_CACHE_WATCHED_OBJECTS } from './resolve-user-grants-cache.js';
 
 // ── The engine write observer ────────────────────────────────────────────────
@@ -173,7 +173,11 @@ interface EngineWriteObserver {
   grantStarted: number;
   /** Of `completed`, the writes to an object a person's grants are read from. */
   grantCompleted: number;
-  /** The open transactions with such a write, from its start: what one reads may roll back. */
+  /**
+   * The open transactions with such a write, from its start: what one reads may
+   * roll back. Each is named by its handle and by its unit's scope, so a write
+   * in a savepoint marks the transaction around it too.
+   */
   readonly grantWriters: WeakSet<object>;
   /** The engine epoch's bumps for a reason other than `'write'`, counted since registration. */
   nonWriteBumps: number;
@@ -252,8 +256,9 @@ function observeEngineWrites(ql: object): { observer: EngineWriteObserver; attac
       const writesGrants = typeof object === 'string' && GRANTS_CACHE_WATCHED_OBJECTS.has(object);
       if (writesGrants) {
         observer.grantStarted += 1;
-        const transaction = openTransactionOf(ql);
-        if (isWeakKey(transaction)) observer.grantWriters.add(transaction);
+        for (const holder of [openTransactionOf(ql), openUnitScopeOf(ql)]) {
+          if (isWeakKey(holder)) observer.grantWriters.add(holder);
+        }
       }
       try {
         await next();
@@ -352,7 +357,11 @@ export function grantWriteMark(ql: unknown, transaction: unknown, scopeOpenedAt:
   if (!ql || typeof ql !== 'object') return undefined;
   const observer = engineWriteObservers.get(ql);
   if (!observer || observer.attachedAt > scopeOpenedAt) return undefined;
-  if (transaction !== undefined && (!isWeakKey(transaction) || observer.grantWriters.has(transaction))) return undefined;
+  if (transaction !== undefined) {
+    if (!isWeakKey(transaction) || observer.grantWriters.has(transaction)) return undefined;
+    const scope = openUnitScopeOf(ql);
+    if (isWeakKey(scope) && observer.grantWriters.has(scope)) return undefined;
+  }
   const { grantStarted, grantCompleted, nonWriteBumps } = observer;
   return { grantStarted, grantCompleted, nonWriteBumps };
 }

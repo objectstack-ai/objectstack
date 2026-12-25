@@ -981,10 +981,10 @@ describe('request grant rows — one request reads a person\'s grant rows once',
   const resolveMember = (ql: Ql, over: object = {}) => resolveUserAuthzGrants(ql, 'u_member', { ...asMember, ...over });
   const alone = (over: object = {}) => resolveMember(makeQl(makeTables()), over);
   /** Give the double the engine's ambient unit, and run `fn` inside `handle`'s. */
-  const inTransaction = async <T>(ql: Ql, handle: object, fn: () => Promise<T>): Promise<T> => {
+  const inTransaction = async <T>(ql: Ql, handle: object, fn: () => Promise<T>, scope?: object): Promise<T> => {
     const holder = ql as unknown as { txStore?: { getStore: () => unknown } };
     const outer = holder.txStore;
-    holder.txStore = { getStore: () => ({ transaction: handle }) };
+    holder.txStore = { getStore: () => ({ transaction: handle, scope }) };
     try {
       return await fn();
     } finally {
@@ -1099,6 +1099,22 @@ describe('request grant rows — one request reads a person\'s grant rows once',
       });
       tables.sys_user_position = before; // the rollback: no write, no bump
       expect((await resolveMember(ql)).positions).toContain('auditor');
+    });
+  });
+
+  it('⭐ a write in a savepoint marks the whole transaction: rows read outside it meanwhile never answer it', async () => {
+    const tables = makeTables();
+    const ql = await armedQl(tables);
+    const [unit, outer] = [{}, {}];
+    await withRequestGrantRows(async () => {
+      const committed = tables.sys_user_position;
+      const uncommitted = withoutMembersAuditor(committed);
+      await inTransaction(ql, {}, () => ql.write('sys_user_position', 'delete', async () => {}), unit);
+      // Read outside the transaction, which has not committed: the rows before it, held for the request.
+      expect((await resolveMember(ql)).positions).toContain('auditor');
+      tables.sys_user_position = uncommitted;
+      expect((await inTransaction(ql, outer, () => resolveMember(ql), unit)).positions).not.toContain('auditor');
+      expect((await inTransaction(ql, {}, () => resolveMember(ql), unit)).positions).not.toContain('auditor');
     });
   });
 

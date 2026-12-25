@@ -150,4 +150,42 @@ describe('the store statements of an approval', () => {
     expect(changed.positions).toContain('manager');
     expect(changedAgain).toEqual({ sent: 0, positions: changed.positions });
   }, 60_000);
+
+  it('a grant a transaction wrote and rolled back is gone for the rest of the request, whichever face opened it', async () => {
+    const id = await newReport('EXP-rollback');
+    const { id: userId } = await ql.findOne('sys_user', { where: { email: 'approval-peer@verify.test' }, ...SYSTEM });
+    const { organization_id: tenantId } = await ql.findOne('sys_member', { where: { user_id: userId }, ...SYSTEM });
+    const holds = async () => (await resolveUserAuthzGrants(ql, userId, { tenantId })).positions.includes('contributor');
+    const grant = { user_id: userId, position: 'contributor', organization_id: tenantId };
+    const seen: Record<string, boolean[]> = { inside: [], after: [] };
+    const owned: unknown[] = [];
+    // Asked inside the transaction, by a hook of the write: it sees the row that will be rolled back.
+    ql.registerHook('afterInsert', async (ctx: any) => {
+      if (ctx.result?.position === 'contributor') seen.inside!.push(await holds(), await holds());
+    }, { object: 'sys_user_position', packageId: 'approval-store-statements' });
+    ql.registerHook('beforeUpdate', async (ctx: any) => {
+      if (String(ctx.input?.id) !== id) return;
+      seen.after!.push(await holds());
+      // The callback face: `POST /batch` and in-process `transaction()`.
+      await ql.transaction(async () => {
+        await ql.insert('sys_user_position', grant, SYSTEM);
+        seen.inside!.push(await holds());
+        throw new Error('undo');
+      }).catch((err: Error) => { if (err.message !== 'undo') throw err; });
+      seen.after!.push(await holds());
+      // The begin/rollback face: `ctx.api.transaction` of a stored action or hook body.
+      const system = ql.createContext({ isSystem: true });
+      const begun = await system.beginTransaction();
+      owned.push(begun.owned);
+      await begun.ctx.object('sys_user_position').insert(grant);
+      await system.rollbackTransaction(begun.handle);
+      seen.after!.push(await holds());
+    }, { object: REPORT, packageId: 'approval-store-statements' });
+
+    await recorded(() => stack.apiAs(admin, 'PATCH', `/data/${REPORT}/${id}`, { employee: 'Rolled back' }));
+
+    expect(owned).toEqual([true]);
+    expect(seen.inside).toEqual([true, true, true, true, true]);
+    expect(seen.after).toEqual([false, false, false]);
+  }, 60_000);
 });
