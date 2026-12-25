@@ -69,6 +69,7 @@ import { renderOperationMessage, type ValidationMessageTranslator } from '@objec
 import {
   admitsOrganizationRecord,
   omitInternalFieldsFromWriteResponse,
+  readAccountRow,
 } from '@objectstack/core';
 // The ONE equivalence between a slot address and the caller's identity — read
 // by the acting path, the "My Pending" filter, the participant gate, the
@@ -973,16 +974,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the email half of {@link ApprovalActors.actingCaller}. A failed read
    * answers `null`, so the email arm admits nothing: it fails closed.
    *
-   * It stays here, beside {@link SYSTEM_CTX}, because it reads the account as
-   * the system; {@link ApprovalActors} reaches it through the `accountEmail`
-   * callback the constructor hands it.
+   * Read as the system, by the read the caller's own grants are resolved from
+   * (`readAccountRow`), so one request asks for the account once.
+   * {@link ApprovalActors} reaches it through the `accountEmail` callback the
+   * constructor hands it.
    */
   private async callerAccountEmail(userId: string): Promise<string | null> {
     try {
-      const rows = await this.engine.find('sys_user', {
-        where: { id: userId }, limit: 1, context: SYSTEM_CTX,
-      });
-      const row: any = Array.isArray(rows) ? rows[0] : null;
+      const row = await readAccountRow(this.engine, userId);
       return row?.email ? String(row.email) : null;
     } catch {
       return null;

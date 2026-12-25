@@ -39,12 +39,15 @@
  *     distinct objects.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { hashApiKey } from './api-key.js';
+import { MAX_HELD_MS, withRequestGrantRows } from './request-grant-rows.js';
 import { engineWriteMark, engineWritesQuietSince } from './request-grants-memo.js';
 import { resetPlatformAdminEmailMemo } from './platform-admin.js';
 import {
+  readAccountRow,
+  readPrincipalRowsTogether,
   resolveAuthzContext,
   resolveUserAuthzGrants,
   type ResolvedAuthzContext,
@@ -964,5 +967,230 @@ describe('[#42464] a sys_session write is not a grants write (ADR-0127 D8)', () 
     expect(engineWritesQuietSince(ql, mark!, ql.writeEpoch!.current)).toBe(true);
     await heartbeat(ql);
     expect(engineWritesQuietSince(ql, mark!, ql.writeEpoch!.current)).toBe(false);
+  });
+});
+
+/**
+ * The request's grant rows (`request-grant-rows.ts`): inside one inbound
+ * request every resolution of a person's grants runs on rows read once, until a
+ * write to one of the objects they are read from.
+ */
+describe('request grant rows — one request reads a person\'s grant rows once', () => {
+  const asMember = { tenantId: 'org_a', nowMs: T0 };
+  const resolveMember = (ql: Ql, over: object = {}) => resolveUserAuthzGrants(ql, 'u_member', { ...asMember, ...over });
+  const alone = (over: object = {}) => resolveMember(makeQl(makeTables()), over);
+  /** Give the double the engine's ambient unit, and run `fn` inside `handle`'s. */
+  const inTransaction = async <T>(ql: Ql, handle: object, fn: () => Promise<T>): Promise<T> => {
+    const holder = ql as unknown as { txStore?: { getStore: () => unknown } };
+    const outer = holder.txStore;
+    holder.txStore = { getStore: () => ({ transaction: handle }) };
+    try {
+      return await fn();
+    } finally {
+      holder.txStore = outer;
+    }
+  };
+
+  it('⭐ every later resolution of the request reads nothing, whatever envelope it asks for, and answers as on its own', async () => {
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql, { seedEmail: 'member@x.com' });
+      expect(ql.calls.length).toBe(6);
+      // A flow run's (no envelope cache), an approval's, and one that seeds a permission.
+      expect(await resolveMember(ql, { bypassGrantsCache: true })).toEqual(await alone());
+      expect(await resolveMember(ql, { seedPermissions: ['data:read'] })).toEqual(await alone({ seedPermissions: ['data:read'] }));
+      expect((await readAccountRow(ql, 'u_member')).email).toBe('member@x.com');
+      expect(ql.calls.length).toBe(6);
+      // With no organization: the one read left out is the organization's members, so nothing is new.
+      expect(await resolveMember(ql, { tenantId: undefined })).toEqual(await alone({ tenantId: undefined }));
+      expect(ql.calls.length).toBe(6);
+      // A caller that changes what it was handed changes nothing held.
+      (await readAccountRow(ql, 'u_member')).email = 'someone@else.com';
+      expect((await resolveMember(ql)).email).toBe('member@x.com');
+    });
+  });
+
+  it('⭐ a grant changed in the middle of a request is read again, for each object the grants are read from', async () => {
+    for (const object of ['sys_user', 'sys_member', 'sys_user_position', 'sys_user_permission_set', 'sys_metadata_activation']) {
+      const tables = makeTables();
+      const ql = await armedQl(tables);
+      await withRequestGrantRows(async () => {
+        expect((await resolveMember(ql)).positions).toContain('auditor');
+        await ql.write(object, 'update', async () => {
+          tables.sys_user_position = withoutMembersAuditor(tables.sys_user_position);
+        });
+        expect({ object, held: (await resolveMember(ql)).positions.includes('auditor') }).toEqual({ object, held: false });
+        expect(ql.calls.length).toBe(12);
+      });
+    }
+  });
+
+  it('a write to any other object keeps the rows', async () => {
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql);
+      for (const object of ['sys_approval_request', 'sys_audit_log', 'sys_session', 'crm_account']) await ql.write(object, 'update', async () => {});
+      await resolveMember(ql);
+      expect(ql.calls.length).toBe(6);
+    });
+  });
+
+  it('a resolution made while such a write is in flight, as a hook of it is, reads for itself and holds nothing', async () => {
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql);
+      await ql.write('sys_user_position', 'update', async () => {
+        await resolveMember(ql);
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(18);
+      });
+      await resolveMember(ql);
+      expect(ql.calls.length).toBe(24);
+    });
+  });
+
+  it('a bump that names no object (a peer\'s hint) drops the rows', async () => {
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql);
+      ql.writeEpoch!.bump('remote');
+      await resolveMember(ql);
+      expect(ql.calls.length).toBe(12);
+    });
+  });
+
+  it('⭐ a transaction that wrote a grant row leaves nothing behind when it rolls back', async () => {
+    const tables = makeTables();
+    const ql = await armedQl(tables);
+    await withRequestGrantRows(async () => {
+      const before = tables.sys_user_position;
+      await inTransaction(ql, {}, async () => {
+        await ql.write('sys_user_position', 'delete', async () => { tables.sys_user_position = withoutMembersAuditor(before); });
+        expect((await resolveMember(ql)).positions).not.toContain('auditor');
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(12); // served nothing, stored nothing
+      });
+      tables.sys_user_position = before; // the rollback: no write, no bump
+      expect((await resolveMember(ql)).positions).toContain('auditor');
+    });
+  });
+
+  it('a transaction that wrote none is served the request\'s rows, and keeps its own reads to itself', async () => {
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql);
+      await inTransaction(ql, {}, async () => {
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(6);
+        await resolveUserAuthzGrants(ql, 'u_admin', asMember);
+        await resolveUserAuthzGrants(ql, 'u_admin', asMember);
+        expect(ql.calls.length).toBe(10); // the ledger and the organization's members were held
+      });
+      await resolveUserAuthzGrants(ql, 'u_admin', asMember);
+      expect(ql.calls.length).toBe(14);
+    });
+  });
+
+  it('nothing outlives the request, crosses into another, or is held outside one', async () => {
+    const ql = await armedQl(makeTables());
+    let late!: () => Promise<unknown>;
+    const go = deferred();
+    await withRequestGrantRows(async () => {
+      await resolveMember(ql);
+      const waits = go.promise.then(() => resolveMember(ql));
+      late = () => waits;
+      await withRequestGrantRows(() => resolveMember(ql));
+      expect(ql.calls.length).toBe(12);
+    });
+    go.resolve();
+    await late();
+    expect(ql.calls.length).toBe(18);
+    await resolveMember(ql);
+    await resolveMember(ql);
+    expect(ql.calls.length).toBe(30);
+  });
+
+  it('an engine first seen inside the request holds nothing for it: a write already in flight was not observed', async () => {
+    const ql = makeQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: {} });
+      await resolveMember(ql);
+      await resolveMember(ql);
+      expect(ql.calls.length).toBe(12);
+    });
+  });
+
+  it('a request that runs for long reads again once the bound has passed, and each clock judges the validity windows', async () => {
+    const ql = await armedQl(makeTables());
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      await withRequestGrantRows(async () => {
+        expect((await resolveMember(ql, { nowMs: undefined })).positions).toContain('temp_role');
+        // The same rows, judged after the window closed.
+        expect((await resolveMember(ql, { nowMs: T0 + 2 * DAY })).positions).not.toContain('temp_role');
+        clock.mockReturnValue(T0 + MAX_HELD_MS - 1);
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(6);
+        clock.mockReturnValue(T0 + MAX_HELD_MS);
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(12);
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('a read that failed is not remembered', async () => {
+    const ql = await armedQl(makeTables());
+    const find = ql.find;
+    await withRequestGrantRows(async () => {
+      ql.find = async (object: string, q: any) => { if (object === 'sys_member') throw new Error('store down'); return find(object, q); };
+      await expect(resolveMember(ql)).rejects.toThrow();
+      ql.find = find;
+      expect(await resolveMember(ql)).toEqual(await alone());
+    });
+  });
+});
+
+describe('request grant rows — many people read together', () => {
+  const PEOPLE = ['u_owner', 'u_admin', 'u_member', 'u_outsider', 'u_padmin'];
+  const resolveAll = (ql: Ql) => Promise.all(PEOPLE.map((userId) => resolveUserAuthzGrants(ql, userId, { tenantId: 'org_a', nowMs: T0 })));
+
+  it('⭐ one read per object, and each person resolves as on their own reads', async () => {
+    const own = await resolveAll(makeQl(makeTables()));
+    const ql = await armedQl(makeTables());
+    await withRequestGrantRows(async () => {
+      await resolveUserAuthzGrants(ql, 'u_member', { tenantId: 'org_a', nowMs: T0 });
+      await readPrincipalRowsTogether(ql, [...PEOPLE, 'u_nobody']);
+      expect(ql.calls.length).toBe(10);
+      expect(await resolveAll(ql)).toEqual(own);
+      // Nobody's rows again: only the platform administrator's anchor asks which organization is the default one.
+      expect(ql.calls.slice(10).map((c) => c.object)).toEqual(['sys_organization']);
+    });
+  });
+
+  it('a person at the bound of their own first read is read by their own resolution, to completion', async () => {
+    const tables = makeTables();
+    // One over the bound of the first grants read; the last row is the one that counts.
+    tables.sys_user_permission_set = [
+      ...Array.from({ length: 100 }, (_, i) => ({ id: `g${String(i).padStart(3, '0')}`, user_id: 'u_admin', permission_set: 'none', organization_id: 'org_b' })),
+      { id: 'g999', user_id: 'u_admin', permission_set: 'org_tools', organization_id: 'org_a' },
+      { id: 'h1', user_id: 'u_member', permission_set: 'org_tools', organization_id: 'org_a' },
+    ];
+    const ql = await armedQl(tables);
+    await withRequestGrantRows(async () => {
+      await readPrincipalRowsTogether(ql, ['u_admin', 'u_member']);
+      const before = ql.calls.length;
+      const grants = await resolveUserAuthzGrants(ql, 'u_admin', { tenantId: 'org_a', nowMs: T0 });
+      expect(grants.permissions).toContain('org_tools');
+      expect(ql.calls.slice(before).filter((c) => c.object === 'sys_user_permission_set').length).toBe(2);
+    });
+  });
+
+  it('outside a request it reads nothing, and neither does it for one person', async () => {
+    const ql = await armedQl(makeTables());
+    await readPrincipalRowsTogether(ql, PEOPLE);
+    await withRequestGrantRows(() => readPrincipalRowsTogether(ql, ['u_admin']));
+    expect(ql.calls.length).toBe(0);
   });
 });

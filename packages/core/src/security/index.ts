@@ -1009,3 +1009,9 @@ export {
   type PrimaryRecordParentRefusal,
   type PrimaryRecordParentJudgement,
 } from './primary-record-read-parents.js';
+
+// The request's grant rows: the transport opens `withRequestGrantRows` per
+// inbound request, and every resolution of a person's grants inside it runs on
+// rows read once, until a write to a grant object. Request-scoped; never a cache.
+export { withRequestGrantRows } from './request-grant-rows.js';
+export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';

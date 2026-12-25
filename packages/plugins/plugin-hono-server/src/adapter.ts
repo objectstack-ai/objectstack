@@ -12,6 +12,7 @@ import {
     openRequestSessionRead,
     withRequestSessionRead,
     withoutRequestSessionRead,
+    withRequestGrantRows,
     type RequestSessionReadHandle,
 } from '@objectstack/core';
 import type {
@@ -920,9 +921,13 @@ export class HonoHttpServer implements IHttpServer {
      * object: the seam and the route each get a request object of their own,
      * built from the same request, so nothing held on either could carry the
      * limiter's read to the route.
+     *
+     * The request's grant rows (`withRequestGrantRows`) are opened here for the
+     * whole request, every route included: who reads them, and behind which
+     * door, does not change them.
      */
     private installSessionReadIsolationSeam(): void {
-        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => next()));
+        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => withRequestGrantRows(() => next())));
     }
 
     /**
