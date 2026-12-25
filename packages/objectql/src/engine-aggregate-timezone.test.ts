@@ -79,7 +79,7 @@ async function makeEngine(rows: any[]) {
 const dayBucket = {
   groupBy: [{ field: 'closed_at', dateGranularity: 'day' }],
   aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }],
-};
+} satisfies EngineAggregateOptions;
 
 describe('engine.aggregate timezone routing (ADR-0053 Phase 2)', () => {
   it('UTC / unset takes the native driver fast path', async () => {
