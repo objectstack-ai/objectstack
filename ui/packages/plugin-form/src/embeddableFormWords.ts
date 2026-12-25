@@ -15,18 +15,21 @@
 import { createSafeTranslation } from '@object-ui/i18n';
 import { useBlockWordsNamespace } from '@object-ui/i18n/namespaces/block-words';
 
-/**
- * The English, for a host without an `I18nProvider` and for a page whose
- * catalogues could not be fetched. Byte-identical to the `en` pack and to
- * `namespaces/block-words/en.ts`; `check:i18n-keys` holds them together.
- */
-const EMBEDDABLE_FORM_DEFAULTS: Record<string, string> = {
+// The English, for a host without an `I18nProvider` and for a page whose
+// catalogues could not be fetched. Byte-identical to the `en` pack and to
+// `namespaces/block-words/en.ts`; `check:i18n-keys` holds them together. One
+// table for each reader below: a table passed to two is counted differently by
+// the two gates that walk these tables.
+const PUBLIC_FORM_DEFAULTS: Record<string, string> = {
   'publicForm.submit': 'Submit',
   'publicForm.submitting': 'Submitting…',
   'publicForm.poweredBy': 'Powered by ObjectStack',
   'publicForm.thankYouTitle': 'Thank you!',
   'publicForm.thankYouMessage': 'Your submission has been received successfully.',
   'publicForm.redirecting': 'Redirecting in {{seconds}} seconds…',
+};
+
+const EMBEDDABLE_FORM_DEFAULTS: Record<string, string> = {
   'embeddableForm.requiredHint': '* Required field',
   'embeddableForm.secureNotice':
     'Your information is transmitted securely and only used to respond to your request.',
@@ -39,7 +42,7 @@ const EMBEDDABLE_FORM_DEFAULTS: Record<string, string> = {
 };
 
 /** `publicForm.*`: in the pack, so there from the start. */
-export const usePublicFormTranslation = createSafeTranslation(EMBEDDABLE_FORM_DEFAULTS, 'publicForm.submit');
+export const usePublicFormTranslation = createSafeTranslation(PUBLIC_FORM_DEFAULTS, 'publicForm.submit');
 
 const useWordsTranslation = createSafeTranslation(EMBEDDABLE_FORM_DEFAULTS, 'embeddableForm.requiredHint');
 
