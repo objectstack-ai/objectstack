@@ -4,7 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { Bricolage_Grotesque, IBM_Plex_Mono } from 'next/font/google';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { baseOptions, gitConfig, PRODUCT_SITE_URL } from '@/lib/layout.shared';
-import { absoluteUrl, HERO_COVER, SITE_ORIGIN } from '@/lib/site';
+import { absoluteUrl, canonicalLink, HERO_COVER, SITE_ORIGIN } from '@/lib/site';
 import {
   APACHE_2_0_URL,
   GITHUB_REPO_URL,
@@ -61,7 +61,7 @@ export const metadata: Metadata = {
    * other spelling a crawler reaches it by — query strings, tracking parameters —
    * points here.
    */
-  alternates: { canonical: absoluteUrl('/') },
+  alternates: canonicalLink('/'),
   openGraph: {
     type: 'website',
     title: HOME_TITLE,

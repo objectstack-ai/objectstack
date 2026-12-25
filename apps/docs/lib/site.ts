@@ -1,4 +1,5 @@
 import { DOCS_SITE_ORIGIN } from '@/redirects.mjs';
+import { DOCS_VERSION } from '@/lib/version';
 
 /**
  * Canonical identity of the documentation site — the origin it names itself by,
@@ -40,6 +41,17 @@ export function absoluteUrl(path: string): string {
   }
 
   return new URL(path, SITE_ORIGIN).toString();
+}
+
+/**
+ * The canonical link of a page, for `metadata.alternates`.
+ *
+ * The next docs have none. Every page there is sent `noindex`, and a canonical
+ * link to the released page beside it contradicts that (`headers()` in
+ * `next.config.mjs` says why the two are never paired).
+ */
+export function canonicalLink(path: string): { canonical?: string } {
+  return DOCS_VERSION.channel === 'released' ? { canonical: absoluteUrl(path) } : {};
 }
 
 /**

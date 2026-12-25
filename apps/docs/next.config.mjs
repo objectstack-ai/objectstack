@@ -1,9 +1,23 @@
+import { existsSync } from 'node:fs';
 import { createMDX } from 'fumadocs-mdx/next';
 import { docsVersionInputs } from './docs-version-inputs.mjs';
 import { referenceRedirects } from './reference-redirects.mjs';
 import { toNextRedirects } from './redirects.mjs';
 
 const withMDX = createMDX();
+
+const inputs = docsVersionInputs();
+if (!inputs.OS_DOCS_OTHER_CHANNEL) {
+  console.warn(
+    '[docs] OS_DOCS_OTHER_CHANNEL_FILE is not set: this build has no links to the other version of the docs. ' +
+      'scripts/docs-channel.mjs writes the file.',
+  );
+}
+
+/** Whether the tree being built has a page at this address. */
+const isOwnPage = (url) =>
+  /^\/docs(\/|$)/.test(url) &&
+  ['.mdx', '/index.mdx'].some((end) => existsSync(new URL(`../../content${url}${end}`, import.meta.url)));
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -30,9 +44,10 @@ const config = {
   // keeps its copies until they are removed once by hand
   // (`rm -f apps/docs/AGENTS.md apps/docs/CLAUDE.md`).
   agentRules: false,
-  // The channel and the latest release, written into the bundle at build time.
-  // `lib/version.ts` owns what they mean and refuses a build without them.
-  env: docsVersionInputs(),
+  // The channel, the latest release and the other channel's pages, written into
+  // the bundle at build time. `lib/version.ts` and `lib/other-channel.ts` own what
+  // they mean; the first refuses a build without a channel.
+  env: inputs,
   // No `output: 'standalone'` here on purpose. The standalone packer
   // (`writeStandaloneDirectory` -> `copyTracedFiles`) opens
   // `.next/next-server.js.nft.json`, and that open is the ONLY thing in a
@@ -137,7 +152,14 @@ const config = {
     // too (measured: `/llms.mdx/docs/data-modeling/objects` -> 200
     // `text/markdown`), so each page actually has two markdown URLs and both are
     // listed.
-    const noindex = ['/docs/:path*.mdx', '/llms.mdx/:path*', '/llms.txt', '/llms-full.txt'];
+    //
+    // The next docs send it on every address. Two copies of nearly the same text
+    // would otherwise compete in a search, and the copy that describes an install
+    // nobody can have must lose. Sent from here rather than left to Vercel, which
+    // adds it to preview deployments by itself but documents a case where it does
+    // not (a custom domain assigned to a branch).
+    const everything = inputs.OS_DOCS_CHANNEL === 'next' ? ['/:path*'] : undefined;
+    const noindex = everything ?? ['/docs/:path*.mdx', '/llms.mdx/:path*', '/llms.txt', '/llms-full.txt'];
 
     return noindex.map((source) => ({
       source,
@@ -145,7 +167,11 @@ const config = {
     }));
   },
   async redirects() {
-    return toNextRedirects(referenceRedirects);
+    // The table is `main`'s, also on a release branch. Once a page has moved on
+    // `main`, its row would send readers of the released docs away from a page
+    // they have, so a row whose source is a page here is dropped. The rows for
+    // another host (`has`) describe that host's addresses, not ours.
+    return toNextRedirects(referenceRedirects).filter((row) => row.has || !isOwnPage(row.source));
   },
   async rewrites() {
     return [
