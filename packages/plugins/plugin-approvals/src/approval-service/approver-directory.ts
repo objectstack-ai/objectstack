@@ -259,11 +259,19 @@ export const APPROVER_EXPRESSION_ROOTS = new Set(['current', 'trigger', 'vars'])
 /**
  * Evaluation context an approval node hands to `expression` approvers
  * (#3447 P2). `current` (the live record) is supplied by openNodeRequest's
- * re-read; these two carry the other roots.
+ * re-read; `trigger` and `vars` carry the other roots, and `timezone` the
+ * calendar the expression reads.
  */
 export interface ApproverExpressionContext {
   /** Submit-time snapshot (the flow's `$record`) — bound as `trigger.*`. */
   trigger?: Record<string, unknown> | null;
   /** Flow variables at node entry (nested by dotted key) — bound as `vars.*`. */
   vars?: Record<string, unknown> | null;
+  /**
+   * The IANA time zone whose calendar `today()`, `daysFromNow()` and
+   * `daysAgo()` read: the run's (`AutomationContext.timezone`), so an approver
+   * and a condition of one run name one day. Absent is UTC (ADR-0053 D-D1
+   * item 16).
+   */
+  timezone?: string;
 }

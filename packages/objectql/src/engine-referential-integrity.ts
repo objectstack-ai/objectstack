@@ -626,6 +626,27 @@ function storedReferenceIds(value: unknown): ReadonlySet<string> {
 }
 
 /**
+ * The payload whose references {@link assertReferencesResolve} judges, for the
+ * engine's own referential write to one link that holds several records
+ * (`OperationContext.referentialClear`): of that link, only the members
+ * `stored` does not hold. The clear writes the remaining members back and a
+ * restore's re-link writes them beside the restored one, and neither asks a
+ * right on the holder (ruling record 8033782226), so those members are not
+ * asked of the caller's read either. A member that was not stored, and every
+ * other field, is judged as on any update.
+ */
+export function referencesBesideStoredMembers(
+  data: Record<string, unknown>,
+  stored: Readonly<Record<string, unknown>> | null | undefined,
+  field: string | undefined,
+): Record<string, unknown> {
+  const members = field === undefined ? undefined : data[field];
+  if (field === undefined || !Array.isArray(members)) return data;
+  const held = storedReferenceIds(stored?.[field]);
+  return { ...data, [field]: members.filter((member) => !held.has(String(member))) };
+}
+
+/**
  * [#22519] Read 1 of the write's master-detail header read: which of `ids`
  * the caller's READ DOOR returns — one `find` for the whole batch, under the
  * caller's own context, so every enforcement layer in the middleware chain

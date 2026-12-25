@@ -390,13 +390,14 @@ export function parseBooleanCell(raw: unknown): boolean | undefined {
 
 /**
  * The one comma placement a numeric cell may carry: a thousands grouping of the
- * integer part — an optional sign, 1 to 3 leading digits, then one or more
- * groups of exactly three digits, ending the integer part (end of cell, `.` or
- * the exponent marker follows) — and no comma anywhere after it. `1,000`,
- * `12,345.67`, `-1,234,567` match; `3,14`, `1,5`, `1.000,5`, `1,2,3`,
- * `1234,567`, `1,0000` and `12,345.6,7` do not.
+ * integer part — an optional sign, 1 to 3 leading digits of which the first is
+ * not `0`, then one or more groups of exactly three digits, ending the integer
+ * part (end of cell, `.` or the exponent marker follows) — and no comma
+ * anywhere after it. `1,000`, `12,345.67`, `-1,234,567` match; `3,14`, `1,5`,
+ * `1.000,5`, `1,2,3`, `1234,567`, `1,0000`, `12,345.6,7`, `0,755` and
+ * `012,345` do not.
  */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
 
 /**
  * Parse a numeric cell, tolerating the punctuation spreadsheets add: thousands
@@ -406,13 +407,13 @@ const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
  * a finite number.
  *
  * A comma is a thousands separator and nothing else, and only where it groups
- * thousands (#20497): 1 to 3 leading digits, then groups of exactly three,
- * and only before any `.` (`1,000`, `12,345.67`) — see
+ * thousands (#20497): 1 to 3 leading digits, the first not `0`, then groups of
+ * exactly three, and only before any `.` (`1,000`, `12,345.67`) — see
  * {@link THOUSANDS_GROUPED_INTEGER}. Any other comma makes the cell
  * unparseable (`undefined`, so the row's `invalid_number` error), never a
  * different number: a decimal-comma spelling (`3,14`, `1,5`, `1.000,5`) or a
  * stray comma (`1,2,3`) used to have every comma stripped and was stored as
- * `314`, `15`, `1.0005`, `123`. No locale is guessed — `1,500` is always one
+ * `314`, `15`, `1.0005`, `123`, and `0,755` as `755` (#44691). No locale is guessed — `1,500` is always one
  * thousand five hundred, never 1.5 — so a file written with a decimal comma is
  * refused cell by cell rather than read as some other value.
  */

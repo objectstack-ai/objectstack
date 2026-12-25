@@ -613,7 +613,10 @@ describe("[seat decision on the contract review] an elevated automation's delete
     };
     let err: any = null;
     try {
-      assertAppAutomationAppendOnlyWriteAllowed({ object: 'sys_activity', operation: 'update', context }, () => ({ managedBy: 'append-only' }));
+      assertAppAutomationAppendOnlyWriteAllowed(
+        { object: 'sys_activity', operation: 'update', context, referentialClear: { kind: 'clear', field: 'actor_id' } },
+        () => ({ managedBy: 'append-only' }),
+      );
     } catch (e) {
       err = e;
     }
@@ -625,6 +628,24 @@ describe("[seat decision on the contract review] an elevated automation's delete
     expect(err.message).toMatch(/Keep the record/);
     expect(err.message).not.toMatch(/usr_departed|act_1/);
     expect(err.details).toMatchObject({ operation: 'delete', object: 'sys_user', referencingObject: 'sys_activity', field: 'actor_id' });
+  });
+
+  it('a write that is not the clean-up itself is named as the write it is, though it carries the clean-up\'s context keys', () => {
+    const context = {
+      ...FLOW_SYSTEM,
+      __referentialFieldClear: true,
+      __referentialFieldClearCause: { object: 'sys_user', id: 'usr_departed', referencingObject: 'qa_note', referencingId: 'note_1', field: 'author' },
+    };
+    let err: any = null;
+    try {
+      assertAppAutomationAppendOnlyWriteAllowed({ object: 'sys_activity', operation: 'update', context }, () => ({ managedBy: 'append-only' }));
+    } catch (e) {
+      err = e;
+    }
+    expect(err?.code).toBe('PERMISSION_DENIED');
+    expect(err.details).toMatchObject({ operation: 'update', object: 'sys_activity', managedBy: 'append-only' });
+    expect(err.message).toMatch(/'update' on 'sys_activity' from a flow that runs as system/);
+    expect(err.message).not.toMatch(/deleting/);
   });
 
   for (const [label, context] of [['flow', FLOW_SYSTEM], ['hook', HOOK_SYSTEM], ['action', ACTION_SYSTEM], ['job', JOB_SYSTEM]] as const) {

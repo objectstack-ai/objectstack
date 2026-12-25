@@ -5148,12 +5148,11 @@ export class SchemaRegistry {
   }
 
   /**
-   * Whether a package has been explicitly disabled. Unknown packages and
-   * items with no owning package are treated as enabled.
+   * Whether a package is disabled; unknown and unowned read enabled. `onInstall`: as an
+   * install of it would leave it, by the boot seed where it has no row yet (#18877).
    */
-  isPackageDisabled(packageId?: string): boolean {
-    // [#33949 codemod] The body moved to `registry-package-addressing.ts` (see `PackageAddressingHost`).
-    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId);
+  isPackageDisabled(packageId?: string, onInstall?: boolean): boolean {
+    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId, onInstall);
   }
 
   /**
@@ -6220,6 +6219,7 @@ export class SchemaRegistry {
       getPackage: (...a) => registry.getPackage(...a),
       getPackageScopedItem: (...a) => registry.getPackageScopedItem(...a),
       hasDisabledPackage: (...a) => registry.hasDisabledPackage(...a),
+      get initialDisabledPackageIds() { return registry.initialDisabledPackageIds; },
       invalidateAll: (...a) => registry.invalidateAll(...a),
       isBundleAddition: (...a) => registry.isBundleAddition(...a),
       isFlowOfDisabledPackage: (...a) => registry.isFlowOfDisabledPackage(...a),
