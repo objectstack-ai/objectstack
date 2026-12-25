@@ -44,6 +44,7 @@ import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
