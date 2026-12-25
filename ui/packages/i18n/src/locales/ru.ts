@@ -212,6 +212,7 @@ const ru = {
   },
   validation: {
     required: "Поле {{field}} обязательно для заполнения",
+    requiredParts: "Поле {{field}} должно включать: {{parts}}",
     minLength: "{{field}} должно содержать не менее {{min}} символов",
     maxLength: "{{field}} должно содержать не более {{max}} символов",
     min: "{{field}} должно быть не менее {{min}}",

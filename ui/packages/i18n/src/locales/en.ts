@@ -276,6 +276,9 @@ const en = {
   },
   validation: {
     required: '{{field}} is required',
+    // An address that lacks parts its field requires; `{{parts}}` is their
+    // `fields.address.*` names joined by `formInvalidJoiner`.
+    requiredParts: '{{field}} must include {{parts}}',
     minLength: '{{field}} must be at least {{min}} characters',
     maxLength: '{{field}} must be at most {{max}} characters',
     min: '{{field}} must be at least {{min}}',

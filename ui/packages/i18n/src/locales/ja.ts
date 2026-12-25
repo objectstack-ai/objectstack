@@ -205,6 +205,7 @@ const ja = {
   },
   validation: {
     required: "{{field}}は必須です",
+    requiredParts: "{{field}}には{{parts}}の入力が必要です",
     minLength: "{{field}}は{{min}}文字以上で入力してください",
     maxLength: "{{field}}は{{max}}文字以下で入力してください",
     min: "{{field}}は{{min}}以上にしてください",

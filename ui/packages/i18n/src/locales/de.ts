@@ -205,6 +205,7 @@ const de = {
   },
   validation: {
     required: "{{field}} ist erforderlich",
+    requiredParts: "{{field}} muss {{parts}} enthalten",
     minLength: "{{field}} muss mindestens {{min}} Zeichen lang sein",
     maxLength: "{{field}} darf höchstens {{max}} Zeichen lang sein",
     min: "{{field}} muss mindestens {{min}} sein",

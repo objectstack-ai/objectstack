@@ -207,6 +207,7 @@ const pt = {
   },
   validation: {
     required: "{{field}} é obrigatório",
+    requiredParts: "{{field}} deve incluir {{parts}}",
     minLength: "{{field}} deve ter pelo menos {{min}} caracteres",
     maxLength: "{{field}} deve ter no máximo {{max}} caracteres",
     min: "{{field}} deve ser pelo menos {{min}}",

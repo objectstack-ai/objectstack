@@ -214,6 +214,7 @@ const zhHant = {
   },
   validation: {
     required: '{{field}}不能為空',
+    requiredParts: '{{field}}必須填寫{{parts}}',
     minLength: '{{field}}至少需要{{min}}個字元',
     maxLength: '{{field}}最多{{max}}個字元',
     min: '{{field}}不能小於{{min}}',

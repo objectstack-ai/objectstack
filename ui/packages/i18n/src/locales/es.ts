@@ -212,6 +212,7 @@ const es = {
     // template supplies its own masculine head ("el campo") and the adjective
     // agrees with THAT for every label.
     required: "El campo {{field}} es obligatorio",
+    requiredParts: "El campo {{field}} debe incluir {{parts}}",
     minLength: "{{field}} debe tener al menos {{min}} caracteres",
     maxLength: "{{field}} debe tener como máximo {{max}} caracteres",
     min: "{{field}} debe ser al menos {{min}}",
