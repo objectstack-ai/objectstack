@@ -51,7 +51,7 @@ export const bookForm = defineMetadataForm({
             { field: 'label', type: 'text', required: true, helpText: 'Group title.' },
             { field: 'key', type: 'text', required: true, helpText: 'Short identifier in snake_case, unique in this book. A page can name it to join the group.' },
             { field: 'include', label: 'Pages to gather', type: 'text', helpText: 'Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book\'s source.' },
-            { field: 'pages', label: 'Pages in this order', widget: 'string-tags', helpText: 'Page names in the order to show them. When this list is filled in, the names above are not used.' },
+            { field: 'pages', label: 'Pages in this order', widget: 'string-tags', helpText: 'Page names in the order to show them. When this list is filled in, the names above are not used. Emptied, it gives way to them again.' },
             { field: 'order', type: 'number', helpText: 'Where the group comes in the book: lower numbers first. Blank: as listed here.' },
             { field: 'package', type: 'text', helpText: 'ID of the package to gather pages from. Blank: the book\'s own package.' },
           ],

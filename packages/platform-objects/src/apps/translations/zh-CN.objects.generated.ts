@@ -5354,6 +5354,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "知识源",
         help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
       },
+      source_label: {
+        label: "知识源名称",
+        help: "知识源自身的标签,按作者所写保存。知识源以新标签注册时会重新写入。"
+      },
       package_id: {
         label: "包",
         help: "持有该知识源的包。不属于任何包的知识源为空。"

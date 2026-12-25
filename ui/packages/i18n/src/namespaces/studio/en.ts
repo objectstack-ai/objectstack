@@ -6171,7 +6171,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.test': 'Test read',
   'engine.studio.sync.testAgain': 'Test again',
   'engine.studio.sync.testing': 'Testing…',
-  'engine.studio.sync.testHint': 'A test usually makes 2 calls to the service. It only reads and saves nothing.',
+  'engine.studio.sync.testHint': 'A test makes a few calls to the service. It only reads and saves nothing.',
   'engine.studio.sync.testStale': 'You changed what is read. Test again to go on.',
   'engine.studio.sync.testNeeds': 'Testing a web service needs the permissions {capabilities}.',
   'engine.studio.sync.readCount': '{n} records read. Calls to the service: {calls}',

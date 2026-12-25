@@ -349,7 +349,7 @@ describe('BatchEndpointsConfigSchema', () => {
   it('should accept default config', () => {
     const config = BatchEndpointsConfigSchema.parse({});
 
-    expect(config.maxBatchSize).toBe(200);
+    expect(config.maxBatchSize).toBe(501);
     expect(config.enableBatchEndpoint).toBe(true);
     // `defaultAtomic` is a tombstone since commit b3a63d32c: no default is materialized.
     expect(config).not.toHaveProperty('defaultAtomic');

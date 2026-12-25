@@ -191,7 +191,6 @@ export default {
   "packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.displayPatchReason-28986.test.tsx": ["25c961c784","ca20a075e6"],
   "packages/app-shell/src/views/metadata-admin/inspectors/_shared.labels.test.tsx": ["38a24a90ed"],
   "packages/app-shell/src/views/metadata-admin/metadataAreaHost.customizations-28568.test.tsx": ["c885c147cb","ceb0c63670"],
-  "packages/app-shell/src/views/metadata-admin/objectNameCell.test.tsx": ["be09557969"],
   "packages/app-shell/src/views/metadata-admin/packageAccessCensus-41806.test.tsx": ["b8c7cae140"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentActivationSwitch.test.tsx": ["0f7a852e07","42c6e710ae"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx": ["a624f7610d","a6f5a8642c","e4fd07fc14","ffaa14d1ce"],

@@ -4581,7 +4581,7 @@ const fr = {
     requiredError: "{{label}} est obligatoire",
     placementIncomplete: "Choisissez aussi {{label}} : les postes exigent une unité commerciale. Pour inviter sans placement, laissez les postes vides.",
     unresolvedParam: 'Ce paramètre ne peut pas être affiché : le champ dont il dépend est absent des métadonnées de l’objet, le contrôle nécessaire ne peut donc pas être construit. Demandez à un administrateur de corriger la définition de l’action.',
-    carryOverHint: 'Repris tel quel (lecture seule)',
+    carryOverHint: 'Lecture seule',
     preflight: {
       heading: 'Avant de confirmer',
       waiting: 'Renseignez {{fields}} pour voir ce que fera cette action.',

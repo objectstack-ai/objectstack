@@ -116,6 +116,25 @@ describe('Setup → Datasources reads its own words (objectui#13460)', () => {
     expect(screen.getByTitle(word('delete', ZH))).toBeTruthy();
   });
 
+  it.each([['zh', ZH], ['en', EN]])('%s: a row says where the datasource is defined in words, and names the built-in one', async (language, tag) => {
+    serve([
+      { name: 'default', driver: 'sqlite', origin: 'code' },
+      { name: 'warehouse', label: 'Warehouse', driver: 'postgres', origin: 'runtime' },
+    ]);
+    renderAt(language);
+    expect(await screen.findByText(word('defaultLabel', tag))).toBeTruthy();
+    expect(screen.getByText(`· ${word('originCode', tag)}`)).toBeTruthy();
+    expect(screen.getByText('Warehouse')).toBeTruthy();
+    expect(screen.getByText(`· ${word('originRuntime', tag)}`)).toBeTruthy();
+  });
+
+  it("a host's own label for the built-in datasource wins", async () => {
+    serve([{ name: 'default', label: 'Main ledger', driver: 'postgres', origin: 'code' }]);
+    renderAt('zh');
+    expect(await screen.findByText('Main ledger')).toBeTruthy();
+    expect(screen.queryByText(word('defaultLabel', ZH))).toBeNull();
+  });
+
   it('zh: the create dialog labels its fields and buttons in Chinese', async () => {
     serve([]);
     renderAt('zh');

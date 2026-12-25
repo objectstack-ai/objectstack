@@ -5636,7 +5636,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.test': '试读',
   'engine.studio.sync.testAgain': '重新试读',
   'engine.studio.sync.testing': '正在试读…',
-  'engine.studio.sync.testHint': '试读通常会调用对方 2 次，只读取，不保存任何数据。',
+  'engine.studio.sync.testHint': '试读会调用对方几次，只读取，不保存任何数据。',
   'engine.studio.sync.testStale': '读取的内容改过了，请重新试读再继续。',
   'engine.studio.sync.testNeeds': '试读网络服务需要这些权限：{capabilities}。',
   'engine.studio.sync.readCount': '读到 {n} 条记录，调用对方 {calls} 次',

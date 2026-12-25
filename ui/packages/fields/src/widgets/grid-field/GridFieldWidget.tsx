@@ -2313,7 +2313,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
             data-grid-cell={`${rowIdx}:${c.name}`}
             className={cn(
-              'border-r border-border/40 px-1 py-0.5 align-middle last:border-r-0',
+              'border-e border-border/40 px-1 py-0.5 align-middle last:border-e-0',
               isList && 'px-2 py-1.5',
               invalid && 'bg-destructive/5 ring-1 ring-inset ring-destructive/50',
               untouched && 'opacity-60',
