@@ -1,7 +1,7 @@
 ---
-'@object-ui/components': minor
-'@object-ui/fields': minor
-'@object-ui/plugin-grid': minor
+'@object-ui/components': patch
+'@object-ui/fields': patch
+'@object-ui/plugin-grid': patch
 ---
 
 feat(ui): a list cell reads pasted text the way the import reads a file, and copies text a spreadsheet can read
