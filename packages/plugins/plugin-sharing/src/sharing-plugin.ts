@@ -128,7 +128,7 @@ import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { inProcessSessionReadInput } from '@objectstack/types';
-import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
+import type { ShareLinkLabelI18n, ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
@@ -854,9 +854,11 @@ export class SharingServicePlugin implements Plugin {
       tenancy: kernel && typeof kernel.getServiceAsync === 'function'
         ? () => kernel.getServiceAsync!<TenancyPostureSource>('tenancy')
         : undefined,
-      listShareableObjects: (context) => {
+      getI18n: () => optional<ShareLinkLabelI18n>('i18n'),
+      getProtocol: () => optional<ShareLinkLabelProtocol>('protocol'),
+      listShareableObjects: (context, request) => {
         if (!this.ruleService) throw new SharingRulesNotRunningError();
-        return this.ruleService.listShareableObjects(context);
+        return this.ruleService.listShareableObjects(context, request);
       },
     });
   }
