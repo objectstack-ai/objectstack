@@ -146,7 +146,7 @@ interface TimelineAxisUnit {
  *
  * The header row and the bars are both drawn from this one value, through
  * `placeOnAxis`: a header is as wide as its unit's real length inside the
- * span, and a bar's `left` / `width` are measured on the same span. So a day
+ * span, and a bar's `insetInlineStart` / `width` are measured on the same span. So a day
  * or an hour column is as wide as every other, a month is as wide as its days,
  * and a bar that starts at a unit's start begins exactly where that unit's
  * header begins.
@@ -364,7 +364,8 @@ function timelineAxis(
 
 /**
  * Where `[start, end)` sits on `axis`, as percentages of the axis's span:
- * `start` is the left edge and `width` the length. The header row and the
+ * `start` is the edge a reader meets first (the left one, or the right one in a
+ * right-to-left page) and `width` the length. The header row and the
  * bars both call this, which is what keeps a bar under its column.
  */
 function placeOnAxis(axis: TimelineAxis, start: number, end: number): { start: number; width: number } {
@@ -1769,7 +1770,7 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
                 </div>
               </div>
               {index < items.length - 1 && (
-                <div className="absolute left-full w-16 border-t-2 border-gray-200 top-3" />
+                <div className="absolute start-full w-16 border-t-2 border-gray-200 top-3" />
               )}
             </TimelineHorizontalItem>
           ))}
@@ -1927,12 +1928,12 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
                     axis, placed by the call that places the bars
                     (objectui#11079). A computed width cannot be a static
                     utility, so it is inline, as `TimelineGanttBar`'s
-                    `left` / `width` are; `shrink-0 min-w-0 overflow-hidden`
+                    `insetInlineStart` / `width` are; `shrink-0 min-w-0 overflow-hidden`
                     keep a long label from widening its column off the bars. */}
                 {axis.units.map((unit, index) => (
                   <div
                     key={index}
-                    className="shrink-0 min-w-0 overflow-hidden px-1 sm:px-2 py-2 sm:py-3 border-r text-xs font-medium text-center"
+                    className="shrink-0 min-w-0 overflow-hidden px-1 sm:px-2 py-2 sm:py-3 border-e text-xs font-medium text-center"
                     style={{ width: `${placeOnAxis(axis, unit.start, unit.end).width}%` }}
                   >
                     {unit.label}

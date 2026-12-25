@@ -4,16 +4,15 @@
  * objectstack#44832 — Setup is not Studio: its pages speak every console
  * language, not Chinese and English only.
  *
- *  1. THE LIST THAT ONLY SHRINKS. A file under `views/setup/` that picks one of
- *     two languages (`isZhLocale`, `useMetadataLocale`, a Studio string table)
- *     turns this red. The pages that have not moved yet are named in
- *     `NOT_MOVED`; a page that moves takes its row out, and none is added. Nor
- *     may a page that moved take its words from one of those tables.
- *  2. THE PAGES THAT MOVED (positions, upgrade notices, the access overview,
- *     the permission sets list), drawn for real in Japanese, Arabic and Russian: a skeleton while the words load, then no
- *     English and no raw key, counts in the form the language needs.
- *  3. WHERE NO FRAME STANDS (Studio, the pages of 1) the same dialogs keep to
- *     two languages, also after the words of a third are loaded.
+ *  1. NO PAGE HAS TWO LANGUAGES. A file under `views/setup/` that picks one of
+ *     two (`isZhLocale`, `useMetadataLocale`, a Studio string table) turns this
+ *     red. Every page has moved: no exception is left, and none is added.
+ *  2. THE PAGES (positions, upgrade notices, the access overview, the permission
+ *     sets list and one set's page), drawn for real in Japanese, Arabic and
+ *     Russian: a skeleton while the words load, then no English and no raw key,
+ *     counts in the form the language needs.
+ *  3. WHERE NO FRAME STANDS (Studio) the same tabs and dialogs keep to two
+ *     languages, also after the words of a third are loaded.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -39,9 +38,9 @@ const POSITIONS = [
   { name: 'own_one', label: 'P2', _packageId: 'com.example.crm.custom', _holderCount: 5, permissionSets: [] },
 ];
 const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
-const client = vi.hoisted(() => ({ list: null as unknown }));
+const client = vi.hoisted(() => ({ list: null as unknown, history: null as unknown, diff: null as unknown }));
 /** The doors of the access overview; with no adapter every other page stands as it did. */
-const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown, signIn: false }));
+const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown, adjustment: null as unknown, signIn: false }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => server.adapter,
@@ -49,7 +48,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
-  return { ...actual, usePermissions: () => (server.adapter ? { systemPermissions: ['studio.access'] } : actual.usePermissions()) };
+  return { ...actual, usePermissions: () => (server.adapter ? { systemPermissions: ['studio.access'], can: () => true, hasCapabilities: () => true } : actual.usePermissions()) };
 });
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -59,6 +58,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     status: 200,
     json: async () => (url.endsWith('/access-impact')
       ? server.impact
+      : url.includes('/adjustment')
+        ? { success: true, data: server.adjustment }
       : { objects: [{ object: 'o1', appDefault: 'private', effective: 'public_read', adjusted: true, adjustable: true }] }),
   }),
 }));
@@ -118,6 +119,7 @@ import { ACCESS_WORD_IDS } from './accessVocabularyWords.js';
 import { loadServedVocabulary } from './__tests__/accessVocabularyServed.js';
 import { AccessDirectoryPage } from './AccessDirectoryPage.js';
 import { SetupPermissionSetsPage } from './permission-sets/SetupPermissionSetsPage.js';
+import { RecordRulesTab } from './permission-sets/PermissionSetEditorTabs.js';
 import { deleteReach } from './permission-sets/permissionSetDeleteCopy.js';
 import { usePermissionSetsCopy } from './permission-sets/permissionSetsCopy.js';
 import { SetupPositionsPage } from './positions/SetupPositionsPage.js';
@@ -135,35 +137,12 @@ for (const [code, pack] of Object.entries(PACKS)) registerBuiltInLocale(code, pa
 client.list = async (type: string) => (type === 'position' ? POSITIONS : SETS);
 afterEach(cleanup);
 
-// ─── 1. The list that only shrinks ──────────────────────────────────────────
+// ─── 1. No page has two languages ───────────────────────────────────────────
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The one module that may choose between the two languages: for the surfaces that have two. */
 const READER = 'positions/setupAccessWords.tsx';
-
-/**
- * Setup pages that still hold two-language tables, English in nine languages.
- * ⛔ Shrink-only: move the page's words to the `setup-access` namespace and take
- * its row out. Never add one.
- */
-const NOT_MOVED = [
-  'permission-sets/permissionSetsCopy.ts',
-];
-
-/** What a page that moved may still import from those tables: a rule about a refusal, not a word. */
-const NOT_WORDS = new Set(['refusedForHierarchyScope']);
-
-/** What a file imports or re-exports from the {@link NOT_MOVED} tables, by name; a whole module as `*`. */
-function takesFromNotMoved(path: string, text: string): string[] {
-  const statements = /\b(?:import|export)\s+([^;'"]*?)\s*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/g;
-  return [...text.matchAll(statements)].flatMap(([, clause, from, dynamic]) => {
-    const target = join(dirname(path), (from ?? dynamic)!).split(sep).join('/').replace(/\.js$/, '');
-    if (!NOT_MOVED.some((table) => table.replace(/\.tsx?$/, '') === target)) return [];
-    const named = clause?.match(/\{([^}]*)\}/)?.[1];
-    return named === undefined ? ['*'] : named.split(',').map((name) => name.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]!).filter(Boolean);
-  });
-}
 
 /**
  * A file that asks whether the language is Chinese, by either helper, or by a
@@ -184,12 +163,11 @@ function sources(dir = HERE): string[] {
 describe('a Setup page speaks every console language', () => {
   const read = sources().map((path) => [path, maskComments(readFileSync(join(HERE, path), 'utf8'))] as const);
 
-  it('no page picks one of two languages, but for the named ones that have not moved', () => {
+  it('no page picks one of two languages', () => {
     expect(read.length).toBeGreaterThan(50);
     expect(read.filter(([, text]) => text.includes(NO_SPACE)).map(([path]) => path)).toEqual(['positions/positionsCopy.ts']);
     const twoLanguages = read.filter(([, text]) => TWO_LANGUAGES.test(text.replace(NO_SPACE, ''))).map(([path]) => path);
-    expect(twoLanguages.filter((path) => path !== READER).sort()).toEqual(NOT_MOVED);
-    expect(twoLanguages).toContain(READER);
+    expect(twoLanguages).toEqual([READER]);
     // Its own test of the language is caught as the helper is.
     for (const own of ["/^zh/.test(locale) ? A : B", "locale.startsWith('zh') ? A : B", "language === 'zh-CN' ? A : B", '/^(?:zh|ja)/i']) {
       expect(TWO_LANGUAGES.test(own), own).toBe(true);
@@ -206,20 +184,6 @@ describe('a Setup page speaks every console language', () => {
       READER,
       'upgradeNotices/upgradeNoticesCopy.ts',
     ]);
-  });
-
-  it('a page that moved takes no word from a table that has not', () => {
-    const waiting = NOT_MOVED.map((table) => `${dirname(table)}/`);
-    const takes = read
-      .filter(([path]) => !waiting.some((directory) => path.startsWith(directory)))
-      .map(([path, text]) => [path, takesFromNotMoved(path, text)] as const);
-    expect(takes.flatMap(([path, names]) => names.filter((name) => !NOT_WORDS.has(name)).map((name) => `${path}: ${name}`))).toEqual([]);
-    // The one import that is allowed is there, so the reading above finds imports at all.
-    expect(takes.filter(([, names]) => names.length > 0)).toEqual([['positions/AddPermissionSetDialog.tsx', ['refusedForHierarchyScope']]]);
-    // And a word would be refused, however it is imported.
-    const word = (text: string) => takesFromNotMoved('positions/PositionPage.tsx', text);
-    expect(word("import { usePermissionSetsCopy as copy, type PermissionSetsC } from '../permission-sets/permissionSetsCopy.js';")).toEqual(['usePermissionSetsCopy', 'PermissionSetsC']);
-    expect(word("import * as copy from '../permission-sets/permissionSetsCopy.js';")).toEqual(['*']);
   });
 });
 
@@ -459,14 +423,6 @@ describe('the permission sets list in a language that is neither Chinese nor Eng
     expect(english(dialog).filter((text) => text !== 'Close')).toEqual([]);
   });
 
-  it('one set\'s own page, which has not moved, stays in one language', async () => {
-    const { container } = open('ja', '/set_c/usage');
-    await screen.findByTestId('permission-set-usage');
-    expect(screen.queryByTestId('setup-access-namespace-loading')).toBeNull();
-    expect(container).toHaveTextContent('No position uses it yet.');
-    expect(container.textContent).not.toMatch(/[\u3040-\u30ff]/);
-  });
-
   /** The delete dialog's sentences, and what a new set copied from another is called. */
   function Reach({ holders }: { holders: number }) {
     const { c } = usePermissionSetsCopy();
@@ -559,6 +515,169 @@ describe('the delete dialog of a position nobody holds', () => {
   });
 });
 
+/** Two adjusted cells, a field restriction, both kinds of record rule; every name shorter than a word. */
+const APP_SET = (() => {
+  const grant = { allowRead: true, allowEdit: true, allowExport: true, readScope: 'own' };
+  const rest = {
+    fields: { 'o1.f1': { readable: true, editable: false } },
+    systemPermissions: ['c1'],
+    tabPermissions: { a1: 'visible' },
+  };
+  return {
+    name: 'set_d', label: 'S4', _packageId: 'com.example.crm', objects: { o1: grant }, ...rest,
+    rowLevelSecurity: [
+      { name: 'r1', object: 'o1', operation: 'select', using: 'f1 == current_user.id' },
+      { name: 'r2', object: 'o1', operation: 'update', using: '1 > 2', check: '1 > 2' },
+    ],
+    _usedByPositions: ['sales_rep', 'own_one'], _holderCount: 3, _directHolderCount: 1,
+    _adjustment: {
+      status: 'adjusted', adjusted: true, packageId: 'com.example.crm.custom',
+      composed: { objects: { o1: { ...grant, allowExport: false }, o2: { allowRead: true } }, ...rest },
+      cells: [
+        { kind: 'object', target: 'o1', cell: 'allowExport', source: 'adjusted', value: false, appValue: true },
+        { kind: 'object', target: 'o2', cell: 'allowRead', source: 'added', value: true },
+      ],
+    },
+  };
+})();
+const OWN_SET = { ...APP_SET, name: 'set_e', label: 'S5', _packageId: 'com.example.crm.custom', _adjustment: undefined };
+
+describe('one permission set in a language that is neither Chinese nor English', () => {
+  /** A Latin word is English here: every name but the app's is shorter than one. */
+  const latin = (root: HTMLElement) =>
+    texts(root).flatMap((text) => text.match(/[A-Za-z]{3,}/g) ?? []).filter((word) => !['CRM', 'Close', 'sys'].includes(word));
+  const served = client.list;
+  afterEach(() => {
+    client.list = served;
+    server.adapter = null;
+    server.impact = null;
+    server.adjustment = null;
+  });
+  const open = async (language: 'ja' | 'ar' | 'ru', path: string) => {
+    cleanup();
+    client.list = async (type: string) => (type === 'permission' ? [APP_SET, OWN_SET] : type === 'position' ? POSITIONS : []);
+    const view = render(
+      <MemoryRouter initialEntries={[`/setup/permission${path}`]}>
+        {inLanguage(language, <Routes><Route path="/setup/permission/*" element={<SetupPermissionSetsPage />} /></Routes>, await servedIn(language))}
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('permission-set-page');
+    return view.container;
+  };
+
+  it.each([
+    ['ja', '役職 2 件', '3 人'],
+    ['ar', 'منصبان (2)', '3 أشخاص'],
+    ['ru', '2 должности', '3 человека'],
+  ] as const)('%s: an app\'s set, its adjustment, comparison, save and restore dialogs', async (language, positions, people) => {
+    const words = builtInLocales[language].setupAccess.permissionSets;
+    const user = userEvent.setup();
+    const container = await open(language, '/set_d/objects');
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent(positions);
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent(people);
+    expect(screen.getAllByTestId('permission-set-row-mark')).toHaveLength(2);
+    expect(latin(container)).toEqual([]);
+
+    await user.click(screen.getByTestId('permission-set-compare-open'));
+    expect(screen.getAllByTestId('permission-set-compare-row')).toHaveLength(2);
+    expect(latin(screen.getByTestId('permission-set-compare'))).toEqual([]);
+    await user.click(screen.getAllByText(words.adj.close)[0]!);
+
+    server.impact = IMPACT;
+    await user.click(screen.getByTestId('permission-set-restore-all-open'));
+    const restore = await screen.findByTestId('permission-set-restore-all');
+    if (language !== 'ja') expect(restore.textContent).not.toContain('「');
+    expect(latin(restore)).toEqual([]);
+    await user.click(within(restore).getByText(words.new.cancel));
+
+    server.adjustment = {
+      outcome: 'saved', dryRun: true, cells: [],
+      widened: [
+        { kind: 'object', target: 'o1', cell: 'allowDelete', from: false, to: true },
+        { kind: 'field', target: 'o1.f1', cell: 'readable', to: true },
+        { kind: 'field', target: 'o1.f1', cell: 'editable', from: false },
+      ],
+      holders: { anchors: ['everyone'], guestDoorRequested: false, externalMembers: { held: true, positions: [{ position: 'sales_rep', people: 2 }] }, delegatedAdmins: { assignable: true, scopes: [] } },
+    };
+    await user.click(screen.getByTestId('permission-set-adjust'));
+    await user.click(screen.getAllByTestId('permission-set-flag-allowDelete')[0]!);
+    await user.click(screen.getAllByTestId('permission-set-flag-allowRead')[1]!);
+    expect(latin(container)).toEqual([]);
+    await user.click(screen.getByTestId('permission-set-save'));
+    const save = await screen.findByTestId('permission-set-adjust-save');
+    expect(save).toHaveTextContent(positions);
+    for (const part of ['widened', 'changes', 'records-read', 'lifts', 'external', 'everyone', 'delegated', 'split']) {
+      expect(within(save).getByTestId(`permission-set-adjust-${part}`)).toBeInTheDocument();
+    }
+    expect(latin(save)).toEqual([]);
+  });
+
+  it.each(['ja', 'ar', 'ru'] as const)('%s: its other tabs, and the change log', async (language) => {
+    const words = builtInLocales[language].setupAccess.permissionSets;
+    client.history = async () => ({
+      events: [
+        { seq: 1, op: 'update', version: 1, ts: '2026-12-20T11:12:00', message: 'M1' },
+        { seq: 2, op: 'update', version: 2, ts: '2026-12-20T11:13:00' },
+        { seq: 3, op: 'delete', version: 3, ts: '2026-12-20T11:14:00' },
+      ],
+    });
+    client.diff = async (_t: string, _n: string, _f: unknown, to: number) =>
+      to === 1
+        ? { added: [{ path: 'objects', value: { o1: { allowExport: false } } }], removed: [], changed: [] }
+        : { added: [], removed: [], changed: [{ path: 'objects', from: { o1: { allowExport: false } }, to: { o1: { allowExport: false }, o2: { allowRead: true } } }] };
+    const pages: Array<[string, string]> = [
+      ['system', words.sys.hint],
+      ['rules', words.rules.hint],
+      ['apps', words.apps.hint],
+      ['history', words.adj.history.someone],
+    ];
+    for (const [tab, said] of pages) {
+      const container = await open(language, `/set_d/${tab}`);
+      await waitFor(() => expect(container).toHaveTextContent(said));
+      expect(latin(container).filter((word) => !(tab === 'rules' && ['current', 'user'].includes(word))), tab).toEqual([]);
+    }
+    expect(screen.getAllByTestId('permission-set-log-entry')).toHaveLength(3);
+  });
+
+  it.each(['ja', 'ar', 'ru'] as const)('%s: an own set\'s rules, its save bar and its personal exceptions, with their dialogs', async (language) => {
+    const words = builtInLocales[language].setupAccess.permissionSets;
+    const user = userEvent.setup();
+    await open(language, '/set_e/rules');
+    await user.click(screen.getAllByText(words.rules.change)[0]!);
+    expect(latin(await screen.findByTestId('permission-set-rule-dialog'))).toEqual([]);
+    await user.click(screen.getByText(words.new.cancel));
+    await user.click(screen.getAllByText(words.rules.remove)[0]!);
+    const remove = await screen.findByTestId('permission-set-rule-remove');
+    expect(latin(remove)).toEqual([]);
+    await user.click(within(remove).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(language === 'ja' ? '3 人' : '3'));
+    expect(latin(screen.getByTestId('permission-set-save-bar'))).toEqual([]);
+
+    const row = { permission_set: 'set_e', organization_id: 'org_1', granted_by: 'u2', created_at: '2026-10-01T02:00:00.000Z' };
+    server.adapter = {
+      find: async (object: string) => ({
+        data: object === 'sys_user_permission_set'
+          ? [
+              { ...row, id: 'g1', user_id: 'u1', reason: 'R1' },
+              { ...row, id: 'g2', user_id: 'u2', reason: 'R2', valid_until: '2999-12-20T16:00:00.000Z' },
+              { ...row, id: 'g3', user_id: 'u3', granted_by: null },
+            ]
+          : object === 'sys_user' ? ['1', '2', '3', '4'].map((n) => ({ id: `u${n}`, name: `N${n}` })) : [],
+      }),
+    };
+    const container = await open(language, '/set_e/usage');
+    await waitFor(() => expect(screen.getAllByTestId('permission-set-exception')).toHaveLength(3));
+    expect(container).toHaveTextContent(words.usage.people);
+    expect(latin(container)).toEqual([]);
+    for (const [button, dialog] of [['permission-set-exceptions-add', 'permission-set-exceptions-add-dialog'], ['permission-set-exception-fix', 'permission-set-exceptions-fix-dialog'], ['permission-set-exception-end', 'permission-set-exceptions-end-dialog']] as const) {
+      await user.click(screen.getAllByTestId(button)[0]!);
+      const drawn = await screen.findByTestId(dialog);
+      expect(latin(drawn), dialog).toEqual([]);
+      await user.click(within(drawn).getByText(words.ex.cancel));
+    }
+  });
+});
+
 describe('what an app wrote on these pages', () => {
   it('reads in its own direction inside an Arabic page, and the page\'s own words in the page\'s', async () => {
     const { container } = renderPage('ar', '/sales_rep/sets');
@@ -598,6 +717,14 @@ describe('a surface with no frame keeps to two languages', () => {
     await loadSetupAccessCatalogue('ja');
     render(inLanguage(language, <Say asks={PEOPLE.slice(0, 2)} />));
     expect(await said()).toEqual(expected);
+  });
+
+  it('the editor tabs Studio shares with Setup, in a Japanese console, stay in English', async () => {
+    await loadSetupAccessCatalogue('ja');
+    render(inLanguage('ja', <RecordRulesTab definition={APP_SET as never} onChange={() => {}} />));
+    expect(screen.getByRole('button', { name: '+ Add rule' })).toBeInTheDocument();
+    expect(screen.getByText('f1 equals Current user’s ID')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-rules').textContent).not.toMatch(/[\u3040-\u30ff]/);
   });
 
   it('no i18next instance at all: the frame lets the page through, in English', async () => {
