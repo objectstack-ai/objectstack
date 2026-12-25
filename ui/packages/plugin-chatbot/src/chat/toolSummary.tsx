@@ -436,7 +436,7 @@ export function ToolPhaseSummary({
           {narration?.map((note, i) => (
             <p
               key={i}
-              className="mb-1 whitespace-pre-wrap break-words border-l border-border/70 pl-3 text-xs text-muted-foreground"
+              className="mb-1 whitespace-pre-wrap break-words border-s border-border/70 ps-3 text-xs text-muted-foreground"
               data-testid="tool-phase-narration"
             >
               {note}
@@ -469,7 +469,7 @@ function ToolActivitySummary({
   if (groups.length === 0) return null;
 
   return (
-    <div className="not-prose mb-2 border-l border-border/70 pl-3">
+    <div className="not-prose mb-2 border-s border-border/70 ps-3">
       <div className="space-y-1">
         {groups.map((group) => (
           <div

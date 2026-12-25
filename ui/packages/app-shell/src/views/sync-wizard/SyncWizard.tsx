@@ -222,7 +222,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   {i < step ? <Check className="h-3 w-3" /> : i + 1}
                 </span>
                 {text}
-                {i < 2 && <span aria-hidden className="ml-1 h-px w-4 bg-border sm:ml-2 sm:w-10" />}
+                {i < 2 && <span aria-hidden className="ms-1 h-px w-4 bg-border sm:ms-2 sm:w-10" />}
               </li>
             ))}
           </ol>
@@ -247,7 +247,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
               </div>
               {datasource && <div className="space-y-1.5">
                 <Label htmlFor="sync-table-search">{t('engine.studio.sync.table', locale)}</Label>
-                {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
+                {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="ps-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
                 <div role="radiogroup" aria-label={t('engine.studio.sync.table', locale)} className="divide-y overflow-hidden rounded-md border">
                   {!tables && !error && <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
                   {tables && !shown.length && <p className="p-3 text-sm text-muted-foreground">{t('engine.studio.sync.noTable', locale)}</p>}
@@ -339,7 +339,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
         </div>
 
         <DialogFooter className="flex-row justify-between gap-2 border-t px-5 py-3 sm:justify-between sm:px-6">
-          <Button variant="ghost" disabled={busy} onClick={() => (step === 0 ? onBack() : setStep((step - 1) as 0 | 1))}><ArrowLeft className="mr-1.5 h-4 w-4" />{t('engine.studio.sync.back', locale)}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => (step === 0 ? onBack() : setStep((step - 1) as 0 | 1))}><ArrowLeft className="me-1.5 h-4 w-4" />{t('engine.studio.sync.back', locale)}</Button>
           {step < 2
             ? <Button disabled={!ready} onClick={() => { setError(null); setStep((step + 1) as 1 | 2); }}>{t('engine.studio.sync.next', locale)}</Button>
             : <Button disabled={!ready || busy} onClick={() => void create()}>{busy ? t('engine.studio.sync.creating', locale) : canStart ? t('engine.studio.sync.create', locale) : t('engine.studio.sync.createOnly', locale)}</Button>}

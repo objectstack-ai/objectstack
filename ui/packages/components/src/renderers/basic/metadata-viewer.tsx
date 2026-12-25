@@ -567,7 +567,7 @@ function Branches({
   const branches = decisionBranches(flow, node);
   if (!ctx || branches.length === 0) return null;
   return (
-    <ul data-flow-branches={node.id} className="w-full space-y-1 pl-7 text-xs">
+    <ul data-flow-branches={node.id} className="w-full space-y-1 ps-7 text-xs">
       {branches.map((b) => {
         const target = nodes.find((x) => x?.id === b.target);
         return (
