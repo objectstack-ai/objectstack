@@ -858,7 +858,7 @@ export function RecordRulesTab({
                 return (
                   <TableRow key={r.name} data-rule={r.name}>
                     <TableCell>{label(r.object)}</TableCell>
-                    <TableCell className="whitespace-nowrap">{kindLabel(r)}</TableCell>
+                    <TableCell className="sm:whitespace-nowrap">{kindLabel(r)}</TableCell>
                     <TableCell>
                       <span dir={simple ? undefined : 'ltr'} className={cn(!simple && 'font-mono text-xs')}>{ruleText(r, c, fieldLabel)}</span>
                       {!simple && onChange && <div className="text-xs text-muted-foreground">{handWrittenHint ?? c('rules.notSimple')}</div>}
