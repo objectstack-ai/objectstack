@@ -250,6 +250,17 @@ describe("MasterDetailForm: a new line reads the child's create.visibleWhen (obj
     expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
   });
 
+  it('a yes/no ticked as the first change counts, and still does while another field is typed in', async () => {
+    const { typeRef } = await mountWith({ type: 'boolean' }, false, 'record.extra != true');
+    const tick = () => fireEvent.click(document.querySelector('[data-field="extra"]')!.querySelector('[role="switch"], [role="checkbox"]')!);
+    tick();
+    await waitFor(() => expect(offered().add).toBe(false));
+    await typeRef();
+    expect(offered().add).toBe(false);
+    tick();
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
   it('a changed percent reads as a save stores it', async () => {
     const { typeRef, control } = await mountWith({ type: 'percent' }, 0.1, 'record.extra <= 0.2');
     await typeRef();

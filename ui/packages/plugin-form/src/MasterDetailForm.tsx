@@ -900,7 +900,7 @@ function scrapeHeaderRecord(host: HTMLElement | null): Record<string, unknown> {
   return out;
 }
 
-/** Stands for the untouched reading of a control that was first read after its change. */
+/** Stands for the untouched reading of a control first read by its own change (a browser's autofill, say). */
 const CHANGED_BEFORE_READ = Symbol('changed before read');
 
 /** A changed header control's scraped value as a save stores it, by the widgets' own conversions. */
@@ -1223,8 +1223,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // drops them.
   const [editedRecord, setEditedRecord] = useState<Record<string, unknown> | null>(null);
   const editedKeyRef = useRef<string>('');
-  // The part of it the person changed: a control that reads otherwise than it
-  // did when first read, untouched.
+  // The header controls the person changed: those that read otherwise than
+  // they did untouched.
   const [changedValues, setChangedValues] = useState<Record<string, unknown>>({});
   const untouchedRef = useRef<Record<string, unknown>>({});
 
@@ -1255,15 +1255,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   useEffect(() => {
     const host = formHostRef.current;
     if (!host) return;
-    const onEvt = (event: Event) => {
+    const onEvt = () => {
       const next = scrapeHeaderRecord(host);
-      // The event's own control already holds the change; every other one read
-      // for the first time still shows what it was drawn with. One first read
-      // by its own event has no such reading, so it counts as changed (a value
-      // typed back reads as stored all the same).
-      const source = (event.target as Element | null)?.getAttribute?.('name');
-      const untouched = untouchedRef.current;
-      for (const name of Object.keys(next)) if (!(name in untouched)) untouched[name] = name === source ? CHANGED_BEFORE_READ : next[name];
       let key: string;
       try { key = JSON.stringify(next); } catch { key = String(Math.random()); }
       if (key === editedKeyRef.current) return; // value-identical → no re-render
@@ -1281,17 +1274,40 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       // master-detail page, where a Create then failed "Project Name is
       // required" with the name visibly typed. A transition is not flushed
       // in that checkpoint, so React reads the keystroke first.
-      const changed = Object.fromEntries(Object.entries(next).filter(([name, value]) => untouched[name] !== value));
-      startTransition(() => {
-        setEditedRecord(next);
-        setChangedValues(changed);
-      });
+      startTransition(() => setEditedRecord(next));
     };
     host.addEventListener('input', onEvt);
     host.addEventListener('change', onEvt);
     return () => {
       host.removeEventListener('input', onEvt);
       host.removeEventListener('change', onEvt);
+    };
+  }, [formHostRef]);
+
+  // The controls are first read before a hand can change them (`focusin`,
+  // `pointerdown`), and again after each change. `click` is one of those: a
+  // ticked yes/no says so by a click of its hidden input, never by `change`.
+  // Only the create condition reads this, in a transition for the reason above.
+  useEffect(() => {
+    const host = formHostRef.current;
+    if (!host) return;
+    const read = (source?: string | null) => {
+      const next = scrapeHeaderRecord(host);
+      const untouched = untouchedRef.current;
+      for (const name of Object.keys(next)) if (!(name in untouched)) untouched[name] = name === source ? CHANGED_BEFORE_READ : next[name];
+      return next;
+    };
+    const onBefore = () => { read(); };
+    const onChanged = (event: Event) => {
+      const next = read((event.target as Element | null)?.getAttribute?.('name'));
+      const changed = Object.fromEntries(Object.entries(next).filter(([name, value]) => untouchedRef.current[name] !== value));
+      startTransition(() => setChangedValues((held) => (JSON.stringify(held) === JSON.stringify(changed) ? held : changed)));
+    };
+    for (const type of ['focusin', 'pointerdown']) host.addEventListener(type, onBefore, true);
+    for (const type of ['input', 'change', 'click']) host.addEventListener(type, onChanged);
+    return () => {
+      for (const type of ['focusin', 'pointerdown']) host.removeEventListener(type, onBefore, true);
+      for (const type of ['input', 'change', 'click']) host.removeEventListener(type, onChanged);
     };
   }, [formHostRef]);
 
