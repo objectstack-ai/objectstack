@@ -809,7 +809,7 @@ const PAGE_CONFIG_SLOTS = {
 const PAGE_RECORD_SLOTS = all('refused', 'filter');
 
 /** Every record or value at `slot` under `root`, with the record that holds it. */
-function valuesAtSlot(root: AnyRec, slot: string, basePath: string): { value: unknown; holder: AnyRec; path: string }[] {
+export function valuesAtSlot(root: AnyRec, slot: string, basePath: string): { value: unknown; holder: AnyRec; path: string }[] {
   let at = [{ value: root as unknown, holder: root, path: basePath }];
   for (const segment of slot.split('.')) {
     const key = segment.replace(/(\[\]|\{\})$/, '');
@@ -863,6 +863,13 @@ function gradedSlotRefs(
 /** The blocks whose own `data` names an object and outranks the node's binding. */
 const DATA_OBJECT_FIRST: ReadonlySet<string> = new Set(['object-grid', 'object-gantt', 'object-map', 'object-tree']);
 
+/** The object a block names for itself, and the key of the component that names it. */
+export interface BlockObjectBinding {
+  object: string;
+  /** Relative to the component, e.g. `.properties.objectName` or `.dataSource.object`. */
+  key: string;
+}
+
 /**
  * The object whose fields a block's own slots name, in its renderer's order.
  * The data-source gate writes the node's `dataSource.object` onto the block's
@@ -873,15 +880,18 @@ const DATA_OBJECT_FIRST: ReadonlySet<string> = new Set(['object-grid', 'object-g
  * `undefined` for rows written into the page or fetched from an API: their keys
  * are not an object's fields.
  */
-function blockObjectName(type: string, props: AnyRec, dataSource: AnyRec | undefined): string | undefined {
+export function blockObjectBinding(
+  type: string, props: AnyRec, dataSource: AnyRec | undefined,
+): BlockObjectBinding | undefined {
   const { data } = props;
   if (Array.isArray(data) || Array.isArray(props.staticData)) return undefined;
   if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
   if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
   const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
-  return (DATA_OBJECT_FIRST.has(type) && isRec(data) ? strName(data.object) : undefined)
-    ?? (type === 'object-tree' ? undefined : strName(dataSource?.object))
-    ?? strName(valuesAtSlot(props, objectProp, '')[0]?.value);
+  const at = (value: unknown, key: string) => (strName(value) ? { object: value as string, key } : undefined);
+  return (DATA_OBJECT_FIRST.has(type) && isRec(data) ? at(data.object, '.properties.data.object') : undefined)
+    ?? (type === 'object-tree' ? undefined : at(dataSource?.object, '.dataSource.object'))
+    ?? at(valuesAtSlot(props, objectProp, '')[0]?.value, `.properties.${objectProp}`);
 }
 
 /** The names a form's own inline controls define, which select no object field. */
@@ -948,7 +958,7 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
 
       const bag = props ?? {};
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
-      const own = blockObjectName(type, bag, dataSource);
+      const own = blockObjectBinding(type, bag, dataSource)?.object;
       // An `element:*` block that names no object of its own reads nothing, so it
       // keeps the advisory walk below, against the page's object.
       const row = own || !type.startsWith('element:') ? PAGE_BLOCK_FIELD_SLOTS[type] : undefined;

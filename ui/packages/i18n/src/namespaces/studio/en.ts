@@ -1472,6 +1472,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowEdge.branchApprove': 'Approve',
   'engine.inspector.flowEdge.branchReject': 'Reject',
   'engine.inspector.flowEdge.branchRevise': 'Revise — send back',
+  'engine.inspector.flowEdge.branchResubmit': 'Resubmit',
   'engine.inspector.flowEdge.branchCustom': '— Custom —',
   // objectui#10748 — the word after ` · ` on a decision branch whose condition
   // is empty or `true` (the default branch), in the branch picker.

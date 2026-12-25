@@ -1296,6 +1296,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.flowEdge.branchApprove': '通过',
   'engine.inspector.flowEdge.branchReject': '驳回',
   'engine.inspector.flowEdge.branchRevise': '退回修改',
+  'engine.inspector.flowEdge.branchResubmit': '重新提交',
   'engine.inspector.flowEdge.branchCustom': '—— 自定义 ——',
   'engine.inspector.flowEdge.branchDefault': '默认',
   'engine.inspector.flowEdge.connection': '连线',
