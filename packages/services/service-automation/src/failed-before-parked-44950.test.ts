@@ -97,10 +97,12 @@ beforeEach(() => {
     engine.registerNodeExecutor({
         type: 'ask',
         descriptor: defineActionDescriptor({ type: 'ask', version: '1.0.0', name: 'Ask', supportsPause: true, resumeAuthority: 'any' }),
-        async execute(_node, variables) {
+        async execute(node, variables) {
             const item = variables.get('item');
             begun.push(item);
-            if (!inline.has(item)) return { success: true, suspend: true };
+            // The step asks for the answer by name, so a resume may supply it.
+            const screen = { nodeId: node.id, title: 'Ask', fields: [{ name: 'answer', label: 'Answer', type: 'text' }] };
+            if (!inline.has(item)) return { success: true, suspend: true, screen };
             variables.set('answer', inline.get(item));
             return { success: true };
         },

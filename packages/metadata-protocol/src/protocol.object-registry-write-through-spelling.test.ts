@@ -494,7 +494,7 @@ describe('[#8862] every object registry write-through registers under the singul
             { type: 'objects', name: 'legacy_ticket', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(1);
         // The registry key is the SINGULAR — while the repo-facing reads keep

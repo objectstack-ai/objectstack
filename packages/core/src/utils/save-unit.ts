@@ -29,8 +29,7 @@ type Transaction = IObjectQLEngine['transaction'];
 /**
  * `engine.transaction()` for one save, or `undefined` for an engine without
  * transactions. [#44543] With a `receipt`, a short transaction stores one save
- * per `receipt.id`: when it is stored already, the call throws before the
- * callback runs, and {@link storedSaveRecordsOf} reads the first answer from the
+ * per `receipt.id`: when it is stored already, the call throws, and {@link storedSaveRecordsOf} reads the first answer from the
  * error. An ordinary transaction writes no receipt.
  *
  * @internal
@@ -69,16 +68,17 @@ export function storedSaveRecordsOf(error: unknown): readonly StoredSaveRecord[]
  * the person an agent acts for. So nobody finds out by a key what another
  * person saved. `content` is what makes two saves the same: the route, the
  * object and the body. The order of the body's keys does not count.
+ * ⛔ Not for a caller without a user: all of those would share their keys.
  *
  * @internal
  */
 export function saveReceiptFor(
-  who: { organizationId?: string | null; userId?: string | null },
+  who: { organizationId?: string | null; userId: string },
   key: string,
   content: unknown,
 ): SaveReceipt {
   return {
-    id: sha256([who.organizationId ?? null, who.userId ?? null, key]),
+    id: sha256([who.organizationId ?? null, who.userId, key]),
     fingerprint: sha256(content),
   };
 }
@@ -101,7 +101,20 @@ function sortedKeys(_key: string, value: unknown): unknown {
  * @internal
  */
 export function engineCanSaveWhole(engine: unknown): boolean {
-  if (engineCanRollBack(engine)) return true;
+  return engineCanRollBack(engine) || engineStoresSaveOnce(engine);
+}
+
+/**
+ * [#44544] Does this engine run a save of {@link saveUnitOf} in a short
+ * transaction, and so store one save per caller's key? This is discovery's
+ * `idempotentBatch`. ⛔ Never true where an ordinary transaction is opened: no
+ * receipt is written there, and a client that relied on one would store the
+ * save twice.
+ *
+ * @internal
+ */
+export function engineStoresSaveOnce(engine: unknown): boolean {
+  if (engineCanRollBack(engine)) return false;
   const e = engine as {
     transaction?: unknown;
     getDefaultDriverName?: () => string | undefined;
@@ -114,6 +127,16 @@ export function engineCanSaveWhole(engine: unknown): boolean {
   );
 }
 
+/**
+ * The most operations of one save in a short transaction. All other writes to
+ * the database wait for it and it ends after 5 s, so a save that cannot fit is
+ * refused before it starts. An operation takes about 4 requests, and one to a
+ * database in the same region about 25 ms.
+ *
+ * @internal
+ */
+export const SHORT_SAVE_MAX_OPERATIONS = 50;
+
 const NOT_STORED = new Set(['ERR_TRANSACTION_BUSY', 'ERR_TRANSACTION_TIME_LIMIT', 'ERR_TRANSACTION_ENDED']);
 
 /**
@@ -125,4 +148,17 @@ const NOT_STORED = new Set(['ERR_TRANSACTION_BUSY', 'ERR_TRANSACTION_TIME_LIMIT'
 export function isSaveUnitOver(error: unknown): boolean {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' && NOT_STORED.has(code);
+}
+
+/**
+ * After how many seconds the same save may be sent again, when `error` refused
+ * it as a whole. `undefined` for the time limit too: the same save would need
+ * as long the next time.
+ *
+ * @internal
+ */
+export function refusedSaveRetryAfter(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  if (code === 'ERR_TRANSACTION_BUSY') return 2;
+  return code === 'ERR_TRANSACTION_ENDED' ? 1 : undefined;
 }
