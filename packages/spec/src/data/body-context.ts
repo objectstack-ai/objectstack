@@ -31,6 +31,11 @@ export interface BodyContext {
   crypto: { randomUUID(): string };
   /** The IANA time zone the organization works in, for example `Asia/Singapore`. */
   timezone: string;
+  /**
+   * The organization's default currency, an ISO 4217 code such as `EUR`. `undefined` when nobody set one,
+   * and for a short time after the settings could not be read; a body cannot tell the two apart.
+   */
+  currency?: string;
   /** Add one entry to a record's activity timeline. Needs the `activity.append` capability. */
   activity: { append(input: BodyActivityAppendInput): Promise<{ id: string }> };
 }

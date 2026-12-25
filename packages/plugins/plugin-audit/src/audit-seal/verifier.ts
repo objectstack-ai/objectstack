@@ -61,7 +61,8 @@ const SECRET_OBJECT = 'sys_secret';
  *    chain ({@link AuditUncoveredRows}). It has no verdict and fails nothing.
  *
  * The report passes ({@link AuditVerifyReport.ok}) when no chain fault was
- * found and no row is `modified`, `missing` or `late` unsealed. Nothing here
+ * found, no row is `modified`, `missing` or `late` unsealed, and every stored
+ * checkpoint in scope names an object the check knows. Nothing here
  * writes; every read is a driver read, below the hooks.
  *
  * The verdict machine — signatures under the trusted keys, the links, the D7
@@ -175,7 +176,7 @@ export interface AuditUncoveredStop {
 }
 
 export interface AuditVerifyReport {
-  /** No chain fault, and no row `modified`, `missing` or `late` unsealed: exit 0 (D9). */
+  /** No chain fault, no row `modified`, `missing` or `late` unsealed, and nothing {@link unchecked} or {@link unnamed_checkpoints}: exit 0 (D9). */
   readonly ok: boolean;
   /** `false` when no object declares `seal` and no checkpoint is stored: there is nothing to check. */
   readonly sealed: boolean;
@@ -183,6 +184,19 @@ export interface AuditVerifyReport {
   readonly scope: { readonly orgs: readonly string[] | null; readonly from: string | null; readonly to: string | null };
   /** The sealed objects checked. */
   readonly objects: readonly string[];
+  /**
+   * The objects that stored checkpoints in scope name and that this engine does
+   * not register: the plugin that declares one is not composed, was removed, or
+   * its licence lapsed. Nothing of theirs was judged, so {@link ok} is `false`
+   * while one is listed: a check that skipped a ledger is not a pass.
+   */
+  readonly unchecked: readonly string[];
+  /**
+   * How many stored checkpoints in scope name no object: their `sealed_object`
+   * is not a non-empty text, which the sealer never writes. Nothing could be
+   * judged against them, so {@link ok} is `false` while there is one.
+   */
+  readonly unnamed_checkpoints: number;
   /** Fingerprints of the signing keys records named: those the anchor vouched for, and those it did not. */
   readonly keys: { readonly trusted: readonly string[]; readonly untrusted: readonly string[] };
   readonly totals: AuditVerdictCounts;
@@ -201,8 +215,16 @@ export interface AuditVerifyReport {
   readonly uncovered_incomplete: readonly AuditUncoveredStop[];
 }
 
-/** The format of the proof bundle `os audit verify --out` writes (D9). */
+/** The format of the proof bundle `os audit verify --out` writes (D9), when the run checked every ledger in scope. */
 export const AUDIT_PROOF_BUNDLE_FORMAT = 'objectstack.audit.proof-bundle.v1';
+
+/**
+ * The format of the bundle of a run that left something unchecked
+ * ({@link AuditProofBundle.unchecked}, {@link AuditProofBundle.unnamed_checkpoints}).
+ * A number of its own, so a reader that does not know those two keys refuses
+ * the bundle instead of judging the rest as if it were everything.
+ */
+export const AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT = 'objectstack.audit.proof-bundle.v2';
 
 /**
  * One row a checkpoint lists, as the live check read it: its leaf input (the
@@ -241,9 +263,17 @@ export interface AuditProofBundleObject {
  * is an export of the ledger, handled as one (D9).
  */
 export interface AuditProofBundle {
-  readonly format: typeof AUDIT_PROOF_BUNDLE_FORMAT;
+  /** {@link AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT} exactly when the two last members are present. */
+  readonly format: typeof AUDIT_PROOF_BUNDLE_FORMAT | typeof AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT;
   /** When the live run that wrote it checked. */
   readonly checked_at: string;
+  /**
+   * Which signer vouched for the keys the live run trusted: the one its host
+   * registers, or the local signing key. Carried as that run's statement,
+   * under no signature. Absent from a bundle an earlier version wrote; a
+   * reader that does not know it passes over it, so the format stays the same.
+   */
+  readonly signer?: 'local' | 'registered';
   /** The live run's scope; the offline check judges the same. */
   readonly scope: AuditVerifyReport['scope'];
   /**
@@ -252,6 +282,15 @@ export interface AuditProofBundle {
    */
   readonly keys: ReadonlyArray<{ readonly fingerprint: string; readonly public_key: string }>;
   readonly objects: readonly AuditProofBundleObject[];
+  /**
+   * The live run's {@link AuditVerifyReport.unchecked}, carried as its
+   * statement: this bundle holds none of their records, and no signature
+   * covers the list. Present, with {@link unnamed_checkpoints}, only when the
+   * run left something unchecked.
+   */
+  readonly unchecked?: readonly string[];
+  /** The live run's {@link AuditVerifyReport.unnamed_checkpoints}, carried as {@link unchecked} is. */
+  readonly unnamed_checkpoints?: number;
 }
 
 /** The engine surface the verifier reads: the registry, a driver per object, the archive datasource. */
@@ -295,7 +334,15 @@ interface BundleDraft {
   readonly unsealed: Array<{ chain: string; row: string }>;
 }
 
+/** @internal The stored checkpoints a run judged nothing against: the unregistered objects they name, and how many name none. */
+export interface UnreadCheckpoints {
+  readonly unchecked: readonly string[];
+  readonly unnamed: number;
+}
+
 const PAGE_SIZE = 500;
+/** Whether a stored `sealed_object` names an object: the sealer writes a non-empty text, a store may hold anything. */
+const namesAnObject = (value: unknown): value is string => typeof value === 'string' && value !== '';
 const iso = (ms: number): string => new Date(ms).toISOString();
 const windowOf = (ms: number): number => Math.floor(ms / AUDIT_SEAL_WINDOW_MS) * AUDIT_SEAL_WINDOW_MS;
 const zero = (): AuditVerdictCounts => ({ unmodified: 0, modified: 0, missing: 0, late: 0, redacted: 0, expired: 0, unsealed: 0 });
@@ -380,15 +427,15 @@ export abstract class VerdictLedger {
     return this.trust.keys;
   }
 
-  protected report(objects: readonly string[]): AuditVerifyReport {
+  protected report(objects: readonly string[], { unchecked, unnamed }: UnreadCheckpoints): AuditVerifyReport {
     const chains = [...this.chains.values()].sort((a, b) => (a.object === b.object ? cmp(a.chain, b.chain) : cmp(a.object, b.object)));
     const totals = zero();
     for (const chain of chains) for (const k of Object.keys(totals) as Array<keyof AuditVerdictCounts>) totals[k] += chain.counts[k];
     const trusted = [...this.keys].filter(([, key]) => key !== null).map(([id]) => id).sort();
     const untrusted = [...this.keys].filter(([, key]) => key === null).map(([id]) => id).sort();
     return {
-      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0,
-      sealed: objects.length > 0,
+      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0 && unchecked.length === 0 && unnamed === 0,
+      sealed: objects.length > 0 || unchecked.length > 0 || unnamed > 0,
       checked_at: iso(this.now),
       scope: {
         orgs: this.scope.orgs ? [...this.scope.orgs] : null,
@@ -396,6 +443,8 @@ export abstract class VerdictLedger {
         to: this.scope.to ? this.scope.to.toISOString() : null,
       },
       objects: [...objects],
+      unchecked: [...unchecked],
+      unnamed_checkpoints: unnamed,
       keys: { trusted, untrusted },
       totals,
       chains,
@@ -543,16 +592,19 @@ class LedgerCheck extends VerdictLedger {
       await new ObjectCheck(this, object, amendmentsRegistered, bundle).run();
       if (bundle) bundled.push(bundle as AuditProofBundleObject);
     }
-    const report = this.report(sealed);
+    const report = this.report(sealed, await this.unreadCheckpoints(new Set(objects.map((o) => o.name))));
+    const partial = report.unchecked.length > 0 || report.unnamed_checkpoints > 0;
     this.options.onProofBundle?.({
-      format: AUDIT_PROOF_BUNDLE_FORMAT,
+      format: partial ? AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT : AUDIT_PROOF_BUNDLE_FORMAT,
       checked_at: report.checked_at,
+      signer: this.options.trust ? 'registered' : 'local',
       scope: report.scope,
       keys: [...this.keys]
         .filter((entry): entry is [string, AuditTrustedKey] => entry[1] !== null)
         .map(([fingerprint, { publicKey }]) => ({ fingerprint, public_key: publicKey }))
         .sort((a, b) => cmp(a.fingerprint, b.fingerprint)),
       objects: bundled,
+      ...(partial ? { unchecked: report.unchecked, unnamed_checkpoints: report.unnamed_checkpoints } : {}),
     });
     return report;
   }
@@ -602,13 +654,64 @@ class LedgerCheck extends VerdictLedger {
     return anchoredPublicKeyOf(this.options.engine, this.options.crypto, this.options.trust)(keyId);
   }
 
+  /**
+   * The checkpoints of the run's chains that nothing registered answers for:
+   * the objects they name that `registered` does not hold, and the count of
+   * those that name none. The window range does not narrow it: links are
+   * checked whole, whatever it says.
+   *
+   * One read per name, each from the name after the last one found, until one
+   * does not advance to another name. Then the checkpoints under those names are
+   * counted against all of them. When some are left, or the store cannot count,
+   * every checkpoint is read once, page by page. Both parts end whatever type
+   * the stored values have.
+   */
+  private async unreadCheckpoints(registered: ReadonlySet<string>): Promise<UnreadCheckpoints> {
+    const { orgs } = this.options;
+    const inScope: Row = orgs ? { chain_key: { $in: orgs.map((org) => chainKeyOf(org)) } } : {};
+    const names = new Set<string>();
+    const firstName = async (sealed_object: unknown): Promise<unknown> =>
+      (await this.checkpoints({ where: { ...inScope, sealed_object }, orderBy: [{ field: 'sealed_object', order: 'asc' }], limit: 1 }))[0]?.sealed_object;
+    // `$null: false` first: a store may order a row with no name ahead of every name.
+    for (let next = await firstName({ $null: false }); namesAnObject(next) && !names.has(next); next = await firstName({ $gt: next })) names.add(next);
+
+    let left = await this.countCheckpoints(inScope);
+    for (const name of names) left -= await this.countCheckpoints({ ...inScope, sealed_object: name });
+    let unnamed = 0;
+    for (let offset = 0; left !== 0;) {
+      const page = await this.checkpoints({ where: inScope, orderBy: [{ field: 'id', order: 'asc' }], limit: PAGE_SIZE, offset });
+      for (const { sealed_object: name } of page) {
+        if (namesAnObject(name)) names.add(name);
+        else unnamed += 1;
+      }
+      if (page.length < PAGE_SIZE) break;
+      offset += page.length;
+    }
+    return { unchecked: [...names].filter((name) => !registered.has(name)).sort(cmp), unnamed };
+  }
+
   private async hasCheckpoints(object: string): Promise<boolean> {
+    return (await this.checkpoints({ where: { sealed_object: object }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 })).length > 0;
+  }
+
+  /** The stored checkpoints `query` answers, by id and name alone. */
+  private checkpoints(query: Row): Promise<Row[]> {
+    return this.ofCheckpoints([], (driver) => driver.find(AUDIT_CHECKPOINT_OBJECT, { fields: ['id', 'sealed_object'], ...query }));
+  }
+
+  /** How many stored checkpoints `where` matches; not a number from a store that cannot count. */
+  private countCheckpoints(where: Row): Promise<number> {
+    return this.ofCheckpoints(0, async (driver) => driver.count?.(AUDIT_CHECKPOINT_OBJECT, { where }) ?? Number.NaN);
+  }
+
+  /** What `read` answers of the checkpoints' store; `none` where nothing was ever sealed. */
+  private async ofCheckpoints<T>(none: T, read: (driver: SealStorageDriver) => Promise<T>): Promise<T> {
     const driver = this.options.engine.getDriverForObject(AUDIT_CHECKPOINT_OBJECT);
-    if (!driver) return false;
+    if (!driver) return none;
     try {
-      return (await driver.find(AUDIT_CHECKPOINT_OBJECT, { where: { sealed_object: object }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 })).length > 0;
+      return await read(driver);
     } catch (err) {
-      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return false;
+      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return none;
       throw err;
     }
   }

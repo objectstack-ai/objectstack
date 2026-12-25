@@ -185,6 +185,13 @@ describe('the anchor guard asks the spec predicate', () => {
     expect(anchorGuardOf(base(), ['everyone', 'guest'], [])).toBeNull();
   });
 
+  it('全体成员 and 访客 refuse managing the recycle bin, the purge grant (ADR-0090 D5)', () => {
+    const purge = base({ objects: { a: { allowRead: true, manageRecycleBin: true } } });
+    const bit = { kind: 'delete_transfer', object: 'a' };
+    expect(anchorGuardOf(purge, ['everyone'], [])).toEqual({ anchor: 'everyone', bit });
+    expect(anchorGuardOf(purge, ['guest'], [])).toEqual({ anchor: 'guest', bit });
+  });
+
   it('an app-declared capability is excused for 全体成员; a platform one never is', () => {
     expect(anchorGuardOf(base({ systemPermissions: ['crm.approve'] }), ['everyone'], ['crm.approve'])).toBeNull();
     expect(anchorGuardOf(base({ systemPermissions: ['crm.approve'] }), ['everyone'], [])?.bit.kind).toBe('system_permissions');
