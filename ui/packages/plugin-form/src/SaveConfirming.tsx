@@ -16,6 +16,8 @@ export const SaveConfirming: React.FC<{ step: SaveStep | null }> = ({ step }) =>
   const { t } = useFormChromeTranslation();
   // The live region stays mounted, and while empty it is `sr-only`, ⛔ never `hidden`:
   // one that appears with its text is not read out, and `display: none` counts as absent.
+  // It is out of the flow then, so a host inside a scroller draws it in a `relative` box:
+  // without one the scroller's frame could be scrolled past its content (objectstack#35092).
   return (
     <p role="status" className="me-auto basis-full text-sm text-muted-foreground empty:sr-only sm:basis-auto" data-testid="save-confirming">
       {step?.is === 'confirming' && (

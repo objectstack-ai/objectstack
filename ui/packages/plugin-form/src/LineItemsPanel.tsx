@@ -1073,7 +1073,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           </div>
         )}
         {!schema.readonly && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="relative flex flex-wrap items-center justify-end gap-2">
             <SaveConfirming step={saveStep} />
             {saveStep?.is === 'stored' ? (
               // The lines as stored. ⛔ Never saves what is on screen: lines the
