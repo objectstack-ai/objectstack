@@ -16,13 +16,13 @@
  * not decide it.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
-// Paid during collection, not inside a clocked case: `app-plugin.ts` loads it lazily.
-import '@objectstack/metadata';
+// Loaded at module top, not inside a clocked case: `app-plugin.ts` loads it lazily.
+import { MetadataPlugin } from '@objectstack/metadata';
 
 const identity = (id: string, type: string, more: Record<string, unknown> = {}) =>
     ({ id, name: id, namespace: 'pwm', version: '1.0.0', type, engines: { protocol: '^19' }, ...more });
@@ -60,10 +60,14 @@ afterEach(async () => {
     running = undefined;
 });
 
-async function boot(bundle: unknown): Promise<ObjectQL> {
+/** `warn`, when given, hears every warning of the boot. */
+async function boot(bundle: unknown, warn?: (message: string) => void): Promise<ObjectQL> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    if (warn) vi.spyOn((kernel as unknown as { logger: { warn(message: string): void } }).logger, 'warn').mockImplementation(warn);
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(new DefaultDatasourcePlugin({ driver: 'sqlite-wasm', config: { filename: ':memory:' } }));
+    // As `os serve` composes it for a config stack: ahead of the app, reading none of it.
+    await kernel.use(new MetadataPlugin({ watch: false, config: { bootstrap: 'lazy' } }));
     await kernel.use(new AppPlugin(bundle));
     await kernel.bootstrap();
     running = kernel;
@@ -108,6 +112,18 @@ describe('#45221 — `packages[]` with no top-level `manifest` loads every packa
     it('without one, both packages load the same: objects, hooks and seed', async () => {
         const ql = await boot({ packages: packages() });
         expect(await loaded(ql)).toEqual(BOTH_PACKAGES);
+    });
+
+    it('a top-level hook beside them binds too, and the boot warns that no package declares it', async () => {
+        const [module, app] = packages();
+        const { hooks, ...hookless } = module.manifest;
+        const warn = vi.fn();
+        const ql = await boot({ hooks, packages: [{ manifest: hookless }, app] }, warn);
+
+        expect(await loaded(ql)).toEqual(BOTH_PACKAGES);
+        const said = warn.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('none of its 2 package bodies declare'));
+        expect(said).toHaveLength(1);
+        expect(said[0]).toContain('carries 1 top-level metadata item(s)');
     });
 
     it('a package built for another protocol refuses the boot, whichever package names the app', async () => {
