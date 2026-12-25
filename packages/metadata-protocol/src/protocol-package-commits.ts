@@ -112,6 +112,7 @@ import { heldNameCreateRefusal, heldNameDeleteRefusal } from './protocol-held-na
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { EXTENSION_WRITER_RECORDED_TYPES, deletedExtensionRollbackRefusal, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
+import { asOneAuditBatch, ImportedObjectStorage, readImportedObjects } from './unmanaged-import-saves.js';
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
@@ -1014,7 +1015,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#importUnmanagedPackage`; the method's docblock there is its contract. */
-    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'>, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
+    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRows' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'>, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
         const rawSourceId = (request as { manifest?: { id?: unknown } } | undefined)?.manifest?.id;
         const sourceLabel = typeof rawSourceId === 'string' && rawSourceId !== '' ? rawSourceId : '(unnamed)';
         // 1. FIRST, as on every package write verb.
@@ -1195,30 +1196,36 @@ export class ProtocolPackageCommitsFacet {
             const copyPlanFlowNames = prepared
                 .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
                 .map((p) => p.name);
-            for (const item of prepared) {
-                try {
-                    await host.saveMetaItem({
-                        type: item.type,
-                        name: item.name,
-                        item: item.item,
-                        mode: 'publish',
-                        packageId: targetPackageId,
-                        // Server-stated, as on every face: no body reaches this field.
-                        writeFace: 'package-unmanaged-import',
-                        // [#30319] No `inheritedGrantObjects`, deliberately: the
-                        // package is the request's body, not a stored row, so its
-                        // permission sets are new writes and every grant is judged.
-                        ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
-                        ...(actor ? { actor } : {}),
-                    });
-                    copied.push({ type: item.type, name: item.name });
-                } catch (e: any) {
-                    throw await host.rollBackUnmanagedImport(e, {
-                        sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
-                        ownsBase: claim.ownsBase,
-                    });
+            // [#45379] The items are saved as one batch of audit rows, and each
+            // object's table is asked for once (`unmanaged-import-saves.ts`).
+            const storage = new ImportedObjectStorage(host.engine);
+            await asOneAuditBatch(host.engine, async () => {
+                for (const item of prepared) {
+                    try {
+                        const saved = await host.saveMetaItem({
+                            type: item.type,
+                            name: item.name,
+                            item: item.item,
+                            mode: 'publish',
+                            packageId: targetPackageId,
+                            // Server-stated, as on every face: no body reaches this field.
+                            writeFace: 'package-unmanaged-import',
+                            // [#30319] No `inheritedGrantObjects`, deliberately: the
+                            // package is the request's body, not a stored row, so its
+                            // permission sets are new writes and every grant is judged.
+                            ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
+                            ...(actor ? { actor } : {}),
+                        });
+                        copied.push({ type: item.type, name: item.name });
+                        if (isBatchObjectType(PLURAL_TO_SINGULAR[item.type] ?? item.type)) storage.recordSave(item.name, saved?.advisories);
+                    } catch (e: any) {
+                        throw await host.rollBackUnmanagedImport(e, {
+                            sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
+                            ownsBase: claim.ownsBase,
+                        });
+                    }
                 }
-            }
+            });
 
             // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, once all
             // of them are in: a row whose pair the registry refuses — at its
@@ -1231,11 +1238,17 @@ export class ProtocolPackageCommitsFacet {
             // pass are registered again in package order, so a row the write-through
             // refused only because its sibling was not in yet is served.
             const objectRows: BatchObjectRow[] = [];
-            for (const item of canJudgeBatchObjects(host) ? prepared : []) {
-                const type = PLURAL_TO_SINGULAR[item.type] ?? item.type;
-                if (!isBatchObjectType(type)) continue;
-                const stored = await readActiveBatchRow(host, { type, name: item.name, packageId: targetPackageId });
-                objectRows.push({ type, name: item.name, body: stored?.body ?? item.item, packageId: targetPackageId });
+            const objects = canJudgeBatchObjects(host)
+                ? prepared
+                    .map((item) => ({ ...item, type: PLURAL_TO_SINGULAR[item.type] ?? item.type }))
+                    .filter((item) => isBatchObjectType(item.type))
+                : [];
+            const stored = objects.length > 0 ? await readImportedObjects(host, targetPackageId) : undefined;
+            for (const { type, name, item } of objects) {
+                const body = stored?.bodyOf(type, name);
+                // Another writer removed the row since: its table may be gone too.
+                if (body === undefined) storage.forget(name);
+                objectRows.push({ type, name, body: body ?? item, packageId: targetPackageId });
             }
             const verdict = judgeBatchObjectRegistrations(host, objectRows);
             const [refusedAt, refusal] = [...verdict.refused][0] ?? [];
@@ -1251,7 +1264,7 @@ export class ProtocolPackageCommitsFacet {
                 });
             }
             await registerAdmittedBatchRows(host, objectRows, verdict.order);
-            await syncAdmittedBatchStorage(host, objectRows, verdict.order);
+            await syncAdmittedBatchStorage(host, objectRows, verdict.order.filter((i) => !storage.isCurrent(objectRows[i]!.name)));
 
             return {
                 sourcePackageId,

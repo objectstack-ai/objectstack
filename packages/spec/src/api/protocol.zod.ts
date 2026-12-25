@@ -1534,7 +1534,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
-    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator`.',
+    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator` and once '
+    + 'for its rules that compare two fields.',
   ),
   where: z.array(z.string()).describe(
     'Each position inside the item that names the field, as a path relative to the item as the '
@@ -1550,7 +1551,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   operator: z.string().optional().describe(
     'On a `field_type_change` entry only: the filter operator, as the view rule spells it, that '
-    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`).',
+    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`). Absent on an entry '
+    + 'whose rules compare the field with another (`value: { $field }`): there the two types no '
+    + 'longer compare, and the operator is not at fault.',
   ),
 }));
 
@@ -1591,11 +1594,14 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
     + 'permission set), nor code outside the metadata. On `field_type_change`: each filter rule of a '
     + 'served `view` item bound to the saved object that names the field by its bare name and whose '
     + 'operator does not fit the new type, judged by `filterOperatorFieldTypeFit` (an operator is '
-    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as any '
-    + 'filter on a field retyped to `formula`, is not named). The rules read are a view item\'s '
+    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as one '
+    + 'that compares a field retyped to `formula` with a written value, is not named), and each rule that '
+    + 'compares the field with another (`value: { $field }`), on either side, when the types the save '
+    + 'would write cannot be compared (`crossFieldComparisonVerdict`; a `formula` never can). The '
+    + 'rules read are a view item\'s '
     + '`config.filter` (the canonical served shape), a flattened list overlay\'s own `filter`, and '
     + 'the `userFilters.tabs[].filter` of either, rules inside an any-of group included. Filters '
-    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and comparands are not judged '
+    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and written values are not judged '
     + 'there. The save does not edit any listed item.',
   ),
 }));

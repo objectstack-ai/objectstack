@@ -343,7 +343,9 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';

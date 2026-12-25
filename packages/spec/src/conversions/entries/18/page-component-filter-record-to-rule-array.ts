@@ -325,7 +325,7 @@ function astFilterToRules(ast: readonly unknown[]): FilterMapping | undefined {
  * The last gate is the DOOR's own: every produced rule must parse against
  * `ViewFilterRuleSchema`, so the conversion never writes a value the next save
  * refuses — a comparand shape the operator cannot take, an empty `icontains`,
- * a field-reference object. Such a filter is left exactly as stored.
+ * a field reference with an offset (`addDays`). Such a filter is left exactly as stored.
  */
 function legacyFilterToRuleArray(value: unknown): FilterMapping | undefined {
   let mapping: FilterMapping | undefined;
