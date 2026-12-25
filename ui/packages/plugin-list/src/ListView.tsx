@@ -101,6 +101,7 @@ import {
   LIST_VIEW_DEFAULT_PAGE_SIZE,
   normalizeFilterOperator,
   platformProvisionsStorage,
+  referenceTargetOf,
   resolveI18nLabel as resolveInlineI18nLabel,
   resolveInjectedSystemColumns,
   resolveSearchFieldResolution,
@@ -2339,6 +2340,17 @@ export interface ConditionCandidateField {
   currencyField?: string;
 }
 
+/** The object a field points at; `undefined` when it names none that can be read. */
+function referenceTargetNamed(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    // The spec's reader throws on a `reference` that is not a name. One such
+    // field must not take the whole list down: its chip keeps the id.
+    return undefined;
+  }
+}
+
 /**
  * The fields an object definition offers the condition controls, in the
  * definition's own order: the base set both pickers narrow (see
@@ -2359,13 +2371,11 @@ export function conditionCandidatesOf(
     // offers a multi-value field only the operators the server takes.
     multiple: field.multiple === true,
     options: options(key, field.options),
-    // ⚠️ objectui#6837 half 2: the READ narrows to `reference` (the only
-    // spelling the protocol declares — `FieldSchema` refuses `reference_to`
-    // by name). The EMITTED key is unchanged: it is what this emit's TARGET
-    // contract declares, and renaming it would be a separate change.
-    // Target contract here: this file's own local filter-field descriptor,
-    // which spells it camelCase `referenceTo`.
-    referenceTo: field.reference,
+    // The target by the spec's own rule, as the value picker and the server's
+    // `expand` read it: the object `reference` names, and `sys_user` for a
+    // `user` field, whose type fixes it, so the definition may leave it out.
+    // `referenceTo` is this descriptor's own spelling.
+    referenceTo: referenceTargetNamed(field),
     // objectui#10545 — the display field is read in the DECLARED spelling
     // and only in it. `FieldSchema` declares `displayField`; it refuses
     // `display_field` and `reference_field` with `unrecognized_keys`. This is
