@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { FieldWidgetComponentProps } from '../types.js';
 import {
   cn,
@@ -809,9 +810,14 @@ interface CellNotes {
 const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
 const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
 
-/** A line the server already stores carries its id (`id`, `_id` or `recordId`). */
+/** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
+function lineIdOf(row: Row): unknown {
+  return [row.id, row._id, row.recordId].find((v) => v != null && v !== '');
+}
+
+/** A line the server already stores carries its id. */
 function rowHasId(row: Row): boolean {
-  return [row.id, row._id, row.recordId].some((v) => v != null && v !== '');
+  return lineIdOf(row) !== undefined;
 }
 
 /**
@@ -1000,10 +1006,27 @@ function GridFieldBody({
   // (objectui#11070 round 8).
   const allowReorder = cfg.allowReorder !== false && !readonly && !disabled;
 
+  /**
+   * Which line each row object is, for a value that arrives after the lines
+   * have changed (`setLateCellValue`). A stored line is known by its id. A line
+   * not saved yet has nothing in it that says which one it is, so the grid
+   * keeps that here, by row object, and writes nothing into the row.
+   */
+  const lineKeys = useRef(new WeakMap<Row, object>());
+  /** The line the entry line of an empty grid becomes with its first value. */
+  const entryLineKey = useRef<object>({});
+
   /** Hand the next rows out; `renumber: false` is a cell edit, which moves no row. */
   const emit = useCallback(
     (next: Row[], renumber = true) => {
-      onChange?.(sortField && renumber ? next.map((r, i) => ({ ...r, [sortField]: i })) : next);
+      onChange?.(sortField && renumber
+        ? next.map((r, i) => {
+          const numbered = { ...r, [sortField]: i };
+          const line = lineKeys.current.get(r);
+          if (line) lineKeys.current.set(numbered, line);
+          return numbered;
+        })
+        : next);
     },
     [onChange, sortField],
   );
@@ -1027,7 +1050,10 @@ function GridFieldBody({
       const isGhost = rowIdx >= rows.length;
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        emit([...rows, computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies)]);
+        const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies);
+        lineKeys.current.set(line, entryLineKey.current);
+        entryLineKey.current = {};
+        emit([...rows, line]);
         return;
       }
       emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies) : r)), false);
@@ -1208,6 +1234,17 @@ function GridFieldBody({
   const rowsRef = useRef(rows);
   const emitRef = useRef(emit);
   React.useLayoutEffect(() => {
+    // A line not saved yet that is a new row object where another one stood is
+    // that line edited, by this grid or by the host (its computed defaults).
+    // Lines the grid moved or removed are the same objects (`emit` carries a
+    // renumbered one over), so any other new row object is a new line.
+    const before = rowsRef.current;
+    rows.forEach((row, i) => {
+      if (rowHasId(row) || lineKeys.current.has(row)) return;
+      const stood = before.length === rows.length ? before[i] : undefined;
+      const edited = stood && !rowHasId(stood) && !rows.includes(stood) ? lineKeys.current.get(stood) : undefined;
+      lineKeys.current.set(row, edited ?? {});
+    });
     rowsRef.current = rows;
     emitRef.current = emit;
   });
@@ -1248,6 +1285,32 @@ function GridFieldBody({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [editable]);
+
+  /**
+   * Write a value that arrives long after it was asked for: a file, once its
+   * upload has ended (objectstack#45351). `line` is the row the cell was drawn
+   * with when the file was picked. The value goes to that line among today's
+   * lines, wherever it stands now; when the line is gone, so is its value.
+   */
+  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any) => {
+    const id = lineIdOf(line);
+    const key = lineKeys.current.get(line);
+    let rowIdx = id !== undefined
+      ? rows.findIndex((r) => lineIdOf(r) === id)
+      : rows.findIndex((r) => key !== undefined && lineKeys.current.get(r) === key);
+    // The entry line is no row until a value makes it one.
+    if (rowIdx < 0 && isGhost && key === entryLineKey.current) rowIdx = rows.length;
+    if (rowIdx < 0) return;
+    // Esc takes back what the person did in the cell they are in, and this
+    // value is not that: the snapshot takes it too.
+    const visit = cellVisit.current;
+    if (visit?.rowIdx === rowIdx && visit.key !== `${rowIdx}:${columnName}`) {
+      visit.row = { ...touched(visit.row), [columnName]: value };
+    }
+    // Drawn before anything else runs: a second upload that ends, or a key
+    // pressed, right after this one must find the value in the lines.
+    flushSync(() => applyCell(rowIdx, columnName, value));
+  };
 
   const removeRow = useCallback(
     (rowIdx: number) => {
@@ -1294,7 +1357,7 @@ function GridFieldBody({
   // The handlers of the grid as last drawn, behind functions that never
   // change: a line that was not drawn again still writes over today's rows.
   const handlers: LineActions = {
-    setCell, setCellValue, applyLookupSelection, onCellKeyDown, duplicateRow, removeRow, moveRow,
+    setCell, setCellValue, setLateCellValue, applyLookupSelection, onCellKeyDown, duplicateRow, removeRow, moveRow,
     openRow: (rowIdx) => onRowExpand?.(rowIdx),
   };
   const handlersRef = useRef(handlers);
@@ -1302,6 +1365,7 @@ function GridFieldBody({
   const [act] = React.useState<LineActions>(() => ({
     setCell: (...args) => handlersRef.current.setCell(...args),
     setCellValue: (...args) => handlersRef.current.setCellValue(...args),
+    setLateCellValue: (...args) => handlersRef.current.setLateCellValue(...args),
     applyLookupSelection: (...args) => handlersRef.current.applyLookupSelection(...args),
     onCellKeyDown: (...args) => handlersRef.current.onCellKeyDown(...args),
     duplicateRow: (...args) => handlersRef.current.duplicateRow(...args),
@@ -1526,7 +1590,9 @@ function GridFieldBody({
   // invalid. Typing into it materialises a real line, as before.
   const hostFailedEmpty = !!error && rows.length === 0;
   const hasGhost = !isList && allowAdd && hostFailedEmpty && (maxRows == null || maxRows > 0);
-  const displayRows: Row[] = hasGhost ? [...rows, blankRow()] : rows;
+  const entryLine = hasGhost ? blankRow() : null;
+  if (entryLine) lineKeys.current.set(entryLine, entryLineKey.current);
+  const displayRows: Row[] = entryLine ? [...rows, entryLine] : rows;
   // objectstack#41552 — the one-line hint under the grid, while any line is
   // still drawn muted as untouched.
   const hasUntouchedLine = !isList && rows.some(isUntouchedNewRow);
@@ -1683,6 +1749,7 @@ function GridFieldBody({
 interface LineActions {
   setCell: (rowIdx: number, col: GridColumn, raw: string) => void;
   setCellValue: (rowIdx: number, columnName: string, value: any) => void;
+  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any) => void;
   applyLookupSelection: (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => void;
   onCellKeyDown: (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => void;
   duplicateRow: (rowIdx: number) => void;
@@ -1886,7 +1953,8 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
       return (
         <FileCell
           value={val}
-          onChange={(v: any) => act.setCellValue(rowIdx, c.name, v)}
+          // By line, not by position: the upload ends after any number of draws.
+          onChange={(v: any) => act.setLateCellValue(row, isGhost, c.name, v)}
           multiple={c.multiple}
           accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
           disabled={locked}
