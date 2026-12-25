@@ -99,8 +99,8 @@ import { SHARE_PASSWORD_VARY } from './share-password-header.js';
 import { declaredShareLinkFieldShape, shapeSharedRecord, type ShareLinkFieldShape } from './share-link-field-shape.js';
 import {
   readShareLinkUnitLabels,
-  sharedRecordUnit,
   sharedRecordUnitCodes,
+  sharedRecordUnits,
   type ShareLinkFieldUnit,
   type ShareLinkUnitEngine,
   type ShareLinkUnitLabels,
@@ -389,10 +389,10 @@ export function buildShareLinkResolveAnswer(
   const link = resolved.link;
   const objectLabel = sharedObjectLabel(schema, request);
   const fields = projectSharedRecordFields(schema, served, resolved.redactFields);
-  const names = { organization: unitLabels, i18n: request?.i18n, locale: requestLocaleOf(request) };
-  for (const [name, code] of sharedRecordUnitCodes(schema, served, shape.masked)) {
-    if (fields[name]) fields[name].unit = sharedRecordUnit(code, names);
-  }
+  const units = sharedRecordUnits(sharedRecordUnitCodes(schema, served, shape.masked), {
+    organization: unitLabels, i18n: request?.i18n, locale: requestLocaleOf(request),
+  });
+  for (const [name, unit] of units) if (fields[name]) fields[name].unit = unit;
   return {
     record: served,
     link: {

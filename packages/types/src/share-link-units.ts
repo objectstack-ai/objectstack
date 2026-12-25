@@ -107,15 +107,19 @@ function standardUnitLabel(code: string, i18n: ShareLinkUnitI18n | undefined, lo
   return STANDARD_UNIT_NAMES[code];
 }
 
-/** `code` with the name it is shown by, when it has one. */
-export function sharedRecordUnit(
-  code: string,
+/** Each field's unit, from {@link sharedRecordUnitCodes}, with the name it is shown by when it has one. */
+export function sharedRecordUnits(
+  codes: ReadonlyMap<string, string>,
   names: { organization?: ShareLinkUnitLabels; i18n?: ShareLinkUnitI18n; locale?: string },
-): ShareLinkFieldUnit {
-  const label = standardUnitOf(code)
-    ? standardUnitLabel(code, names.i18n, names.locale)
-    : names.organization?.get(code);
-  return label ? { code, label } : { code };
+): Map<string, ShareLinkFieldUnit> {
+  const units = new Map<string, ShareLinkFieldUnit>();
+  for (const [field, code] of codes) {
+    const label = standardUnitOf(code)
+      ? standardUnitLabel(code, names.i18n, names.locale)
+      : names.organization?.get(code);
+    units.set(field, label ? { code, label } : { code });
+  }
+  return units;
 }
 
 /** The engine slice the organization's unit names are read through. */
