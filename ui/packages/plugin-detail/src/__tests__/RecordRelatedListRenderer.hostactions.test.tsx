@@ -59,11 +59,12 @@ describe('RecordRelatedListRenderer — host CRUD + action wiring', () => {
 
     renderWith({ resolve });
 
-    // resolve() is called with the child object + relationship + parent id.
+    // resolve() is called with the child object + relationship + parent id, and the parent record itself.
     expect(resolve).toHaveBeenCalledWith({
       objectName: 'contact',
       relationshipField: 'account_id',
       parentId: 'ACC-1',
+      pressedRecord: { objectName: 'account', recordId: 'ACC-1' },
     });
 
     const p = h.captured;

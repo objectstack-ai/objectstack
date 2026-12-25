@@ -83,6 +83,8 @@ export { platformSystemApi } from './platform-system-api.js';
 export { apiOfBodyOwner } from './body-owner-api.js';
 // The unit of work a write rides, for rows written together just before it commits.
 export { openUnitOfWrite } from './unit-detach.js';
+// Whether the caller runs inside an open transaction: read by plugin-audit's writer.
+export { openTransactionKind } from './open-transaction.js';
 export type { OpenUnit } from './unit-detach.js';
 // The stored row and its pre-image of an `after*` dispatch, whatever a hook did
 // to `ctx.result` or `ctx.previous`. Read by the platform's own recorders

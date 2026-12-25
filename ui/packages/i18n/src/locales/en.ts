@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
+      setup_write: 'Save changes to tenant/Setup settings pages, start a data sync now, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -310,6 +310,7 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -5510,7 +5511,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
-    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
+    placementIncomplete: 'Pick {{label}} too: positions need a business unit. To invite without a placement, clear the positions.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',

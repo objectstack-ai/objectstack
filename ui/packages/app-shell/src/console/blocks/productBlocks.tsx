@@ -912,7 +912,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               ))}
               {actions && (
                 <TableCell
-                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-end')}
                   data-testid={`row-table-actions-${rowIndex}`}
                 >
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} />

@@ -698,7 +698,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
           role="combobox"
           aria-expanded={false}
           aria-haspopup="dialog"
-          className={`${cls} flex items-center gap-1.5 text-left text-muted-foreground`}
+          className={`${cls} flex items-center gap-1.5 text-start text-muted-foreground`}
         >
           <Search className="h-3 w-3 shrink-0" aria-hidden />
           <span className="truncate">
@@ -721,7 +721,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
           role="combobox"
           aria-expanded={false}
           aria-haspopup="listbox"
-          className={`${cls} flex items-center gap-1.5 text-left text-muted-foreground`}
+          className={`${cls} flex items-center gap-1.5 text-start text-muted-foreground`}
           data-testid="action-preview-permission-ref"
         >
           <Search className="h-3 w-3 shrink-0" aria-hidden />

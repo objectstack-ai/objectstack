@@ -23,9 +23,7 @@ import * as React from 'react';
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
   Input,
@@ -607,6 +605,7 @@ function RefObjectWidget({
   const locale = useMetadataLocale();
   const objectsState = context?.objectNames ?? NOT_ASKED;
   const v = value == null ? '' : String(value);
+  const fallbackId = React.useId();
   // The object list FAILED to load — not the same fact as "there are no
   // objects", which is what the empty branch below says out loud (objectui#5170).
   // The freeform input is kept, and enabled, so a failed catalog does not also
@@ -655,49 +654,32 @@ function RefObjectWidget({
   // The platform's own objects (served `isSystem`) come last, under their own
   // heading; every other object keeps the name order above them.
   const systemNames = context?.objectSystemNames;
-  const own = systemNames ? names.filter((n) => !systemNames.has(n)) : names;
-  const system = systemNames ? names.filter((n) => systemNames.has(n)) : [];
-  const objectOption = (n: string) => {
-    const label = context?.objectLabels?.get(n);
-    return (
-      <SelectItem key={n} value={n} data-object-name={n}>
-        {label ? (
-          // Label first, the name after it as secondary monospace text:
-          // the face `ObjectPicker` draws for an option, kept on one line
-          // because the selected item's text also fills the one-line
-          // trigger. The explicit space keeps the accessible name two
-          // words, not one run-on word.
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate">{label}</span>{' '}
-            <span data-object-name-line="" className="truncate font-mono text-[11px] text-muted-foreground">
-              {n}
-            </span>
-          </span>
-        ) : (
-          n
-        )}
-      </SelectItem>
-    );
-  };
+  const systemGroup = t('engine.inspector.objectPicker.groupSystem', locale);
+  const isSystem = (n: string) => systemNames?.has(n) === true;
+  const { id: triggerId = fallbackId, ...triggerAria } = controlNaming({ id, ariaLabelledBy, required });
   return (
-    <Select
+    <InspectorComboField
+      id={triggerId}
+      triggerAria={triggerAria}
       value={v}
-      onValueChange={(next) => onChange(next || undefined)}
+      onCommit={(next) => onChange(next || undefined)}
+      options={[...names.filter((n) => !isSystem(n)), ...names.filter(isSystem)].map((n) => ({
+        value: n,
+        label: context?.objectLabels?.get(n) ?? n,
+        ...(isSystem(n) ? { group: systemGroup } : {}),
+      }))}
+      keepGroupOrder
+      valueOnTrigger
+      allowCustom={false}
+      // The way back to no object, offered once there is one to clear.
+      emptyLabel={v && !required ? t('engine.form.none', locale) : undefined}
       disabled={readOnly}
-    >
-      <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
-        <SelectValue placeholder={t('engine.form.selectObject', locale)} />
-      </SelectTrigger>
-      <SelectContent>
-        {own.map(objectOption)}
-        {system.length > 0 && (
-          <SelectGroup data-object-group="system">
-            <SelectLabel>{t('engine.inspector.objectPicker.groupSystem', locale)}</SelectLabel>
-            {system.map(objectOption)}
-          </SelectGroup>
-        )}
-      </SelectContent>
-    </Select>
+      mono
+      className="h-10 px-3"
+      placeholder={t('engine.form.selectObject', locale)}
+      searchPlaceholder={t('engine.studio.data.searchObjects', locale)}
+      emptyText={t('engine.inspector.objectPicker.noMatchObjectsOnly', locale)}
+    />
   );
 }
 
@@ -3562,7 +3544,9 @@ export function FilterBuilderField({ value, onChange, fields, readOnly, id, aria
           <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[440px] max-w-[90vw] p-3">
+      {/* Wide enough that "Greater than or equal" reads in full, as the
+          branch condition's box is (objectstack#45340). */}
+      <PopoverContent align="start" className="w-[680px] max-w-[90vw] p-3">
         {loadError ? (
           <PickerLoadFailure message={loadError} testId="filter-builder-load-failed" />
         ) : fields.length === 0 ? (

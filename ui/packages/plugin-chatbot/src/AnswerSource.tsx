@@ -796,14 +796,14 @@ const memberLabel = (m: { name: string; label: string }): string => m.label || m
  * A `query_dataset` answer's provenance (ADR-0149 D3): the dataset, each
  * metric by its label with its name beside it (and its business definition
  * when it declares one), the grouping, the caller's date windows and filter,
- * and whose records were read. A filtered field is drawn by the label
- * `filterFields` gives it. The dataset's own filter is never served, so
+ * and whose records were read. A filtered field and each of its select values
+ * are drawn by the labels `filterFields` gives them. The dataset's own filter is never served, so
  * "no filter" here means none was added to it, a date window included.
  */
 function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
   const { t } = useObjectTranslation();
   const dateRanges = source.dateRanges ?? [];
-  const filterLabels = new Map(source.filterFields?.map((f) => [f.name, f.label]));
+  const filterFields = new Map(source.filterFields?.map((f) => [f.name, f]));
   // `{}` filters nothing.
   const runtimeFilter =
     source.runtimeFilter && Object.keys(source.runtimeFilter).length > 0 ? source.runtimeFilter : undefined;
@@ -854,7 +854,10 @@ function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
         {runtimeFilter ? (
           <AnswerSourceFilter
             filter={runtimeFilter}
-            names={{ field: (name) => filterLabels.get(name) }}
+            names={{
+              field: (name) => filterFields.get(name)?.label,
+              option: (name, value) => filterFields.get(name)?.options?.find((o) => o.value === value)?.label,
+            }}
             continued={dateRanges.length > 0}
           />
         ) : dateRanges.length === 0 ? (

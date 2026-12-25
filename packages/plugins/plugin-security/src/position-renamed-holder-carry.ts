@@ -27,8 +27,9 @@
  * name it may carry has each holder row moved to the new name: only the
  * `position` column is written, so the user, organization, business unit,
  * validity window, reason and delegation columns stay as they were. A holder
- * who already holds the new name in the same organization keeps both rows:
- * the row on the old name is left and named, never deleted.
+ * who already holds the new name in the same business unit of the same
+ * organization (or, for a row without a unit, holds it without one) keeps both
+ * rows: the row on the old name is left and named, never deleted.
  *
  * Idempotent: once carried, no row names the old name, so the next boot
  * reads nothing to move. A row an administrator already re-pointed by hand is
@@ -182,6 +183,7 @@ import { noteHolderMoved } from './position-holder-moves.js';
 const POSITION_COLUMN = 'position';
 const HOLDER_COLUMN = 'user_id';
 const ORGANIZATION_COLUMN = 'organization_id';
+const UNIT_COLUMN = 'business_unit_id';
 
 /** The activation ledger (ADR-0126 §4), read for an old name's recorded owner. */
 const ACTIVATION_LEDGER_OBJECT = 'sys_metadata_activation';
@@ -222,7 +224,7 @@ export interface CarriedPositionRename extends PositionRenameClaim {
   /** Rows moved, per organization (`''`: a row with no organization). */
   readonly byOrganization: Readonly<Record<string, number>>;
   readonly rows: number;
-  /** Rows left on the old name because their holder already holds the new one in that organization. */
+  /** Rows left on the old name because their holder already holds the new one in the same unit of that organization. */
   readonly alreadyHolds: ReadonlyArray<{ readonly id: string; readonly organization: string }>;
 }
 
@@ -405,7 +407,7 @@ interface CarryProgress {
 
 /** Move every holder row of `claim.from` to `claim.to` (module doc), recording each move in `progress`. */
 async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRenameClaim, progress: CarryProgress, write: PositionRenameCarryEngine | undefined): Promise<void> {
-  const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN];
+  const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN, UNIT_COLUMN];
   // Read the whole set first: each write takes its row out of the filter.
   const holders = await readAll(engine, POSITION_ASSIGNMENT_OBJECT, { [POSITION_COLUMN]: claim.from }, fields);
   // Who would hold the new name by now, for a judgement that writes nothing.
@@ -415,10 +417,17 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
     // The driver filters; this re-check keeps a loose driver from moving another row.
     if (id === null || row[POSITION_COLUMN] !== claim.from) continue;
     const organization = text(row[ORGANIZATION_COLUMN]) ?? '';
+    // One person may hold one position in several units, a row each (#44073).
+    const unit = text(row[UNIT_COLUMN]);
     const user = text(row[HOLDER_COLUMN]);
     if (user !== null) {
       const twin = await engine.find(POSITION_ASSIGNMENT_OBJECT, {
-        where: { [HOLDER_COLUMN]: user, [POSITION_COLUMN]: claim.to, [ORGANIZATION_COLUMN]: organization === '' ? null : organization },
+        where: {
+          [HOLDER_COLUMN]: user,
+          [POSITION_COLUMN]: claim.to,
+          [UNIT_COLUMN]: unit,
+          [ORGANIZATION_COLUMN]: organization === '' ? null : organization,
+        },
         fields: ['id'],
         limit: 1,
         context: SYSTEM_CTX,
@@ -433,7 +442,7 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       }
     }
     if (!write) {
-      const holder = JSON.stringify([user, organization]);
+      const holder = JSON.stringify([user, organization, unit]);
       if (user !== null && wouldHold.has(holder)) {
         progress.alreadyHolds.push({ id, organization });
         continue;
@@ -446,8 +455,10 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       // Spelled as a literal (`POSITION_ASSIGNMENT_OBJECT`), so the tenant-audit census reads the object this writes.
       await write.update('sys_user_position', { id, [POSITION_COLUMN]: claim.to }, { context: SYSTEM_CTX });
     } catch (e: unknown) {
-      // The unique key (user, position, organization) answered for a twin the
-      // read above did not see: the same case, reported the same way.
+      // The unique key (user, position, unit, organization) answered for a twin
+      // the read above did not see: the same case, reported the same way. So is a
+      // database whose old key, which has no unit, is not retired yet: the boot
+      // after that carries the row.
       if (!isUniqueViolationError(e)) {
         progress.failedRows.push({ id, organization, error: e instanceof Error ? e.message : String(e) });
         continue;
@@ -816,7 +827,7 @@ export function logPositionRenameCarry(
     if (c.alreadyHolds.length === 0) continue;
     warn(
       `[security] position rename '${c.from}' → '${c.to}': ${c.alreadyHolds.length} holder row(s) were left on '${c.from}' because the same `
-        + `user already holds '${c.to}' in that organization; each grants nothing now. Review them in Setup before removing either row: `
+        + `user already holds '${c.to}' in the same business unit of that organization (or both rows name no unit), or in another unit while the database still has the older key without the unit, which a later schema sync or "os migrate apply" retires: the next boot then moves the row. Each grants nothing now. Review them in Setup before removing either row: `
         + `when the row on '${c.to}' is a time-boxed delegation, the old row is the lasting assignment and is the one to re-point: ${listIds(c.alreadyHolds.map((r) => r.id))}.`,
       { alreadyHolds: c.alreadyHolds },
     );
