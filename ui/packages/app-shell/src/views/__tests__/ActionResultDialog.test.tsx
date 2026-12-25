@@ -138,7 +138,7 @@ describe('ActionResultDialog — an inline per-locale map resolves against the d
     // absent `title` does — the fallback chain, not an empty heading.
     open({ title: {}, fields: [{ path: 'secret', format: 'text' }] }, { secret: 's3cr3t' });
 
-    expect(screen.getByText('actions.resultDialog.defaultTitle')).toBeInTheDocument();
+    expect(screen.getByText('actions.resultDialog.defaultTitle(defaultValue=Save this value now)')).toBeInTheDocument();
   });
 });
 
@@ -272,13 +272,15 @@ describe('ActionResultDialog — a `table` field draws its array as rows', () =>
     expect(screen.getByText('Result per row')).toBeInTheDocument();
   });
 
-  // jsdom lays nothing out, so this pins the declaration the width rests on:
-  // without a declared column the dialog's grid takes the table's own width.
+  // jsdom lays nothing out, so this pins the declaration the width rests on: a
+  // flex column gives its children the dialog's width, where a grid with no
+  // declared column takes the table's own.
   it('keeps its body to the width of the dialog, so a wide table scrolls in its box', () => {
     i18nState.language = 'en';
     open(tableSpec(), { rows: [{ row: 1, email: 'a@example.com' }] });
 
-    expect(screen.getByRole('dialog')).toHaveClass('grid', 'grid-cols-1');
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col');
+    expect(screen.getByRole('dialog')).not.toHaveClass('grid');
   });
 
   it('draws one row per element, a cell per column read at its path in that element', () => {
@@ -584,5 +586,65 @@ describe('ActionResultDialog — a text field with no value reads as empty (obje
     const { container } = render(<ResultField field={{ path: 'x', label: 'X', format: 'json' }} value={null} />);
 
     expect(container.querySelector('pre')!.textContent).toBe('null');
+  });
+});
+
+/**
+ * The test DOM computes no layout, so nothing here can say Close is ON SCREEN:
+ * that was measured in Chromium, on the pull request. These pin the structure
+ * the measurement rests on.
+ */
+describe('ActionResultDialog — a tall answer scrolls between the title and the button (objectstack#45168)', () => {
+  const columns = [{ path: 'name', label: 'Name' }];
+  const thirtyRows = (prefix: string) => Array.from({ length: 30 }, (_, i) => ({ name: `${prefix} ${i + 1}` }));
+  const threeTables: ResultDialogSpec = {
+    title: 'Batch trail',
+    description: 'What went in and what came out.',
+    acknowledge: 'Close',
+    fields: ['inputs', 'steps', 'outputs'].map((path) => ({ path, label: path, format: 'table' as const, columns })),
+  };
+  const threeTablesOfRows = { inputs: thirtyRows('in'), steps: thirtyRows('step'), outputs: thirtyRows('out') };
+
+  it('bounds the dialog, scrolls the whole answer, and leaves the title and the button out of the region', () => {
+    i18nState.language = 'en';
+    open(threeTables, threeTablesOfRows);
+
+    const dialog = screen.getByRole('dialog', { name: 'Batch trail' });
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[90vh]');
+    expect(dialog).not.toHaveClass('overflow-y-auto');
+    expect(dialog).toHaveAccessibleDescription('What went in and what came out.');
+
+    const body = within(dialog).getByRole('region', { name: 'Batch trail' });
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(body).toContainElement(screen.getByText('What went in and what came out.'));
+    const tables = within(body).getAllByTestId('result-table');
+    expect(tables.map((table) => within(table).getAllByRole('row').length)).toEqual([31, 31, 31]);
+
+    for (const outside of [
+      within(dialog).getByRole('heading', { name: 'Batch trail' }),
+      within(dialog).getAllByRole('button', { name: 'Close' })[0]!,
+    ]) {
+      expect(body).not.toContainElement(outside);
+    }
+  });
+
+  it('lets the keyboard into the region, and still opens on the button when the answer holds no control', () => {
+    i18nState.language = 'en';
+    open({ ...threeTables, acknowledge: 'Got it' }, threeTablesOfRows);
+
+    expect(screen.getByRole('button', { name: 'Got it' })).toHaveFocus();
+    const body = screen.getByRole('region', { name: 'Batch trail' });
+    act(() => body.focus());
+    expect(body).toHaveFocus();
+  });
+
+  it('still opens on the first control of the answer when it holds one', () => {
+    i18nState.language = 'en';
+    open(
+      { title: 'New key', fields: [{ path: 'key', label: 'Key', format: 'secret' }] },
+      { key: 's3cr3t' },
+    );
+
+    expect(screen.getByRole('button', { name: 'actions.resultDialog.showValue' })).toHaveFocus();
   });
 });

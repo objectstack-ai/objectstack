@@ -70,11 +70,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Заголовок Message-ID без угловых скобок"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "В ответ на",
         help: "Заголовок In-Reply-To: идентификаторы писем, на которые отвечает это письмо, через пробел"
       },
       reference_ids: {
-        label: "References",
+        label: "Письма цепочки",
         help: "Заголовок References: идентификаторы писем цепочки через пробел"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Отображаемое имя первого адреса From"
       },
       sender_address: {
-        label: "Sender",
+        label: "Фактический отправитель",
         help: "Заголовок Sender, если он есть в письме"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "Адрес для ответа",
         help: "Адреса Reply-To через запятую"
       },
       to_addresses: {

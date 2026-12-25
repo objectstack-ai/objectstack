@@ -71,12 +71,15 @@ import { usePermissions } from '@object-ui/permissions';
 import {
   applyNonGridRowCeiling,
   buildExpandFields,
+  declaresQuantityUnit,
   fieldReadOnlyByHand,
   fieldStaticallyReadOnlyByHand,
   mergeFilterNodes,
   nonGridRowCeilingQuery,
   resolveAffordance,
   resolveFieldAffordance,
+  shownQuantityUnitReads,
+  withObjectUnitCode,
   type NonGridCeilingResult,
   type SchemaLike,
 } from '@object-ui/core';
@@ -89,6 +92,7 @@ import {
   planCellWrite,
   recordIdOf,
   resolveTimesheetConfig,
+  rowFieldKeyValue,
   rowKeyOf,
   rowValuesComplete,
   startOfWeek,
@@ -289,7 +293,21 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
   );
 
   const fieldLabels = useSafeFieldLabel();
-  const fieldDef = (name: string): any => objectSchema?.fields?.[name] ?? { name, type: 'text' };
+  // A unit reads by its name in a row heading, and is chosen in the unit picker
+  // when a row is added, also where a quantity points at the field (ADR-0158).
+  const fieldDef = (name: string): any =>
+    withObjectUnitCode(objectSchema?.fields?.[name], name, objectSchema?.fields) ?? { name, type: 'text' };
+  // The record a row heading reads a quantity's unit from: the row's own values,
+  // plus the unit code and the organization where every record of the row holds
+  // the same one. A row whose records differ names no unit.
+  const headingUnitReads = shownQuantityUnitReads(binding.rowFields, objectSchema?.fields);
+  const headingRecord = (row: TimesheetRow): Record<string, unknown> => {
+    const held = Object.values(row.cells).flatMap((cell) => cell.records);
+    const shared = headingUnitReads.filter(
+      (f) => held.length > 0 && f in held[0] && held.every((r) => rowFieldKeyValue(r[f]) === rowFieldKeyValue(held[0][f])),
+    );
+    return { ...row.values, ...Object.fromEntries(shared.map((f) => [f, held[0][f]])) };
+  };
   const fieldLabel = (name: string): string => {
     const fallback = objectSchema?.fields?.[name]?.label || name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     return fieldLabels.fieldLabel(objectName, name, fallback);
@@ -473,9 +491,14 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
                   {binding.rowFields.map((f) => {
                     const def = fieldDef(f);
                     const Cell = getCellRenderer(resolveCellRendererType(def));
+                    const quantity = declaresQuantityUnit(def);
                     return (
-                      <td key={f} className="px-2 py-1">
-                        <Cell value={row.values[f]} field={def} />
+                      <td key={f} className={quantity ? 'whitespace-nowrap px-2 py-1' : 'px-2 py-1'}>
+                        <Cell
+                          value={row.values[f]}
+                          field={def}
+                          {...(quantity ? { dependentValues: headingRecord(row) } : {})}
+                        />
                       </td>
                     );
                   })}

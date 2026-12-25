@@ -18,6 +18,12 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
+import { SchemaRendererProvider } from '@object-ui/react';
+// Reached through dynamic imports by the console sources under test: their first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const DATASET_DOC = vi.hoisted(() => ({
   name: 'pipeline',
@@ -160,5 +166,44 @@ describe('「+ Filter」 under the report builder\'s data source (objectstack#36
     expect(await screen.findByText('This filter cannot be changed here. It is kept as saved.')).toBeInTheDocument();
     await save();
     expect(onSave.mock.calls.at(-1)?.[0].runtimeFilter).toEqual(byType);
+  });
+});
+
+describe('a report filter on a `user` field without `reference` (objectstack#45048)', () => {
+  const WORK_ORDER = {
+    name: 'opportunity',
+    fields: { assigned_to: { type: 'user', label: 'Assigned To' } },
+  };
+  const PERSON_DEF = { name: 'sys_user', nameField: 'name', fields: { name: { type: 'text' } } };
+
+  it('points at `sys_user`, the target the type fixes', () => {
+    const [field] = reportFilterFields(WORK_ORDER, (_f, fallback) => fallback, () => undefined);
+    expect(field.referenceTo).toBe('sys_user');
+  });
+
+  it('names the person a saved condition holds, not the id', async () => {
+    ComponentRegistry.register('chart', () => <div data-testid="chart-stub" />);
+    const dataSource = {
+      getObjectSchema: vi.fn(async (object: string) => (object === 'sys_user' ? PERSON_DEF : WORK_ORDER)),
+      queryDataset: vi.fn(async () => ({ rows: [{ deal_count: 3 }], fields: [] })),
+      find: vi.fn(async (object: string) => {
+        if (object !== 'sys_user') throw new Error(`Object '${object}' not found`);
+        return { data: [{ id: 'usr_omar', name: 'Omar Haddad' }] };
+      }),
+    };
+    render(
+      <SchemaRendererProvider dataSource={dataSource as never}>
+        <ReportBuilderHost
+          initial={{ ...REPORT, runtimeFilter: { assigned_to: { $eq: 'usr_omar' } } }}
+          onSave={vi.fn(async () => true)}
+          onClose={() => {}}
+          dataSource={dataSource as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('report-builder-filter-field-trigger'));
+    const value = await screen.findByTestId('lookup-picker-assigned_to');
+    await waitFor(() => expect(value).toHaveTextContent('Omar Haddad'));
+    expect(value).not.toHaveTextContent('usr_omar');
   });
 });

@@ -3,6 +3,10 @@
  * currency its own record names: the resolve answer projects the amount's
  * `currencyField` pointer, and the page hands the shared record to the
  * currency face. A code field the link hides leaves a plain number.
+ *
+ * objectstack#45179: a shared quantity (ADR-0158) shows the unit the resolve
+ * answer names for it, and the field that holds the unit's code shows that name
+ * too. The page reads no unit itself.
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -108,5 +112,55 @@ describe('shared record — a record-mode amount', () => {
     await screen.findByText('Amount', { selector: 'dt' });
     expect(cellOf('Amount').textContent).not.toMatch(/€|\$|¥/);
     expect(cellOf('Amount').textContent).toMatch(/1,?250/);
+  });
+});
+
+describe('shared record — a quantity and its unit (objectstack#45179)', () => {
+  const ORDER = { id: 'order_1', weight: 18.5, quantity: 4, unit_code: 'BOX_12' };
+  const BOX = { code: 'BOX_12', label: '十二件箱' };
+  const ORDER_FIELDS = {
+    weight: { label: 'Weight', type: 'number', unit: { code: 'KGM', label: '千克' } },
+    quantity: { label: 'Quantity', type: 'number', unit: BOX },
+    unit_code: { label: 'Unit', type: 'text', unit: BOX },
+  };
+  const text = (label: string) => cellOf(label).textContent?.replace(/\u00a0/g, ' ');
+
+  it('names a fixed unit and a unit held in a field, and never the code', async () => {
+    shareServer(ORDER, ORDER_FIELDS);
+    renderLink();
+    await screen.findByText('Quantity', { selector: 'dt' });
+    expect(text('Weight')).toBe('18.5 千克');
+    expect(text('Quantity')).toBe('4 十二件箱');
+    expect(text('Unit')).toBe('十二件箱');
+    expect(document.body.textContent).not.toMatch(/BOX_12|KGM/);
+  });
+
+  it('shows the number alone when the link does not share the unit field', async () => {
+    const { unit_code: _hidden, ...record } = ORDER;
+    const { unit_code: _field, ...fields } = ORDER_FIELDS;
+    shareServer(record, { ...fields, quantity: { label: 'Quantity', type: 'number' } });
+    renderLink();
+    await screen.findByText('Quantity', { selector: 'dt' });
+    expect(text('Quantity')).toBe('4');
+  });
+
+  it('shows the bare code of a unit that has no name, and no unit beside an empty quantity', async () => {
+    shareServer(
+      { ...ORDER, weight: null },
+      { ...ORDER_FIELDS, quantity: { ...ORDER_FIELDS.quantity, unit: { code: 'BOX_12' } } },
+    );
+    renderLink();
+    await screen.findByText('Quantity', { selector: 'dt' });
+    expect(text('Quantity')).toBe('4 BOX_12');
+    expect(text('Weight')).toBe('—');
+  });
+
+  it('reads no unit through a data source the page happens to stand in', async () => {
+    const find = vi.fn(async () => ({ data: [] }));
+    shareServer(ORDER, ORDER_FIELDS);
+    renderLink({ find });
+    await screen.findByText('Quantity', { selector: 'dt' });
+    expect(text('Quantity')).toBe('4 十二件箱');
+    expect(find).not.toHaveBeenCalled();
   });
 });

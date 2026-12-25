@@ -125,7 +125,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "트리거를 하나 이상 선택하세요. 트리거가 없는 활성 웹훅은 아무것도 보내지 않습니다. 트리거 없이 그대로 두려면 \"활성\"을 끄세요."
       }
     },
     _relatedLists: {

@@ -32,7 +32,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled, servedObjectPermissions } from '@objectstack/core';
 import { ExpressionEngine } from '@objectstack/formula';
 import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
-import { SysAttachment, SysMember, SysSecret, SysUser, SysUserPreference } from '@objectstack/platform-objects';
+import { SysAttachment, SysMember, SysSecret, SysSsoProvider, SysUser, SysUserPreference } from '@objectstack/platform-objects';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { canServeApiOperation } from '@objectstack/spec/data';
 import {
@@ -41,7 +41,7 @@ import {
   resolveObjectPermissionVerb,
   type PermissionSet,
 } from '@objectstack/spec/security';
-import { SecurityPlugin } from './security-plugin.js';
+import { requiredCapsForOperation, SecurityPlugin } from './security-plugin.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { SysUserPosition, SysUserPermissionSet } from './objects/index.js';
@@ -182,6 +182,7 @@ function endpointObjects(sets: unknown, ql: any) {
     schemaOf: (name) => ql.getSchema(name),
     isObjectPackageDisabled: registryObjectPackageDisabled(ql.registry),
     isExternalWriteForbidden: engineExternalWriteForbidden(ql),
+    heldCapabilities: new Set((sets as PermissionSet[]).flatMap((set) => set.systemPermissions ?? [])),
   });
 }
 
@@ -733,5 +734,110 @@ describe('a transfer grant without edit: can() evaluated on the server keeps it,
     const map: any = await svc.getEffectiveObjectPermissions!({ userId: 'u_transfer' });
     expect(evaluate(toEvalPermissions(map), "current_user.can('crm_account', 'transfer')")).toMatchObject({ ok: true, value: true });
     expect(servedObjectPermissions(map).crm_account.allowTransfer).toBe(true);
+  });
+});
+
+/**
+ * [ADR-0066 D3/⑤] PARITY on objects that declare `requiredPermissions`. The
+ * data door asks the capability before it reads any grant, so a map built from
+ * the grants alone told a member it may read `sys_sso_provider`, which
+ * `member_default` grants and the door refuses 403.
+ *
+ * The table above scores `checkObjectPermission`, the grant half. This one
+ * scores both halves over the door's own functions: `requiredCapsForOperation`
+ * on the posture the plugin resolves for the object, AND the grant. An update
+ * or delete also asks the read capability, as the door does before it lets a
+ * caller change a record it may not read.
+ */
+describe('parity on capability-gated objects: can() answers what the capability gate and the grant answer', () => {
+  const GATED: Record<string, any> = {
+    [SysSsoProvider.name]: SysSsoProvider, // the shipped object, a list form
+    gated_list: { name: 'gated_list', label: 'List', fields: { name: { type: 'text' } }, requiredPermissions: ['cap_a', 'cap_b'] },
+    gated_write: {
+      name: 'gated_write', label: 'Write', fields: { name: { type: 'text' } },
+      requiredPermissions: { create: ['cap_a'], update: ['cap_a'], delete: ['cap_b'] },
+    },
+    gated_read: { name: 'gated_read', label: 'Read', fields: { name: { type: 'text' } }, requiredPermissions: { read: ['cap_a'] } },
+    open: { name: 'open', label: 'Open', fields: { name: { type: 'text' } } },
+  };
+  const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true, allowExport: true };
+  const SUPER = { ...FULL, viewAllRecords: true, modifyAllRecords: true };
+  const shippedSet = (name: string) => defaultPermissionSets.find((ps) => ps.name === name)!;
+  const holder = (name: string, entry: Record<string, unknown>, systemPermissions: string[]): PermissionSet =>
+    PermissionSetSchema.parse({ name, label: name, objects: { '*': entry }, systemPermissions });
+
+  const SUBJECTS: Record<string, PermissionSet[]> = {
+    member: [shippedSet('member_default')],
+    'walled org admin': [shippedSet('organization_admin'), shippedSet('member_default')],
+    'platform admin': [shippedSet('admin_full_access'), shippedSet('member_default')],
+    'plain grants, no capability': [holder('plain', FULL, [])],
+    'plain grants, one of the two capabilities': [holder('plain_a', FULL, ['cap_a'])],
+    'super-user, no capability': [holder('super', SUPER, [])],
+    'super-user, one of the two capabilities': [holder('super_a', SUPER, ['cap_a'])],
+    'super-user, the other capability': [holder('super_b', SUPER, ['cap_b'])],
+    'the capabilities come from another set than the grants': [
+      holder('grants', SUPER, []), PermissionSetSchema.parse({ name: 'caps', label: 'caps', objects: {}, systemPermissions: ['cap_a', 'cap_b'] }),
+    ],
+  };
+  const OPERATION: Record<string, string> = {
+    allowRead: 'find', allowCreate: 'insert', allowEdit: 'update', allowDelete: 'delete', allowTransfer: 'transfer', allowExport: 'export',
+  };
+  const context = { userId: 'u_gate' };
+  const evaluator = new PermissionEvaluator();
+  const can = (map: any, object: string, verb: string) =>
+    ExpressionEngine.evaluate<boolean>(
+      { dialect: 'cel', source: `current_user.can('${object}', '${verb}')` },
+      { user: { id: context.userId }, permissions: toEvalPermissions(map) } as any,
+    );
+
+  for (const [label, sets] of Object.entries(SUBJECTS)) {
+    it(`${label}: no cell where the map and the door disagree`, async () => {
+      const { svc, plugin, ql } = await locate({ schemas: GATED });
+      vi.spyOn(plugin as any, 'resolvePermissionSetsForContext').mockResolvedValue(sets);
+      const map: any = await svc.getEffectiveObjectPermissions!(context);
+      expect(JSON.stringify(map)).toBe(JSON.stringify(endpointObjects(sets, ql)));
+
+      const held = evaluator.getSystemPermissions(sets);
+      const wrong: string[] = [];
+      for (const schema of Object.values(GATED)) {
+        const { isPrivate, requiredPermissions } = await (plugin as any).getObjectSecurityMeta(schema.name);
+        const capable = (operation: string) => requiredCapsForOperation(requiredPermissions, operation).every((cap) => held.has(cap));
+        for (const verb of OBJECT_PERMISSION_VERB_NAMES) {
+          const target = resolveObjectPermissionVerb(verb)!;
+          const operation = OPERATION[target];
+          const readFirst = ['update', 'delete', 'transfer', 'export'].includes(operation);
+          const server = capable(operation) && (!readFirst || capable('find'))
+            && evaluator.checkObjectPermission(operation, schema.name, sets, { isPrivate });
+          const answer = can(map, schema.name, verb);
+          expect(answer, `${schema.name}.${verb}`).toMatchObject({ ok: true });
+          if ((answer as any).value === server) continue;
+          // The managed-write clamp may only narrow, and only a write.
+          if (schema.managedBy && target !== 'allowRead' && target !== 'allowExport' && server) continue;
+          wrong.push(`${schema.name}.${verb}: can()=${(answer as any).value} door=${server}`);
+        }
+        // The read door's own answer, whole.
+        const reads = await svc.canReadObject!(schema.name, context);
+        if ((can(map, schema.name, 'read') as any).value !== reads) wrong.push(`${schema.name}: canReadObject=${reads}`);
+        // An operation the map offers is never one the capability gate refuses.
+        for (const [operation, engineOperation] of [['get', 'find'], ['list', 'find'], ['create', 'insert'], ['update', 'update'], ['delete', 'delete']] as const) {
+          const offered = map[schema.name] && (map[schema.name].apiOperations?.includes(operation) ?? true);
+          if (offered && !capable(engineOperation)) wrong.push(`${schema.name}: offers ${operation}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  }
+
+  it('the reported case, spelled out: a member is not told it may read the sign-in methods', async () => {
+    const { svc, plugin } = await locate({ schemas: GATED });
+    const resolve = vi.spyOn(plugin as any, 'resolvePermissionSetsForContext').mockResolvedValue(SUBJECTS.member);
+    expect(evaluator.checkObjectPermission('find', SysSsoProvider.name, SUBJECTS.member), 'the grant is there').toBe(true);
+    const member: any = await svc.getEffectiveObjectPermissions!(context);
+    expect(member[SysSsoProvider.name]).toMatchObject({ allowRead: false, apiOperations: [] });
+    expect(await svc.canReadObject!(SysSsoProvider.name, context)).toBe(false);
+    // CONTROL: the platform administrator holds the capability and keeps the read.
+    resolve.mockResolvedValue(SUBJECTS['platform admin']);
+    const admin: any = await svc.getEffectiveObjectPermissions!({ ...context });
+    expect(admin[SysSsoProvider.name]).toMatchObject({ allowRead: true });
   });
 });

@@ -134,6 +134,7 @@ const KANBAN_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // and the related list draw, so a host pack that translates them translates
   // this board too; these rows are the provider-less fallback and say exactly
   // what the `en` pack says.
+  'kanban.loadError': 'Error loading kanban data: {{message}}',
   'list.loadErrorForbiddenTitle': 'You don’t have access',
   'list.loadErrorForbiddenMessage': 'You don’t have permission to view these records. Contact your administrator if you think you should have access.',
 };
@@ -2790,7 +2791,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   if (error) {
     return (
       <div className="p-4 border border-destructive/50 rounded bg-destructive/10 text-destructive">
-        Error loading kanban data: {error.message}
+        {t('kanban.loadError', { message: error.message })}
       </div>
     );
   }

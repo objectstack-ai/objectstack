@@ -112,7 +112,7 @@ const baseSchema = (map: Record<string, unknown>): any => ({
 const lastCamera = (): unknown => probe.viewStates[probe.viewStates.length - 1];
 
 const settle = async () => {
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   await waitFor(() => expect(screen.getAllByTestId('map-marker')).toHaveLength(2));
 };
 
