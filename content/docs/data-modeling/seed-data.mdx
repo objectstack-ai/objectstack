@@ -838,9 +838,12 @@ Available in the seed CEL context:
 
 - **Functions:** `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
   `isBlank(v)`, `coalesce(v, fallback)`. `today()`, `daysFromNow(n)` and
-  `daysAgo(n)` count from the day in the time zone Settings holds for the
-  organization the row is written for (UTC when none is set), the same day a
-  field default of that row names.
+  `daysAgo(n)` count from the day a field default of the same row names: the day
+  in the time zone of the organization the load writes for, else the one set for
+  the whole deployment, else UTC. A new organization has no time zone of its own
+  when its seed loads, and a load that names no organization where there are
+  several (a publish is one) uses none of theirs, even for a record that names
+  its organization, so set the deployment's time zone where they are away from UTC.
 - **Scope:** `os.user`, `os.org`, `os.env`
 
 ### Owner-style fields (`owner_id`, `created_by`, `assigned_to`)
