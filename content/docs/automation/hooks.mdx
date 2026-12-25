@@ -456,7 +456,7 @@ swallowed failure lets the write through and a retry can succeed. Check the
 condition before writing, or make that write from an `after*` hook with
 `async: true`.
 
-The unit a code hook asked for with `requireTransaction` is the exception on
+The unit opened for a code hook's `requireTransaction` is the exception on
 PostgreSQL. There every hook of the write, a metadata hook included, runs in a
 savepoint, so a hook that catches or swallows a failed statement lets the write
 through. What that hook itself wrote is undone, and the server logs it.

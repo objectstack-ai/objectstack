@@ -13,6 +13,6 @@ Metadata-protocol: none
 
 **`canRequireTransaction(objectName)`.** Says whether the engine can give that transaction. It covers the default datasource alone, and only a driver with transactions. Where none can cover the write, the write is refused with `ERR_TRANSACTION_UNSUPPORTED` before anything is written, so ask before registering.
 
-**Every hook of such a write runs in a savepoint.** On PostgreSQL, a hook that catches a statement the database refused no longer loses the write for everyone. What that hook itself wrote is undone, and the engine logs it at `error`.
+**In a transaction opened for this option, every hook of the write runs in a savepoint.** A write that joins a transaction already open takes none. On PostgreSQL, a hook that catches a statement the database refused no longer loses the write for everyone. What that hook itself wrote is undone, and the engine logs it at `error`.
 
 **`@objectstack/driver-sql`:** a nested transaction on PostgreSQL whose body caught a refused statement and returned is now rolled back, and rejects with the refusal. Before, it rejected with `25P02`, and the COMMIT of the transaction around it stored nothing.

@@ -524,8 +524,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
             /**
              * Run the write and this hook in one transaction (#44854, ADR-0170
              * D5). The row and what the hook writes through `ctx.api` are
-             * committed together, another connection sees neither before that,
-             * and a hook that throws leaves the row unwritten. Valid on
+             * committed together, another connection sees neither before that
+             * (on a SQL database; the in-memory driver isolates nothing), and
+             * a hook that throws leaves the row unwritten. Valid on
              * `beforeInsert` / `afterInsert` / `beforeUpdate` / `afterUpdate` /
              * `beforeDelete` / `afterDelete`; refused on any other event.
              *
@@ -533,7 +534,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * is registered for: one record, a list of records, and a write by
              * condition. A write inside a transaction that is already open
              * joins it, and rolls back with it. A write to an object the hook
-             * is not registered for opens none.
+             * is not registered for opens none. A hook without `object` is
+             * registered for every object, and so refuses every write no
+             * transaction can cover.
              *
              * A transaction covers the default datasource alone. Where none can
              * cover the write, the write is REFUSED with
