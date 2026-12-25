@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — one sealing child, one real plugin install, then the built CLI's os audit verify once per single-cause fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), plugin installed instead of configured (untouched, tampered and disabled), a package on a deployment with no config (untouched and tampered), a host of the platform's own plugins, a hook held back, a checkpoint that names no object, a signer that cannot be resolved and an init that throws
+// test-budget: 90 — one sealing child, one real plugin install, then the built CLI's os audit verify once per single-cause fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), plugin installed instead of configured (untouched, tampered and disabled), a package on a deployment with no config (untouched and tampered), a host of the platform's own plugins, a hook held back, a checkpoint that names no object, a signer that cannot be resolved and an init that throws; then --expect-signer in a group of its own: two hosts with a plugin that may register a signer, untouched and tampered, and a statement this run contradicts, each way
 
 /**
  * `os audit verify` over a sealed ledger that a PLUGIN of the host config
@@ -34,7 +34,12 @@
  *      deployment with no project config serves is checked;
  *  11. a host with no signer that lists the platform's own plugins gets its
  *      verdict from the local key; one whose own plugin hooks a phase this run
- *      does not reach does not (exit 2).
+ *      does not reach does not (exit 2);
+ *  12. `--expect-signer` states the signer. With `local`, a host with a disabled
+ *      installed plugin and one whose own plugin hooks such a phase get their
+ *      verdict (exit 0, then 1), and a registered signer is refused (exit 2);
+ *      with `registered`, a run that holds none gives no verdict (exit 2). A
+ *      verdict under the local key without the flag says the key was assumed.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -203,6 +208,8 @@ let sealed: string;
 let hashes: { before: string; after: string };
 let started: string;
 let boundSigner: unknown;
+/** What the `--expect-signer` cases run over: the host, its sealed database, a copy with a row changed, and the keys a signer pins. */
+let stated: { host: string; db: string; tampered: string; pins: string };
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const runs = {} as Record<
   | 'untouched' | 'partialSigned' | 'partial' | 'leftOutHuman' | 'brokenInit' | 'brokenSigner' | 'removed' | 'removedHuman' | 'removedOffline'
@@ -211,15 +218,15 @@ const runs = {} as Record<
   Run
 >;
 
-/** The ledger's plugin as an unsigned `.osplugin`. */
-function artifact(dir: string): string {
+/** A plugin as an unsigned `.osplugin`: the ledger's, or one with the given module. */
+function artifact(dir: string, id = 'com.example.os44794.ledger', module = `${PLUGIN}\nexport default ledgerPlugin();\n`): string {
   const text = (t: string) => new TextEncoder().encode(t);
-  const files: ArchiveFile[] = [{ path: 'dist/index.mjs', data: text(`${PLUGIN}\nexport default ledgerPlugin();\n`) }];
+  const files: ArchiveFile[] = [{ path: 'dist/index.mjs', data: text(module) }];
   const manifest = {
-    id: 'com.example.os44794.ledger', version: '1.0.0', name: 'Plugin ledger', type: 'plugin', runtime: 'node', packaging: 'bundled',
+    id, version: '1.0.0', name: 'Fixture plugin', type: 'plugin', runtime: 'node', packaging: 'bundled',
     integrity: computeIntegrity(files),
   };
-  const path = join(dir, 'ledger.osplugin');
+  const path = join(dir, `${id}.osplugin`);
   writeFileSync(path, createTarGz([...files, { path: MANIFEST_FILENAME, data: text(JSON.stringify(manifest)) }]));
   return path;
 }
@@ -353,6 +360,8 @@ beforeAll(async () => {
   };
   const odd = join(host, 'odd.db');
   copyFileSync(db, odd);
+  stated = { host, db: join(host, 'stated.db'), tampered: join(host, 'stated-tampered.db'), pins };
+  copyFileSync(db, stated.db);
   withoutName(odd);
   runs.unnamedHuman = await run(host, ['--database-url', `file:${odd}`]);
 
@@ -363,6 +372,7 @@ beforeAll(async () => {
   } finally {
     hot.close();
   }
+  copyFileSync(db, stated.tampered);
   runs.installedTampered = await run(installed, [...url, '--json'], home);
   runs.disable = await cli(installed, ['plugin', 'disable', 'com.example.os44794.ledger', '--json'], home);
   runs.disabled = await run(installed, url, home);
@@ -387,6 +397,8 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
       notComposed: [],
       report: { ok: true, objects: [LEDGER, 'sys_audit_log'], unchecked: [], unnamed_checkpoints: 0, faults: [], rows: [] },
     });
+    // Nobody stated the signer, so the report says which one it assumed.
+    expect(doc(runs.untouched).signerNote).toContain('--expect-signer registered');
     expect(doc(runs.untouched).report.totals.unmodified).toBe(3);
     expect(boundSigner).toBe('local');
     expect(runs.untouched.code).toBe(0);
@@ -401,7 +413,7 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
   const leftOutOfPartial = [expect.stringContaining('The AI plugin'), expect.stringContaining("'com.example.os44794.sign-in'")];
 
   it('1c. beside plugins this boot cannot compose, the rest is checked under the signer the host registers, and says so, exit 0', () => {
-    expect(doc(runs.partialSigned)).toMatchObject({ signer: 'registered', report: { ok: true, unchecked: [], faults: [], rows: [] } });
+    expect(doc(runs.partialSigned)).toMatchObject({ signer: 'registered', signerNote: null, report: { ok: true, unchecked: [], faults: [], rows: [] } });
     expect(doc(runs.partialSigned).report.objects).toEqual(expect.arrayContaining([LEDGER, 'sys_audit_log']));
     expect(doc(runs.partialSigned).notComposed).toEqual(leftOutOfPartial);
     expect(runs.partialSigned.code).toBe(0);
@@ -440,6 +452,7 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(doc(runs.removed).installedPackages.notRead).toEqual([expect.objectContaining({ file: 'com.example.torn.json', reason: 'unreadable_file' })]);
     expect(runs.removedHuman.stdout).toContain(`NOT checked: ${LEDGER}.`);
     expect(runs.removedHuman.stdout).toContain('Signer: the local signing key');
+    expect(runs.removedHuman.stdout).toContain('--expect-signer registered');
     expect(runs.removedHuman.stdout).not.toContain('The sealed ledger verifies');
     expect(runs.removedHuman.stdout).not.toContain('does NOT verify');
     expect(runs.removedHuman.code).toBe(2);
@@ -477,6 +490,7 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.disabled.stdout).toMatch(/Installed plugins: 1 recorded in .*plugin-installations/);
     expect(runs.disabled.stdout).toContain('Not checked: the signer is not known.');
     expect(runs.disabled.stdout).toContain('Installed plugin com.example.os44794.ledger@1.0.0 is disabled.');
+    expect(runs.disabled.stdout).toContain('--expect-signer local');
     expect(runs.disabled.code).toBe(2);
   });
 
@@ -499,6 +513,7 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
   it('7e. a plugin of the host that hooks a phase this run does not reach: the signer is not known, exit 2', () => {
     expect(doc(runs.lateHook)).toMatchObject({
       error: 'signer_unknown', notComposed: [], mayRegisterSigner: [expect.stringMatching(/'com\.example\.os44794\.ledger'.*'kernel:bootstrapped'/)],
+      message: expect.stringContaining('--expect-signer local'),
     });
     expect(runs.lateHook.code).toBe(2);
   });
@@ -507,5 +522,71 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.unnamedHuman.stdout).toContain('NOT checked: 1 stored checkpoint(s) that name no object');
     expect(runs.unnamedHuman.stdout).not.toContain('The sealed ledger verifies');
     expect(runs.unnamedHuman.code).toBe(2);
+  });
+});
+
+describe('os audit verify --expect-signer: the operator states who signs (#44794)', () => {
+  const OTHER = 'com.example.os44794.other';
+  const statedRuns = {} as Record<
+    'disable' | 'besideDisabled' | 'besideDisabledTampered' | 'lateHook' | 'lateHookTampered' | 'noneRegistered' | 'confirmed' | 'contradicted',
+    Run
+  >;
+  const verdicts = (r: Run) => doc(r).report.rows.map((row: any) => [row.object, row.row, row.verdict]);
+
+  beforeAll(async () => {
+    const { host, db, tampered, pins } = stated;
+    const over = (file: string, expected: string) => ['--database-url', `file:${file}`, '--expect-signer', expected, '--json'];
+
+    // The host, its ledger's plugin in the config, beside an installed plugin that has nothing to do with it and is disabled.
+    const home = { OS_HOME: join(host, 'home-beside-disabled') };
+    const bystander = artifact(host, OTHER, `export default { name: '${OTHER}', version: '1.0.0', type: 'standard', async init() {}, async start() {} };\n`);
+    const install = await cli(host, ['plugin', 'install', bystander, '--trust-unsigned', '--json'], home);
+    if (install.code !== 0) throw new Error(`the bystander was not installed\n${install.stdout}${install.stderr}`);
+    statedRuns.disable = await cli(host, ['plugin', 'disable', OTHER, '--json'], home);
+    statedRuns.besideDisabled = await run(host, over(db, 'local'), home);
+    statedRuns.besideDisabledTampered = await run(host, over(tampered, 'local'), home);
+
+    const lateHook = { FIXTURE_LATE_HOOK: '1' };
+    statedRuns.lateHook = await run(host, over(db, 'local'), lateHook);
+    statedRuns.lateHookTampered = await run(host, over(tampered, 'local'), lateHook);
+
+    // On a host where no plugin leaves the signer open: without the flag it gets a verdict (case 1).
+    statedRuns.noneRegistered = await run(host, over(db, 'registered'));
+    statedRuns.confirmed = await run(host, over(db, 'registered'), { FIXTURE_SIGNER_PINS: pins });
+    statedRuns.contradicted = await run(host, over(db, 'local'), { FIXTURE_SIGNER_PINS: pins });
+  }, HOOK_TIMEOUT_MS);
+
+  it('9. local, beside a disabled installed plugin: a verdict from the local key, which the plugin does not stop, exit 0, then 1', () => {
+    expect(statedRuns.disable.code, statedRuns.disable.stdout + statedRuns.disable.stderr).toBe(0);
+    expect(doc(statedRuns.besideDisabled)).toMatchObject({
+      signer: 'local', signerNote: null, notComposed: [expect.stringContaining(`${OTHER}@1.0.0 is disabled`)],
+      report: { ok: true, unchecked: [], faults: [], rows: [] },
+    });
+    expect(doc(statedRuns.besideDisabled).report.objects).toContain(LEDGER);
+    expect(statedRuns.besideDisabled.code).toBe(0);
+    expect(verdicts(statedRuns.besideDisabledTampered)).toEqual([[LEDGER, 'p1', 'modified'], [LEDGER, 'p2', 'missing']]);
+    expect(statedRuns.besideDisabledTampered.code).toBe(1);
+  });
+
+  it('9b. local, with a plugin of the host that hooks a phase this run does not reach: exit 0, then 1', () => {
+    expect(doc(statedRuns.lateHook)).toMatchObject({ signer: 'local', signerNote: null, report: { ok: true, unchecked: [], faults: [], rows: [] } });
+    expect(doc(statedRuns.lateHook).report.objects).toContain(LEDGER);
+    expect(statedRuns.lateHook.code).toBe(0);
+    expect(verdicts(statedRuns.lateHookTampered)).toEqual([[LEDGER, 'p1', 'modified'], [LEDGER, 'p2', 'missing']]);
+    expect(statedRuns.lateHookTampered.code).toBe(1);
+  });
+
+  it('9c. registered, and this run holds none: the signer is not known, never the local key, exit 2', () => {
+    expect(doc(statedRuns.noneRegistered)).toMatchObject({ error: 'signer_unknown', mayRegisterSigner: [], message: expect.stringContaining('none is registered in this run') });
+    expect(doc(statedRuns.noneRegistered)).not.toHaveProperty('report');
+    expect(statedRuns.noneRegistered.code).toBe(2);
+  });
+
+  it('9d. a signer registered: registered is confirmed, exit 0; local is contradicted, no verdict, exit 2', () => {
+    expect(doc(statedRuns.confirmed)).toMatchObject({ signer: 'registered', signerNote: null, report: { ok: true, faults: [], rows: [] } });
+    expect(statedRuns.confirmed.code).toBe(0);
+    expect(doc(statedRuns.contradicted)).toMatchObject({ error: 'signer_registered', message: expect.stringContaining('--expect-signer local') });
+    expect(doc(statedRuns.contradicted)).not.toHaveProperty('report');
+    expect(statedRuns.contradicted.code).toBe(2);
   });
 });

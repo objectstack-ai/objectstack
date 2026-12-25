@@ -803,6 +803,7 @@ os audit verify                                     # every chain, the deploymen
 os audit verify --org org_123 --org org_456          # only these organizations' chains
 os audit verify --from 2026-11-01 --to 2026-11-08    # only the rows of these windows
 os audit verify --json                               # the machine-readable report
+os audit verify --expect-signer local --json         # state who signs, as a scheduled run should
 os audit verify --out ledger-proof.json              # also write the proof bundle
 os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check a bundle offline
 ```
@@ -813,6 +814,8 @@ os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check
 - `--from <iso>`, `--to <iso>` — judge only the rows of the windows this range overlaps
   (ISO-8601). Links and signatures are still checked over each whole chain. A row that a
   trusted checkpoint outside the range lists is left to a run that includes it.
+- `--expect-signer <local|registered>` — state who signs this deployment's checkpoints: its
+  own local key, or a checkpoint signer that a plugin registers (see below).
 - `--out <file>` — also write the run's proof bundle (see below), an export of the ledger
   that carries personal data. It is written whatever the verdict.
 - `--bundle <file>` — check a proof bundle offline instead of the live ledger (see below).
@@ -852,11 +855,13 @@ window, or one's sealed-through passes it); otherwise the removal does not show.
 that two checkpoints list is a fault of its own.
 
 **A ledger that was not checked is not a pass.** When the database holds checkpoints of an
-object that this run does not know, none of its rows can be read. Its plugin was removed
-or disabled, its licence lapsed, its installed package could not be read (named in the
-text, `installedPackages` in `--json`), or this run could not compose it. The report names
-the object as `NOT checked` (`unchecked` in `--json`) and the run does not exit 0. Run the
-check where the stack still declares the object. If the plugin is gone for good, or the
+object that this run does not know, none of its rows can be read. Its plugin was removed,
+its licence lapsed, or its installed package could not be read (named in the text,
+`installedPackages` in `--json`). A plugin that this run left out, a disabled one included,
+is a cause too when a signer is registered or you stated `--expect-signer local`. Without
+either, such a run ends before this report, because the signer is not known (see below).
+The report names the object as `NOT checked` (`unchecked` in `--json`) and the run does not
+exit 0. Run the check where the stack still declares the object. If the plugin is gone for good, or the
 object was renamed, every later run keeps exit 2: a script then reads `unchecked` in
 `--json` and accepts the names it knows. A stored checkpoint that names no object at all is
 counted too (`unnamed_checkpoints` in `--json`), and the run does not exit 0. The sealer
@@ -870,39 +875,52 @@ by nothing. When a plugin of the host config, or an installed one, registers its
 checkpoint signer in `init()`, that signer is asked instead. The command prints which of the
 two it judged with (`signer` in `--json`: `local` or `registered`) and the fingerprints of
 the keys it trusted, so you can publish them out of band. On a host with a signer of its
-own, `local` means that this run did not find it.
+own, `local` means that this run did not find it. When checkpoints are stored, none is
+registered and you did not state the signer, the report says that it checked with the local
+key and names the flag that settles it (`signerNote` in `--json`).
+
+**State the signer.** `--expect-signer` tells the run what you know about the deployment:
+
+- `local`: the deployment has no signer of its own. The check uses the local key, whatever
+  plugins this run does not hold. If a signer is registered in this run, that contradicts the
+  statement, and the run gives no verdict (`signer_registered` in `--json`, exit 2).
+- `registered`: a checkpoint signer that a plugin registers signs. If none is registered in
+  this run, it gives no verdict (`signer_unknown`, exit 2). It never uses the local key.
+
+State the signer with this flag in scheduled runs.
 
 **Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
 a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
 adds by itself, and these installed plugins: one that is disabled, one that waits for its
-uninstall, one whose name another plugin holds, one whose manifest declares another
-`runtime` than `node` or none, and one that was refused after its import and declares no
-crypto provider. Each is named (`notComposed` in `--json`).
+uninstall, one whose manifest declares another `runtime` than `node` or none, and one that
+was refused after its import and declares no crypto provider, for example because another
+plugin holds its name. Each is named (`notComposed` in `--json`).
 
 An installed plugin that is refused in any other way is not left out: it ends the run,
 because it may be the one that provides the crypto. Its files are missing or changed, its
-signing key is revoked or not known, or its import failed. The run names it, checks nothing
-and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel refuses, for
-its version string for example, or that needs a service of the running auth plugin in any
-other way, through `requiresServices` or a lookup in `init()`, stops the stack from booting
-(`boot_failed`, exit 2).
+signing key is revoked or not known, its import failed, or it declares the crypto provider
+and a plugin of the config or another installed plugin holds its name. The run names it,
+checks nothing and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel
+refuses, for its version string for example, or that needs a service of the running auth
+plugin in any other way, through `requiresServices` or a lookup in `init()`, stops the stack
+from booting (`boot_failed`, exit 2).
 
 **When the signer is not known.** If a signer is registered, the check runs under it, and a
-plugin left out is only named. If none is, a plugin that did not run here as it does under
-`os serve` may be the one that registers it: a plugin left out, a plugin that declares
-`audit.checkpointSigner` in `providesServices` and did not register it in `init()`, and a
-plugin of yours whose `init()` hooks `kernel:bootstrapped` or `kernel:listening`, two phases
-that this command does not reach. When checkpoints are stored, the run then answers
-`Not checked: the signer is not known` (`signer_unknown` in `--json`, the plugins in
-`mayRegisterSigner`) and exits 2, with no verdict from the local key. To get one:
+plugin left out is only named. If none is and you did not state the signer, one of these
+plugins may register one that this run does not hold: a plugin left out, a disabled one
+included; a plugin that declares `audit.checkpointSigner` in `providesServices` and did not
+register it in `init()`; and a plugin of yours whose `init()` hooks `kernel:bootstrapped` or
+`kernel:listening`, two phases that this command does not reach. When checkpoints are stored,
+the run then answers `Not checked: the signer is not known` (`signer_unknown` in `--json`,
+the plugins in `mayRegisterSigner`) and exits 2, with no verdict from the local key. To get
+one:
 
-- Make the plugin loadable here. For the AI plugin that `os serve` adds, list it in
-  `plugins` of the config.
-- Enable an installed plugin that is disabled. Uninstall one that is no longer used, and
-  start the server once.
-- Register a checkpoint signer in `init()`, and declare it in `providesServices`.
-- If none of the plugins registers a signer, run the check with a config that does not list
-  them. For the AI plugin, use a config that does not ask for it.
+- If the deployment has no signer of its own, run with `--expect-signer local`. The plugins
+  stay as they are.
+- If one of the plugins registers the signer, make it loadable here and run with
+  `--expect-signer registered`. Enable an installed plugin that is disabled. List the AI
+  plugin that `os serve` adds in `plugins` of the config. Register a checkpoint signer in
+  `init()`, and declare it in `providesServices`.
 
 Exit codes:
 
@@ -916,10 +934,10 @@ Exit codes:
   nothing that was checked failed. Also 2 when no verdict is given. The cause is one of
   these: a usage error, a stack that would not boot (a plugin whose `init()` throws
   included), a host config that does not load, a checkpoint signer that is registered and
-  cannot be resolved, a checkpoint signer that is not known, an installed plugin that was
-  refused, a crypto provider that cannot open what is sealed, an archive datasource a sealed object
-  declares that this run did not connect (every archived row would read `missing`), or a
-  check that stopped partway.
+  cannot be resolved, a checkpoint signer that is not known or that contradicts
+  `--expect-signer`, an installed plugin that was refused, a crypto provider that cannot
+  open what is sealed, an archive datasource a sealed object declares that this run did not
+  connect (every archived row would read `missing`), or a check that stopped partway.
 
 **The proof bundle.** `--out <file>` writes what an auditor needs to repeat the check
 without your database (format `objectstack.audit.proof-bundle.v1`, or `v2` when the run left
@@ -945,7 +963,8 @@ bundle carries is used only when it hashes to a fingerprint you gave. A bundle c
 for its own keys.
 
 - A bundle keeps the scope of the run that wrote it, so `--bundle` takes no `--org`,
-  `--from` or `--to`. It also takes no `--out` and no `--database-url`.
+  `--from` or `--to`. It also takes no `--out`, no `--database-url` and no
+  `--expect-signer`: the bundle says which signer that run judged with.
 - `--trusted-key` applies to `--bundle` only.
 - Any other combination is a usage error (exit 2), as are a missing `--trusted-key` and a
   file that is not a proof bundle.

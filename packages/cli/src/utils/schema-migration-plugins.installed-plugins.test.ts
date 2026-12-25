@@ -29,7 +29,7 @@ vi.mock('./installed-plugins-boot.js', () => ({
   },
 }));
 
-import { mayRegisterCheckpointSigner } from './checkpoint-signer-known.js';
+import { mayRegisterCheckpointSigner, signerOfRun } from './checkpoint-signer-known.js';
 import { buildSchemaMigrationPlugins } from './schema-migration-plugins.js';
 
 const cwd = mkdtempSync(join(tmpdir(), 'os-installed-compose-'));
@@ -125,5 +125,31 @@ describe('whether a boot without a checkpoint signer can say the host has none',
 
   it('CONTROL: a plugin that only has a start() leaves nothing open', () => {
     expect(mayRegisterCheckpointSigner({ plugins: [plugin('com.acme.ordinary', { providesServices: ['acme.other'] })] })).toEqual([]);
+  });
+});
+
+describe('who a run judges the ledger with', () => {
+  const facts = { expected: undefined, registered: false, signedStored: true, mayRegister: [] as string[] };
+  const open = ["Plugin 'com.acme.late': a line"];
+
+  it('without the statement: a registered signer; else the local key, said to be assumed; else none, naming the plugins and both statements', () => {
+    expect(signerOfRun({ ...facts, registered: true, mayRegister: open })).toEqual({ signer: 'registered', note: null });
+    expect(signerOfRun(facts)).toEqual({ signer: 'local', note: expect.stringMatching(/--expect-signer registered.*--expect-signer local/) });
+    expect(signerOfRun({ ...facts, mayRegister: open })).toEqual({
+      error: 'signer_unknown', mayRegister: open, message: expect.stringMatching(/com\.acme\.late[^]*--expect-signer local[^]*--expect-signer registered/),
+    });
+    // Nothing signed is stored: no key is asked, so none is assumed.
+    expect(signerOfRun({ ...facts, signedStored: false, mayRegister: open })).toEqual({ signer: 'local', note: null });
+  });
+
+  it('local: the local key whatever may register a signer, and refused beside a registered one', () => {
+    expect(signerOfRun({ ...facts, expected: 'local', mayRegister: open })).toEqual({ signer: 'local', note: null });
+    expect(signerOfRun({ ...facts, expected: 'local', registered: true })).toMatchObject({ error: 'signer_registered' });
+  });
+
+  it('registered: that signer, and never the local key, even with nothing signed stored', () => {
+    expect(signerOfRun({ ...facts, expected: 'registered', registered: true })).toEqual({ signer: 'registered', note: null });
+    expect(signerOfRun({ ...facts, expected: 'registered' })).toMatchObject({ error: 'signer_unknown', mayRegister: [] });
+    expect(signerOfRun({ ...facts, expected: 'registered', signedStored: false, mayRegister: open })).toMatchObject({ error: 'signer_unknown', mayRegister: open });
   });
 });
