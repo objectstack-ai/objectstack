@@ -419,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +414 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +415 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -518,6 +518,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `CLOUD_FETCH_FAILED`
 * `CLOUD_UNCONFIGURED`
 * `COMMIT_NOT_FOUND`
+* `COMMIT_REVERT_CONFIRMATION_REQUIRED`
 * `CONCURRENT_UPDATE`
 * `CONFLICT`
 * `CONFLICTING_MAPPING`
@@ -1157,6 +1158,7 @@ This schema accepts one of the following structures:
 | **left** | `integer` | ✅ | Rows that stay because they name the mapping but no package, and no run record says which one wrote them. |
 | **withoutSource** | `integer` | ✅ | Rows of the object that stay because they name no mapping; `withoutSource: true` removes them. 0 when that was asked for. |
 | **jobs** | `{ name: string; packageId?: string }[]` | ✅ | Jobs that still pull the mapping, and so write its rows again at their next run. |
+| **sharedWith** | `{ name: string; packageId?: string; mapping: string; mappingPackage?: string }[]` | optional | Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed rows, and their read position stays, so a pull of theirs that reads only what changed does not bring those back. Absent when there is none, and when no row is removed. |
 | **message** | `string` | ✅ | What was started, in words: that it cannot be undone, and, when rows stay, how to remove them. |
 
 
