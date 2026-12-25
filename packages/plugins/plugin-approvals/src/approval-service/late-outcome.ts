@@ -30,7 +30,7 @@ const RECORD_SCAN_LIMIT = 500;
 type Row = Record<string, any>;
 
 const timeOf = (v: unknown): number => (v == null ? NaN : new Date(v as string).getTime());
-const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
+export const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
 const ENDED_WITH_NO_DECISION: ReadonlySet<unknown> = new Set(['recalled', 'cancelled']);
 
 /** What the approvals that opened on a request's record since leave to it. */
@@ -45,10 +45,12 @@ export interface LeftToOthers {
   undecided?: string;
   /** The status fields the newer approvals mirror onto, each with the newest request that does: not this request's to write. */
   statusFields: Map<string, string>;
+  /** One that opened since the request was decided has ended with no decision already. */
+  over: boolean;
 }
 
 /** One approval beside another on the record. */
-interface Beside {
+export interface Beside {
   /** Its requests, oldest first. */
   requests: Row[];
   newest: Row;
@@ -74,7 +76,7 @@ function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean)
 }
 
 /** `partial`: the record has more requests than one read takes, so an approval's first ones may be missing. */
-async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
+export async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
   const found = await host.engine.find('sys_approval_request', {
     where: {
       object_name: request.object_name, record_id: request.record_id,
@@ -115,7 +117,10 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
 export async function leftToOthers(host: OverlapHost, request: Row, firstOpenedAt: unknown): Promise<LeftToOthers> {
   // Newest first: where the read is partial, what is missing opened before all it holds.
   const { others } = await approvalsBeside(host, request, firstOpenedAt);
-  const left: LeftToOthers = { open: others.some((a) => a.open), statusFields: new Map() };
+  const left: LeftToOthers = {
+    open: others.some((a) => a.open), statusFields: new Map(),
+    over: others.some((a) => a.endedWithNoDecision && a.requests.some((r) => timeOf(r.created_at) >= timeOf(request.completed_at))),
+  };
   if (request.status === 'pending') return left;
   const openedAt = timeOf(request.created_at);
   const newer = others

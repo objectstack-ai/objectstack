@@ -827,6 +827,34 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     [objectSchema, predicateScope],
   );
 
+  /**
+   * The declared fields of every step that a CREATE wizard holds no value for
+   * (objectstack#44660). CEL throws "No such key" on a missing field, so a rule
+   * reading a field nobody touched would count as broken. The form renderer
+   * reads its own untouched fields as empty for that reason (`ruleRecord` in
+   * `form.tsx`), but a step form is handed its own step only and the final gate
+   * the merged answers. Both take these, so a rule is judged as the one-page
+   * form judges it.
+   *
+   * Rules only: none of these reaches `formData` or the payload. A field on no
+   * step is not listed, as the one-page form does not seed it either. An edit
+   * wizard lists nothing: a column its read left out may hold a stored value.
+   */
+  const untouchedFields = useCallback(
+    (held: Record<string, any>): Map<string, FormField> => {
+      const out = new Map<string, FormField>();
+      if (!isCreateWizard) return out;
+      for (const section of schema.sections) {
+        for (const field of buildSectionFields(section)) {
+          if (!field?.name || field.type === 'section-divider' || held[field.name] !== undefined) continue;
+          out.set(field.name, field);
+        }
+      }
+      return out;
+    },
+    [isCreateWizard, schema.sections, buildSectionFields],
+  );
+
   // Current section fields
   const currentSectionFields = useMemo(() => {
     if (currentStep >= 0 && currentStep < totalSteps) {
@@ -834,6 +862,70 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     }
     return [];
   }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
+
+  /**
+   * What the form renderer reads each untouched field of another step as, told
+   * by the step form through `readForRules`: `false` for a two-state control,
+   * `null` for the rest and for a field the server fills. The final gate judges
+   * the rules on the same answer, so the wizard keeps no list of two-state
+   * controls of its own.
+   */
+  const untouchedReadingsRef = React.useRef(new Map<string, unknown>());
+
+  /**
+   * The fields of the OTHER steps, as the hidden rows the step form gets. A row
+   * keeps what decides its control and who fills it, for the reading of a field
+   * nobody touched ({@link untouchedFields}), and `readForRules` marks it as one
+   * for the rules only: its reading is never a form value, so the step form does
+   * not submit it and a lookup pick finds the field empty.
+   *
+   * A row also keeps its field's own visibility rules. The step form sees every
+   * change as it is made, so an answer on another step that the change hides is
+   * cleared then, by the renderer's one clear-on-hide, as on the one-page form
+   * (objectstack#45181). The final gate could not do it: it sees the answers
+   * only, not whether a field was ever shown, and a value in a field that never
+   * was (a default, a stored column) stays. The locks come along because an edit
+   * form keeps what it holds in a field locked on the record.
+   *
+   * An edit wizard lists only the columns its read returned: a rule reading
+   * another one stays broken (see {@link untouchedFields}).
+   */
+  const otherStepsRows = useMemo(() => {
+    const others = new Map<string, FormField>();
+    for (const section of schema.sections) {
+      for (const field of buildSectionFields(section)) {
+        if (!field?.name || field.type === 'section-divider') continue;
+        if (!isCreateWizard && formData[field.name] === undefined) continue;
+        if (!others.has(field.name)) others.set(field.name, field);
+      }
+    }
+    for (const field of currentSectionFields) others.delete(field.name);
+    const rows: FormField[] = [];
+    for (const [name, field] of others) {
+      const { label, type, widget, field: meta, visibleWhen, visibleOn, readonly, readonlyWhen, uiReadonlyWhen } =
+        field as FormField & {
+          widget?: string;
+          field?: { widget?: string; defaultValue?: unknown };
+        };
+      rows.push({
+        name,
+        label,
+        type,
+        ...(widget === undefined ? {} : { widget }),
+        ...(meta ? { field: { widget: meta.widget, defaultValue: meta.defaultValue } } : {}),
+        ...(visibleWhen == null ? {} : { visibleWhen }),
+        ...(visibleOn == null ? {} : { visibleOn }),
+        ...(readonly == null ? {} : { readonly }),
+        ...(readonlyWhen == null ? {} : { readonlyWhen }),
+        ...(uiReadonlyWhen == null ? {} : { uiReadonlyWhen }),
+        hidden: true,
+        readForRules: (reading: unknown) => {
+          untouchedReadingsRef.current.set(name, reading);
+        },
+      } as FormField);
+    }
+    return rows;
+  }, [schema.sections, buildSectionFields, isCreateWizard, formData, currentSectionFields]);
 
   /**
    * Required fields the record does not satisfy, grouped by the STEP that
@@ -895,10 +987,18 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     ): { missing: Map<number, string[]>; faultedVisibleWhen: Map<number, string[]> } => {
       const out = new Map<number, string[]>();
       const faultedVisibleWhen = new Map<number, string[]>();
-      // The record the rules are judged on: the object's formulas computed over
-      // it (see `formulaPlan`). Emptiness is still read off `record`, the values
-      // that are written.
-      const ruleRecord = formulaPlan ? formulaPlan.compute(record) : record;
+      // The record the rules are judged on: the fields nobody touched read as
+      // the step form read them (see `untouchedFields`), and the object's
+      // formulas computed over it (see `formulaPlan`). Emptiness is still read
+      // off `record`, the values that are written.
+      const seeded = { ...record };
+      for (const name of untouchedFields(record).keys()) seeded[name] = untouchedReadingsRef.current.get(name) ?? null;
+      // A yes/no answer that was cleared (`null`) is read as the step form reads
+      // it, "no" (objectstack#45181).
+      if (isCreateWizard) {
+        for (const [name, reading] of untouchedReadingsRef.current) seeded[name] ??= reading;
+      }
+      const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
           const name = field?.name;
@@ -992,7 +1092,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       });
       return { missing: out, faultedVisibleWhen };
     },
-    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan],
+    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan, untouchedFields],
   );
 
   // Back to a fresh step 1 for the next entry — "fresh" means the same opening
@@ -1390,7 +1490,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // Unlike the tabbed/split hosts there is no widest-section
     // fallback: wizard steps never share a viewport, so there is no
     // shared grid to size, and each step keeps its authored width.
-    fields: stepGrid.layOut(currentSectionFields, currentSection?.columns),
+    //
+    // The other steps' fields follow as hidden rows: they draw nothing. The form
+    // reads an untouched one as empty instead of finding no such key when a rule
+    // of this step names it, and clears one that a change here hides
+    // (`otherStepsRows`).
+    fields: [
+      ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
+      ...otherStepsRows,
+    ],
     columns: stepGridColumns,
     ...(stepFieldContainerClass ? { fieldContainerClass: stepFieldContainerClass } : {}),
     // The authored label placement, not a hard-coded `vertical`

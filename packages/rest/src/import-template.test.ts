@@ -43,6 +43,7 @@ import {
   templateUnitExample,
 } from './import-template.js';
 import {
+  assembleFieldKeyedParts,
   coerceFieldValue,
   parseBooleanCell,
   parseDateCell,
@@ -292,6 +293,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
 
   it('numbers: the decimal comma is refused, as the text says', () => {
     expect(parseNumberCell(n.decimalCommaRefused)).toBeUndefined();
+    expect(parseNumberCell(n.leadingZeroRefused)).toBeUndefined();
   });
 
   it('dates: the accepted spellings read as claimed, the refused ones are refused', () => {
@@ -346,6 +348,12 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
       expect(AddressValueSchema.safeParse('value' in read ? read.value : undefined).success, cell).toBe(false);
     }
     expect(AddressValueSchema.safeParse(Object.fromEntries(parts)).success).toBe(true);
+    // A column headed by the part, as the sentence says, fills that part.
+    const filled = assembleFieldKeyedParts(
+      [Object.fromEntries([['home', ''], ...parts.map(([part, cell]) => [`home.${part}`, cell])])],
+      { objectSchema: objectWith({ home: { type: 'address' } }) },
+    );
+    expect(filled).toMatchObject({ ok: true, rows: [{ home: Object.fromEntries(parts) }] });
     const index = indexImportMappingTargets(objectWith({ home: { type: 'address' } }))!;
     for (const locale of ['en', 'zh-CN']) {
       const sentence = templateText(locale).address('home');
@@ -383,6 +391,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
       const text = templateText(locale);
       for (const [cell] of n.thousands) expect(text.number).toContain(cell);
       expect(text.number).toContain(n.decimalCommaRefused);
+      expect(text.number).toContain(n.leadingZeroRefused);
       expect(text.number).toContain(n.percent[0]);
       expect(text.number).toContain(n.negative[0]);
       const sentence = text.boolean([...IMPORT_BOOLEAN_TRUE_TOKENS].join(' '), [...IMPORT_BOOLEAN_FALSE_TOKENS].join(' '));

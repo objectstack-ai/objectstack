@@ -20,6 +20,7 @@ export const esES: TranslationData = {
         nav_workbench_tasks: { label: 'Tareas' },
         nav_workbench_notes: { label: 'Notas' },
         nav_workbench_approvals: { label: 'Aprobaciones' },
+        nav_workbench_people: { label: 'Personas' },
       },
     },
     account: {
@@ -221,6 +222,7 @@ export const esES: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Métricas de usuarios',
       measures: {
         user_count: {
           label: 'Usuarios',
@@ -229,6 +231,7 @@ export const esES: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Métricas de organizaciones',
       measures: {
         org_count: {
           label: 'Organizaciones',
@@ -237,6 +240,7 @@ export const esES: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Métricas de sesiones',
       measures: {
         session_count: {
           label: 'Sesiones',
@@ -245,6 +249,7 @@ export const esES: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Métricas de instalaciones de paquetes',
       measures: {
         package_count: {
           label: 'Instalaciones',
@@ -253,6 +258,7 @@ export const esES: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Métricas del registro de auditoría',
       dimensions: {
         action: {
           label: 'Acción',

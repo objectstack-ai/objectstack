@@ -7,7 +7,7 @@ Turso/libSQL driver for ObjectStack — edge-first SQLite with embedded replicas
 `TursoDriver` implements a **dual-transport architecture**:
 
 - **Local/Replica modes:** Extends `SqlDriver` from `@objectstack/driver-sql`. All CRUD, schema, filtering, aggregation, window functions, introspection, and transactions are **inherited** via Knex + better-sqlite3.
-- **Remote mode:** Sends CRUD, bulk writes, `aggregate`, raw `execute`, schema sync and `dropTable` to `RemoteTransport`, which uses the `@libsql/client` SDK directly (HTTP/WebSocket). Transactions and the other calls listed under [What remote mode refuses](#what-remote-mode-refuses) are refused instead.
+- **Remote mode:** Sends CRUD, bulk writes, `aggregate`, raw `execute`, schema sync and `dropTable` to `RemoteTransport`, which uses the `@libsql/client` SDK directly (HTTP/WebSocket). Ordinary transactions and the other calls listed under [What remote mode refuses](#what-remote-mode-refuses) are refused instead; one save can use a [short transaction](#short-transactions-in-remote-mode).
 
 ```
 TursoDriver extends SqlDriver (dual transport)
@@ -23,8 +23,9 @@ TursoDriver extends SqlDriver (dual transport)
 │   ├── RemoteTransport: bulkCreate, bulkUpdate, bulkDelete, updateMany, deleteMany
 │   ├── RemoteTransport: syncSchema, dropTable
 │   ├── RemoteTransport: execute (raw SQL)
-│   └── Refused, NOT_IMPLEMENTED / 501: beginTransaction, commit, rollback,
-│       setDeferredDdl(true), detectManagedDrift, planMediaColumnMove
+│   ├── Added: beginShortTransaction, ended by commit or rollback
+│   └── Refused, NOT_IMPLEMENTED / 501: beginTransaction, and commit and rollback of any
+│       other transaction, setDeferredDdl(true), detectManagedDrift, planMediaColumnMove
 ├── Override:  name, version, supports (Turso-specific capabilities)
 ├── Override:  connect / disconnect (transport-aware lifecycle)
 ├── Added:     transportMode ('local' | 'replica' | 'remote')
@@ -124,6 +125,15 @@ row as one libSQL `write` batch: one round trip and one transaction. A `client`
 you pass in therefore has to serve `batch()` as well as `execute()`, which every
 `@libsql/client` client does.
 
+`bulkCreate()` sends all its rows that way, in one batch: the rows are stored
+together or not at all, and come back in the order given. A batch of more than
+500 rows, or of more than 4 MB of row data, is sent as several, because a libSQL
+server refuses an answer above 10 MB by default and the stored rows are the
+answer. Each of those is still stored whole or not at all, but the batch as a
+whole is not: when a later one is refused, the rows of the ones before it stay.
+Send at most 500 rows and 4 MB per call where that matters. Each record number
+the driver issues is a round trip of its own, before the batch.
+
 #### What remote mode refuses
 
 Each call below is refused in remote mode with `code: 'NOT_IMPLEMENTED'` and
@@ -134,7 +144,7 @@ table lists the ones that answer differently from local mode.
 
 | Operation | Refused call | Use instead |
 |:---|:---|:---|
-| Transactions | `beginTransaction()`, `commit()`, `rollback()` (and their deprecated aliases `commitTransaction()` and `rollbackTransaction()`), and `options.transaction` passed to any `RemoteTransport` method in the tree above, to `aggregate()` or to `syncSchemasBatch()` | The local or embedded-replica transport, which run Knex transactions and honour `options.transaction` |
+| Transactions | `beginTransaction()`. With a handle that is not one of this driver's [short transactions](#short-transactions-in-remote-mode): `commit()`, `rollback()` (and their deprecated aliases `commitTransaction()` and `rollbackTransaction()`), and `options.transaction` passed to any `RemoteTransport` method in the tree above, to `aggregate()` or to `syncSchemasBatch()` | For one save with all its data at hand, a short transaction. Otherwise the local or embedded-replica transport, which run Knex transactions and honour `options.transaction` |
 | Deferring schema DDL | `setDeferredDdl(true)`, which `os migrate plan` calls. `setDeferredDdl(false)` is accepted | Run the command against a local SQLite copy of the database (a `file:` URL) |
 | Schema drift detection | `detectManagedDrift()` | `os migrate plan` against a local SQLite copy of the database (a `file:` URL) |
 | Planning the ADR-0104 media column move | `planMediaColumnMove()`, the column step of `os migrate files-to-references` | The local or embedded-replica transport, which plan it |
@@ -151,11 +161,115 @@ table lists the ones that answer differently from local mode.
   reads that and does not call `beginTransaction()`: it runs the callback with
   no transaction and logs a warning once per datasource, or, called with
   `require: true`, throws `TransactionUnsupportedError` before the callback runs.
+  With [`shortTransactions: true`](#saves-of-an-app) three kinds of save run in a
+  short transaction instead.
 - **Aggregation.** `aggregate()` called on the driver directly also refuses,
   with the same code, a `groupBy` entry that has a `dateGranularity`, and an
   `aggregations` entry with a non-empty `filter`. `engine.aggregate()` never
   sends either one to this driver: it fetches the rows and computes both in
   memory. The local transport also refuses a per-aggregation `filter`.
+
+#### Short transactions in remote mode
+
+`beginShortTransaction()` opens one write transaction on the remote database for
+one save: a document with its lines, its stock and its totals is stored whole or
+not at all.
+
+```typescript
+const unit = await driver.beginShortTransaction({ maxWaitMs: 3000 });
+try {
+  await driver.create('orders', order, { transaction: unit });
+  await driver.bulkCreate('order_lines', lines, { transaction: unit });
+  await driver.commit(unit);
+} catch (error) {
+  await driver.rollback(unit);
+  throw error;
+}
+```
+
+A libSQL database has one write lock. A short transaction holds it from its
+first statement to its end, and every other write of every process waits
+meanwhile. That is why `beginTransaction()` stays refused, and why
+`engine.transaction()` does not use this door: collect the data first, and ⛔ never
+wait for a person or another service inside.
+
+##### Saves of an app
+
+`new TursoDriver({ url, authToken, shortTransactions: true })` lets the engine
+open one by itself, for `POST /batch`, for `POST /data/:object/batch` with
+`options.atomic`, and for `ctx.api.transaction()` in an action, hook or job. It is
+off by default: those batches are then refused with 501, and
+`ctx.api.transaction()` runs without a transaction. Everything else, such as
+sign-in, publishing an app or a plugin that calls `engine.transaction()`, stays as
+described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
+A save waits at most 8 seconds for its turn. The option also bounds how many
+other writes wait at the database at once, so that reads still get through.
+
+- **Limits.** The transaction ends by itself 5 seconds after its first answer;
+  `maxHoldMs` can shorten that. One that held the lock for more than a second is
+  named in the log. `maxWaitMs` refuses the caller when the lock was not free in
+  that time; without it there is no limit.
+- **One at a time.** The short transactions of one driver take turns before they
+  reach the database. Ten may wait; one more is refused at once with `wait`.
+- **What runs in it.** Every read and write of rows, record numbers included.
+  `execute()` takes `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH` and
+  `VALUES`. Schema calls and any other raw statement are refused, and the
+  transaction goes on. `bulkCreate()` and `bulkUpdate()` keep all their rows or
+  none.
+- **A refused statement** (a unique value that is taken, a missing column) leaves
+  nothing behind, and the transaction goes on. `unit.transaction(async (part) => …)`
+  runs a part of its own: undone when the function throws, kept when it does not.
+  Undoing it takes no other write along: what other code asks for meanwhile waits
+  until the part has ended, or has sent nothing for a second. A part undone over
+  a write it let in that way costs the whole: `commit()` is refused, and nothing is
+  stored.
+- **A lost connection, or a transaction that the database ended,** ends it. Every
+  later call is refused, and nothing is stored.
+
+A refusal of the transaction itself is a `RemoteUnitError`. Its `reason` says what happened:
+
+| `reason` | `code` / `status` | Stored |
+|:---|:---|:---|
+| `cap`: it held the lock for too long | `ERR_TRANSACTION_TIME_LIMIT` / 409 | Nothing |
+| `wait`: the lock was not free within `maxWaitMs`, or ten already waited | `ERR_TRANSACTION_BUSY` / 409 | Nothing |
+| `ended`: it is over, the database ended it, or undoing a part took another write along | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
+| `transport`: a request failed, and no answer shows that it is still open | `ERR_TRANSACTION_ENDED` / 409 | Nothing |
+| `not-in-a-unit`: this call cannot run in it | `INVALID_QUERY` / 400 | The transaction goes on |
+| `commit-unknown`: the answer to `COMMIT` was lost, and the database could not be asked either | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |
+| `key-reused`: a save with other content is stored under the caller's key | `ERR_IDEMPOTENCY_KEY_REUSED` / 422 | Nothing |
+
+`rollback()` after an unknown `COMMIT` throws the same error again.
+
+##### Receipts
+
+With `shortTransactions: true` every short transaction stores a row in
+`sys_write_receipt` together with the save. When the answer to `COMMIT` is lost,
+the driver asks that row for at most 15 seconds and `commit()` tells the truth:
+it resolves when the save is stored, and throws `ERR_TRANSACTION_ENDED` when it is
+not. The next short transaction of the process begins after that.
+
+`beginShortTransaction({ receipt: { id, fingerprint, records } })` stores one save
+per `id`. It throws before anything runs when that save is stored already: a
+`SaveAlreadyStoredError` with the records of the first one, or
+`ERR_IDEMPOTENCY_KEY_REUSED` when `fingerprint` differs.
+
+The table belongs to the platform objects and is made by the schema sync. While it
+is missing, `supports.shortTransactions` is not set, and an error is logged. Rows
+are deleted after 7 days. A receipt costs no request, and one with an `id`
+of the caller's.
+
+#### Changing a number by an amount in remote mode
+
+`incrementById()`, and `engine.update()` with `increment`, work in remote mode:
+the amount, the bounds and the write are one statement on the remote database,
+and no stock is sold twice, with one server process or several. Remote mode has
+no ordinary transaction to lock the row in, so the engine has the statement compare the
+number with the one it judged. A caller whose number another writer moved in
+between gets `409 CONCURRENT_UPDATE` with nothing written, and repeating the
+call helps. To make that rare, calls with `increment` on the same record in one
+server process wait for each other first, each at most 10 seconds. Other server
+processes, and writes without `increment`, are not waited for. A system log
+object written inside a transaction of another datasource does not wait either.
 
 #### Record numbers in remote mode
 
@@ -174,6 +288,11 @@ already in the row. A `_objectstack_sequences` table in the legacy shape
 (created by a local-mode driver older than the `key_hash` column) is refused
 with `code: 'DATABASE_ERROR'` / `status: 500` and the remedy in the message;
 remote mode does not migrate it.
+
+When the counter is behind the numbers in the table (rows were imported with
+numbers of their own), the insert is refused, the counter is set from the table,
+and the row is sent again with a new number. `bulkCreate()` does the same for
+the whole batch. The refused batch stored nothing, so no row is stored twice.
 
 Answered in remote mode, differently from local mode:
 
@@ -427,7 +546,7 @@ engine does not read it.
 |:---|:---:|:---:|
 | FTS5, JSON1 and common table expressions, through `execute()` | ✅ | ✅ |
 | Declared indexes (`indexes`, and a field's `unique`) | ✅ | ✅ |
-| Savepoints inside a transaction | ✅ (Knex transactions) | ❌ (transactions are refused) |
+| Savepoints inside a transaction | ✅ (Knex transactions) | ✅ in a short transaction (`handle.transaction()`) |
 | Raw `SAVEPOINT` statements through `execute()` | ✅ | ✅ through a `file:` client; not measured against a server |
 | Window functions | ✅ (`findWithWindowFunctions()`, or `execute()`) | Through `execute()` only |
 | Schema introspection (`introspectSchema()`) | ✅ | ❌ (refused) |

@@ -5,7 +5,8 @@
  *
  * The localized message templates for the data path's OPERATION-level
  * refusals — a write the engine declines as a whole, rather than a constraint
- * one field violated. Members today: the referential-integrity refusal
+ * one field violated — and, for the four `record_*_unanswered*` keys, for a
+ * write that was done and whose answer was refused. Members today: the referential-integrity refusal
  * (`409 DELETE_RESTRICTED`, `cascadeDeleteRelations`'s `restrict` branch, #7307),
  * three `403 PERMISSION_DENIED` gates in plugin-security — the object CRUD
  * grant and the capability AND-gate (#7414, #7451), the row-level pre-image
@@ -14,7 +15,9 @@
  * the sharing middleware's by-id write denial (`record_write_denied`; emitter
  * conversion is #12260's half) and plugin-approvals' non-submitter recall
  * refusal (`approval_recall_not_submitter`; emitter conversion is #11993's
- * half) — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
+ * half) — and plugin-approvals' refusal to change another person's
+ * out-of-office delegation (`403 FORBIDDEN`, `approval_delegation_not_delegator`)
+ * — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
  * wire, the engine's `DuplicateRecordError`) — and the `userMessage` of the
  * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3) — and the engine's
  * closed-state lock (`409 RECORD_LOCKED`, ADR-0162 D8). The catalog is the seat for the rest of the family as they are
@@ -34,6 +37,7 @@
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
+ * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
  * | `record_owner_assign_denied` | they tried to create a record owned by someone else | leave the owner blank or set it to themselves, or ask an administrator |
  * | `record_owner_remove_denied` | they tried to leave this record with no owner | ask an administrator |
@@ -45,6 +49,7 @@
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
+ * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -61,6 +66,12 @@
  * submitter (a privileged administrator may also recall to release a stuck
  * record — the #3424 override), so the sentence sends the user to the
  * submitter or an administrator instead of dead-ending them.
+ *
+ * `approval_delegation_not_delegator` is the `userMessage` of
+ * plugin-approvals' delegation write guard (`403 FORBIDDEN`). An out-of-office
+ * delegation is managed by the person it belongs to; anyone else who can reach
+ * it may only stop it, by ending it earlier or deleting it. The sentence names
+ * both ways, because those are the next steps the user has.
  *
  * `master_record_edit_denied` / `master_record_read_denied` are the
  * master-detail write gate's refusals (ADR-0055 §3, plugin-security): the
@@ -225,6 +236,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     only as an opaque user id; "the person who submitted this request" is
  *     the resolvable spelling, and the user's own screen shows who that is.
  *
+ * `approval_delegation_not_delegator` takes none for the same reason: the guard
+ * knows the delegator only as an opaque user id, and the delegation the user
+ * just tried to change names that person on their own screen.
+ *
  * The ownership, queue and field-edit keys are the `userMessage` of
  * plugin-security's owner-anchor, queue and field-write refusals. Those
  * refusals keep their developer sentence as `message`; these keys are the
@@ -374,10 +389,24 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     aggregate whose measure or group names a field the caller may not read
  *     (the aggregate input gate, "Field read denied: not permitted to
  *     aggregate"). It names no field, for the same reason.
+ *   - `increment_field_not_readable` — the same code and status for an update
+ *     that adds an amount to a field the caller may not read (`increment`).
+ *     They may be allowed to edit it: what is missing is the read access, so
+ *     this is not `field_edit_denied`. It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
  *     API names and ids; the user's half names none of them.
+ *
+ * The four `record_*_unanswered*` keys are the `userMessage` of a write that is
+ * stored although its caller gets an error: a hook body changed `ctx.result`
+ * after the write, and the change cannot be carried back
+ * (`sandbox/hook-result-stored.ts`, `@objectstack/runtime`). They say that the
+ * write was done, so that nobody sends it again, and are set only where no
+ * transaction is open that could still take it back. `{{object}}` is the
+ * object's LABEL in the caller's locale, because the write may be one an action
+ * made; an object with no label reads the `_opaque` form, which names nothing. `record_saved_*` is one key for
+ * an insert and an update: the user's situation is the same.
  *
  * The five `print_*` keys are the print door's own sentences for a print that
  * failed on the server (`POST /api/v1/print/records`, `@objectstack/service-print`):
@@ -506,6 +535,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have access to change or delete this record. Contact the person who owns it, or your administrator, if you need to make changes.',
     approval_recall_not_submitter:
       'Only the person who submitted this approval request can recall it. Contact the submitter, or your administrator, if it needs to be recalled.',
+    approval_delegation_not_delegator:
+      'Only the person this out-of-office delegation belongs to can change it. To stop it, set an earlier end time and change nothing else, or delete it.',
     record_owner_change_denied:
       'You do not have permission to change the owner of this record. Contact your administrator if it needs to be reassigned.',
     record_owner_assign_denied:
@@ -565,11 +596,21 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This record cannot be deleted: deleting it would also remove a related record that is locked by its current status, or one of its lines',
     record_closed_unjudged:
       'It could not be confirmed that this action is still allowed on this record, so nothing was done. If this keeps happening, contact your administrator.',
+    record_saved_unanswered:
+      'The {{object}} was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_saved_unanswered_opaque:
+      'The record was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered:
+      'The {{object}} was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered_opaque:
+      'The record was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
     aggregate_field_not_readable:
       'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
+    increment_field_not_readable:
+      'This request adds to or takes from a field you do not have access to. Contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unconfigured:
@@ -687,6 +728,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
+    approval_delegation_not_delegator: '只有这条外出委派的本人可以修改它。如需停止，请只把失效时间改为更早的时间，或删除这条委派。',
     record_owner_change_denied: '您无权更改这条记录的负责人，如需改派请联系管理员。',
     record_owner_assign_denied: '您无权创建负责人为他人的记录，请将负责人留空或设为自己，或联系管理员。',
     record_owner_remove_denied: '您无权清除这条记录的负责人，如需更换负责人请联系管理员。',
@@ -723,9 +765,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条因当前状态而锁定的记录或其明细行',
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
+    record_saved_unanswered: '该{{object}}已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_saved_unanswered_opaque: '该记录已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_deleted_unanswered: '该{{object}}已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
+    record_deleted_unanswered_opaque: '该记录已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
+    increment_field_not_readable: '当前请求对您无权查看的字段进行增减，如需访问请联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unconfigured: '无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
@@ -827,6 +874,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードを変更または削除する権限がありません。変更が必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     approval_recall_not_submitter:
       'この承認申請を取り下げられるのは申請者本人のみです。取り下げが必要な場合は、申請者または管理者にお問い合わせください。',
+    approval_delegation_not_delegator:
+      'この不在時の委任を変更できるのは、委任した本人のみです。停止するには、終了日時だけを早い日時に変更するか、この委任を削除してください。',
     record_owner_change_denied:
       'このレコードの所有者を変更する権限がありません。再割り当てが必要な場合は管理者にお問い合わせください。',
     record_owner_assign_denied:
@@ -875,11 +924,21 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、現在のステータスによりロックされているレコードまたはその明細も削除されます',
     record_closed_unjudged:
       'このレコードに対してこの操作がまだ許可されているか確認できなかったため、何も実行されませんでした。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered:
+      'この{{object}}は保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered_opaque:
+      'このレコードは保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered:
+      'この{{object}}は削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered_opaque:
+      'このレコードは削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     aggregate_field_not_readable:
       'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    increment_field_not_readable:
+      'この要求は、閲覧権限のない項目の数値を増減しています。アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unconfigured:
@@ -1001,6 +1060,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene acceso para modificar o eliminar este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita hacer cambios.',
     approval_recall_not_submitter:
       'Solo la persona que envió esta solicitud de aprobación puede retirarla. Póngase en contacto con el remitente o con su administrador si es necesario retirarla.',
+    approval_delegation_not_delegator:
+      'Solo la persona a la que pertenece esta delegación por ausencia puede modificarla. Para detenerla, establezca una fecha de fin anterior sin cambiar nada más, o elimínela.',
     record_owner_change_denied:
       'No tiene permiso para cambiar el propietario de este registro. Póngase en contacto con su administrador si es necesario reasignarlo.',
     record_owner_assign_denied:
@@ -1060,11 +1121,21 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro bloqueado por su estado actual, o una de sus líneas',
     record_closed_unjudged:
       'No se pudo confirmar que esta acción siga estando permitida en este registro, así que no se realizó nada. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered:
+      'Se guardó «{{object}}», pero no se pudo mostrar el resultado. No vuelva a guardar: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered_opaque:
+      'El registro se guardó, pero no se pudo mostrar el resultado. No vuelva a guardarlo: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered:
+      'Se eliminó «{{object}}», pero no se pudo mostrar el resultado. No es necesario volver a eliminar. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered_opaque:
+      'El registro se eliminó, pero no se pudo mostrar el resultado. No es necesario volver a eliminarlo. Si sigue ocurriendo, contacte con su administrador.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     aggregate_field_not_readable:
       'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    increment_field_not_readable:
+      'Esta solicitud suma o resta en un campo al que no tiene acceso. Póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unconfigured:

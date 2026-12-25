@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si vuelve a unirse, tendrá que configurarlos de nuevo.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -982,7 +982,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Eliminar miembro",
-        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización.",
+        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si se le vuelve a añadir, tendrá que configurarlos de nuevo.",
         successMessage: "Miembro eliminado"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros. Las personas asignadas a un puesto en esta unidad conservan los permisos de ese puesto: para retirarlos, indique «Válido hasta» en la asignación o elimínela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1398,7 +1398,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
+        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
       },
       effective_from: {
         label: "Vigente desde",
@@ -4050,6 +4050,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Motivo del fallo"
       },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Resultados por fila (muestra)",
         help: "Muestra limitada de resultados por fila (primero los fallos) para la interfaz"
@@ -4981,6 +4985,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Cargada el",
         help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de guardado",
+    pluralLabel: "Recibos de guardado",
+    description: "Indica si un guardado quedó almacenado, una fila por guardado: si se envía de nuevo con la misma clave, se responde desde aquí y no se almacena dos veces. El usuario de la clave es aquel con cuyos permisos se escribe: el propietario de una clave de API o la persona por la que actúa un agente.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hash de la organización, el usuario y la clave del guardado."
+      },
+      state: {
+        label: "Estado",
+        help: "Indica si el guardado quedó almacenado.",
+        options: {
+          done: "Almacenado",
+          void: "No almacenado"
+        }
+      },
+      fingerprint: {
+        label: "Huella",
+        help: "Hash de lo que se envió. La misma clave con otro contenido se rechaza."
+      },
+      result: {
+        label: "Resultado",
+        help: "Los registros que escribió el guardado, por objeto, ID y acción, en JSON. Sin valores de campos."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Cuándo empezó el guardado."
       }
     }
   },

@@ -950,6 +950,7 @@ const en = {
     selectRow: 'Select row',
     selectAllRows: 'Select all rows',
     rowActions: 'Row actions',
+    filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',
@@ -1279,6 +1280,12 @@ const en = {
     loadErrorRejectedMessage: 'The server could not process this view’s filter or query options. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorUnknownColumnMessage: 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+    loadErrorRelatedLimitTitle: 'Too many related records match',
+    loadErrorRelatedLimitMessage: 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
+    loadErrorRelatedUnsupportedTitle: 'This list cannot be filtered by a related record’s field',
+    loadErrorRelatedUnsupportedMessage: 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
+    loadErrorRelatedClosedTitle: 'This list cannot be filtered by a field of “{{lookup}}”',
+    loadErrorRelatedClosedMessage: 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
     refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',
@@ -1332,6 +1339,7 @@ const en = {
     groupingUnstoredRemove: 'Remove from grouping',
     draftOnlyQueryDropped: 'Not filtered or sorted by {{fields}}: it exists only in the draft until you publish.',
     withheldFieldsLeftOut: 'Not shown, filtered, sorted or grouped by {{fields}}: the package that adds it is disabled. It comes back when the package is enabled.',
+    relatedConditionLeftOut: 'A field in this filter is not available. The list is shown without that condition.',
     inlineEditShort: 'Edit inline',
     inlineEditLabel: 'Edit records inline (click a cell to edit)',
     // The list's Options menu.
@@ -1374,6 +1382,11 @@ const en = {
     },
     readOnly: {
       short: 'Read-only',
+    },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
     },
     config: {
       short: 'Configured here',
@@ -1621,8 +1634,8 @@ const en = {
     addView: 'Add View',
     moreViews: '{{count}} more',
     manageViews: 'Manage views',
-    manageAllViews: 'Manage all views…',
-    manageViewsDescription: 'Reorder, rename, pin, or delete every view in this object.',
+    manageAllViews: 'Manage shared views…',
+    manageViewsDescription: 'Reorder, rename, pin, or delete the shared views of this object. Your own views are renamed and deleted in the view switcher, under “My views”.',
     searchViews: 'Search views',
     addNewView: 'Add new view',
     done: 'Done',
@@ -1675,6 +1688,16 @@ const en = {
     readonlyTooltip: 'System view — defined in code, read-only.',
     malformedFilter: 'This view’s filter is malformed, so no records are shown: the {{subject}} condition cannot be applied.',
     exportNotPermitted: 'You don\u2019t have permission to export these records. Contact your administrator if you think you should be able to.',
+    // An export of related columns: some of their objects may be read but not exported.
+    exportColumnsLeftOut: 'The exported file leaves out {{columns}}. You don\u2019t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+    exportColumnsNotPermitted: 'You don\u2019t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+    // The same, where the object's own settings switch its export off. Said with a file made and without one.
+    exportColumnsSwitchedOff: 'These columns can\u2019t be exported: {{columns}}. The records they come from are not open to export.',
+    // The same, where there is nothing to write: the related record has no such field any more, or it is one no export serves.
+    exportColumnsNotServed: 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove these columns to stop seeing this message.',
+    exportColumnsNothingToWrite: 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove them, show at least one other column, and export again.',
+    // Around the sentences above when no file was made. `reasons` is one or more of them.
+    exportNoFile: 'No file was exported. {{reasons}}',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the
@@ -1710,6 +1733,7 @@ const en = {
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
+    editWaitsForUpload: 'A file is still uploading. You can edit when it finishes.',
     writeStrippedTitle: 'Saved — but some fields did not take effect',
     writeWarningsTitle: 'Saved — with warnings',
     writeStrippedReadonly: 'Read-only, so it did not take effect: {{fields}}',
@@ -2365,13 +2389,14 @@ const en = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: 'No data yet',
-      message: 'This widget loaded successfully and its query returned no records yet.',
+      title: 'Nothing to show',
+      message: 'There is nothing here at the moment.',
       sourceLabel: 'Source:',
     },
     loading: 'Loading…',
@@ -3308,6 +3333,19 @@ const en = {
       recordWriteCancelReason: 'Cancelled from the card',
       recordWriteOpenFormReason: 'Opened the full form instead',
       recordWriteDropped: 'Not included',
+      recordWriteDropReason: {
+        unknown_field: 'no such field',
+        system_field: 'filled in by the system',
+        computed_field: 'calculated automatically',
+        readonly_field: 'read-only',
+        hand_locked_field: 'cannot be edited by hand',
+        unsupported_type: 'cannot be set from chat',
+        not_editable: 'you do not have permission to edit this field',
+        record_not_editable: 'you do not have permission to edit this record',
+        empty_value: 'no value was given',
+        invalid_value: 'the value does not fit this field',
+        lookup_unresolved: 'no matching record you can see',
+      },
       recordWriteUnnamedFileLabel: 'Attached file',
       recordWriteSubmitting: 'Writing…',
       recordWriteWritten: 'Written',
@@ -3411,7 +3449,7 @@ const en = {
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
       unavailableTitle: 'AI assistant unavailable',
-      unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+      unavailableDescription: "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
       unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',
@@ -3706,6 +3744,7 @@ const en = {
       delete: 'Delete',
       deleteViewTitle: 'Delete view',
       deleteViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This cannot be undone.',
+      deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
       restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',
@@ -4504,6 +4543,13 @@ const en = {
     docConflictTitle: 'Choose a package',
     docConflictDescription: 'More than one installed package provides a document named {{name}}. Open the one you want to read.',
     docConflictCandidates: 'Packages that provide this document',
+    docAccessDenied: 'You do not have access to this documentation',
+    docNotFoundTitle: 'Documentation not found',
+    docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+    bookNotFoundTitle: 'Book not found',
+    bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
+    bookEmpty: 'This book has no documents yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',
@@ -4797,6 +4843,33 @@ const en = {
       openListing: 'See it in the App Marketplace',
       otherWays: 'Or start another way',
       setup: 'Finish setting up your organization in System Settings',
+    },
+    // objectstack#39880 — the workbench's people directory (`WorkbenchPeoplePage.tsx`).
+    people: {
+      title: 'People',
+      search: 'Search name, department or email',
+      filterByUnit: 'Filter by department',
+      allUnits: 'All departments',
+      total: '{{count}} people',
+      total_one: '{{count}} person',
+      total_other: '{{count}} people',
+      name: 'Name',
+      unit: 'Department',
+      manager: 'Manager',
+      email: 'Email',
+      moreFailed: 'The next people could not be loaded.',
+      loadFailed: 'The directory could not be loaded.',
+      noMatch: 'Nobody matches “{{term}}”',
+      noMatchHint: 'Try another name, department or email address.',
+      empty: 'Nobody here yet',
+      notOffered: 'The directory is for colleagues only',
+      cardTitle: 'Colleague',
+      assignTask: 'Assign a task',
+      sendEmail: 'Send an email',
+      directReports: 'Direct reports',
+      reportsFailed: 'The direct reports could not be loaded.',
+      notListed: 'Not in the directory',
+      notListedHint: 'This person has left, or is not a colleague in this organization.',
     },
     // objectstack#39942 — the 「All apps」 panel's group of the platform's own apps (Setup, Studio).
     allApps: {
@@ -6655,6 +6728,13 @@ const en = {
       between: 'between',
       before: 'before',
       after: 'after',
+    },
+    related: {
+      leavesOutEmpty: 'Records with no {{lookup}} are left out.',
+      onlyEmpty: 'Show only records with no {{lookup}}',
+      gone: 'Field not available',
+      goneValue: 'not applied',
+      goneHint: 'This field is not available, so the list leaves this condition out. You can remove it.',
     },
     sort: {
       advanced: 'All sort levels',

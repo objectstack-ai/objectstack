@@ -84,3 +84,16 @@ describe.each(NAMESPACES)('%s translations', (ns) => {
     }
   });
 });
+
+it('a refused wrong password names the current password, as the profile field label does', () => {
+  // The profile page and the expired-password form ask for three passwords, so
+  // the sentence says which one is wrong. The English pack does not name it.
+  for (const code of LOCALES.filter((c) => c !== 'en')) {
+    const label = readPath(builtInLocales[code], 'profile.password.current') as string;
+    const sentence = readPath(builtInLocales[code], 'auth.remediation.password.wrongPassword') as string;
+    // Word by word without the last letter: German inflects the label's adjective in a sentence.
+    for (const word of label.toLowerCase().split(' ')) {
+      expect(sentence.toLowerCase(), code).toContain(word.slice(0, -1));
+    }
+  }
+});

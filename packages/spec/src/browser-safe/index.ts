@@ -256,7 +256,9 @@ export {
   ORGANIZATION_CUSTOMIZATION_NAMESPACE,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+  isCustomerLayerPackage,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from '../kernel/organization-customization-package';
 export {
@@ -291,7 +293,7 @@ export { isValueDomainMember } from '../shared/value-domain-membership';
 
 // ── system ──────────────────────────────────────────────────────────────────
 export { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '../system/constants/platform-object-names';
-export { SystemFieldName } from '../system/constants/system-names';
+export { EXTENSIBLE_IDENTITY_OBJECTS, SystemFieldName, isExtensibleIdentityObject } from '../system/constants/system-names';
 export {
   PLATFORM_LOCALES,
   PLATFORM_LOCALE_READ_ALIASES,

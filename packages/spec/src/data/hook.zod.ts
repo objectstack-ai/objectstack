@@ -15,7 +15,8 @@ import { AgentChainSchema } from '../kernel/execution-context.zod';
 // `metadata-type-redaction.ts`, whose closure (the credential derivation and the
 // conversion chain) has no business in this schema's import graph.
 import { STORED_METADATA_BODY_PRESCRIPTION, isStoredMetadataBodyObject } from '../kernel/stored-metadata-body-objects';
-import { HookBodySchema } from './hook-body.zod';
+import { HookBodyCapability, HookBodySchema } from './hook-body.zod';
+import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from './handler-function';
 // [#25653] The save-time half of the identity-assignment refusal — the set, the
 // body-source reading and the refusal text, shared with `ActionSchema`. An
 // import-free leaf, so this schema's import graph is unchanged.
@@ -27,6 +28,8 @@ import {
 // (`contracts/data-engine.ts`), so a VALUE import here would close a runtime
 // cycle. `import type` is erased, leaving the edge in the type graph only.
 import type { IScopedContext } from '../contracts/scoped-context';
+import type { BodyObjectName } from './app-objects';
+import type { HookBodyContext, HookWriteEventType } from './body-context';
 // [#26170] The refusal catalogue's code spelling, the save-time reading of a
 // body's literal throws and the sentence — an import-free leaf the runtime
 // reads too, so this schema's import graph is unchanged.
@@ -527,6 +530,7 @@ export const HookSchema = lazySchema(() => strictObject(
       runas: 'runAs',
     },
     guidance: {
+      memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
       enabled:
         '`enabled` is not a hook key — a hook has no on/off switch. Gate it with `condition` '
         + '(the hook is skipped when the predicate is false), or remove the hook.',
@@ -593,12 +597,18 @@ export const HookSchema = lazySchema(() => strictObject(
   events: z.array(HookEvent).describe('Lifecycle events'),
 
   /**
-   * Handler Logic
+   * Handler Logic — the main way to write a hook's code (#13718).
    *
-   * Two accepted shapes:
+   * Three accepted shapes:
    *
-   *   - **Inline function** (authoring): `handler: async (ctx) => { ... }`.
-   *     Convenient in `defineStack({ hooks: [...] })` source files.
+   *   - **Exported function**: `handler: keepStock` with {@link capabilities}
+   *     beside it, where `keepStock` is a function that a file in the
+   *     package's `logic/` folder (or the app's `src/logic/`) exports.
+   *     `objectstack build` bundles it with what it imports into `body`, and
+   *     fails when it cannot. The two keys say the form together.
+   *   - **Inline function** (authoring): `handler: async (ctx) => { ... }`,
+   *     without `capabilities`. The build lowers its text into `body`, infers
+   *     the capabilities, and falls back to a runtime module when it cannot.
    *   - **String reference** (build artifact): `handler: 'my_fn'`.
    *     Resolved at bind time inside the hook's OWN package only: the
    *     package's `functions` map (on the artifact path, its runtime module
@@ -612,19 +622,30 @@ export const HookSchema = lazySchema(() => strictObject(
    *     another package's function, import it from the package that owns
    *     it and declare it in this package's own `functions`.
    *
-   * `objectstack build` automatically lowers inline functions to the
-   * string form (using `Hook.name` as the ref) and emits the originals
+   * `objectstack build` automatically lowers inline functions of the second
+   * shape to the string form (using `Hook.name` as the ref) and emits the originals
    * into a sibling `objectstack-runtime.<hash>.mjs` referenced by the
    * top-level `runtimeModule` field. The JSON artifact therefore only
    * ever contains the string form.
    */
-  handler: z.union([z.string(), z.custom<(...args: any[]) => any>((v) => typeof v === 'function', { message: 'Expected function' })]).optional().describe('Handler function name (string, post-build) or inline function (pre-build) — DEPRECATED, prefer `body`'),
+  handler: z.union([z.string(), handlerFunction('Expected function')]).optional().describe('The code of the hook: a function exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Also accepted: an inline function without `capabilities` (lowered from its text, capabilities inferred), and the name of a function of the package (string, what a build leaves when it cannot lower an inline function).'),
+
+  /**
+   * What the script of a {@link handler} function may use: the same tokens, and
+   * the same meaning, as `body.capabilities`, where the build puts them. The
+   * build refuses a capability it sees the code use and does not find here; it
+   * infers none. Its presence beside a function is what says "bundle this one",
+   * so a script that uses nothing says `[]`. Refused without a function.
+   */
+  capabilities: z.array(HookBodyCapability).optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required for a function to be bundled into `body`; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name.'),
 
   /**
    * Hook Body (L1 expression or L2 sandboxed JS).
    *
-   * Preferred over `handler` for new code. When both are present, runtime
-   * loader uses `body` and ignores `handler`.
+   * What `objectstack build` writes from a {@link handler} function, and what
+   * code authored at runtime (Studio, the metadata API) writes by hand. When
+   * both are present, the runtime loader uses `body` and ignores `handler`; a
+   * function with `capabilities` beside a `body` is refused.
    *
    * - `{ language: 'expression', source: '...' }` — pure formula (L1).
    * - `{ language: 'js', source: '...', capabilities: [...] }` — sandboxed JS (L2).
@@ -721,7 +742,7 @@ export const HookSchema = lazySchema(() => strictObject(
    * that spell theirs. Tombstoned rather than deleted so the rejection carries
    * the rename (a bare unknown-key error would only carry the key).
    */
-  timeoutMs: z.number().optional().describe('Maximum execution time in milliseconds before the hook is aborted'),
+  timeoutMs: z.number().optional().describe('Maximum execution time in milliseconds before the hook is aborted. Beside a `handler` function with `capabilities` it is also the time limit of the sandboxed script (1 to 30000): the build copies it into `body.timeoutMs`.'),
   timeout: retiredKey(
     '`hook.timeout` was removed in @objectstack/spec 17 — its unit (milliseconds) lived ' +
     'only in the description, beside a body-level `timeoutMs` and a `retryPolicy.backoffMs` that ' +
@@ -931,7 +952,9 @@ export const HookSchema = lazySchema(() => strictObject(
   // check on the derived schema too.
 }).superRefine(refuseBodyOnStoredMetadataTarget).superRefine(refuseElevatedIdentityAssignmentBodyWrite)
   .superRefine(refuseUndeclaredLiteralRefusalCode).superRefine(refuseHookBodyMailGrant)
-  .superRefine(refuseUndeclaredLiteralTextKey));
+  .superRefine(refuseUndeclaredLiteralTextKey)
+  // [#13718] The function form of `handler`: what may stand beside it.
+  .superRefine(refuseHandlerFunctionContradictions('hook')));
 
 /**
  * Hook Runtime Context
@@ -1735,25 +1758,23 @@ export const HookContextSchema = lazySchema(() => z.object({
    * frozen record could keep the person it references undeletable — a GDPR
    * erasure with no way to carry it out.
    *
-   * ## One fact, two faces — this key does not replace `__referentialFieldClear`
+   * ## Not the operation-private `__referentialFieldClear`
    *
-   * The engine already stamps the operation-private
-   * `__referentialFieldClear: true` on the cleanup write's ExecutionContext.
-   * That key stays: it is the AUTHORIZATION channel — plugin-security's
-   * ownership-anchor exemption reads it off the operation context, before any
-   * hook runs — and the `__` prefix is the platform's own "not part of the
-   * contract" convention (`packages/core/src/security/operation-private-keys.ts`),
+   * The engine also stamps `__referentialFieldClear: true` on the cleanup
+   * write's ExecutionContext. That key is NOT where this one comes from: the
+   * engine sets this one from its own record of the write it issued, so a write
+   * that merely carries the context key does not get it. The `__` prefix is the
+   * platform's own "not part of the contract" convention (`packages/core/src/security/operation-private-keys.ts`),
    * which is exactly why an app must not build correctness on it. THIS key is
-   * the declared, read-only projection of the same fact onto the hook context,
-   * populated at the engine's update hook-context assembly whenever the
-   * operation's envelope carries the private marker, and — being declared —
-   * carried across the QuickJS sandbox boundary by contract
+   * the declared, read-only statement about one write, populated at the
+   * engine's update hook-context assembly for the cleanup write itself, and —
+   * being declared — carried across the QuickJS sandbox boundary by contract
    * (`buildSandboxContext` / `installCtx` in `packages/runtime`), which the
    * operation-private spelling never was: `buildSandboxApi` can hand a body a
    * shim with no `executionContext` at all, so a predicate reading the `__`
    * key could be green in a kernel rig and silently false in production (the
-   * #11552 declared≠observable family). Both faces are pinned together in
-   * objectql's cascade suite; the sandbox face in runtime's
+   * #11552 declared≠observable family). This key is pinned in objectql's
+   * cascade suite; its sandbox half in runtime's
    * referential-field-clear integration pin.
    *
    * ## Trust model
@@ -1761,10 +1782,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    * Server-derived, like `session.isSystem`: the marker is set by the engine at
    * the cascade site and transports never accept an operation-private key from
    * a client, so it cannot be forged from a request. A write a hook itself
-   * issues through `ctx.api` DURING a cleanup dispatch runs on the same
-   * inherited envelope and so carries the marker too — the operation-envelope
-   * semantics the `__` key has always had, projected faithfully rather than
-   * re-scoped.
+   * issues through `ctx.api` DURING a cleanup dispatch is a write of its own:
+   * its hooks do not get this key, and it is authorized like any other write.
    *
    * OPTIONAL for the same reason `dispatch` is: making it required would
    * reject the partial contexts `HookContextSchema.parse` accepts today. The
@@ -1776,8 +1795,8 @@ export const HookContextSchema = lazySchema(() => z.object({
     + 'from — a lookup, tree or user field that references a record being deleted, where a user field '
     + 'takes part only when it declares its deleteBehavior). Absent on every other write, including a '
     + 'user hand-clearing the same field; read as `ctx.referentialFieldClear === true`. '
-    + 'The declared projection of the operation-private `__referentialFieldClear`, carried across '
-    + 'the sandbox boundary by contract; server-derived and never client-supplied.',
+    + 'Set by the engine on that one write only: a write a hook issues through ctx.api while the cleanup runs '
+    + 'does not carry it. Carried across the sandbox boundary by contract; server-derived and never client-supplied.',
   ),
 
   /**
@@ -2032,7 +2051,30 @@ export type HookNoticeSetter = (message: string) => void;
  * in the organization's language; rejects a key the hook does not declare.
  */
 export type HookTextReader = (key: string, params?: Record<string, unknown>) => Promise<string>;
-export type HookContext = z.input<typeof HookContextSchema>;
+/**
+ * `ctx` of a hook.
+ *
+ * With no parameter it is the context an in-process handler gets, untyped by
+ * object. With an object name it is the context a hook BODY gets on that
+ * object: `ctx.input`, `ctx.previous`, `ctx.result` and `ctx.api` read the map
+ * of the app's objects that `os generate types` writes, so a wrong object,
+ * field or option name is a type error.
+ *
+ * `E` is the event or events the hook subscribes to, by default the writes.
+ * Name the after event to read `ctx.result` as what that event answers.
+ *
+ * ```ts
+ * import type { HookContext } from '@objectstack/spec/data';
+ *
+ * export async function stampOwner(ctx: HookContext<'crm_lead'>) {
+ *   if (!ctx.input.owner_id) ctx.input.owner_id = ctx.user?.id;
+ * }
+ * ```
+ */
+export type HookContext<
+  O extends BodyObjectName | undefined = undefined,
+  E extends HookEventType = HookWriteEventType,
+> = [O] extends [string] ? HookBodyContext<O, E> : z.input<typeof HookContextSchema>;
 /**
  * The engine's dispatch marker (#6966) — see `HookContext.dispatch`. Named so
  * a handler can bind it once (`const d = ctx.dispatch;`) and narrow, instead of

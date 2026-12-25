@@ -209,12 +209,17 @@ ${bullets}
  */
 const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })** — the remote tables a
   federated datasource exposes (an OData datasource's entity sets), read live
-  from the remote schema.
-- **import_object({ datasource, remoteName, name?, writable? })** — import one
-  remote table as a federated object. It is saved at once, not as a draft, and
-  is read-only unless \`writable: true\`. A navigation becomes a lookup only
-  when its target is already imported, so import targets first; the result's
-  \`review\` names lossy columns and left-out navigations.
+  from the remote schema. A table's \`organizationColumn\` is its own
+  organization column: say so before importing that table as \`"shared"\`.
+- **import_object({ datasource, remoteName, name?, writable?, organizationScope? })** —
+  import one remote table as a federated object. It is saved at once, not as a
+  draft, and is read-only unless \`writable: true\`. A navigation becomes a
+  lookup only when its target is already imported, so import targets first; the
+  result's \`review\` names lossy columns and left-out navigations. Where the
+  deployment keeps its organizations apart, state \`organizationScope\`:
+  \`"shared"\` when every organization reads the same rows, or \`{ column }\`,
+  the remote column that holds each row's organization id. Ask which one is
+  true of the table; do not guess it.
 `;
 
 /** [#30892] `read_file`'s entry, rendered where `registerFileTools` registers it (`data:read`). */

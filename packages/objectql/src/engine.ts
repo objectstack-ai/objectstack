@@ -131,7 +131,7 @@ import type { IPubSub, IScopedContext, IScopedObjectRepository, IntrospectedSche
 // [#20157] The judge-only filter-admission member's verdict and options.
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, EngineFixedReadLeafClass, IObjectQLEngine, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import {
-  IDataDriver,
+  type AppAutomationOwner, IDataDriver,
   IDataEngine,
   type EngineTransactionInfo,
   type EngineTransactionOptions,
@@ -249,6 +249,7 @@ import { stripReadonlyFields, staticReadonlyInsertSubject } from './validation/r
 // reason the explanation cannot be composed any further downstream.
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
+import { BODY_OWNER_API } from './body-owner-api.js';
 import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
 // [#6457] The master-detail header a `parent`-scoped predicate reads is made
 // total over the MASTER's declared fields before it leaves this engine — the
@@ -330,7 +331,7 @@ import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 // [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
 // [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
-import { SecurityResolversFacet } from './engine-security-resolvers.js';
+import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
 // [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 // [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
@@ -732,9 +733,9 @@ export class ObjectQL implements IObjectQLEngine {
      * `beforeDelete` registrations only.
      */
     dispatchUnscopedMultiWrite?: boolean;
-    /** Original metadata Hook definition (set by `bindHooksToEngine`). */
+    accessReads?: HookEntry['accessReads'];
+    /** The metadata Hook definition and its stable name (set by `bindHooksToEngine`). */
     meta?: any;
-    /** Stable name from metadata (set by `bindHooksToEngine`). */
     hookName?: string;
   }): void {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).
@@ -1507,10 +1508,10 @@ export class ObjectQL implements IObjectQLEngine {
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
    */
-  private _effectiveObjectPermissionsResolver?: (context: unknown) => Promise<unknown>;
+  private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
   /** Wire the effective object-permission source (#18783). Last registration wins. */
-  registerEffectiveObjectPermissionsResolver(fn: (context: unknown) => Promise<unknown>): void {
+  registerEffectiveObjectPermissionsResolver(fn: EffectiveObjectPermissionsResolver): void {
     // [#29986 codemod] The body moved to `engine-security-resolvers.ts` (see `SecurityResolversHost`).
     return SecurityResolversFacet.registerEffectiveObjectPermissionsResolver.call(securityResolversHost.of(this), fn);
   }
@@ -2835,18 +2836,19 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   private async resolvePredicateRelated(
-    schema: any,
-    rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
-    context: unknown,
+    ...args: Parameters<typeof resolvePredicateRelated>
   ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
     // [#25522 cut 14] The body moved to `engine-master-detail-related.ts`, its docblock with it (see `MasterDetailRelatedHost`).
     const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
     const host: ThisParameterType<typeof resolvePredicateRelated> = {
       buildReferentialFieldClear: (...a) => this.buildReferentialFieldClear(...a),
       get _registry() { return readRegistry(); },
       resolveOneHopRelated: (...a) => this.resolveOneHopRelated(...a),
+      find: (...a) => this.find(...a),
+      get logger() { return readLogger(); },
     };
-    return resolvePredicateRelated.call(host, schema, rows, context);
+    return resolvePredicateRelated.call(host, ...args);
   }
 
   private async resolveOneHopRelated(
@@ -6214,7 +6216,6 @@ export class ObjectQL implements IObjectQLEngine {
       buildHookApi: (...a) => engine.buildHookApi(...a),
       buildPerRowAfterContexts: (...a) => engine.buildPerRowAfterContexts(...a),
       buildProvenance: (...a) => engine.buildProvenance(...a),
-      buildReferentialFieldClear: (...a) => engine.buildReferentialFieldClear(...a),
       buildSession: (...a) => engine.buildSession(...a),
       buildUser: (...a) => engine.buildUser(...a),
       dispatchPerRowBeforeHooks: (...a) => engine.dispatchPerRowBeforeHooks(...a),
@@ -6525,16 +6526,15 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * {@link APP_AUTHORED_HOOK_API} (`hook-run-as.ts`), where the line between
    * app-authored and platform hooks is drawn. Derived by `wrapDeclarativeHook`
    * for a hook the binder bound, before its `runAs` is applied.
-   *
-   * An inherited system context with no `flowRunId` and no mark gets the
-   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
-   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
-   * A run's context (`flowRunId`) is already judged as the run's; a marked one
-   * keeps its mark; a user's context is not elevated and needs none.
    */
-  [APP_AUTHORED_HOOK_API](): ScopedContext {
+  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner): ScopedContext {
     // [#30975] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).
-    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this));
+    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner);
+  }
+
+  /** The api of an action body of `owner`; its contract is `body-owner-api.ts`. */
+  [BODY_OWNER_API](owner: AppAutomationOwner | undefined): ScopedContext {
+    return ScopedContextFacet.bodyOwnerApi.call(scopedContextHost.of(this), owner);
   }
 
   /**

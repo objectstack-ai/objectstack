@@ -18,10 +18,12 @@ Authoring flows/automations is an administrator's task — it needs `manage_meta
 
 ### 2. As whom does it run — the safety decision
 
-A flow declares `runAs` (ADR-0049), and for approvals this is the decision that keeps it safe:
+A flow declares `runAs`, and for approvals this is the decision that keeps it safe:
 
 - `runAs: 'user'` (default) — the flow's data operations run as the **submitter** until a person decides, and as the **decider** after each decision, respecting that person's RLS. Good when the flow only touches records the people who submit and decide can already see.
 - `runAs: 'system'` — **elevated**, bypasses RLS. Needed when the flow must read/write records the submitter can't (e.g. post to a ledger, notify an approver who owns rows the submitter can't see). Declare it **explicitly** so the elevation is visible, not accidental.
+
+In Studio, open the flow and, with no step selected, set **Run as** in the Configuration panel. **User** is `runAs: 'user'` and **System** is `runAs: 'system'`.
 
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
 
@@ -55,14 +57,14 @@ defineFlow({
 
 <Callout type="warn">
 **`position` vs `org_membership_level`.** `{ type: 'position', value: 'finance_manager' }` routes
-to the holders of a position (`sys_user_position`, ADR-0090 D3). `org_membership_level` is a
+to the holders of a position (`sys_user_position`). `org_membership_level` is a
 different thing — the better-auth **org-membership tier**, whose only values are
 `owner`/`admin`/`member`. A position name authored there matches nobody, so that approver adds no one
 to the request, and a slate left naming no one goes to the node's `onEmptyApprovers`; `os lint` flags it
 (`approval-approver-not-membership-tier`).
 
-Authored `type: 'role'` on 15.x? That is the deprecated spelling of `org_membership_level`
-(ADR-0090 D3): it still resolves, warns at runtime, and is removed in the next major. It resolves
+Authored `type: 'role'` on 15.x? That is the deprecated spelling of `org_membership_level`:
+it still resolves, warns at runtime, and is removed in the next major. It resolves
 exactly as `org_membership_level` does, so a position name authored there finds no member and
 leaves the `org_membership_level:<value>` slot, which only an admin override can decide. The fix
 is one line: `{ type: 'position', value: '<the position>' }`.
@@ -129,7 +131,7 @@ cannot drift apart — and it keeps reporting it even with a fallback declared, 
 check cannot read the column and cannot know the fallback resolves either.
 </Callout>
 
-Approving is itself a gated action — model "may approve" as a capability (`approve_invoice`) the approver's permission set grants, and gate the approve action's `requiredPermissions` on it so the gate is enforced on **both** the UI and the server (ADR-0066 D4).
+Approving is itself a gated action — model "may approve" as a capability (`approve_invoice`) the approver's permission set grants, and gate the approve action's `requiredPermissions` on it so the gate is enforced on **both** the UI and the server.
 
 ## Approval nodes in practice
 
@@ -183,7 +185,7 @@ export const opportunityApproval: Flow = {
 For multi-step approvals, chain multiple `approval` nodes. For parallel
 approvals, see the aggregating-node pattern in [Flow Metadata](/docs/automation/flows).
 
-### Combining multiple approvers (#3266)
+### Combining multiple approvers [#combining-multiple-approvers-3266]
 
 When a node has several approvers, `behavior` decides what "approved" means —
 one node, no parallel branches needed:
@@ -214,7 +216,7 @@ node declares `decisionOutputs`, structured `outputs` the flow receives as
 `<nodeId>.<key>` variables (see [Dynamic approvers](#dynamic-approvers-3447)
 below). Weighted voting and approval-matrix governance are enterprise, not here.
 
-## Dynamic approvers (#3447) [#dynamic-approvers-3447]
+## Dynamic approvers [#dynamic-approvers-3447]
 
 Two approver kinds bind to **live** data at the moment the node is entered —
 not the submit-time snapshot — so a step can route on data produced after
@@ -231,13 +233,15 @@ submit:
   `record` and bare field names are deliberately unavailable — at an approval
   node "the record" is ambiguous between two times, so the expression must say
   which one; referencing anything else fails the node loudly at entry rather
-  than resolving a silently-empty slate. The optional
+  than resolving a silently-empty slate. `today()` is the day in the run's
+  organization, as in the rest of the flow
+  ([which day](/docs/automation/flows#expressions-in-flows)). The optional
   `resolveAs: 'user' (default) | 'department' | 'position' | 'team'` re-expands
   each resolved id through the same graph lookups the static types use — and
   with `behavior: 'per_group'`, each intermediate value (e.g. each returned
   department) forms its own sign-off group.
 
-## Approving across organizations (ADR-0105 D9) [#cross-org-approvers]
+## Approving across organizations [#cross-org-approvers]
 
 <Callout type="info">
 No longer available. This needed the `group` tenancy posture, which
@@ -540,8 +544,7 @@ the server spelled them: an id the database matches only under another spelling
 read does find such a record and answers for it, but it looks up the record's
 own request by the id as sent, so it may answer `{ "locked": false }` for a
 record its own request holds; a line of a locked record still answers
-`"master"`. The two reads keep these different rules on purpose (seat ruling
-7152650156 on #37151). One request
+`"master"`. The two reads keep these different rules on purpose. One request
 carries at most 200 ids (`APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS`); a longer list,
 an empty one or any other body key is refused with `400 VALIDATION_ERROR`. The
 SDK call is `client.approvals.getRecordLocks(object, recordIds)`, the service
@@ -573,10 +576,10 @@ members left, in a deployment that keeps them, has nobody to route to. A `queue`
 entry names an ownership queue by its machine name — one
 an installed app declares, or one of the organization's own — and resolves to
 the queue's members at node entry, through the same expansion that decides who
-may claim the queue's records (ADR-0142 D6) — how to declare a queue, and what
+may claim the queue's records — how to declare a queue, and what
 its members can do with the records parked in it, is in
 [Queues and assignment rules](/docs/automation/queues-and-assignment-rules). `field`, `manager`, and `expression` resolve against the record's
-**live** state at node entry (#3447); `manager` additionally depends on
+**live** state at node entry; `manager` additionally depends on
 `sys_user.manager_id`, which a platform admin sets from **Setup → Users → ⋯ →
 Set Manager** — see [the `manager` callout above](#3-the-approval-node). `position`, `department`,
 `org_membership_level`, `queue` and `expression` may additionally name which
@@ -673,7 +676,7 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
   `expression` value whose `resolveAs: 'department'` read failed keeps its
   literal and logs the same line, with the `expression` source.
 - **A failed read behind a `team`, `position` or `queue` entry** is not an
-  empty slate, and the node does not open (ADR-0142 D6). That is a failed
+  empty slate, and the node does not open. That is a failed
   `sys_team_member` or `sys_user_position` read, the `sys_member` read behind a
   position, or, for a queue, a failed read of its `sys_queue` row, its
   `sys_queue_member` rows or a member table one of its members reads. An
@@ -697,7 +700,7 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
 Under the default `onEmptyApprovers: 'admin_rescue'`, a slate that names no
 person opens the request on the **organization's administrators**: the people
 who hold the organization-admin capability (`organization_admin` or
-`organization_admin_no_bypass`, ADR-0095 D3) in the request's organization. An
+`organization_admin_no_bypass`) in the request's organization. An
 organization's owners and admins receive that capability automatically. It is
 the same authority that lets a tenant admin override a request, resolved to the
 people who hold it.
@@ -782,7 +785,7 @@ administrators' slot when you have that standing), so `approverId=<your id>`
 alone lists everything waiting on you. A position literal matches under
 `position:<name>`, the one spelling the service admits a holder of that
 position under as their own identity. The deprecated pre-rename prefix is no
-alias of it (ADR-0090 D3): it matches only a slot stored under that exact
+alias of it: it matches only a slot stored under that exact
 spelling, and no holder acts under it.
 Other filters: `status`, `object`, `recordId`, `submitterId`, `q`, `limit`,
 and `offset`.
@@ -962,7 +965,7 @@ their own account carries, or the `position:<name>` address of a position they
 hold (the literal left by a position nobody held when the request opened, once
 someone is staffed into it). A named `actorId` must be one of those identities,
 and a named `position:<name>` takes that position's slot; the deprecated
-pre-rename prefix is not one of them (ADR-0090 D3) and returns 403
+pre-rename prefix is not one of them and returns 403
 (`FORBIDDEN: cannot act as '…'`). A request the caller may not read, and
 no admin override covers, returns 404 (`REQUEST_NOT_FOUND`), exactly as an id
 that names no request does — on every door that acts on a request, before any
@@ -978,7 +981,7 @@ took, in that slot's stored spelling — the multi-approver tally counts approva
 by matching `acted_as` against the slate. A `reassign` row records the slot it
 moved the same way: `reassign_from` and `reassign_to` hold slot addresses (a
 user id, an email or a position address), not users. Always go through
-these endpoints — never resume the flow run directly, and since #3801 you
+these endpoints — never resume the flow run directly, and you
 **cannot**: `POST /api/v1/automation/{flow}/runs/{runId}/resume` answers 403 for
 a run parked on an `approval` node (including via a `subflow` pause) and changes
 nothing — the request stays pending and the run stays parked, so the real
@@ -1086,14 +1089,14 @@ continuity levers on the same request. All are `POST
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
 | `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. |
-| `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework (ADR-0044). Not through an OAuth-delegated agent: see below. |
+| `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
 | `recall` | `/recall` | submitter | Withdraws a `pending` (or abandons a `returned`) request → **`recalled`**. |
-| `resubmit` | `/resubmit` | submitter | After a send-back, re-enters the approval node and opens the next round (ADR-0044). |
+| `resubmit` | `/resubmit` | submitter | After a send-back, re-enters the approval node and opens the next round. |
 | `comment` | `/comment` | participant | Free-form reply on the request thread; accepts `attachments`. |
 
-**Through an OAuth-delegated agent (ADR-0090 D10).** A verb that moves the flow,
+**Through an OAuth-delegated agent.** A verb that moves the flow,
 asked by an agent acting for a user (an MCP client, or an AI-exposed `api`
 action it runs), runs as that delegation or is refused. After an `approve`,
 `reject`, `recall` or `resubmit` the agent asks for, the rest of the request's
@@ -1118,7 +1121,7 @@ user it acts for is refused the same way, never read as asked in person. The
 same verbs asked by the user in person are unchanged, and a token action link
 decides as the slot's person.
 
-**Send-back → resubmit (ADR-0044).** An approver who wants changes rather than a
+**Send-back → resubmit.** An approver who wants changes rather than a
 hard reject calls `revise`: the round finalizes `returned`, the record unlocks,
 and the run parks in the **revise window** — an `approval_revise` node on the
 flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
@@ -1203,8 +1206,7 @@ authorizes (submitter-only), orders (latest round) and records (an audit row) th
 continuation, and refuses when another request is already pending on the record —
 so the pause it parks on declares `resumeAuthority: 'service'` and the generic
 `POST /api/v1/automation/:name/runs/:runId/resume` route answers **403** for it.
-ADR-0044 D3 originally prescribed a `wait` here; its 2026-07-28 amendment
-reversed that (#3823). A flow still carrying the old shape publishes with an
+Earlier releases used a `wait` here. A flow still carrying the old shape publishes with an
 error (`flow-approval-revise-target-not-service-owned`) and its `revise` verb is
 refused at runtime. Changing the node's `type` and publishing opens `revise` for
 the requests opened afterwards. A request already waiting keeps the refusal while
@@ -1333,7 +1335,7 @@ ordinary approver; a step that sets it keeps the submitter off the slate, so
 another administrator decides.
 
 The same override is the only way to decide a slot no position holder addresses
-since ADR-0090 D3 retired the pre-rename word: a request a 15.x-era release stored
+since the pre-rename word was retired: a request a 15.x-era release stored
 under the pre-rename prefix, and a request opened from a flow that still authors
 the deprecated approver type (above) with a position name as its value (its slot
 is `org_membership_level:<name>`). Approve or reject it as an admin, or reassign it
@@ -1366,7 +1368,7 @@ reaches a terminal state without a decision — it failed, was cancelled, timed
 out, or the process hosting it crashed — nothing is left to decide the request,
 so a periodic sweep finalizes it as `recalled` and releases the record. The
 audit row records no actor — a sweep is not a user, so `actor_id` is empty,
-never a placeholder value (ADR-0118 D1) — and names the run and its status, so
+never a placeholder value — and names the run and its status, so
 it reads distinctly from a submitter's own recall, which records the submitter.
 
 The sweep only ever acts on a run it can positively confirm is terminal: a
@@ -1495,9 +1497,9 @@ too: without one the request stays `pending`, its approvers are kept and
 notified, and the timeline says the decision was not applied. Every escalation writes an audit row
 of kind `escalate` naming the configured action; it, the auto decision that
 follows it, and the escalation's notifications record no actor, because no
-person acted (ADR-0118 D1).
+person acted.
 `timeoutHours` counts from the moment the request was submitted, and
-`clock` decides how its hours count (ADR-0157 D5):
+`clock` decides how its hours count:
 
 - **`wall_clock`** (the default) counts every hour — nights, weekends and
   holidays included — so a request opened at 17:00 on a Friday with
@@ -1583,20 +1585,23 @@ approvals opened in that organization; a request's organization is its record's.
 To cover approvals in two organizations, create a delegation in each. A
 delegation that names no organization, which only a database upgraded from
 before 18.0 can hold, reroutes nothing, and the approval service logs a warning
-naming it (ADR-0131).
+naming it.
 
 <Callout type="info">
 **Group-routed approvers are not rerouted.** `type: position` / `team` /
 `department` / `org_membership_level` keep their whole membership, so there is
-nothing to skip; a position-holder's leave is handled by position delegation
-(ADR-0091), not here. Out-of-office delegation is self-service: every member
+nothing to skip; a position-holder's leave is handled by position delegation,
+not here. Out-of-office delegation is self-service: every member
 reads, creates and edits their own delegations, from **Account → Inbox → *Out of
 Office*** (a list of their own rows) or through the data API, and nobody, an
 administrator included, declares one for another person. Members hold no delete:
 end a delegation early by moving its `valid_until`. Setup → Routing & Approvals →
 *Delegations (OOO)* is the organization owners' and administrators' list of every
-delegation. For a single in-flight request, `reassign` hands one slot to another
-user directly.
+delegation. On a delegation that is not their own they can only end it early
+(**End Delegation**, which moves `valid_until` earlier) or delete it: a write that
+changes anything else is refused whole with `403 FORBIDDEN`. A delegation that
+has not begun is deleted, because its end cannot lie before its start. For a single
+in-flight request, `reassign` hands one slot to another user directly.
 </Callout>
 
 ### Error codes
@@ -1724,7 +1729,7 @@ run goes on with it.
 
 ## Approvals on an object that declares `closedStates` [#closed-states]
 
-An object can declare [`closedStates`](/docs/references/data/object) (ADR-0162):
+An object can declare [`closedStates`](/docs/references/data/object):
 values of its own `select` fields on which a record and its direct
 `master_detail` lines are closed to every caller that is not a system context,
 who is refused `409 RECORD_LOCKED`. The approval status mirror writes in a system
@@ -1738,8 +1743,8 @@ where no object declares `closedStates`, none of it applies and nothing is read.
 An approval here is one passage of a record through its approval flow, taken
 whole: the run started for the record and every child run under it, a `subflow`
 body or an item of a `map`, to any depth. It holds one request for each step it
-reaches, and one more each time a returned request is resubmitted. ADR-0044
-numbers those resubmissions as the rounds of a request, and the word means
+reaches, and one more each time a returned request is resubmitted. Those
+resubmissions are numbered as the rounds of a request, and the word means
 nothing else on this page.
 
 The platform judges an approval once, at its first request, before anything is
@@ -1766,7 +1771,7 @@ For every concerned step, the step's mirror field:
 
 - **declares `pending`**, and the object closes on **neither `pending` nor
   `returned`**. Those are the statuses of a request in flight, and the revise
-  window of a returned request opens on `returned` (ADR-0044).
+  window of a returned request opens on `returned`.
 - has **`pending` among the moves out of a closed `approved` or `rejected`**,
   wherever a `state_machine` rule on the field declares those moves. A new
   approval of a decided document opens it by writing `pending`.
@@ -1965,6 +1970,42 @@ what it changed was put back, and the outcome then lands on the values it was
 decided on. A put-back that is tried again after that, because the app refused
 the status it writes or the process stopped, leaves the outcome as it landed.
 
+An approval does not open a further request once a newer approval was decided on
+the record, where the object closes on their shared status field at `approved`,
+the newer approval ended in a decision the object closes on, and the field reads
+a closed value. A `resubmit` is refused `409 INVALID_STATE` with nothing
+recorded, and the request can still be recalled. A later step opens no request
+and follows none of its out-edges: the flow run is cancelled, with the `subflow`
+runs waiting on it, and a batch (a `map` over records) goes on to its next item.
+A line on the request's timeline says why, and its submitter and the
+organization's administrators are told. What the flow already did stays done, and
+the status field is not written. The values the older approval changed are put
+back as where any approval ends without approving: beside a newer approval that
+was approved its values stay, and beside one that was rejected the record goes
+back to what stood before. Where the record was moved to an open value since, the
+approval goes on. Newer is the approval whose first request on the record opened
+later. This rule does not judge the first request of an approval. An approval
+whose steps name another status field, or none, goes on. Where the platform
+cannot read what was decided, a `resubmit` can be sent again, and a later step
+fails without opening a request. A `fault` edge does not handle that failure.
+
+The flow after an approval goes on from a pause only where no newer approval
+opened a request on their shared status field since. This is asked once the
+outcome was written on the record as a value the object closes on, where the
+object closes on `approved` as well. It holds for every pause after the approval
+(a timer, a screen, a node of a plugin), in the flow that holds the approval, in
+one that called it, in one it calls, and in an item of a batch. The newer
+approval counts whatever became of it: pending, decided or recalled. What the
+record holds by now does not count, so a flow that moves its own status from
+`approved` to `paid` goes on. Where the flow does not go on, its run is
+cancelled with the `subflow` runs waiting on it, a batch records the item as
+cancelled and goes on, and no edge is followed, `fault` included. A line on the
+request's timeline says why, and its submitter and the organization's
+administrators are told. What was already done stays done, and the record is not
+written. Where the platform cannot read the approvals, nothing of the flow runs
+and the run stays paused: a timer keeps its job, and a screen can be submitted
+again.
+
 A value written to a field of the record while a newer approval stood on it
 counts as not approved, whoever wrote it, the older approval's own flow included,
 unless that approval, or a later one, was approved on it. Where a field holds
@@ -2101,7 +2142,7 @@ be one whose flow did go on: the platform could not read it in full, so the
 notice asks for a check and does not state a failure.
 
 A step history that loses whole steps carries no mark of it; this is a limit
-of this release (ruling 7268216330 on #37767). The platform marks one thing: a
+of this release. The platform marks one thing: a
 step that lost the list of the runs it started. Whole steps are lost in three
 ways: a run that logged more than 200 steps is stored with 200 of them (its
 top-level steps and its failed steps first, then the most recent of the rest);
@@ -2147,7 +2188,7 @@ for a record that went another way.
 On an object that declares `closedStates`, every approval holds the document from
 its submission until it is over: while a request is pending, as on any object,
 and also through each passage, from a step's decision until the next request
-opens or the approval is over (ADR-0162 D5). A passage holds the record and its
+opens or the approval is over. A passage holds the record and its
 direct `master_detail` lines as a pending request does, whatever field the
 object closes on and whatever the step's `lockRecord` says: a step that leaves
 the record open while its request is pending (`lockRecord: false`) still holds
@@ -2202,7 +2243,7 @@ closed-state lock, so a page that offers an edit can learn of the hold before th
 
 ## Why
 
-Separating *who configures* from *who approves* from *as whom it runs* is the same capability/assignment/requirement decoupling as the rest of authorization (ADR-0066). The `runAs` default of `user` means an approval flow can't silently grant the submitter cross-tenant or cross-owner reach — elevation is opt-in and auditable. That is the safe-by-default posture: the common case respects RLS; the elevated case is explicit.
+Separating *who configures* from *who approves* from *as whom it runs* is the same capability/assignment/requirement decoupling as the rest of authorization. The `runAs` default of `user` means an approval flow can't silently grant the submitter cross-tenant or cross-owner reach — elevation is opt-in and auditable. That is the safe-by-default posture: the common case respects RLS; the elevated case is explicit.
 
 ## Runnable example
 
@@ -2217,6 +2258,5 @@ Separating *who configures* from *who approves* from *as whom it runs* is the sa
 
 ## See also
 
-- Decision records: **ADR-0049** (`runAs`), **ADR-0066** (unified authorization), **ADR-0044** (send-back and resubmission), **ADR-0162** (closed states and the approvals on them).
 - Guide: [Hooks](/docs/automation/hooks) and [Flows](/docs/automation/flows); [Who can see data / automation / interface](/docs/permissions/access-recipes).
 - Reference: [Flow](/docs/references/automation/flow), [Approval](/docs/references/automation/approval).

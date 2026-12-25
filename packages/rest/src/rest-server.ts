@@ -440,6 +440,7 @@ import {
     type EndpointMatchAuthority,
 } from './served-endpoints.js';
 
+import { isImportJobUnfinished, pendingUndoIds } from './import-job-lifetime.js';
 import { logError, logWarn } from './log.js';
 import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
@@ -566,6 +567,11 @@ function deniedConjunctName(
         }
     }
     return undefined;
+}
+
+/** What an export refusal of a related column's object adds to its sentence: the column it stops. */
+function columnCannotBeExported(column: string | undefined): string {
+    return column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
 }
 
 /**
@@ -1041,13 +1047,14 @@ export function parseUndoLog(raw: any): { created: string[]; updated: Array<{ id
 }
 
 /** True when a job can still be undone: it wrote data (undo log present with
- *  entries), hasn't already been reverted, and finished in a terminal state. */
+ *  entries), hasn't already been reverted, and its worker is done. [#44861] An
+ *  interrupted or aborted (`failed`) job is; a `cancelled` one is only once
+ *  `completed_at` is set, because its worker writes on until it notices. */
 export function importJobUndoable(row: any): boolean {
     if (row?.reverted_at) return false;
-    const status = String(row?.status ?? '');
-    if (status !== 'succeeded' && status !== 'cancelled') return false;
+    if (isImportJobUnfinished(row)) return false;
     const log = parseUndoLog(row?.undo_log);
-    return !!log && (log.created.length > 0 || log.updated.length > 0);
+    return !!log && (log.created.length > 0 || log.updated.length > 0 || pendingUndoIds(row?.undo_log).length > 0);
 }
 
 /**
@@ -1165,6 +1172,8 @@ export function importJobToProgress(row: any): Record<string, any> {
         errors: Number(row?.error_count ?? 0),
         percentComplete: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (processed > 0 ? 100 : 0),
         ...(row?.error ? { error: String(row.error) } : {}),
+        // A `code` is why a job failed: one left on a job that then ended well is not served.
+        ...(row?.error_code && row.status === 'failed' ? { code: String(row.error_code) } : {}),
         ...(row?.started_at ? { startedAt: canonicalIsoStamp(row.started_at) } : {}),
         ...(row?.completed_at ? { completedAt: canonicalIsoStamp(row.completed_at) } : {}),
         createdAt: canonicalIsoStamp(row?.created_at),
@@ -2867,14 +2876,7 @@ export class RestServer {
     ): Promise<boolean> {
         const objectName = req?.params?.object;
         if (!objectName) return false;
-        // [#24031] The ONE object this gate judges, read by name — never the
-        // whole object list, whose decoration diagnosed every object on every
-        // request. A protocol with no by-name read is asked the list.
-        const obj = await this.loadObjectItem(p, environmentId, objectName);
-        // [#3770] Unknown object → no declared exposure policy to enforce here;
-        // the data path's registry gate 404s it. See the doc comment above.
-        if (!obj) return false;
-        const denial = apiAccessDenialFromEnable(obj.enable, objectName, operation, opts);
+        const denial = await this.apiAccessDenial(p, environmentId, objectName, operation, opts);
         if (denial) {
             res.status(denial.status).json(denial.body);
             return true;
@@ -2898,6 +2900,23 @@ export class RestServer {
             return true;
         }
         return false;
+    }
+
+    /** The exposure answer of {@link enforceApiAccess} for one object: its refusal, or `null` when the object exposes the operation. */
+    private async apiAccessDenial(
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        operation: string,
+        opts?: ApiAccessOpts,
+    ): Promise<{ status: number; body: Record<string, unknown> } | null> {
+        // [#24031] The ONE object this gate judges, read by name — never the
+        // whole object list, whose decoration diagnosed every object on every
+        // request. A protocol with no by-name read is asked the list.
+        const obj = await this.loadObjectItem(p, environmentId, objectName);
+        // [#3770] Unknown object → no declared exposure policy to enforce here;
+        // the data path's registry gate 404s it. See `enforceApiAccess`.
+        return obj ? apiAccessDenialFromEnable(obj.enable, objectName, operation, opts) : null;
     }
 
     /**
@@ -2989,21 +3008,60 @@ export class RestServer {
         objectName: string,
         context: any,
     ): Promise<boolean> {
-        const security = await this.resolveSecurityService(environmentId, req);
-        if (!security || typeof security.canExport !== 'function') return false;
-        let allowed: boolean;
-        try {
-            allowed = await security.canExport(objectName, context);
-        } catch {
-            allowed = false; // access-narrowing answer → a throw is a denial
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return false;
+        this.refuseExport(res, objectName);
+        return true;
+    }
+
+    /**
+     * How a direct export of `objectName` is refused, or `null`: by the
+     * object's own API settings first, then by the caller's permission, as the
+     * export door asks them of its `:object`. Asked of each object the related
+     * columns read (`judgeRelatedExport`, `./export-related-columns.ts`); the
+     * answer sends that refusal with the column named in it.
+     */
+    private async exportDenial(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<((res: any, column: string) => void) | null> {
+        const closed = await this.apiAccessDenial(p, environmentId, objectName, 'export');
+        if (closed) {
+            return (res, column) => {
+                const body = { ...closed.body, error: `${String(closed.body.error)}${columnCannotBeExported(column)}`, column };
+                res.status(closed.status).json(body);
+            };
         }
-        if (allowed) return false;
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return null;
+        return (res, column) => this.refuseExport(res, objectName, column);
+    }
+
+    /** The export question of {@link enforceExportPermission} for one object, with its fail stance. */
+    private async mayExportObject(
+        req: any,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<boolean> {
+        const security = await this.resolveSecurityService(environmentId, req);
+        if (!security || typeof security.canExport !== 'function') return true;
+        try {
+            return await security.canExport(objectName, context);
+        } catch {
+            return false; // access-narrowing answer → a throw is a denial
+        }
+    }
+
+    /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
+    private refuseExport(res: any, objectName: string, column?: string): void {
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: `Export is not permitted on object '${objectName}' for this user`,
+            error: `Export is not permitted on object '${objectName}' for this user${columnCannotBeExported(column)}`,
             object: objectName,
+            ...(column === undefined ? {} : { column }),
         });
-        return true;
     }
 
     /**
@@ -6210,6 +6268,7 @@ export class RestServer {
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             enforceImportTemplateGates: (...a) => this.enforceImportTemplateGates(...a),
             enforceExportPermission: (...a) => this.enforceExportPermission(...a),
+            exportDenial: (...a) => this.exportDenial(...a),
             translateMetaItem: (...a) => this.translateMetaItem(...a),
             resolveMessageTranslator: (...a) => this.resolveMessageTranslator(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),

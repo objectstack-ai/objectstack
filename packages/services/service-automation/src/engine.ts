@@ -71,7 +71,7 @@ import type {
     FlowFunctionResolver,
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
-    FlowTenantCurrencyResolver,
+    FlowTenantCurrencyResolver, FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -89,7 +89,7 @@ export {
     type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
-    type FlowTenantCurrencyResolver,
+    type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
     type FlowOrganizationLocaleResolver,
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -373,6 +373,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.refuseUnpackagedDefaultActive(...a),
             (...a) => this.extensions.activateFlowTrigger(...a),
             (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.extensions.keepFlowTrigger(...a),
             (...a) => this.extensions.deriveTriggerBinding(...a),
             (...a) => this.extensions.resolveTriggerBinding(...a),
             (...a) => this.getActionDescriptor(...a),
@@ -445,7 +446,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.extensions.resolveCanonicalDescriptor(...a),
             (...a) => this.extensions.releaseSuspension(...a),
             (...a) => this.extensions.settleUnresumableSuspension(...a),
-            (...a) => this.extensions.executeNode(...a),
+            () => this.extensions,
         );
         this.run = new RunModule(
             options,
@@ -933,9 +934,9 @@ export class AutomationEngine implements IAutomationService {
      * carries only a currency its trigger supplied, and such a hole refuses
      * without one.
      */
-    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        return this.evaluation.setTenantCurrencyResolver(resolver);
-    }
+    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void { return this.evaluation.setTenantCurrencyResolver(resolver); }
+    /** Wire the reading of a run's time zone; the contract is on `FlowEvaluation#setTimezoneResolver` (`./engine-evaluation.ts`). */
+    setTimezoneResolver(resolver: FlowTimezoneResolver | null): void { return this.evaluation.setTimezoneResolver(resolver); }
 
     /**
      * Wire the engine to the host's reader of the organization's language, the
@@ -1251,11 +1252,10 @@ export class AutomationEngine implements IAutomationService {
      * @param options [#39282] `posture`, `strict` when omitted: the definition is refused for every rule,
      *   as at a write door. The automation plugin's arming steps pass `at-rest` for a body already
      *   published or stored, which arms past the rules of `AT_REST_TOLERATED_RULES` with findings,
-     *   warned once and served on {@link getFlowRegistration}.
+     *   warned once and served on {@link getFlowRegistration}. `keepUnchanged` keeps a held body this one only
+     *   repeats, and its trigger armed if that answers `isArmed` with `true`; any other is stopped and started.
      */
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
-        return this.catalog.registerFlow(name, definition, armedFrom, options);
-    }
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed { return this.catalog.registerFlow(name, definition, armedFrom, options); }
 
     /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }

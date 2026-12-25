@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
@@ -14,6 +15,9 @@ import {
   readAffectedRows,
   type AffectedRows,
 } from './bulk-recompute.js';
+import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
+import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -78,6 +82,8 @@ interface MinimalEngine {
     object?: string | string[];
     priority?: number;
     packageId?: string;
+    /** What the hook's effect on record access depends on (`IObjectQLEngine.registerHook`). An engine that does not read it runs the hook after every line. */
+    accessReads?: () => Promise<readonly unknown[] | undefined>;
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   /**
@@ -94,6 +100,8 @@ interface MinimalEngine {
    * silent no-op this issue was filed for.
    */
   find?(object: string, options?: any): Promise<any[]>;
+  /** `ObjectQL.runAwaitedAfterOpenUnitsCommit`; absent, no unit of work is waited for. */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 interface MinimalLogger {
@@ -231,7 +239,10 @@ export function bindRuleRestoreRecompute(
  *  - `afterUpdate` — recompute per row when the set is bounded (which grants
  *    AND revokes, so a bulk update INTO a rule's criteria is covered as well
  *    as one out of it); otherwise revoke the object's rule grants set-based
- *    and queue the re-grant.
+ *    and queue the re-grant. Inside a transaction it follows up once that has
+ *    committed: the bounded branch checks the grants standing on the written
+ *    records (`record-pass-after-commit.ts`), the unbounded one revokes again
+ *    and only then queues the re-grant (`after-commit-repeat.ts`).
  *  - `afterDelete` — revoke the deleted rows' rule grants. Nothing can
  *    re-grant them: `evaluateRule` iterates records that still exist, so a
  *    grant whose record is gone is unreachable by every reconcile path and
@@ -278,21 +289,54 @@ export function bindRuleHooks(
   boundRuleObjects.set(engine, new Set(objects));
 
   for (const objectName of objects) {
-    const opts = { object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180 };
+    const opts = {
+      object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180,
+      // [#44353] Read when the engine asks, never at the bind: a rule written by
+      // another process rebinds nothing here, and its criteria decide all the same.
+      accessReads: () => service.accessReadsOf(objectName),
+    };
 
     /** Recompute one record; never throws (a hook must not fail the write). */
-    const recomputeRow = async (id: string): Promise<void> => {
-      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any);
+    const recomputeRow = async (id: string, owed?: Set<string>): Promise<void> => {
+      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, ...(owed ? [{ owed }] : []));
     };
+
+    /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
+    const reportFollowUpFailure = (what: string, err: any): void => reportError(
+      logger,
+      `[sharing-rule] an update of '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
+        `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+      { object: objectName, error: err?.message },
+    );
 
     /**
      * The unbounded branch: revoke now, re-grant later. Ordered so that the
      * process can die between the two and still be safe — the grants are
-     * already gone, and the `kernel:bootstrapped` backfill re-grants on the
-     * next start.
+     * already gone, and the rules are recorded as owed a pass
+     * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
+     * before it listens, a declared rule's grants after.
+     *
+     * Inside a transaction both halves run after its commit, on the committed
+     * state: the revoke once more, and then the re-grant. The mark commits with
+     * the first revoke, so it stands before either of them runs.
      */
-    const revokeThenQueueRegrant = async (reason: string): Promise<void> => {
+    const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
       await service.revokeRuleGrantsForObject(objectName);
+      if (awaitsCommit(engine)) {
+        await repeatAfterCommit(engine, ctx, `rule-hooks:revoke:${objectName}`, [], async () => {
+          try {
+            await service.revokeRuleGrantsForObject(objectName);
+          } catch (err: any) {
+            reportFollowUpFailure('withdrawing its rule grants again', err);
+          }
+          queueRegrant(reason);
+        });
+        return;
+      }
+      queueRegrant(reason);
+    };
+
+    const queueRegrant = (reason: string): void => {
       logger?.warn?.(
         '[sharing-rule] a bulk write touched more rows than can be recomputed inline — every rule grant on ' +
           'this object was revoked and is being re-granted in the background; recipients may briefly lose ' +
@@ -349,9 +393,12 @@ export function bindRuleHooks(
 
     engine.registerHook('afterInsert', async (ctx: any) => {
       try {
-        const data = ctx?.result ?? ctx?.input?.data ?? {};
+        // The record as stored, whatever an app's hook answered.
+        const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
+        // No follow-up after the commit: an insert ends nobody's access, and
+        // the pass confirms the grants it writes itself.
         await recomputeRow(id);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
@@ -370,10 +417,20 @@ export function bindRuleHooks(
       try {
         const affected = affectedFrom(ctx);
         if (affected.kind === 'rows') {
-          for (const id of affected.ids) await recomputeRow(id);
+          const owed = awaitsCommit(engine) ? new Set<string>() : undefined;
+          if (owed) {
+            await repeatAfterCommit(engine, ctx, `rule-hooks:check:${objectName}`, affected.ids, async (ids) => {
+              try {
+                await checkRecordGrantsAfterCommit(service, objectName, ids, owed);
+              } catch (err: any) {
+                reportFollowUpFailure('checking the rule grants on its records', err);
+              }
+            });
+          }
+          for (const id of affected.ids) await recomputeRow(id, owed);
           return;
         }
-        await revokeThenQueueRegrant(affected.reason);
+        await revokeThenQueueRegrant(ctx, affected.reason);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
       }
@@ -398,13 +455,15 @@ export function bindRuleHooks(
       try {
         const affected = affectedFrom(ctx);
         if (affected.kind === 'rows') {
+          // No follow-up after the commit: a grant on a record that is gone
+          // opens nothing, and a restore re-evaluates the record.
           await service.revokeRuleGrantsForRecords(objectName, affected.ids);
           return;
         }
         // The deleted set is unknown, so which grants are orphaned is unknown
         // too. Revoke them all and let the re-grant restore those whose record
         // survived — the same trade the update path makes.
-        await revokeThenQueueRegrant(affected.reason);
+        await revokeThenQueueRegrant(ctx, affected.reason);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
       }

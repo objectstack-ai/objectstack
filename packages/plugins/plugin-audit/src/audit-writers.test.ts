@@ -346,6 +346,17 @@ describe('audit writers — operational plumbing is excluded (#5193, ADR-0057 D5
     expect(created).toEqual([]);
   });
 
+  it('writes NO audit/activity row for the place a sharing rule\'s recompute keeps', async () => {
+    const { engine, fire, created } = makeEngine({ ...SCHEMA, sys_sharing_rule_pass: ['id', 'rule', 'settled_through'] });
+    installAuditWriters(engine as any, 'test.audit');
+    const row = (settled_through: string | null) => ({ id: 'p1', rule: 'srule_1', settled_through });
+    const at = { object: 'sys_sharing_rule_pass', session: { isSystem: true } };
+    await fire('afterInsert', { ...at, input: row(null), result: row(null) });
+    await fire('afterUpdate', { ...at, input: { settled_through: 'rec_1000' }, previous: row(null), result: row('rec_1000') });
+    await fire('afterDelete', { ...at, input: { id: 'p1' }, previous: row('rec_1000'), result: { id: 'p1' } });
+    expect(created).toEqual([]);
+  });
+
   it("writes NO audit/activity row for a knowledge source's sync-state writes, while the same writes on a business object do (ADR-0161)", async () => {
     // The knowledge service's writes to one source's row, in order: the row
     // at boot, a build's start, its progress, its end, a counted failure, a
@@ -3351,5 +3362,32 @@ describe('audit writers — an activity row never carries a platform-maintained 
     });
     const activity = created.find((c) => c.object === 'sys_activity')!.row;
     expect(Object.keys(JSON.parse(activity.metadata).new)).not.toContain('__search');
+  });
+});
+
+describe('audit writers — the working state of an import job (#44861)', () => {
+  const JOB = { id: 'job-1', object_name: 'crm_lead', status: 'running', processed_rows: 200, undo_log: { created: ['a'], updated: [] } };
+  const update = async (result: Record<string, unknown>, object = 'sys_import_job') => {
+    const { engine, fire, created } = makeEngine({
+      ...SINGLE_TENANT, sys_import_job: Object.keys(JOB), crm_lead: Object.keys(JOB),
+    });
+    installAuditWriters(engine as any, 'test.audit');
+    await fire('afterUpdate', { object, input: { id: JOB.id }, previous: JOB, result: { ...JOB, ...result }, session: { userId: 'u_alice' } });
+    return created.filter((c) => c.object === 'sys_audit_log').map((c) => c.row);
+  };
+
+  it('a write that only stores the undo log so far writes no row', async () => {
+    expect(await update({ undo_log: { created: ['a', 'b'], updated: [] } })).toEqual([]);
+  });
+
+  it('a progress write records its counts and status, not the log', async () => {
+    const [row] = await update({ processed_rows: 400, status: 'succeeded', undo_log: { created: ['a', 'b'], updated: [] } });
+    expect(JSON.parse(row.old_value)).toEqual({ processed_rows: 200, status: 'running' });
+    expect(JSON.parse(row.new_value)).toEqual({ processed_rows: 400, status: 'succeeded' });
+  });
+
+  it('a field of that name on another object is recorded', async () => {
+    const [row] = await update({ undo_log: { created: [], updated: [] } }, 'crm_lead');
+    expect(JSON.parse(row.new_value)).toEqual({ undo_log: { created: [], updated: [] } });
   });
 });

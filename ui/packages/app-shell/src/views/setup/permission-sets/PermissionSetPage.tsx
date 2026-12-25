@@ -64,6 +64,7 @@ import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
 import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
 import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
@@ -517,6 +518,7 @@ export function PermissionSetPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="permission-set-page-title">

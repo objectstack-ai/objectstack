@@ -89,6 +89,9 @@ function world(records: Row[], recipients: string[]) {
     else store(record, user, { access_level: level });
     return 'granted';
   };
+  const lower = async (ids: readonly string[], level: string) => {
+    for (const id of ids) if (grants.has(id)) grants.set(id, { ...grants.get(id)!, access_level: level });
+  };
   const revoke = async (id: string) => { grants.delete(id); };
   return {
     port, grants, reads, hooks, store,
@@ -97,7 +100,7 @@ function world(records: Row[], recipients: string[]) {
     grantRowsRead: () => reads.filter((r) => r.object !== OBJECT).reduce((sum, r) => sum + r.rows, 0),
     /** The records named by each read of a group's grants, not its later pages. */
     groups: () => reads.map((r) => r.filter.record_id?.$in as string[] | undefined).filter((ids) => ids !== undefined),
-    stored: (r: SharingRuleRow = rule(), over: Row = {}) => reconcileRuleInPages({
+    stored: (r: SharingRuleRow = rule(), over: Row = {}, options?: { withdrawOnly: boolean }) => reconcileRuleInPages({
       grants: port,
       records: port,
       grantScope: SCOPE,
@@ -105,11 +108,13 @@ function world(records: Row[], recipients: string[]) {
         ? { everyone: null, ofRow: (row: Row) => new Set<string>(row.owner ? [row.owner] : []) }
         : { everyone: new Set(recipients), ofRow: () => new Set(recipients) }),
       grant: (record: string, user: string) => grant(record, user, r.access_level),
+      lower: (ids: readonly string[]) => lower(ids, r.access_level),
       revoke,
       criteriaRefused: () => false,
       ...over,
-    }, r),
-    declared: (half: DeclaredRuleReconcileHalf, r: SharingRuleRow = rule()) => reconcileDeclaredRuleAcrossOrganizations({
+    }, r, options),
+    lower,
+    declared: (half: DeclaredRuleReconcileHalf, r: SharingRuleRow = rule(), over: Row = {}, projections = [r]) => reconcileDeclaredRuleAcrossOrganizations({
       ...port,
       getSchema: () => ({ fields: { id: {}, stage: {}, organization_id: { type: 'text' } } }),
       isInert: () => false,
@@ -118,7 +123,8 @@ function world(records: Row[], recipients: string[]) {
       grant: (_rule, record, user) => grant(record, user, r.access_level),
       revoke,
       warn: () => {},
-    }, [r], { half }),
+      ...over,
+    }, projections, { half }),
   };
 }
 
@@ -261,6 +267,88 @@ describe('the stored-rule pass', () => {
     expect(await w.stored()).toMatchObject({ grantsRevoked: 0, grantsCreated: 0 });
     expect(w.held()).toEqual(['rec_1:usr_a:read']);
   });
+
+  describe('a grant to someone the people did not name, on a record that still matches', () => {
+    /** The people as `answers` gives them, one per read, the last one from there on. */
+    const people = (...answers: Array<string[] | Error>) => {
+      let reads = 0;
+      return {
+        reads: () => reads,
+        desiredGrants: async () => {
+          const answer = answers[Math.min(reads++, answers.length - 1)]!;
+          if (answer instanceof Error) throw answer;
+          return { everyone: new Set(answer), ofRow: () => new Set(answer) };
+        },
+      };
+    };
+
+    it('stands when the people read after it name them', async () => {
+      const w = world(won(2), []);
+      for (const id of [recordId(0), recordId(1)]) w.store(id, 'usr_joined');
+      const { desiredGrants, reads } = people([], ['usr_joined']);
+
+      expect(await w.stored(rule(), { desiredGrants })).toMatchObject({ expandedUsers: 1, grantsCreated: 0, grantsRevoked: 0 });
+      expect(w.held()).toEqual([0, 1].map((i) => `${recordId(i)}:usr_joined:read`));
+      expect(reads()).toBe(2);
+    });
+
+    it('is withdrawn when they do not, and the people are read once more for each page of grants that asks', async () => {
+      const w = world([...won(5), { id: 'rec_lost', stage: 'lost' }], []);
+      // Pages of two, in id order: both on won deals, none on one, one of two on one.
+      const row = (id: string, record: string, user: string) =>
+        w.grants.set(id, { id, ...SCOPE, object_name: OBJECT, organization_id: ORG, record_id: record, recipient_id: user, access_level: 'read' });
+      row('a1', recordId(0), 'usr_former');
+      row('a2', recordId(1), 'usr_former');
+      row('b1', 'rec_lost', 'usr_former');
+      row('b2', recordId(2), 'usr_a');
+      row('c1', recordId(3), 'usr_former');
+      row('c2', recordId(4), 'usr_a');
+      const { desiredGrants, reads } = people(['usr_a']);
+      const grants = { ...w.port, pageSize: 2 };
+
+      expect(await w.stored(rule(), { desiredGrants, grants }, { withdrawOnly: true })).toMatchObject({ grantsRevoked: 4 });
+      expect(w.held()).toEqual([`${recordId(2)}:usr_a:read`, `${recordId(4)}:usr_a:read`]);
+      expect(reads()).toBe(1 + 2);
+    });
+
+    it('is judged by the later answer alone, which the write walk uses too', async () => {
+      const w = world(won(1), []);
+      for (const user of ['usr_a', 'usr_former']) w.store(recordId(0), user);
+      const { desiredGrants } = people(['usr_a'], ['usr_b']);
+
+      expect(await w.stored(rule(), { desiredGrants })).toMatchObject({ grantsCreated: 1, grantsRevoked: 2 });
+      expect(w.held()).toEqual([`${recordId(0)}:usr_b:read`]);
+    });
+
+    it('stands when they cannot be read again, and the pass ends with that error', async () => {
+      const w = world(won(1), []);
+      w.store(recordId(0), 'usr_former');
+      const { desiredGrants } = people([], new Error('no answer'));
+
+      await expect(w.stored(rule(), { desiredGrants })).rejects.toThrow('no answer');
+      expect(w.held()).toEqual([`${recordId(0)}:usr_former:read`]);
+    });
+  });
+
+  it('a withdraw-only pass withdraws and lowers, and writes no grant and raises no level', async () => {
+    const w = world([...won(3), { id: 'rec_lost', stage: 'lost' }], ['usr_a']);
+    w.store('rec_lost', 'usr_a');
+    w.store(recordId(0), 'usr_a', { access_level: 'edit' });
+    w.store(recordId(0), 'usr_former');
+    w.store(recordId(1), 'usr_a');
+    const withdrawOnly = (level: 'read' | 'edit') => w.stored(
+      rule({ access_level: level }), { grant: async () => { throw new Error('a grant was written'); } }, { withdrawOnly: true },
+    );
+
+    expect(await withdrawOnly('read'))
+      .toEqual({ matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 1, grantsRevoked: 2, grantsRefused: 0, skipped: 0 });
+    const left = [`${recordId(0)}:usr_a:read`, `${recordId(1)}:usr_a:read`];
+    expect(w.held()).toEqual(left);
+    expect(await withdrawOnly('edit')).toMatchObject({ grantsUpdated: 0, grantsRevoked: 0 });
+    expect(w.held()).toEqual(left);
+    // One walk: no record is read beyond those the grants name.
+    expect(w.groups()).toEqual([]);
+  });
 });
 
 describe('the declared-rule pass', () => {
@@ -301,5 +389,107 @@ describe('the declared-rule pass', () => {
 
     expect(await w.declared('revoke')).toMatchObject({ grantsRevoked: 1, changedDuringPass: 1 });
     expect(w.held()).toEqual([]);
+  });
+
+  describe.each([['revoke'], ['grant']] as const)('the %s half, on a grant to someone the people did not name', (half) => {
+    /** The people as `answers` gives them, one per read, the last one from there on. */
+    const people = (...answers: Array<string[] | Error>) => {
+      const asked = { reads: 0 };
+      const expandRecipient = async () => {
+        const answer = answers[Math.min(asked.reads++, answers.length - 1)]!;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      };
+      return { asked, expandRecipient };
+    };
+
+    it('keeps it when the people read after it name them', async () => {
+      const w = world(won(2), []);
+      w.store(recordId(0), 'usr_a');
+      for (const id of [recordId(0), recordId(1)]) w.store(id, 'usr_joined');
+      const { asked, expandRecipient } = people(['usr_a'], ['usr_a', 'usr_joined']);
+
+      expect(await w.declared(half, rule(), { expandRecipient })).toMatchObject({ grantsRevoked: 0 });
+      expect(w.held()).toEqual(expect.arrayContaining([0, 1].map((i) => `${recordId(i)}:usr_joined:read`)));
+      expect(asked.reads).toBe(2);
+    });
+
+    it('withdraws it when they do not', async () => {
+      const w = world(won(1), []);
+      for (const user of ['usr_a', 'usr_former']) w.store(recordId(0), user);
+      const { expandRecipient } = people(['usr_a']);
+
+      expect(await w.declared(half, rule(), { expandRecipient })).toMatchObject({ grantsRevoked: 1 });
+      expect(w.held()).toEqual([`${recordId(0)}:usr_a:read`]);
+    });
+
+    it('keeps it when they cannot be read again, and the pass ends with that error', async () => {
+      const w = world(won(1), []);
+      w.store(recordId(0), 'usr_former');
+      const { expandRecipient } = people(['usr_a'], new Error('no answer'));
+
+      await expect(w.declared(half, rule(), { expandRecipient })).rejects.toThrow('no answer');
+      expect(w.held()).toEqual([`${recordId(0)}:usr_former:read`]);
+    });
+  });
+
+  it('a level lowered on the stored row alone brings nothing back, and its record is read once', async () => {
+    const records = won(2);
+    const w = world(records, ['usr_a']);
+    const id = w.store(recordId(0), 'usr_a', { access_level: 'edit' });
+    w.store(recordId(1), 'usr_a', { access_level: 'edit' });
+
+    expect(await w.declared('revoke', rule(), {
+      grant: async () => { throw new Error('a grant was written'); },
+      // The first grant is revoked just before the lowering write lands.
+      lower: async (ids: readonly string[], level: string) => { w.grants.delete(id); await w.lower(ids, level); },
+    })).toMatchObject({ grantsUpdated: 2, grantsRevoked: 0 });
+    expect(w.held()).toEqual([`${recordId(1)}:usr_a:read`]);
+    expect(w.reads.filter((r) => r.object === OBJECT)).toHaveLength(1);
+  });
+});
+
+describe('the place a pass keeps', () => {
+  /** A place that starts after `after` and records what it is told. */
+  const placeAt = (after?: string) => {
+    const said: string[] = [];
+    return { said, place: { after, settled: async (record: string) => { said.push(record); } } };
+  };
+
+  it.each(['stored', 'declared'] as const)('%s: says each group once it is settled, and the end of each page', async (kind) => {
+    // 400 people on a record: a group is 25 records, and the last one is alone.
+    const w = world(won(26), userIds(400));
+    const { said, place } = placeAt();
+    await (kind === 'stored' ? w.stored(rule(), { place }) : w.declared('grant', rule(), { place }));
+    expect(said).toEqual([recordId(24), recordId(25)]);
+    expect(w.grants.size).toBe(26 * 400);
+  });
+
+  it.each(['stored', 'declared'] as const)('%s: writes only after its place, and withdraws before it too', async (kind) => {
+    const w = world(won(60), userIds(1));
+    w.store(recordId(3), 'usr_gone');
+    const { said, place } = placeAt(recordId(39));
+    await (kind === 'stored' ? w.stored(rule(), { place }) : w.declared('both', rule(), { place }));
+    expect(w.held()).toEqual(Array.from({ length: 20 }, (_, i) => `${recordId(40 + i)}:usr_00000:read`));
+    expect(said).toEqual([recordId(59)]);
+  });
+
+  it('says nothing past a group whose grants could not be written', async () => {
+    const w = world(won(26), userIds(400));
+    w.hooks.beforeGrant = (record) => { if (record === recordId(25)) throw new Error('refused by the database'); };
+    const { said, place } = placeAt();
+    await expect(w.stored(rule(), { place })).rejects.toThrow('refused by the database');
+    expect(said).toEqual([recordId(24)]);
+  });
+
+  it('stands still from the first organization that failed, while the others are settled to the end', async () => {
+    const other = 'org_2';
+    const records = won(27).map((row, i) => (i % 2 ? { ...row, organization_id: other } : row));
+    const w = world(records, userIds(400));
+    w.hooks.beforeGrant = (record) => { if (record === recordId(1)) throw new Error('refused by the database'); };
+    const { said, place } = placeAt();
+    await expect(w.declared('grant', rule(), { place }, [rule(), rule({ organization_id: other })])).rejects.toThrow('refused by the database');
+    expect(said).toEqual([]);
+    expect(w.held().filter((g) => g.startsWith(recordId(26)))).toHaveLength(400);
   });
 });

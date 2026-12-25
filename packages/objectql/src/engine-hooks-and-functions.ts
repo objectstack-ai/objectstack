@@ -50,6 +50,7 @@ import {
 import { callerlessFunctionResolution } from './package-scoped-resolver.js';
 import { runAsHookBody } from './summary-batch-current-reads.js';
 import { hookStoppedRefusal } from './summary-errors.js';
+import { putDownStoredWriteRefusal } from './stored-write-refusal.js';
 import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { declaredHookCondition } from './hook-wrappers.js';
@@ -224,6 +225,7 @@ export class HooksAndFunctionsFacet {
      * `beforeDelete` registrations only.
      */
     dispatchUnscopedMultiWrite?: boolean;
+    accessReads?: HookEntry['accessReads'];
     /** Original metadata Hook definition (set by `bindHooksToEngine`). */
     meta?: any;
     /** Stable name from metadata (set by `bindHooksToEngine`). */
@@ -271,6 +273,7 @@ export class HooksAndFunctionsFacet {
       priority: options?.priority ?? 100,
       packageId: options?.packageId,
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
+      accessReads: options?.accessReads,
       meta: options?.meta,
       hookName: options?.hookName,
     });
@@ -476,6 +479,7 @@ export class HooksAndFunctionsFacet {
       try {
         await runAsHookBody(() => entry.handler(context));
       } catch (e) {
+        if (putDownStoredWriteRefusal(e, event, context)) continue;
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
       }
     }

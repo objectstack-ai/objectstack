@@ -50,7 +50,7 @@ import { byIdUpdateRecord, rowRequiredIdError, toRowApiError } from './protocol.
 import type { BatchUpdateRequest, BatchUpdateResponse, DeleteManyDataRequest, UpdateManyDataRequest } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent, EngineQueryOptionsParsed } from '@objectstack/spec/data';
 import type { ISecurityService } from '@objectstack/spec/contracts';
-import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
+import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, saveUnitOf } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { writeAtVersion } from './protocol-record-reads.js';
 import { StoredRows } from './stored-rows.js';
@@ -253,6 +253,7 @@ export async function runAtomicBatchData(
     return await this.runAtomicBatch({
         object,
         context,
+        oneSave: true,
         runLoop: (trxCtx) => this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) }),
         onCommit: (outcome) => this.buildBatchDataResponse(operation, records, options, outcome),
         onRollback: (outcome) => this.buildRolledBackBatchResponse(operation, records, outcome),
@@ -265,11 +266,13 @@ export async function runAtomicBatch(
     args: {
     object: string;
     context: any;
+    /** [#44542] `batchData`'s, which also runs in a short transaction (ADR-0119 D4). The others keep their refusal there. */
+    oneSave?: boolean;
     runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
     onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
     onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
 }): Promise<BatchUpdateResponse> {
-    const { object, context, runLoop, onCommit, onRollback } = args;
+    const { object, context, oneSave, runLoop, onCommit, onRollback } = args;
 
     // Two-level probe, shared with the ADR-0119 D2 migration-journal runner
     // as `engineCanRollBack` (#4617). `engine.transaction()` runs the
@@ -284,9 +287,12 @@ export async function runAtomicBatch(
     // condition written twice, and two copies of "can this runtime actually
     // roll back?" drift by one clause and leave one caller believing it has
     // atomicity it does not have.
-    const engineTx = engineCanRollBack(this.engine)
-        ? this.engine.transaction.bind(this.engine)
-        : undefined;
+    let engineTx: typeof this.engine.transaction | undefined;
+    if (oneSave) {
+        if (engineCanSaveWhole(this.engine)) engineTx = saveUnitOf(this.engine);
+    } else if (engineCanRollBack(this.engine)) {
+        engineTx = this.engine.transaction.bind(this.engine);
+    }
 
     if (!engineTx) {
         // REFUSE, do not degrade. A caller that asked for atomicity is
@@ -316,7 +322,7 @@ export async function runAtomicBatch(
                 throw ABORT;
             }
             return onCommit(outcome);
-        }, context));
+        }, context, oneSave ? { require: true } : undefined));
     } catch (err) {
         if (err === ABORT && aborted) {
             return onRollback(aborted);
@@ -729,6 +735,9 @@ async function runBatchDataRows(
                     failed++;
             }
         } catch (err: any) {
+            // [#44542] The short transaction is over: that answers the whole
+            // request, and no row is to blame for it.
+            if (atomic && isSaveUnitOver(err)) throw err;
             // [#8502] `operation` is the request's own verb, so a mixed
             // batch's withheld rows each name what THEY were doing.
             results.push({ id: record.id, success: false, index, errors: [toRowApiError(err, rowOperationFailureFallback(operation))] });

@@ -56,7 +56,7 @@ const crmApp = defineApp({
 
 <Callout type="warn">
   **Older app samples no longer parse** — check yours before copying it forward.
-  `@objectstack/spec` 17.0.0 (2026-06 liveness audit, ADR-0049 enforce-or-remove)
+  `@objectstack/spec` 17.0.0
   removed `version` and `mobileNavigation`, and both are now refused at parse
   time rather than ignored, so one leftover key fails the whole save.
 
@@ -67,7 +67,7 @@ const crmApp = defineApp({
     included, ever read it, so the `mode` picker changed nothing. Delete the
     key; the block returns if and when a real mobile navigation ships.
 
-  `homePageId` (removed in the same major, #4667/#4709) is covered under
+  `homePageId` (removed in the same major) is covered under
   [Common Navigation Properties](#common-navigation-properties). Every rejection
   carries its own replacement instruction, so paste the old app and read what
   the error tells you.
@@ -546,7 +546,7 @@ the item-level mechanisms are enforced in *different places*:
 | `dashboardName` on a `dashboard` entry, `reportName` on a `report` entry | **Server**, in both trees | The entry is not served to a member who is refused every dataset behind it (see [Dashboard Navigation](#dashboard-navigation)) |
 | `visible` (CEL), `requiresObject` | **Client only**, at every level | Hides an entry the browser has already received |
 
-Since #4722 the authoritative server-side filter (`filterAppForUser`) runs the
+The authoritative server-side filter (`filterAppForUser`) runs the
 **same** item filter over the app's top-level `navigation` *and* over every
 `areas[].navigation`, so an item's `requiredPermissions` / `requiresService` is
 enforced identically in both trees: a gated entry — with its `objectName` /
@@ -598,17 +598,17 @@ same holds for `requiresObject`.
 
 <Callout type="warn">
   `areas[].order`, `areas[].visible` and `areas[].requiredPermissions` were
-  removed in `@objectstack/spec` 17.0.0 (ADR-0049 enforce-or-remove) and are now
+  removed in `@objectstack/spec` 17.0.0 and are now
   **refused at parse time** rather than ignored, so one leftover key fails the
   whole save. Run `os migrate meta --from 16` to list the mechanical edits for existing
   sources; apply them by hand.
 
-  - `order` (#4667) — no renderer ever sorted areas, so declaration order
+  - `order` — no renderer ever sorted areas, so declaration order
     already *was* display order and an author who set `order` saw nothing move.
     Delete the key and reorder the `areas` array. Note the neighbour that
     behaves differently: a navigation **item's** `order` is genuinely sorted,
     and this removal does not touch it.
-  - `visible` and `requiredPermissions` (#4651) — these were not merely unread
+  - `visible` and `requiredPermissions` — these were not merely unread
     keys, they were **fail-open gates**. No layer read them, so an area "hidden"
     by one, or restricted to `['sales.admin']`, was served to and rendered for
     *every* user: the author got a clean parse, a stored value, and no gate at
@@ -619,7 +619,7 @@ same holds for `requiresObject`.
     with the app-level `requiredPermissions`, which *is* checked server-side.
 
   The removals do not read back onto the items: item-level gating inside an area
-  is fully supported, and since #4722 it is server-enforced.
+  is fully supported, and it is server-enforced.
 </Callout>
 
 ### Complete Example
@@ -774,7 +774,7 @@ offers, widen `optionsSource.filter`.
 
 <Callout type="warn">
   `contextSelectors[].includeAll` and `contextSelectors[].placement` were removed
-  in `@objectstack/spec` 17.0.0 (#4509, ADR-0049 enforce-or-remove) and are now
+  in `@objectstack/spec` 17.0.0 and are now
   **refused at parse time** rather than ignored, so one leftover key fails the
   whole save. Run `os migrate meta --from 16` to list the mechanical edits for existing
   sources; apply them by hand.
@@ -879,7 +879,7 @@ still has that entry; every other app opens on its menu.
 The **workbench** (app `workbench`, package `com.objectstack.workbench`) is a
 platform app that the stock boot registers in every environment, beside Setup
 and Account. Its menu is Home, Approvals (where the approvals service runs),
-Tasks and Notes.
+Tasks, Notes and People.
 
 - **Editable.** It carries no lock: an administrator customizes it, its menu
   included, through its paired customization package
@@ -898,6 +898,15 @@ Tasks and Notes.
   field, the product apps, then the platform's own apps (Setup, Studio) under
   **Platform**. Someone who may add apps also finds **New blank app** and
   **Install from Marketplace** there.
+- **People.** The directory of the organization's colleagues: search by name,
+  department or email address, or pick a department to list its people and those
+  of every department under it. A person opens as a card beside the list with
+  their department, email address, manager and direct reports, and from the card
+  you assign them a task, on the platform's own task form, or write them an
+  email. Disabled accounts, AI service accounts and external users are not
+  listed. The page asks for no phone number, which is a sign-in identifier, and
+  shows a dash for a field the reader's permissions withhold. An external user
+  is not offered the entry.
 - **Start wizard.** On a hosted environment with no product app, an
   administrator who may add apps sees **What do you want to do first?** on Home:
   the scenario apps the platform offers, each installed with its sample data in
@@ -992,16 +1001,16 @@ roster. It is a surface-binding knob, not a custom-agent slot:
   so the app opens the metadata-authoring assistant instead.
 
 Those two platform agents are the whole resolvable set. Tenant and app-package
-custom agents were withdrawn in ADR-0063, so a name outside it — `sales_copilot`,
+custom agents were withdrawn, so a name outside it — `sales_copilot`,
 say — parses and then binds nothing: the chat surface falls back to the platform
 default at resolution time. Give an app deeper AI capability by authoring
 **skills**, which attach to the platform agents by surface affinity — see
 [AI Agents](/docs/ai/agents).
 
 <Callout type="info">
-  The in-product chat runtime this key binds ships in **ObjectOS**, not in the
-  open-source framework, which reaches your metadata over MCP (BYO-AI) instead.
-  The key is authorable either way — in the open edition there is simply no
+  The in-product chat runtime this key binds ships in **ObjectOS Cloud and
+  Enterprise**, not in the open-source framework, which reaches your metadata over MCP (BYO-AI) instead.
+  The key is authorable either way — in the Community edition there is simply no
   in-product chat surface for it to bind.
 </Callout>
 
@@ -1050,7 +1059,7 @@ colour, declare `branding.primaryColor`.
 ## Contributing navigation to another app
 
 A package can add menu entries to an app it does not own with
-`navigationContributions` (ADR-0029 D7). The Setup app is built this way: it ships
+`navigationContributions`. The Setup app is built this way: it ships
 as a shell of empty group anchors, and each capability plugin contributes the
 entries for the objects it owns, so the rendered menu always matches the loaded
 plugins. A disabled plugin contributes nothing and its slot stays empty.
@@ -1153,8 +1162,8 @@ its administrators. One row means 1 unit of the home currency
 add one row per currency with the first day of the month as the effective date; a correction is an edit to that
 row, and every change lands in the audit log.
 
-**Working Calendars** (`sys_work_calendar`, after Exchange Rates) holds an organization's working calendars
-(ADR-0157): each one's working periods per weekday, in the calendar's time zone; the span its holidays are
+**Working Calendars** (`sys_work_calendar`, after Exchange Rates) holds an organization's working calendars:
+each one's working periods per weekday, in the calendar's time zone; the span its holidays are
 entered for (Maintained From to Maintained Through); and whether it is the default, which a calculation that
 names no calendar uses. The create form opens with the organization's time zone
 (Setup → Company Settings → Language & Region → Default timezone) in the Time Zone field. The **Needs Maintenance** list shows every calendar whose span ends within 60
@@ -1228,7 +1237,7 @@ const projectApp = defineApp({
   requiredPermissions: ['pm_access'],
   // No `homePageId`: the landing page IS the first navigation item (by `order`),
   // and the ROOT landing follows `isDefault`. The key was removed in 17.0.0
-  // (#4667, #4709) — it did have a consumer, but it pointed at a navigation item
+  // — it did have a consumer, but it pointed at a navigation item
   // by id and fell back silently when that id dangled.
 });
 ```

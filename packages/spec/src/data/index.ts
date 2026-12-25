@@ -317,6 +317,28 @@ export * from './recycle-bin.zod';
 // carrying NO `filter` key, so the `where`/`filter` mixing the engine refuses
 // on a value disagreement is a compile error instead of a runtime throw.
 export * from './hook-api';
+// The app's own objects as types: the map `os generate types` extends, the row
+// and write types read from it, and `ctx.api` of a body over them.
+export type {
+  AppAggregateQuery,
+  AppCountQuery,
+  AppExpandQuery,
+  AppFieldName,
+  AppFieldOperators,
+  AppLinkName,
+  AppObjectName,
+  AppObjects,
+  AppQuery,
+  AppRecord,
+  AppRecordExpanded,
+  AppRecordWrite,
+  AppSort,
+  AppWhere,
+  BodyApi,
+  BodyObjectApi,
+  BodyObjectName,
+} from './app-objects';
+export type { BodyContext, BodyLog, BodyMailContext, HookBodyContext, HookWriteEventType } from './body-context';
 // The bulk-write hook dispatch contract (ADR-0058 Addendum II) — what a
 // predicate (`multi: true`) write hands a lifecycle hook in BOTH phases: per-row
 // dispatch, per-row `previous`, a batch-scoped payload, and one budget ceiling
@@ -494,6 +516,10 @@ export * from './private-object-owner';
 // provisions). Moved here from `@objectstack/metadata-core` (which re-exports
 // it) so `@objectstack/lint` — spec-only by contract — can warn at author time.
 export * from './injected-system-column-provenance';
+
+// The child field a roll-up that names no `relationshipField` reads through
+// (#44748): one answer for the engine, the publish check and the Console.
+export * from './summary-relation';
 
 // controlled_by_parent master predicate (ADR-0055 §1, #23272) — the single
 // source for "does this object satisfy the exactly-one-master rule" and "does

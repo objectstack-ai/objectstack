@@ -495,6 +495,31 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
             excludeObjects?: string | string[];
             priority?: number;
             packageId?: string;
+            /**
+             * What this hook's effect on who may read or write a record
+             * depends on (#44353): every filter and field name of the written
+             * row it decides by, a filter as it is written. Answer `undefined`
+             * when it cannot be told, or when it also depends on something
+             * else, such as another record or the date; answer `[]` when the
+             * hook changes no one's access. A hook on named objects that
+             * grants or withdraws access (a sharing rule's) gives it so that
+             * a batch does not have to run the hook after every line.
+             *
+             * Asked inside {@link deferSummaryRecompute} with `readsCurrent`,
+             * at most once per scope and again after a sharing rule is
+             * written or a raw command is run, outside the scope and in its
+             * transaction. Absent, when it throws, or when the answer is not a
+             * list: the hook counts as deciding by everything. So does every
+             * hook in a scope opened outside a transaction, whatever it would
+             * answer; none is asked there. A hook on every object is neither
+             * asked nor counted.
+             * Give it on every registration whose handler sets a field such a
+             * filter reads, `beforeUpdate` included.
+             *
+             * NOT mirrored onto the authorable `HookSchema`, for the reason
+             * `excludeObjects` is not.
+             */
+            accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
         },
     ): void;
     unregisterHooksByPackage(packageId: string): number;
@@ -813,9 +838,14 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      *   does not count), and a raw `execute`;
      * - a read of the record shares, or one a sharing scope narrows (the
      *   caller's own, or that of a `controlled_by_parent` detail's master),
-     *   when a hook registered in code for the roll-up's object may grant
-     *   them from it. An object with a sharing rule has such a hook, so its
-     *   children written by a caller the scope applies to recompute per row;
+     *   when the recompute could move them: when an `afterUpdate` hook
+     *   registered in code for the roll-up's object does not say what it
+     *   decides access by (`accessReads` of {@link registerHook}), or names
+     *   something the recompute writes: a roll-up, a computed field, a home
+     *   amount or its rate, `updated_at`, `updated_by` or the search companion
+     *   column. A `beforeUpdate` hook that does not say counts too, beside one
+     *   that decides by some field. So the children of an object whose sharing
+     *   rules read none of these still recompute once;
      * - a write whose declared `after*` hook could read one, or whose row has
      *   a formula reading one through a reference.
      *

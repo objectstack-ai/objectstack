@@ -6,8 +6,6 @@
 - [Hook Context API](#hook-context-api) · [Common Patterns](#common-patterns) · [Registration Methods](#registration-methods)
 - [Best Practices](#best-practices) · [Error Handling](#error-handling) · [References](#references)
 
-`check:skill-examples` skips the unmarked blocks: fragments and shapes.
-
 ---
 
 ## Core Concepts
@@ -54,7 +52,7 @@
 ## Hook Definition Schema
 
 Every hook must conform to `HookSchema`. Author it with `defineHook()`, not a
-bare `: Hook` literal (the same rule as `defineDatasource`): it validates when the
+bare `: Hook` literal: it validates when the
 module is imported, so constraint-level mistakes an annotation can't catch — a
 non-`snake_case` `name`, a misspelled key routed through a spread — fail while you
 author, not at deploy, and the export carries defaults already materialized.
@@ -127,9 +125,12 @@ condition: P`previous.done != true && record.done == true`
 **`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
 caller's options) evaluate, on any target if every event is a read event; on a
-hook also listing a write event they are judged as the object's fields. A member
-the read did not set (no limit) faults, under `!= null` too: guard it with
-`has(...)` (`has(record.ast.limit) && record.ast.limit > 1000`).
+hook also listing a write event they are judged as the object's fields. Every
+read sets `record.ast` and `record.ast.object`. Any other step, `record.options`
+too, faults when the read left it out, under `!= null` too: build and publish
+refuse it without one `has(...)` per step
+(`has(record.ast.limit) && record.ast.limit > 1000`;
+`has(record.options) && has(record.options.limit) && …`).
 Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
@@ -249,8 +250,6 @@ org / user / transaction. Methods:
 same DSL as the [objectstack-query](../../objectstack-query/SKILL.md) skill:
 
 ```js
-await ctx.api.object('candidate').findOne({ where: { id: ctx.result.id } });
-await ctx.api.object('candidate').find({ where: { stage: 'hired' } });
 await ctx.api.object('invoice').count({ where: { amount: { $gte: 1000 } } });
 const uid = ctx.session?.userId;
 if (!uid) return;
@@ -276,6 +275,18 @@ await ctx.api.object('candidate').find({ limit: 1 });  // any row will do
 
 An unpredicated `find` / `count` is fine: every row is an honest answer.
 
+**Taking from or adding to a stored number** (stock, points): pass the amount. Reading 5 and
+writing 2 back sells 6 of 5 when two callers read at once.
+
+```js
+await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
+```
+
+By id only. Past `min` / `max` it throws, `e.code` `INCREMENT_OUT_OF_BOUNDS`, nothing
+written. On `CONCURRENT_UPDATE` repeat it: uncaught, it fails the hook like any throw. Rules
+and hooks judge the new number. An empty field is refused: declare `defaultValue: 0`.
+MongoDB refuses it (`NOT_IMPLEMENTED`).
+
 ### Capabilities — the complete list
 
 A body may only touch a `ctx` API it declared in `capabilities`. A call in the
@@ -286,14 +297,13 @@ token the message names, or remove the call. The rule reads a call on `ctx`,
 on a local bound once to it (`const log = ctx.log`) or on a handle bound once
 to `.object(…)`; one spelled another way **throws inside the VM** —
 `capability '<token>' not granted to hook '<name>' …` — which surfaces as a
-hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`) are
-exactly seven:
+hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
 
 | Token | Unlocks |
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
 | `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete`; bulk via `multi: true`, above |
-| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions runs the callback with none and no warning: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
+| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
 | `email.send` | `ctx.email.send({ to, subject, text })` — mail via the mail service; sender, user and organization are stamped (`BodyMailSendInputSchema`). **Not in a hook body** (refused at parse and at bind): a message cannot be taken back if the hook's write rolls back. Mail on a record change goes through an action, a job or a flow. |
@@ -310,7 +320,7 @@ The body's VM is **not** Node:
 - **Available:** standard JS built-ins — `Date`, `Math`, `JSON`, `Object`,
   `Array`, `String`, `Number`, `RegExp`, `Map`, `Set`, `Promise`, `parseInt`,
   `encodeURIComponent`, … — plus `ctx.*` and `await`.
-- **Not available** (verified absent from the QuickJS heap): `console` (use
+- **Not available:** `console` (use
   `ctx.log`), `fetch`, `setTimeout` / `setInterval`, `URL`,
   `TextEncoder` / `TextDecoder`, `structuredClone`, `atob` / `btoa`, `require`,
   Node modules, the filesystem.
@@ -401,8 +411,8 @@ export default fillPositionOnHire;
   identifier or an unavailable global.
 - **`ctx.log.*` produced no output** — without the `log` capability the call
   **throws**; **with** it, it emits only when the runtime wired a logger into the
-  hook context — otherwise it is a **silent no-op**. Treat `ctx.log` as best-effort diagnostics,
-  never proof a hook ran; to observe an effect, assert on the data it writes.
+  hook context — otherwise it is a **silent no-op**. Never proof a hook ran: assert on
+  the data it writes.
 
 ---
 

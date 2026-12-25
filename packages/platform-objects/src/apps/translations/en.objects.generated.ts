@@ -861,7 +861,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Leave Organization",
-        confirmText: "Leave this organization? You will lose access to its system and members.",
+        confirmText: "Leave this organization? You will lose access to its system and members. Your API keys, calendar links and connected apps for this organization stop working for good: if you join again, you must set these up again.",
         successMessage: "You have left the organization"
       }
     },
@@ -982,7 +982,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remove Member",
-        confirmText: "Remove this member from the organization? They will lose access to all org resources.",
+        confirmText: "Remove this member from the organization? They will lose access to all org resources. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.",
         successMessage: "Member removed"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members. People assigned to a position in this unit keep the permissions of that position: to end those, set Valid Until on the assignment or remove it."
       },
       effective_from: {
         label: "Effective From",
@@ -1398,7 +1398,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "When the user is in multiple business units, this marks the canonical one for reporting."
+        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization."
       },
       effective_from: {
         label: "Effective From",
@@ -4050,6 +4050,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Failure Reason"
       },
+      error_code: {
+        label: "Failure Code",
+        help: "Code beside the failure reason, set when the import was interrupted (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Row Results (sample)",
         help: "Capped sample of per-row results (failures first) for the UI"
@@ -4981,6 +4985,37 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Landed At",
         help: "When the seed loader first recorded the key in this organization."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Write Receipt",
+    pluralLabel: "Write Receipts",
+    description: "Whether a save was stored, one row per save: a save that is sent again under the same key is answered from it and not stored twice. The user in the key is the one the write is authorized as: the owner of an API key, the person an agent acts for.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "A hash of the organization, the user and the key of the save."
+      },
+      state: {
+        label: "State",
+        help: "Whether the save was stored.",
+        options: {
+          done: "Stored",
+          void: "Not stored"
+        }
+      },
+      fingerprint: {
+        label: "Fingerprint",
+        help: "A hash of what was sent. The same key with other content is refused."
+      },
+      result: {
+        label: "Result",
+        help: "The records the save wrote, by object, id and action, as JSON. No field values."
+      },
+      created_at: {
+        label: "Created At",
+        help: "When the save began."
       }
     }
   },

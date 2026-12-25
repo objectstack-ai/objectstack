@@ -177,7 +177,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
           return await pickPackage();
         } catch (err) {
           if (!isRuntimeCreateNotSaved(err)) throw err;
-          const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+          const refusal = runtimeCreateRefusalText(err, metadataLocale);
           if (!refusal) return null;
           throw Object.assign(new Error(refusal), { cause: err });
         }
@@ -194,7 +194,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
         packageId = await pickPackage();
       } catch (err) {
         if (!isRuntimeCreateNotSaved(err)) throw err;
-        const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+        const refusal = runtimeCreateRefusalText(err, metadataLocale);
         if (refusal) toast.error(t('form.saveError'), { description: refusal });
         return false;
       }

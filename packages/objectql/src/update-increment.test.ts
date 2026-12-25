@@ -11,9 +11,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import {
-  assertIncrementKept, assertRowNotMovedByHook, decimalSum, incrementOpensUnit, judgeCallerIncrement,
+  assertIncrementKept, assertRowNotMovedByHook, assertSameTransaction, decimalSum, incrementGuard, judgeCallerIncrement,
   provisionalAmounts, settleIncrement, writeIncrement,
 } from './update-increment.js';
+import { incrementPlace, rowsInLine } from './increment-line.js';
 
 const SCHEMA = {
   name: 'item',
@@ -29,7 +30,7 @@ const SCHEMA = {
 };
 const driverWith = (supports: object, rest: object = { incrementById: vi.fn() }) =>
   ({ name: 'stub', supports, ...rest }) as unknown as IDataDriver;
-const ABLE = driverWith({ atomicIncrement: true, lockRows: true });
+const ABLE = driverWith({ atomicIncrement: true });
 const judge = (increment: unknown, data: unknown = { id: 'i1' }, byId = true, driver = ABLE) =>
   judgeCallerIncrement('item', increment, byId, data, SCHEMA, driver);
 
@@ -67,6 +68,33 @@ describe('judgeCallerIncrement', () => {
     expect(() => judge(increment, data ?? { id: 'i1' }, byId ?? true)).toThrow(why);
   });
 
+  // The projection's number would be left out of the statement, and the amount added to the old one.
+  it.each([
+    ['a home amount', 'amount_home'], ['the rate of a home amount', 'amount_rate'],
+    ['a base quantity', 'base_qty'], ['the factor of a base quantity', 'base_factor'],
+  ])('refuses %s, which the engine calculates, and takes the number it is calculated from', (_name, output) => {
+    const schema = { name: 'line', fields: {
+      code: { type: 'text' }, day: { type: 'date' }, unit: { type: 'text' }, per_pack: { type: 'number' },
+      amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'amount_home', rateDate: 'day', rateField: 'amount_rate' } } },
+      amount_home: { type: 'currency', readonly: true },
+      amount_rate: { type: 'number', scale: 12, readonly: true },
+      qty: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'base_qty', factorField: 'per_pack', factorUsedField: 'base_factor' } } },
+      base_qty: { type: 'number', scale: 3, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'H87' } },
+      base_factor: { type: 'number', scale: 12, readonly: true },
+    } };
+    const on = (field: string) => () => judgeCallerIncrement('line', { [field]: { by: 1 } }, true, { id: 'l1' }, schema, ABLE);
+    expect(on(output)).toThrow(`names '${output}', which is not a stored number the caller may write (computed).`);
+    for (const input of ['amount', 'qty', 'per_pack']) expect(on(input)).not.toThrow();
+  });
+
+  it('takes a field that a refused `baseQuantity` declaration names, which the engine does not calculate', () => {
+    const schema = { name: 'line', fields: {
+      crates: { type: 'number' }, factor: { type: 'number' },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'crates', factorUsedField: 'factor' } } },
+    } };
+    expect(judgeCallerIncrement('line', { crates: { by: 1 }, factor: { by: 1 } }, true, { id: 'l1' }, schema, ABLE)).toBeDefined();
+  });
+
   it('refuses an object with no field list, where the column might hold text', () => {
     for (const schema of [undefined, { name: 'item' }]) {
       expect(() => judgeCallerIncrement('item', { qty: { by: 1 } }, true, { id: 'i1' }, schema, ABLE)).toThrow(/does not declare/);
@@ -74,43 +102,139 @@ describe('judgeCallerIncrement', () => {
   });
 
   it('answers 501 where the driver cannot do it, never a read and a write', () => {
-    for (const driver of [
-      driverWith({}), driverWith({ atomicIncrement: true }), driverWith({ lockRows: true }),
-      driverWith({ atomicIncrement: true, lockRows: true }, {}),
-    ]) {
+    for (const driver of [driverWith({}), driverWith({ lockRows: true }), driverWith({ atomicIncrement: true }, {})]) {
       expect(() => judge({ qty: { by: 1 } }, { id: 'i1' }, true, driver))
-        .toThrow(expect.objectContaining({ code: 'NOT_IMPLEMENTED', status: 501, reason: 'driver' }));
+        .toThrow(expect.objectContaining({ code: 'NOT_IMPLEMENTED', status: 501, message: expect.stringContaining('(stub)') }));
     }
   });
 });
 
-describe('incrementOpensUnit', () => {
-  const main = driverWith({}, { beginTransaction: vi.fn() });
-  const other = driverWith({}, { beginTransaction: vi.fn() });
+describe('incrementGuard', () => {
+  const transactional = { beginTransaction: vi.fn() };
+  const main = driverWith({ lockRows: true }, transactional);
+  const other = driverWith({ lockRows: true }, transactional);
   const host = (over: object = {}) => ({
-    defaultDriver: 'main', drivers: new Map([['main', main], ['other', other]]), getDriver: () => main,
+    defaultDriver: 'main', drivers: new Map([['main', main], ['other', other]]),
     isClosedUnitHandle: (h: unknown) => h === 'closed', txStore: { getStore: () => undefined }, ...over,
-  }) as unknown as Parameters<typeof incrementOpensUnit>[0];
+  }) as unknown as Parameters<typeof incrementGuard>[0];
+  const ambient = host({ txStore: { getStore: () => ({ transaction: 'open' }) } });
+  const open = { transaction: 'open' } as never;
 
-  it('opens one on the default datasource, and joins one that is open', () => {
-    expect(incrementOpensUnit(host(), 'item', undefined)).toBe(true);
-    expect(incrementOpensUnit(host(), 'item', { transaction: 'closed' } as never)).toBe(true);
-    expect(incrementOpensUnit(host(), 'item', { transaction: 'open' } as never)).toBe(false);
-    expect(incrementOpensUnit(host({ txStore: { getStore: () => ({ transaction: 'open' }) } }), 'item', undefined)).toBe(false);
-    expect(incrementOpensUnit(host(), 'item', undefined, 'open'), "the call's own `transaction` option").toBe(false);
+  it('opens a unit on the default datasource, and locks in a transaction that is open', () => {
+    const unit = { by: 'unit', inLine: false };
+    const lock = { by: 'lock', inLine: false };
+    expect(incrementGuard(host(), main, undefined, false)).toEqual(unit);
+    expect(incrementGuard(host(), main, { transaction: 'closed' } as never, false)).toEqual(unit);
+    expect(incrementGuard(host(), main, open, true)).toEqual(lock);
+    expect(incrementGuard(ambient, main, undefined, true)).toEqual(lock);
+    expect(incrementGuard(host(), main, undefined, true), "the call's own `transaction` option").toEqual(lock);
+    expect(incrementGuard(host(), other, open, true), "another datasource's own transaction").toEqual(lock);
   });
 
-  it('answers 501 on another datasource, unless its own transaction is passed', () => {
-    const there = host({ getDriver: () => other });
-    expect(() => incrementOpensUnit(there, 'item', undefined))
-      .toThrow(expect.objectContaining({ code: 'NOT_IMPLEMENTED', status: 501, reason: 'datasource', message: expect.stringContaining('default datasource') }));
-    expect(incrementOpensUnit(there, 'item', { transaction: 'open' } as never)).toBe(false);
+  it('compares, in line, where no lock can be held', () => {
+    const compare = { by: 'compare', inLine: true };
+    expect(incrementGuard(host(), other, undefined, false), 'another datasource').toEqual(compare);
+    for (const [why, driver] of [
+      ['a driver that cannot lock', driverWith({}, transactional)],
+      ['a driver without transactions', driverWith({ lockRows: true }, {})],
+      ['one that says it has none', driverWith({ lockRows: true, transactionsUnsupported: true }, transactional)],
+    ] as const) {
+      expect(incrementGuard(host({ drivers: new Map([['main', driver]]) }), driver, undefined, false), why).toEqual(compare);
+    }
   });
 
-  it('answers 501 where the default driver has no transactions', () => {
-    const none = driverWith({});
-    expect(() => incrementOpensUnit(host({ drivers: new Map([['main', none]]), getDriver: () => none }), 'item', undefined))
-      .toThrow(expect.objectContaining({ status: 501 }));
+  it('never waits in line inside an open transaction, whose rows the writers ahead may be waiting for', () => {
+    const compare = { by: 'compare', inLine: false };
+    expect(incrementGuard(host(), driverWith({}), open, true), 'a driver that cannot lock').toEqual(compare);
+    for (const driver of [other, driverWith({})]) {
+      expect(incrementGuard(host(), driver, open, false), "a log object in another datasource's transaction").toEqual(compare);
+      expect(incrementGuard(ambient, driver, undefined, false), 'the same, by the ambient one').toEqual(compare);
+    }
+  });
+});
+
+describe('incrementPlace', () => {
+  const later = () => { let done = (): void => {}; const promise = new Promise<void>((resolve) => { done = resolve; }); return { promise, done }; };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const stub = () => driverWith({});
+  /** One write: in line, on for as long as `held` takes, out. */
+  const write = (driver: IDataDriver, id: string, log: string[], name: string, held: Promise<unknown> = Promise.resolve(), waitMs?: number) => {
+    const place = incrementPlace(driver, 'item', id, waitMs);
+    return place.around(async () => { await place.enter(); log.push(`${name} in`); await held; log.push(`${name} out`); place.leave(); });
+  };
+
+  it('serves the writers of one row in the order they came, and leaves nothing behind', async () => {
+    const driver = stub();
+    const log: string[] = [];
+    const first = later();
+    const all = [write(driver, 'i1', log, 'a', first.promise), write(driver, 'i1', log, 'b'), write(driver, 'i1', log, 'c')];
+    await tick();
+    expect(log).toEqual(['a in']);
+    expect(rowsInLine(driver)).toBe(1);
+    first.done();
+    await Promise.all(all);
+    expect(log).toEqual(['a in', 'a out', 'b in', 'b out', 'c in', 'c out']);
+    await tick();
+    expect(rowsInLine(driver)).toBe(0);
+  });
+
+  it('another row, and the same row on another driver, have a line of their own', async () => {
+    const driver = stub();
+    const log: string[] = [];
+    const first = later();
+    const held = write(driver, 'i1', log, 'a', first.promise);
+    await Promise.all([write(driver, 'i2', log, 'b'), write(stub(), 'i1', log, 'c')]);
+    expect(log).toEqual(['a in', 'b in', 'c in', 'b out', 'c out']);
+    first.done();
+    await held;
+  });
+
+  it('a write that throws gives its place free, wherever it throws', async () => {
+    const driver = stub();
+    const log: string[] = [];
+    const place = incrementPlace(driver, 'item', 'i1');
+    const failing = place.around(async () => { await place.enter(); throw new Error('no'); });
+    const behind = write(driver, 'i1', log, 'b');
+    await expect(failing).rejects.toThrow('no');
+    await behind;
+    await expect(incrementPlace(driver, 'item', 'i1').around(async () => { throw new Error('before its turn'); })).rejects.toThrow('before');
+    await tick();
+    expect(rowsInLine(driver)).toBe(0);
+  });
+
+  it('a write that waited long enough goes on without its turn, and those behind it still wait for the first', async () => {
+    const driver = stub();
+    const log: string[] = [];
+    const first = later();
+    const held = write(driver, 'i1', log, 'a', first.promise);
+    const impatient = write(driver, 'i1', log, 'b', Promise.resolve(), 5);
+    const patient = write(driver, 'i1', log, 'c');
+    await impatient;
+    await tick();
+    expect(log).toEqual(['a in', 'b in', 'b out']);
+    first.done();
+    await Promise.all([held, patient]);
+    expect(log.slice(3)).toEqual(['a out', 'c in', 'c out']);
+  });
+
+  it('a write made inside a turn does not wait; one made after the turn is over does', async () => {
+    const driver = stub();
+    const log: string[] = [];
+    const outer = incrementPlace(driver, 'item', 'i1');
+    const first = later();
+    await outer.around(async () => {
+      await outer.enter();
+      await write(driver, 'i1', log, 'a hook of the write');
+      outer.leave();
+      const other = write(driver, 'i2', log, 'other', first.promise);
+      const after = write(driver, 'i2', log, 'an after hook');
+      await tick();
+      expect(log).toEqual(['a hook of the write in', 'a hook of the write out', 'other in']);
+      first.done();
+      await Promise.all([other, after]);
+    });
+    await tick();
+    expect(rowsInLine(driver)).toBe(0);
   });
 });
 
@@ -154,7 +278,19 @@ describe('after the hooks and the strips', () => {
     expect(() => assertIncrementKept('item', { qty: 2 }, { qty: 3 }, SCHEMA)).toThrow(/'beforeUpdate' hook changed 'qty'/);
     expect(() => assertRowNotMovedByHook('item', { qty: { by: 1 } }, { qty: 5 }, { qty: 4 })).toThrow(/'beforeUpdate' hook changed 'qty'/);
     expect(() => assertRowNotMovedByHook('item', { qty: { by: 1 } }, { qty: 5 }, null)).toThrow(/'beforeUpdate' hook/);
+    expect(() => assertIncrementKept('item', { qty: 2 }, { qty: 3 }, SCHEMA)).toThrow(expect.objectContaining({ code: 'ERR_HOOK_MOVED_INCREMENT' }));
     expect(() => assertRowNotMovedByHook('item', { qty: { by: 1 } }, { qty: '5' }, { qty: 5 })).not.toThrow();
+  });
+});
+
+describe('assertSameTransaction', () => {
+  it('a hook that moved the write out of the transaction holding the row refuses it, by the code of a hook fault', () => {
+    const held = {};
+    expect(() => assertSameTransaction('item', held, held)).not.toThrow();
+    for (const other of [{}, undefined]) {
+      expect(() => assertSameTransaction('item', held, other))
+        .toThrow(expect.objectContaining({ code: 'ERR_HOOK_MOVED_INCREMENT', message: expect.stringMatching(/another transaction/) }));
+    }
   });
 });
 
@@ -164,6 +300,20 @@ describe('writeIncrement', () => {
     const change = { qty: { by: -3, min: 0 } };
     await writeIncrement(driverWith({}, { incrementById }), 'item', 'i1', change, { id: 'i1', qty: 2, name: 'x' }, { name: 'y' }, undefined);
     expect(incrementById).toHaveBeenCalledWith('item', 'i1', { increment: change, set: { name: 'x' }, where: { name: 'y' } }, undefined);
+  });
+
+  it('with no lock held, compares each number with the one it was judged on, beside the precondition', async () => {
+    const incrementById = vi.fn(async (..._args: unknown[]) => ({ id: 'i1', qty: 2 }));
+    const driver = driverWith({}, { incrementById });
+    const change = { qty: { by: -3, min: 0 } };
+    const judgedOn = { id: 'i1', qty: '5.0', name: 'y' };
+    const where = async (precondition: object | undefined) => {
+      await writeIncrement(driver, 'item', 'i1', change, { qty: 2 }, precondition as never, undefined, judgedOn);
+      return (incrementById.mock.lastCall![2] as { where: unknown }).where;
+    };
+    expect(await where(undefined)).toEqual({ qty: '5.0' });
+    // Both may name one field: the caller's `expect` is not replaced by the engine's own compare.
+    expect(await where({ qty: 4 })).toEqual({ $and: [{ qty: 4 }, { qty: '5.0' }] });
   });
 
   it('a statement that wrote nothing is a conflict, never success', async () => {

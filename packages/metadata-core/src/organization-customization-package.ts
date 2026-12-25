@@ -154,7 +154,7 @@ export function organizationCustomizationTypeRefusalMessage(
     verb: OrganizationCustomizationTypeVerb,
 ): string | undefined {
     if (isOrganizationCustomizationMetadataType(type)) return undefined;
-    const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(' and ');
+    const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(', ');
     const instead = verb === 'publish'
         ? 'Discard the draft, or save it into another writable package.'
         : verb === 'install'
@@ -165,8 +165,8 @@ export function organizationCustomizationTypeRefusalMessage(
     const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : verb === 'rollback' ? 'restored' : 'written';
     const act = verb === 'rollback' ? 'roll back' : verb;
     return `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
-        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions and permission '
-        + `sets only (types ${admitted}). ${instead} Nothing was ${done}.`;
+        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions, permission '
+        + `sets, views and object extensions only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }
 
 /**

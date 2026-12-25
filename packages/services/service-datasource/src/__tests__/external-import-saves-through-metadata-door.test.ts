@@ -191,6 +191,23 @@ describe('importObject saves through the metadata door (#21788)', () => {
     expect(message).not.toContain('An advisory.');
   });
 
+  it.each([
+    ['external-object-organization-scope-undeclared', true],
+    ['some-rule', false],
+  ])('a refusal by %s names the import\'s organizationScope: %s', async (rule, named) => {
+    const h = harness();
+    const refusal = Object.assign(new Error('refused'), {
+      code: 'INVALID_METADATA',
+      status: 422,
+      issues: [{ rule, where: 'object "ext_cust"', path: 'tenancy', severity: 'error', message: 'It states none.', hint: 'Declare one.' }],
+    });
+    h.services.set('protocol', { saveMetaItem: vi.fn(async () => { throw refusal; }) });
+    const outcome = (await (await federation(h))
+      .importObject('warehouse', 'customers', { name: 'ext_cust' })
+      .catch((e: unknown) => e)) as Error;
+    expect(outcome.message.includes('`organizationScope: \'shared\'`')).toBe(named);
+  });
+
   it('with no save door, refuses before any remote introspection and saves nothing', async () => {
     const h = harness();
 

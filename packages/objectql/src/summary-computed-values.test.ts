@@ -5,6 +5,7 @@
 // each line otherwise. Every case runs one by one, in the `/batch` scope and
 // in the bulk update's, and the answer is the one-by-one answer each time.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { applyDriverQueryInMemory } from './driver-query-in-memory.js';
@@ -93,6 +94,16 @@ function reasonOf(error: any): string {
   return String(inner?.code ?? inner?.message);
 }
 
+/**
+ * Node 22 copies every storage that ever ran onto each new promise, and an
+ * engine owns several, so each engine of this file slows all later ones: the
+ * 120 random batches below took 12.6 s without this, and 2.4 s with it.
+ * Called once a run's outcome has been read.
+ */
+function release(engine: ObjectQL): void {
+  for (const own of Object.values(engine)) if (own instanceof AsyncLocalStorage) own.disable();
+}
+
 type Batch = (rig: Rig, line: (amount: number, over?: Row) => Promise<unknown>) => Promise<unknown>;
 interface Outcome { refused?: string; inv: Row[]; lines: Row[] }
 const MODES = [['the /batch scope', true], ['the bulk update scope', false]] as const;
@@ -107,7 +118,9 @@ async function outcomeOf(on: Case, batch: Batch, readsCurrent?: boolean): Promis
   } catch (error) { refused = reasonOf(error); }
   const all = (o: string) => [...rig.storeFor(o).values()].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !/^(created|updated)_/.test(k))));
   // A refused batch is rolled back by its caller, so only its reason counts.
-  return { refused, inv: refused ? [] : all('inv'), lines: refused ? [] : all('line'), writes: rig.writes() };
+  const outcome = { refused, inv: refused ? [] : all('inv'), lines: refused ? [] : all('line'), writes: rig.writes() };
+  release(rig.engine);
+  return outcome;
 }
 
 /** One by one, then in each scope: the same answer. Returns the parent writes of each. */
@@ -321,6 +334,20 @@ describe('[#44307] a refusal or a value one by one gives stays', () => {
     expect((await outcomeOf({}, batch, true)).refused).toBe(refused);
   });
 
+  it('a line whose invoice lost its proof after it was saved is still converted before the rate goes', async () => {
+    // The invoice's own hook saves the line while the update stands, then the update fails and proves nothing.
+    const batch: Batch = async ({ engine }, line) => {
+      engine.registerHook('afterUpdate', async (ctx: any) => {
+        if (ctx.input.data.name !== 'bad') return;
+        await line(10);
+        throw new Error('refused after the write');
+      }, { object: 'inv' });
+      await engine.update('inv', { id: 'i1', currency_code: 'USD', name: 'bad' }).catch(() => {});
+      await engine.delete('sys_exchange_rate', { where: { id: 'usd' } });
+    };
+    expect((await sameEveryWay({}, batch)).refused).toBeUndefined();
+  });
+
   const NUMBER = (field: Row): Case => ({ inv: { name: { type: 'text' }, total: TOTAL, out: field }, header: { id: 'i1', name: 'A' } });
   it.each<[string, Case, Batch, boolean]>([
     ['a maximum', NUMBER({ type: 'number', max: 5, expression: 'double(round(record.total == null ? 0 : record.total))' }), add(9, -9), true],
@@ -360,6 +387,7 @@ describe('[#44307] a rule that reads the total or a field calculated from it is 
 
   it.each<[string, Fields]>([
     ['the total', { total: { ...TOTAL, max: 5 } }],
+    ['the total\'s column', { total: { ...TOTAL, storage: { notNull: true } } }],
     ['the amount', { amount: { ...INVOICE.amount, max: 5 } }],
     ['the home amount', { amount_home: { type: 'currency', readonly: true, max: 5 } }],
   ])('a bound on %s keeps the recompute per line', async (_name, over) => {
@@ -396,9 +424,11 @@ describe('[#44307] random batches answer as one by one', () => {
   /** A small deterministic generator, so a failure names its seed. */
   const random = (seed: number) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 
-  it('120 of them, over lines, currencies, dates and rates', async () => {
+  // 120 seeds in four cases, so that a slow runner has the time limit four times.
+  // The seeds are fixed: 4, 3, 6 and 5 of the 30 are refused.
+  it.each([[1, 30], [31, 60], [61, 90], [91, 120]])('seeds %i to %i, over lines, currencies, dates and rates', async (first, last) => {
     let refusals = 0;
-    for (let seed = 1; seed <= 120; seed += 1) {
+    for (let seed = first; seed <= last; seed += 1) {
       const draw = random(seed);
       const steps = Array.from({ length: 2 + Math.floor(draw() * 6) }, () => [draw(), draw(), draw()] as const);
       const currency_code = ['USD', 'CNY', 'EUR', null][Math.floor(draw() * 4)];
@@ -420,8 +450,8 @@ describe('[#44307] random batches answer as one by one', () => {
         if ((await sameEveryWay({ inv: { ...INVOICE, total: TOTAL }, setup }, batch)).refused) refusals += 1;
       } catch (error) { throw new Error(`seed ${seed}: ${(error as Error).message}`); }
     }
-    expect(refusals).toBeGreaterThan(10);
-    expect(refusals).toBeLessThan(110);
+    expect(refusals).toBeGreaterThanOrEqual(2);
+    expect(refusals).toBeLessThanOrEqual(15);
   }, 60_000);
 });
 

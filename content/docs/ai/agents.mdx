@@ -4,10 +4,11 @@ navTitle: AI Agents
 description: What each edition runs, the platform chat agent (ask), how skills extend it, the agent a package may declare for itself, and the shape of an AgentSchema record
 ---
 
-Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
+Part of the [AI module](/docs/ai). In the **Community edition**, agents, tools, and
 skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
-the platform's chat agent `ask`, and tool records are optional
-(see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
+the platform's chat agent `ask`, and **tool records** (`defineTool`) to give it
+an action or a flow of your app ([below](#name-a-tool-record-or-the-action-itself)).
+A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
 with `defineAgent`: a job on one record, not a chat agent. All of it comes from
 the open `@objectstack/spec/ai` package, and an
 external AI client (Claude, Cursor, a local model — any MCP client) reaches your
@@ -51,16 +52,15 @@ every tool it binds is one the connection serves
 To start on the Community edition, see
 [Use AI on the Community edition](/docs/ai/community-edition).
 
-Per [ADR-0063](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0063-two-kernel-agents-skills-are-the-extension-primitive.md),
-as amended, the ObjectOS runtime binds its chat agent to the *surface* the user
+The ObjectOS runtime binds its chat agent to the *surface* the user
 is in — the user never picks from a roster:
 
 | Agent | Surface | Does | Edition |
 |---|---|---|---|
-| **`ask`** | data console | Read / query / explore records + run the business **actions** the app exposes. RLS-bounded. | ObjectOS |
+| **`ask`** | data console | Read / query / explore records + run the business **actions** the app exposes. RLS-bounded. | ObjectOS Cloud and Enterprise |
 
 There is no per-turn intent classifier and no agent dropdown. The Studio
-authoring agent `build` that ADR-0063 also named is retired; its name stays
+authoring agent `build` is retired; its name stays
 reserved, so no package's agent may take it (below). (For data query and
 source-mode authoring, the **Community edition** ships no chat agent and uses
 `@objectstack/mcp` (BYO-AI) instead — see the callout in the
@@ -110,7 +110,7 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
   consent scopes (`data:read`, `data:write`) are a real ceiling, not just a
   tool-family filter: they narrow the exposed tools **and** cap what the agent
   can do at the data layer — a `data:read` token can never write a record even
-  where you could. **Business actions are gated differently** (#2849):
+  where you could. **Business actions are gated differently**:
   `actions:execute` + the action's declared capabilities decide *which* actions
   the agent may invoke, and only actions the app author explicitly exposed to
   AI (`ai: { exposed: true }`) are invokable at all — but an invoked action's
@@ -245,9 +245,8 @@ skills** on the [AI Skills System](/docs/ai/skills) page, which teach a coding
 assistant to *write* your metadata and never run. Same word, two layers.
 </Callout>
 
-A package may declare its own agent, within bounds
-([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
-D1). The `agent` type is `allowRuntimeCreate: true` and
+A package may declare its own agent, within bounds.
+The `agent` type is `allowRuntimeCreate: true` and
 `allowEnvironmentOverlay: false`: an admin creates a new agent and publishes or
 rolls it back like other metadata, but no package's agent overrides a platform
 agent. A package's agent may not take a platform agent name (`ask`, `build`,
@@ -258,7 +257,7 @@ by `os validate` and the package build, by the publish door, and by the install
 door (`422 VALIDATION_ERROR`, nothing installed). The build cannot see skills
 the platform registers at runtime, so skill existence is judged at publish and
 at install, against the environment's skills and the package's own. At publish
-each name must also resolve the way the agent's run resolves it (ADR-0150 D3):
+each name must also resolve the way the agent's run resolves it:
 the agent's own package or its customization pair first, then a single holder
 among the packages its package declares as dependencies and the platform's
 built-in skills, which count side by side. An environment skill that belongs to
@@ -282,17 +281,32 @@ To give the `ask` agent a new capability you author an agent **skill**
 (`*.skill.ts`). Every skill declares `surface: 'ask' | 'build' | 'both'`, and an
 agent's tool set is the **union of its surface-compatible skills' tools**. There
 is no global fall-through, so a skill reaches an agent only when their surfaces
-match
-([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
+match.
 
-### A skill needs **no tool records** — name the Action
+### Name a tool record, or the Action itself
 
-Per [ADR-0109](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0109-ai-tool-authoring-model.md)
-the default path declares **zero** `defineTool` records. The runtime already
-materialises one tool per AI-exposed Action, so a skill names that tool
-directly. The Action is the same one your UI button runs, so
-permissions, validation and audit are identical whether a human clicks or the
-assistant calls:
+A skill names the tools it uses. For something your app does, there are two ways
+to have that tool:
+
+- **A [tool record](/docs/ai/tools)** (`defineTool`) bound to an action or a flow
+  is the recommended way. It says what the model reads, which inputs it fills and
+  which calls a person confirms, and it is the only way to offer a flow directly.
+  It serves the in-product assistant only: no MCP client sees it, and an
+  open-source server runs none.
+- **The shorthand**: an Action that declares `ai.exposed` gets a tool with no
+  record. It is also what opens the Action to an AI connected over MCP.
+
+<Callout type="warn">
+**A record that binds an Action that deletes needs `requiresConfirmation: true`
+of its own**, unless the Action declares `ai.requiresConfirmation: true`. With
+neither, a record in the Action's own package runs the call without asking: it
+does not read `mode: 'delete'` or `variant: 'danger'` as a reason to ask. See
+[who confirms a call](/docs/ai/tools#who-confirms-a-call).
+</Callout>
+
+Either way the Action or flow is the one your app already runs, so permissions,
+validation and audit are identical whether a human clicks or the assistant
+calls. The shorthand looks like this:
 
 ```typescript
 import { defineAction } from '@objectstack/spec/ui';
@@ -306,12 +320,12 @@ export const ConvertLeadAction = defineAction({
   type: 'flow',            // headless: script | api | flow
   target: 'lead_conversion_flow',
   ai: {
-    exposed: true,          // ADR-0011 — opt-in, default off
+    exposed: true,          // opt-in, default off
     description: 'Converts a qualified lead into an account, contact and opportunity.',
   },
 });
 
-// 2. The skill names its materialised tool. No defineTool anywhere.
+// 2. The skill names the tool generated from it.
 export const LeadQualificationSkill = defineSkill({
   name: 'lead_qualification',
   label: 'Lead Qualification',
@@ -334,12 +348,12 @@ A skill your app ships names each of those tools, one entry per tool:
 (`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
 platform's own skills subscribe with `action_*`, to every exposed Action.
 
-Three things decide whether an Action's tool exists, and `os validate` checks
-all three (`ai-skill-tool-unresolved`):
+Three things decide whether an Action gets that generated tool, and `os validate`
+checks all three (`ai-skill-tool-unresolved`):
 
 | Requirement | Why |
 |---|---|
-| `ai.exposed: true` + `ai.description` (≥40 chars) | ADR-0011 governance gate — AI reach is opt-in, and the description is the LLM's contract |
+| `ai.exposed: true` + `ai.description` (≥40 chars) | Governance gate — AI reach is opt-in, and the description is the LLM's contract |
 | type is `script` / `api` / `flow` | `url` / `modal` / `form` are UI-only: they have no headless path, so they stay human-driven **by design** |
 | a `target` (or a `body`, for `script`) | something has to dispatch |
 
@@ -349,22 +363,21 @@ the skill's instructions *recommend* the button instead of calling it.
 
 The other tools a skill may name are the **platform** ones the runtime
 registers (`describe_object`, `query_records`, `aggregate_data`,
-`search_knowledge`, `visualize_data`, …). Between those and your Actions, most
-skills need nothing else: "analyse the pipeline", "draft this email" and "score
-this lead" are *reasoning* the model does with data — writing them as tool
-names is the most common authoring mistake, and produces an assistant that
-claims abilities it does not have.
+`search_knowledge`, `visualize_data`, …). Between those and the tools for your
+own actions and flows, most skills need nothing else: "analyse the pipeline",
+"draft this email" and "score this lead" are *reasoning* the model does with
+data — writing them as tool names is the most common authoring mistake, and
+produces an assistant that claims abilities it does not have.
 
-A `defineTool` record is an **optional refinement layer**, not a required step
-— reach for one only when the AI-facing surface must differ from the Action
-itself (a different LLM-facing description, fewer exposed parameters).
+[Tool records](/docs/ai/tools) has full examples of a record bound to an action
+and to a flow.
 
 ### A skill has two halves, and they run in different places
 
 | Half | Keys | Where it runs |
 |---|---|---|
-| **Judgment** | `instructions`, `mcpPrompt` | **Both editions.** On the open framework `@objectstack/mcp` serves it as an MCP **prompt** — a connected client can `prompts/list` it by name and `prompts/get` the text ([Connect an MCP client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)), on a server that serves the tools the skill binds (below), unless the skill sets `mcpPrompt: false`. On **ObjectOS** it is injected into the active agent's system prompt. |
-| **Wiring** | `tools`, `surface`, `triggerConditions` | **Bound on ObjectOS only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` is read, and decides whether the skill is offered. |
+| **Judgment** | `instructions`, `mcpPrompt` | **Both editions.** On the open framework `@objectstack/mcp` serves it as an MCP **prompt** — a connected client can `prompts/list` it by name and `prompts/get` the text ([Connect an MCP client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)), on a server that serves the tools the skill binds (below), unless the skill sets `mcpPrompt: false`. On **ObjectOS Cloud and Enterprise** it is injected into the active agent's system prompt. |
+| **Wiring** | `tools`, `surface`, `triggerConditions` | **Bound on ObjectOS Cloud and Enterprise only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` is read, and decides whether the skill is offered. |
 
 **Over MCP, `tools` decides whether the skill is offered.** The prompt surface
 `registerSkillPrompts` (`@objectstack/mcp`) installs lists and gets a skill only
@@ -435,28 +448,26 @@ own `ask` record uses exactly these fields):
 
 | Field | Meaning |
 |------|---------|
-| `surface` | `'ask'` \| `'build'` — the product surface this agent binds (ADR-0063 §1) |
+| `surface` | `'ask'` \| `'build'` — the product surface this agent binds |
 | `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum. Optional: an agent that leaves it out reads as `"A helpful assistant."`. Shown in the agent picker, never sent to the model |
 | `description` | Optional display text: what the agent does, for the administrators who choose, review or switch it off. Never part of the prompt |
 | `writeBack` | Optional `{ object, fields }`: where a run writes its answer on the record it ran against, one value into each of 1 to 5 fields (`fields: [{ field, allowedValues? }]`). The older `{ object, field }` names one field and means `fields: [{ field }]`; set one spelling, not both. Each field must be declared on the object as `text`, `textarea`, `markdown`, `number` (with both `min` and `max`), `boolean` or a single-value `select` with its own `options`, and is named once; `allowedValues` narrows a select to some of its option values. `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`, `agent-write-back-field-duplicate`, `agent-write-back-select-multiple`, `agent-write-back-select-no-inline-options`, `agent-write-back-number-unbounded`, `agent-write-back-allowed-values`). See [Writing several fields](#writing-several-fields) |
 | `trigger` | Optional `{ on, condition? }`: run the agent by itself, in the background, after a record of its `writeBack` object is created (`'create'`), updated (`'update'`) or either (`'write'`), when the optional CEL `condition` over `record` and `previous` holds. Needs `writeBack`: build, publish and install refuse a trigger without one. The Community edition never fires it ([what each edition runs](#what-each-edition-runs)). See [Running an agent when a record changes](#running-an-agent-when-a-record-changes) |
 | `instructions` | System prompt / prime directives |
-| `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
+| `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
 | `webSearch` | ☁️ Optional boolean, default `false`: let a run search the web through the model provider's own search tool. The model writes the queries from what the run reads (the record, and whatever its skills read) and the provider runs them as web searches, so that text leaves the model call; the results are public web text that enters the run and can change the reply. Switching it on gives a run that outbound channel, and the person who publishes the agent decides that. Whether a run can search is the deployment's AI settings and the provider the model resolves to, judged at run time: a run the environment cannot give a search is refused (`web_search_unavailable`) before the model is called, never run without it. A run record counts the searches (`webSearches`) and keeps no query and no result. The open-source framework runs no agent, so the key is saved and stays idle there; the hosted runtime that reads it has not shipped yet |
-| `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
-| `knowledge` | **Removed in protocol 17 (#3896)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
+| `tools` | **Removed in protocol 17** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, a [tool record](/docs/ai/tools) by its `name`, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` |
+| `knowledge` | **Removed in protocol 17** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
 persona, instructions, skills, and tools. There is no `schedule` field on an
 agent; its one background entry is `trigger`, below. The platform's chat agent (`ask`) is reached
-through its chat surface — on the **ObjectOS** runtime, the in-product chat
+through its chat surface — on **ObjectOS Cloud and Enterprise**, the in-product chat
 endpoint (`/api/v1/ai/*`). A package's own agent is not a chat agent and is not
 offered in chat: its one entry is the test panel on its page in Studio, where an
-administrator runs it synchronously on one record
-([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
-D4), and a record save may start it in the background through its `trigger`
-([ADR-0165](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md)).
+administrator runs it synchronously on one record,
+and a record save may start it in the background through its `trigger`.
 Running an agent on a schedule, picking one in chat, and an AI step in a flow are
 not decided yet. On
 the open-source framework, invoke the underlying Actions/Flows through
@@ -465,7 +476,7 @@ the open-source framework, invoke the underlying Actions/Flows through
 <Callout type="warn">
 **An agent has no tool slot of its own.** Its tool set is exactly the union of
 its surface-compatible skills' tools, with no fall-through to the global
-registry ([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
+registry.
 The removed `tools` key was the one seam that broke that invariant: the runtime
 resolved `agent.tools[].name` against the **full** registry with no surface
 check, so an `ask`-surface agent could name an authoring tool and reach it. So
@@ -479,13 +490,13 @@ LLM-callable.
 The agent definitions below illustrate agent **anatomy** — how an `AgentSchema`
 record is shaped (that schema and the `defineAgent` factory are part of the open
 `@objectstack/spec/ai` package). The `agent` metadata type is
-`allowRuntimeCreate: true` / `allowEnvironmentOverlay: false` (ADR-0164 D1 and D2): a
+`allowRuntimeCreate: true` / `allowEnvironmentOverlay: false`: a
 package may declare its own agent within the bounds
 [above](#you-extend-the-platform-with-skills-and-with-agents-of-your-own), and no agent is overridden.
 Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
 in-product chat runtime still offers only the platform agent `ask`,
 so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
-A run needs the AI service, and the open edition answers `501` without it: there,
+A run needs the AI service, and the Community edition answers `501` without it: there,
 express the same capability as Actions / Flows plus the skills/tools its references
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
@@ -565,7 +576,9 @@ defineAgent({
   record-change flow's start condition reads them. Write it as a CEL string or as a
   `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. After an insert
   `previous` is null, so a condition under `create` or `write` that reads a field of
-  `previous` guards it with `previous == null ||`, as above. It is parsed
+  `previous` guards it with `previous == null ||`, as above. `today()` is the day in
+  the save's organization, [as in a flow](/docs/automation/flows#expressions-in-flows).
+  It is parsed
   where it is written, by the same check a flow's start condition gets: a condition
   that does not parse is refused at `os build` / `os validate`, at publish and at
   install (at `agents[i].trigger.condition`). A condition that still cannot be
@@ -584,7 +597,7 @@ defineAgent({
   that fails never fails the save; it is logged. Each committed save hands over at most
   once, and nothing is replayed later.
 - **Who runs it, and what it may do,** is the runner's, and nothing here builds it.
-  ADR-0165 D4 decides it for the runner: in the background an agent is to run as the
+  The rule for the runner is set: in the background an agent is to run as the
   AI service account bound to it, never as the person who saved the record.
 - **A chain of runs is bounded.** What a run writes, directly or through a hook, flow
   or approval step, does not start that agent again. It may start another, up to five
@@ -613,15 +626,15 @@ many credits one used on average. Nothing runs until you confirm.
   and the reason for each one that failed or was skipped.
 - **Stop** keeps the records not started yet from being run. What was written stays
   written, and the record running at that moment may still be written.
-- One batch runs at a time for each agent. A record whose turn does not come before the
-  batch's time runs out is skipped.
+- One batch runs at a time for each agent name. Agents of one name in two packages each
+  run on their own records and list their own batches, and take turns. A record whose turn
+  does not come before the batch's time runs out is skipped.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid
 metadata there and stays idle: with no background runner registered, no trigger is
-bound, and the server says so once in its log
-([ADR-0165](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md)
-D3). The runner, its plan gate and its
+bound, and the server says so once in its log.
+The runner, its plan gate and its
 budget are the deployment's. The trigger is read by the record-change trigger
 plugin, so a stack must also declare the `triggers` capability (`requires`); without
 it no agent trigger is bound either.
@@ -697,10 +710,10 @@ Always be professional and data-driven.`,
     maxTokens: 2000,
   },
 
-  // Capability comes from skills — the only tool-bearing slot (ADR-0064).
+  // Capability comes from skills — the only tool-bearing slot.
   // Each skill names the platform tools and `action_<object>__<action>` tools it needs.
   // (There is no agent-level `knowledge` block — it was removed in protocol
-  // 17 (#3896 close-out): declaring sources never scoped retrieval. Restrict
+  // 17: declaring sources never scoped retrieval. Restrict
   // access at the knowledge-service/source level; describe intended
   // grounding in `instructions`.)
   skills: ['lead_qualification', 'opportunity_coaching', 'email_drafting'],

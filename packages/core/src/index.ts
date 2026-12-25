@@ -103,6 +103,9 @@ export * as QA from './qa/index.js';
 
 // Export security utilities
 export * from './security/index.js';
+// The Default Organization as the resolver keeps it between requests: for a
+// caller that asks on every write and can live with the memo's bounds.
+export { memoisedDefaultOrganizationId } from './security/resolve-authz-context.js';
 
 // Export environment utilities
 export * from './utils/env.js';
@@ -157,6 +160,11 @@ export * from './utils/internal-write-response.js';
 // migrations with durable recovery, plus the shared `engineCanRollBack` gate
 // that `@objectstack/metadata-protocol`'s atomic `batchData` also uses.
 export * from './utils/migration-journal.js';
+
+// Export the door for a save that is stored whole or not at all (ADR-0119 D4),
+// which `@objectstack/rest` and `@objectstack/metadata-protocol` both open and
+// `@objectstack/objectql` stands behind.
+export * from './utils/save-unit.js';
 
 // Export the advisory-hit aggregation scope (#13889) — the seam between the
 // evaluator that PRODUCES an advisory hit (`@objectstack/objectql`) and the
@@ -295,12 +303,23 @@ export * from './namespace-resolver.js';
 // (service-messaging's two outbox dispatchers, service-queue's DbQueueAdapter).
 // It lives here because it is a timing primitive belonging to neither domain.
 export * from './dispatch-loop.js';
+// Which `metadata:reloaded` consumers a reload concerns: the one closed list of
+// display types and the one rule over it. Here because its consumers (the
+// translation sync, @objectstack/service-automation, @objectstack/objectql)
+// cannot import each other.
+export * from './metadata-reload-scope.js';
 
 // How many record-change flow runs the code being executed descends from: the
 // async scope and its stored form. Here because its readers
 // (`@objectstack/service-automation`, which limits the chain, and
 // `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
 export * from './record-change-chain.js';
+
+// The stored row and the pre-image of a write's `after*` dispatch, whatever an
+// app's hook did to the answer: read by the platform's own handlers. Here because
+// they do not depend on the engine, which keeps the rows and adds its lookup.
+export { addStoredHookRowLookup, storedHookRow } from './stored-hook-row.js';
+export type { StoredHookRow, StoredHookRowLookup } from './stored-hook-row.js';
 
 // Re-export contracts from @objectstack/spec for backward compatibility
 export type { 
