@@ -140,7 +140,7 @@ way (`OrderDate` becomes `order_date`). Chinese is written in pinyin, word by wo
 does when you type a Chinese label: `客户名称` becomes `kehu_mingcheng`, and `客户ID` becomes
 `kehu_id`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
 is named by its place in the table (`column_7`), and the draft's review asks you to rename it.
-The table's own name follows the same rule, except that a table with nothing to spell is named
+An imported table's own name follows the same rule, except that one with nothing to spell is named
 `table_` and eight characters derived from its name. The label is the remote name itself wherever
 the spelling loses part of it, and `external.columnMap` holds the remote name of every column
 whose field is named differently. Over the API, `rename` gives a column a field name of your
