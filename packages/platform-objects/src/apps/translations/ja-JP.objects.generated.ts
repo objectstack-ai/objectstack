@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び参加した場合は設定し直す必要があります。",
         successMessage: "組織から退出しました"
       }
     },
@@ -982,7 +982,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "メンバーを削除",
-        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。",
+        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び追加された場合は本人が設定し直す必要があります。",
         successMessage: "メンバーを削除しました"
       },
       transfer_ownership: {

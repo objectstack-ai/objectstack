@@ -47,11 +47,19 @@ const LEDGER = {
   fields: {
     id: { name: 'id', type: 'text' as const, primaryKey: true },
     amount: { name: 'amount', type: 'number' as const, label: 'Amount' },
+    price: { name: 'price', type: 'currency' as const, label: 'Price' },
+    share: { name: 'share', type: 'percent' as const, label: 'Share' },
+    weight: { name: 'weight', type: 'number' as const, label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+    weight_unit: { name: 'weight_unit', type: 'text' as const, label: 'Weight Unit' },
   },
 };
 
-/** The card's four cells: each used to be stored as a different number. */
-const REFUSED = ['3,14', '1,5', '1.000,5', '1,2,3'] as const;
+/** Cells that used to be stored as a different number. */
+const REFUSED = [
+  '3,14', '1,5', '1.000,5', '1,2,3',
+  // [#44691] Stored as 755, 755 and 12345 before: a group of thousands never begins with 0.
+  '0,755', '-0,755', '012,345',
+] as const;
 
 /** The admitted controls: a well-formed thousands grouping keeps its reading. */
 const ADMITTED: ReadonlyArray<readonly [cell: string, stored: number]> = [
@@ -180,6 +188,21 @@ describe('[#20497] /import — a comma is read only as a thousands group', () =>
     for (const r of res._json.results) expect(r).toMatchObject({ ok: false, field: 'amount', code: 'invalid_number' });
     for (const [i] of REFUSED.entries()) {
       expect(await ctx.engine.findOne(OBJECT, { where: { id: `d${i}` } })).toBeNull();
+    }
+  });
+
+  // [#44691] One reader serves every number type, and the preview and the commit alike.
+  it.each([
+    ['a number', { amount: '0,755' }, 'amount'],
+    ['a currency', { price: '0,755' }, 'price'],
+    ['a percent', { share: '0,755%' }, 'share'],
+    ['an amount beside its unit code', { weight: '0,755', weight_unit: 'KGM' }, 'weight'],
+  ] as const)('refuses "0,755" in %s, on the dry run and the commit', async (_label, cells, field) => {
+    for (const dryRun of [true, false]) {
+      const res = await ctx.importRows({ format: 'json', writeMode: 'insert', dryRun, rows: [{ id: 'z', ...cells }] });
+      expect(res._json, `dryRun: ${dryRun}`).toMatchObject({ total: 1, ok: 0, errors: 1 });
+      expect(res._json.results[0]).toMatchObject({ row: 1, ok: false, field, code: 'invalid_number' });
+      expect(await ctx.engine.findOne(OBJECT, { where: { id: 'z' } })).toBeNull();
     }
   });
 

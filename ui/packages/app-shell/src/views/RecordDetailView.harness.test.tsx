@@ -58,6 +58,7 @@ import '@objectstack/formula/eval-permissions';
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
+import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -3139,16 +3140,22 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const RECORD_ID = 'q-1';
   const fk = { type: 'master_detail', reference: PARENT, label: 'Quote' };
 
-  /** `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1). */
-  const objectsWith = ({ lineEnable, closedStates }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]> } = {}) => [
+  /**
+   * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
+   * `files`: the quote and its line each carry a file field.
+   * `submit`: the quote declares an action of the app in its header.
+   */
+  const objectsWith = ({ lineEnable, closedStates, files, submit }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
+      ...(submit ? { actions: [{ name: 'submit_quote', label: 'Submit', type: 'api', target: '/api/v1/quotes/submit', locations: ['record_page'] }] } : {}),
       pluralLabel: 'Quotes',
       fields: {
         id: { type: 'text', label: 'Id', group: 'basic' },
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
+        ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
         ...(closedStates
           ? {
               status: {
@@ -3178,7 +3185,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       label: 'Line',
       pluralLabel: 'Lines',
       ...(lineEnable ? { enable: lineEnable } : {}),
-      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, quote: fk },
+      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
     },
     {
       name: 'showcase_task',
@@ -3204,9 +3211,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
 
   /**
    * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
    * `versions`: the record and every line are served with this `updated_at`, read at each answer.
    */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string } } = {}) {
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
     const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
     const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
@@ -3220,7 +3228,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...recordVersion() })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...opts.record, ...recordVersion() })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3245,7 +3253,9 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const view = render(
       opts.i18n
         ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
-        : page,
+        : opts.upload
+          ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
+          : page,
     );
     return { ...view, dataSource, onEdit };
   }
@@ -3576,6 +3586,273 @@ describe('RecordDetailView.recordEditState-35599', () => {
     // The record was served without a version, so the update carries none.
     expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, undefined]);
     expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  /**
+   * objectstack#44729 — a file still uploading is in neither the draft nor the
+   * table, so a Save then wrote without it, or found nothing to write and
+   * closed the edit state. Only the upload transport is faked.
+   */
+  describe('a Save while a file is uploading (objectstack#44729)', () => {
+    function deferredUpload() {
+      let settle!: () => void;
+      const gate = new Promise<void>((r) => { settle = r; });
+      const adapter: UploadAdapter = {
+        name: 'deferred',
+        upload: async (f) => {
+          await gate;
+          return { url: 'https://cdn.example/x', name: (f as File).name, size: f.size, mimeType: f.type, meta: { fileId: 'file_123' } };
+        },
+      };
+      return { adapter, settle: () => act(async () => settle()) };
+    }
+    const pickInto = (input: Element) => act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['x'], 'signed.pdf', { type: 'application/pdf' })] } });
+    });
+    const recordFile = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-detail-field="signed_copy"] input[type="file"]'))[0] ?? null;
+    const lineFile = (container: HTMLElement) =>
+      editor(container, 'showcase_line.quote')?.querySelector('input[type="file"]') ?? null;
+    const headerSaves = () => Array.from(document.querySelectorAll('button'))
+      .filter((b) => ['Save', 'Uploading…'].includes((b.textContent ?? '').trim()));
+
+    const uploadNotices = () => screen.queryAllByTestId('upload-in-flight-notice');
+
+    async function heldThenSaved(view: ReturnType<typeof renderPage>, settle: () => Promise<void>) {
+      const { batchTransaction, update } = view.dataSource;
+      const held = headerSaves();
+      expect(held).toHaveLength(1);
+      fireEvent.click(held[0]);
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(batchTransaction).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      // Still in the edit state, its Save off, and the reason readable on the page.
+      expect(editor(view.container, 'showcase_line.quote')).not.toBeNull();
+      expect(held[0]).toBeDisabled();
+      expect(held[0]).toHaveTextContent('Uploading…');
+      expect(held[0].querySelector('.animate-spin')).not.toBeNull();
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent('Wait for the upload to finish before saving.');
+      // It reads beside that Save, before the group's buttons, and no panel covers the page.
+      const group = held[0].closest('[role="toolbar"]')!;
+      expect(group.firstElementChild).toContainElement(notices[0]);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await act(async () => { fireEvent.click(headerButton('Save')!); });
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      return batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    }
+
+    it('waits for the record\'s file, then writes its id', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: PARENT, action: 'update', id: RECORD_ID, data: { signed_copy: 'file_123' } }]);
+    });
+
+    it('waits for the file of a line, then writes its id on that line', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await pickInto(lineFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: 'showcase_line', action: 'update', id: 'l1', data: { receipt: 'file_123' } }]);
+    });
+
+    it('on a phone, the reason is a line of the bottom bar, above its two buttons', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.keyDown(more()!, { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const bar = document.querySelector('[data-record-action-bar]')!;
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      const line = Array.from(bar.children).find((el) => el.contains(notices[0]))!;
+      expect(line).toHaveClass('order-first');
+      expect(within(bar.querySelector('[role="toolbar"]') as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Uploading…']);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+    });
+
+    it('Edit pressed over a field whose file is uploading in place keeps that editor and its file', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter, record: { signed_copy: 'file_old' } });
+      const pencil = () => view.container.querySelector('[data-detail-field="signed_copy"] button[aria-label="Click to edit"]') as HTMLElement | null;
+      await waitFor(() => expect(pencil()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.click(pencil()!);
+      const inPlace = () => document.querySelector('[data-field-in-place-editor="signed_copy"]') as HTMLElement | null;
+      await waitFor(() => expect(inPlace()?.querySelector('input[type="file"]')).toBeTruthy(), { timeout: 5000 });
+      await pickInto(inPlace()!.querySelector('input[type="file"]')!);
+      await act(async () => { pressHeader('Edit'); });
+      expect(inPlace()).toHaveTextContent('Wait for the upload to finish before saving.');
+      // That editor's notice is the only one; Edit gives its own reason on itself.
+      expect(uploadNotices()).toHaveLength(1);
+      expect(headerButton('Edit')).toBeDisabled();
+      expect(headerButton('Edit')).toHaveAccessibleDescription('A file is still uploading. You can edit when it finishes.');
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+      await settle();
+      await act(async () => { pressHeader('Edit'); });
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { signed_copy: 'file_123' }]);
+    });
+
+    const EDIT_WAITS = 'A file is still uploading. You can edit when it finishes.';
+
+    it('after Cancel, Edit is off and the header says why until that upload ends', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const edit = headerButton('Edit')!;
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAccessibleDescription(EDIT_WAITS);
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent(EDIT_WAITS);
+      expect(edit.closest('[role="toolbar"]')!.firstElementChild).toContainElement(notices[0]);
+      await act(async () => { pressHeader('Edit'); });
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(headerButton('Edit')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await enterEditState(view);
+      // What was typed before Cancel is gone: the input reads the stored value.
+      expect(summaryInput(view.container)).not.toBeNull();
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+    });
+
+    it('after Cancel on a phone, Edit in the menu is off and carries the reason', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      const openMenu = async () => {
+        await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+        fireEvent.keyDown(more()!, { key: 'Enter' });
+        return screen.findByRole('menuitem', { name: 'Edit' });
+      };
+      fireEvent.click(await openMenu());
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const held = await openMenu();
+      expect(held).toHaveAttribute('aria-disabled', 'true');
+      expect(within(held).getByText(EDIT_WAITS)).toBeVisible();
+      fireEvent.click(held);
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
+    });
+
+    // The app's own actions wait for unsaved changes and for a save (objectstack#44855),
+    // Save and Edit for the upload: each held button gives its own reason, and the page
+    // says one sentence beside the group.
+    describe('beside an action of the app (objectstack#44855)', () => {
+      const SAVE_WAITS = 'Wait for the upload to finish before saving.';
+      const submitted = () =>
+        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/actions/${PARENT}/submit_quote`)).length;
+
+      /** In the edit state with one field changed and the record's file uploading. */
+      async function changedAndUploading(view: ReturnType<typeof renderPage>) {
+        await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+        fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+        await pickInto(recordFile(view.container)!);
+      }
+
+      it('changes and an upload hold the action and Save, each for its own reason; the save then holds both as saving', async () => {
+        const { adapter, settle } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+
+        expect(headerButton('Uploading…')).toBeDisabled();
+        expect(headerButton('Submit')).toBeDisabled();
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+
+        await settle();
+        await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+
+        let land = () => {};
+        view.dataSource.batchTransaction.mockImplementationOnce((ops: unknown[]) => new Promise((resolve) => {
+          land = () => resolve({ results: ops.map(() => ({})) });
+        }) as never);
+        await act(async () => { fireEvent.click(headerButton('Save')!); });
+        await waitFor(() => expect(headerButton('Submit')).toHaveAccessibleDescription('Saving…'));
+        expect(headerButton('Saving…')).toBeDisabled();
+        expect(uploadNotices()).toHaveLength(0);
+        await act(async () => { land(); });
+        await waitFor(() => expect(headerButton('Submit')).toBeEnabled(), { timeout: 5000 });
+        expect(headerButton('Edit')).toBeEnabled();
+      });
+
+      it('after Cancel the action runs again while the upload still holds Edit', async () => {
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+        expect(headerButton('Edit')).toBeDisabled();
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([EDIT_WAITS]);
+        expect(headerButton('Submit')).toBeEnabled();
+        await act(async () => { fireEvent.click(headerButton('Submit')!); });
+        await waitFor(() => expect(submitted()).toBe(1));
+      });
+
+      it('on a phone, the menu gives the action its reason and the bar gives Save its own', async () => {
+        vi.stubGlobal('innerWidth', 390);
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+        const bar = () => document.querySelector('[data-record-action-bar]') as HTMLElement;
+        const openMenu = async (name: string) => {
+          await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+          fireEvent.keyDown(more()!, { key: 'Enter' });
+          return screen.findByRole('menuitem', { name });
+        };
+        fireEvent.click(await openMenu('Edit'));
+        await changedAndUploading(view);
+
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+        expect(bar()).toContainElement(uploadNotices()[0]);
+        const submit = await openMenu('Submit');
+        expect(submit).toHaveAttribute('aria-disabled', 'true');
+        expect(submit).toHaveAccessibleDescription('Unsaved changes');
+        fireEvent.keyDown(submit, { key: 'Escape' });
+
+        await waitFor(() => expect(headerButton('Cancel')).not.toBeNull());
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+        // Out of the edit state the bar is the action's again, and Edit's reason stays in the menu.
+        expect(within(bar()).getByRole('button', { name: 'Submit', hidden: true })).toBeEnabled();
+        expect(uploadNotices()).toHaveLength(0);
+      });
+    });
   });
 
   // objectstack#43692 — the edit state's save carries the versions it read, and

@@ -2805,11 +2805,19 @@ export function installAuditWriters(
       performer && performedByClientId && performer.performed_by === performedByClientId
         ? await resolveOAuthClientName(api, performedByClientId)
         : undefined;
-    if (performer || impersonatedBy || signInStamp || scimConnectionId) {
+    // [ruling record 8033782226] A link the engine emptied because the record it
+    // pointed at was deleted. The person needed no right on this record, so the
+    // row says that a delete did it, not an edit. ⛔ Only that: `old_value`
+    // holds the deleted record's id behind the reader's own answer for the
+    // field, and `metadata` has no such answer, so nothing of it is named here.
+    const referenceCleared = action === 'update' && ctx.referentialFieldClear === true;
+    if (performer || impersonatedBy || signInStamp || scimConnectionId || referenceCleared) {
       auditRow.metadata = safeStringify({
         // A sign-in stamp names its event the way a `config_change` row does
-        // (`metadata.event`); every other CRUD row still carries no event.
+        // (`metadata.event`), and so does a link a delete emptied; every other
+        // CRUD row still carries no event.
         ...(signInStamp ? { event: SIGN_IN_STAMP_EVENT } : {}),
+        ...(referenceCleared ? { event: 'record.reference_cleared' } : {}),
         // The name directly after the id it names: the entry's page draws this
         // JSON as it is stored, and a key keeps the place it is first given.
         ...(performer && performerClientName
