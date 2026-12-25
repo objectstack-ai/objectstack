@@ -109,7 +109,7 @@ The record is validated on save, one `VALIDATION_FAILED` naming every field at f
 
 ### 4. Where an administrator sees them
 
-Setup → Work Queues and Setup → Assignment Rules list the organization's own records only. When installed apps have queues or rules in force, a line above the list says how many, and an administrator who can open Studio follows its link to Studio's list of that type across every package. A disabled app's items, and an item that is switched off, are not counted.
+Setup → Work Queues and Setup → Assignment Rules list the organization's own records only. When installed apps have queues or rules in force, a line above the list says how many, and an administrator who can open Studio follows its link to Studio's list of that type across every package. A disabled app's items, and an item that is switched off, are not counted. The line needs read access to `sys_metadata_activation`, where those switches are kept: an administrator without it sees no line, so an empty list is not proof that nothing is in force.
 
 ## What a parked record is, and who sees it
 

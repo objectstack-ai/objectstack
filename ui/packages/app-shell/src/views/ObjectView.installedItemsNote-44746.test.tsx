@@ -233,8 +233,8 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
 });
 
 describe('countInstalledItemsInForce', () => {
-  const count = (items: unknown[], answer: unknown) =>
-    countInstalledItemsInForce('queue', { list: async () => items }, { find: async () => answer });
+  const count = (items: unknown[], answer: unknown, type: 'queue' | 'assignment_rule' | 'sharing_rule' = 'queue') =>
+    countInstalledItemsInForce(type, { list: async () => items }, { find: async () => answer });
 
   it('leaves out an item no package declares and one declared inactive', async () => {
     const items = [packaged('a'), packaged('b', { active: false }), { name: 'c' }, { name: 'd', _packageId: 'sys_metadata' }];
@@ -244,6 +244,14 @@ describe('countInstalledItemsInForce', () => {
   it('reads only its own type’s rows, and a row that is on switches nothing off', async () => {
     const rows = [off('assignment_rule', 'a'), off('queue', 'b', true)];
     await expect(count([packaged('a'), packaged('b')], { data: rows, total: 2 })).resolves.toBe(2);
+  });
+
+  it('counts neither holder of a queue or sharing rule name two packages declare, and both assignment rules', async () => {
+    const items = [packaged('a'), packaged('a', { _packageId: 'com.example.desk' }), packaged('b')];
+    const none = { data: [], total: 0 };
+    await expect(count(items, none, 'queue')).resolves.toBe(1);
+    await expect(count(items, none, 'sharing_rule')).resolves.toBe(1);
+    await expect(count(items, none, 'assignment_rule')).resolves.toBe(3);
   });
 
   it('refuses a ledger answer that may not hold every row', async () => {

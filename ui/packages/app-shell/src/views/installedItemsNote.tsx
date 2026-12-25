@@ -21,7 +21,14 @@
  * - declared by a package (`_packageId`);
  * - not declared `active: false`;
  * - not switched off in the activation ledger, `sys_metadata_activation`: a row
- *   of the type and name with `active` false (or a driver's 0). No row is on.
+ *   of the type and name with `active` false (or a driver's 0). No row is on;
+ * - for a queue or a sharing rule, not a name two packages declare: the platform
+ *   serves neither of the two.
+ *
+ * What only the server can tell still counts, and the server logs each case: a
+ * declared sharing rule whose condition or recipient it cannot translate, or
+ * whose name an organization's own rule holds, and an assignment rule on an
+ * object without a `queue` column.
  *
  * ⛔ An answer that is not whole gives no number. While either read is in
  * flight, when either is refused, or when the ledger's answer is a partial
@@ -99,14 +106,17 @@ export async function countInstalledItemsInForce(
   data: InstalledItemsDataSource,
 ): Promise<number> {
   const [items, off] = await Promise.all([metadata.list(type), readSwitchedOffNames(data, type)]);
-  return (items as Array<{ name?: unknown; active?: unknown; _packageId?: unknown } | null>).filter(
-    (item) =>
-      typeof item?.name === 'string' &&
-      item.name !== '' &&
-      holderPackageOf(item._packageId) !== null &&
-      !isOff(item.active) &&
-      !off.has(item.name),
-  ).length;
+  const holders = new Map<string, unknown[]>();
+  for (const item of items as Array<{ name?: unknown; active?: unknown; _packageId?: unknown } | null>) {
+    if (typeof item?.name !== 'string' || item.name === '' || holderPackageOf(item._packageId) === null) continue;
+    holders.set(item.name, [...(holders.get(item.name) ?? []), item.active]);
+  }
+  let count = 0;
+  for (const [name, declared] of holders) {
+    if (off.has(name) || (declared.length > 1 && type !== 'assignment_rule')) continue;
+    count += declared.filter((active) => !isOff(active)).length;
+  }
+  return count;
 }
 
 /** The line's sentence for one type: a count family per type, so each language agrees with its own noun. */
