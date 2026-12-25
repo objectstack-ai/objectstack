@@ -93,6 +93,14 @@ export {
   type ControlledByParentMaster,
 } from '../data/controlled-by-parent-master';
 export {
+  commentLine,
+  commentPlainText,
+  readCommentBlocks,
+  readCommentInline,
+  type CommentBlock,
+  type CommentInlineNode,
+} from '../data/comment-text';
+export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
   isContextToken,

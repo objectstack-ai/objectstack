@@ -104,12 +104,6 @@ describe('markdownToPlainText', () => {
     expect(markdownToPlainText('intro\n```js\nconst a = **b**;\n```\nend')).toBe('intro\nconst a = **b**;\nend');
   });
 
-  it('a line of text that opens with a triple-backtick code span is no fence, inside a block or out of one', () => {
-    expect(markdownToPlainText('```npm install``` fails\nplease look')).toBe('npm install fails\nplease look');
-    expect(markdownToPlainText('```\n```a``` b\n```\n**end**')).toBe('```a``` b\nend');
-    expect(markdownToPlainText('````\n```\n````\n**end**')).toBe('```\nend');
-  });
-
   it('reads quotes, ordered items, rules, tables and tags', () => {
     expect(markdownToPlainText('> quoted\n\n1. one\n2) two\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>tag</b> ~~gone~~')).toBe(
       'quoted\n1. one\n2. two\na · b\n1 · 2\ntag gone',

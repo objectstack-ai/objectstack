@@ -1,15 +1,16 @@
 ---
 '@objectstack/plugin-audit': patch
 '@objectstack/spec': patch
+'@object-ui/plugin-detail': patch
 ---
 
 fix(plugin-audit): a mention or reply notice shows the comment in plain words
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
-The notice for a mention, and the one for a reply, copied the comment as it was typed, so the bell, the inbox and the e-mail showed its asterisks, dashes and backticks. They now carry the words: bold, italic and code without their marks, a list line with a bullet, a link by its text. A tag typed in a comment stays text, as it does in the comment itself. The text is cut to 240 characters after the marks are gone, so a cut leaves no half mark, and never splits an emoji's character pair.
+The notice for a mention, and the one for a reply, copied the comment as it was typed, so the bell, the inbox and the e-mail showed its asterisks, dashes and backticks. They now carry the words the comment shows on the record: bold, italic and code without their marks, a list line with a bullet. What the comment shows as typed stays as typed: a tag, a link, a check box, a quote mark, a heading mark. A notice bounds its input before it reads it: it reads the first 4,000 characters of the comment and carries the first 240 of the words. A comment that holds no words, such as an empty code block, is carried as typed, so a notice is not empty.
 
-`markdownToPlainText` in `@objectstack/spec/data` no longer takes a line that opens with a triple-backtick code span, such as ```` ```npm install``` fails ````, for a code fence. It dropped that line; it now reads as `npm install fails`. The change line of a `markdown` field reads the same way.
+New exports on `@objectstack/spec/data` and `@objectstack/spec/browser-safe`: `readCommentBlocks`, `readCommentInline`, `commentPlainText` and `commentLine`, with the types `CommentBlock` and `CommentInlineNode`. They are the reading the console already drew a comment from, moved out of `@object-ui/plugin-detail`, so a comment and its notice are read one way. The console draws a comment as before.
 
 Notices already sent keep the text they were stored with.

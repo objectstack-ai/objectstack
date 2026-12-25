@@ -324,12 +324,8 @@ export function htmlToPlainText(html: string): string {
   return openTagAt >= 0 && html.endsWith(ELLIPSIS) && !text.endsWith(ELLIPSIS) ? `${text}${ELLIPSIS}` : text;
 }
 
-/**
- * A fenced code block's opening or closing fence. A backtick fence has no other
- * backtick on its line: a line such as ```` ```npm install``` fails ```` is a
- * code span and running text, and its words are kept.
- */
-const FENCE = /^\s{0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+/** A fenced code block's opening or closing fence. */
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 
 /** The plain text of a markdown value: one line per block, inline syntax out, entities decoded. */
 export function markdownToPlainText(markdown: string): string {

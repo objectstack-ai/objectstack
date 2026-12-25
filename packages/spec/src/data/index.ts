@@ -272,6 +272,9 @@ export * from './field-history-default';
 // The plain-text face of a markdown / html / richtext value (#40112, #40138): one
 // reading for plugin-audit's activity summary writer and objectui's change line.
 export * from './field-plain-text';
+// The marks and the words of a comment (#44020): one reading for the Console's
+// comment and for the notice plugin-audit writes about it.
+export * from './comment-text';
 // The unknown-authoring-key lint's CORE — comparator, finding shape, curated
 // guidance tables (#3786). Kept frontend-safe: the stack WALKER that imports
 // every schema lives in kernel/metadata-authoring-lint.ts, so this subpath's

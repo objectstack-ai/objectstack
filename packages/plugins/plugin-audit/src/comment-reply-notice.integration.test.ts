@@ -262,10 +262,10 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
   it('[#44020] a formatted reply reads as plain words in the inbox notice and the e-mail; a typed tag stays text', async () => {
     rig = await boot();
     const root = await say(rig.engine, ALICE);
-    await say(rig.engine, BOB, { parentId: root, body: '**Done**, @Alice Moss:\n- the <b>dates</b>\n- `npm run *all*`' });
+    await say(rig.engine, BOB, { parentId: root, body: '**Done**, @Alice Moss:\n- [x] the <b>dates</b>\n- `npm run *all*`\n> 90 days in rows[0][1], see __init__\n[Urgent]: call' });
 
     await drained(rig.engine);
-    const words = 'Done, @Alice Moss:\n• the <b>dates</b>\n• npm run *all*';
+    const words = 'Done, @Alice Moss:\n• [x] the <b>dates</b>\n• npm run *all*\n> 90 days in rows[0][1], see __init__\n[Urgent]: call';
     const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.reply', user_id: ALICE }, context: SYSTEM })) as any[];
     expect(inbox.map((r) => r.body_md)).toEqual([words]);
     expect(rig.sent).toHaveLength(1);
