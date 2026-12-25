@@ -335,7 +335,7 @@ describe('[#44844] a read that fails is not an answer, and is not kept', () => {
 
 describe('[#44844] a bundled row stored before its member column existed, saved first by a process that hydrated nothing', () => {
     const letter = (subject: string) => ({
-        name: 'order_shipped', label: 'Order shipped', locale: 'de-DE', category: 'workflow', subject, bodyHtml: '<p>Hallo</p>',
+        name: 'order_shipped', label: 'Order shipped', locale: 'de-DE', subject, bodyHtml: '<p>Hallo</p>',
     });
     const letterRow = (state: 'active' | 'draft', subject: string): Row => ({
         id: `${state}-letter`, type: 'email_template', name: 'order_shipped', state, package_id: PKG,
