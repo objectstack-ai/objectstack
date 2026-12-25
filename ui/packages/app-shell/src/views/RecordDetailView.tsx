@@ -95,6 +95,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { RelatedReadersContext } from '@object-ui/react';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
 import { headerReadsPins } from '../layout/designModeHeaderPinsModel.js';
@@ -1388,12 +1389,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#44608 — the assistant beside the page may have written the
   // record: it is read again once the turn is over, and the page with it when
   // it differs. `rowEdits` is what it waits for: the edits under way.
-  const { rowEdits, takeRead: takeRereadRecord } = useRecordPageReread({
+  // objectstack#45359 — when it does not, the related lists that came with it
+  // are compared with what the page shows of them (`relatedReaders`).
+  const recordPagePlanRef = useRef('');
+  const { rowEdits, relatedReaders, takeRead: takeRereadRecord } = useRecordPageReread({
     enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
     dataSource,
     objectName,
     recordId: pureRecordId,
     expand: pageRecordExpand,
+    relatedLists: () => (recordPagePlanRef.current ? JSON.parse(recordPagePlanRef.current).related : null),
     held: pageRecordFor === routeRecordKey ? pageRecord : null,
     refreshPage: notifyViewChanged,
   });
@@ -2854,6 +2859,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       dataLock: true,
     });
   }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  recordPagePlanRef.current = recordPagePlan;
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
   // keyed into the plan: an assigned page landing after a synthesized one (which
@@ -5696,6 +5702,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             mirror: a record whose state locks every field has no pencil. */}
         <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <OpenRowEditsContext.Provider value={rowEdits}>
+        <RelatedReadersContext.Provider value={relatedReaders}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6153,6 +6160,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
+        </RelatedReadersContext.Provider>
         </OpenRowEditsContext.Provider>
         </RecordChangesScope>
       </RecordContextProvider>
