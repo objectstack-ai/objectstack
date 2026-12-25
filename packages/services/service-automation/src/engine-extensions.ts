@@ -176,7 +176,7 @@ export class ExtensionsModule {
      * @param isFlowEnabled the enablement module's gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
      * @param collectUndeclaredConfigKeys the flow-catalog module's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
      * @param resolveSuspendedNodeType the suspension module's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
-     * @param claimAdvance the suspension module's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
+     * @param claimMarkedAdvance the suspension module's run-store claim under a mark, called by {@link ExtensionsModule.settleUnresumableSuspension}; the resume that settles the run releases the mark.
      * @param evictConsumedSuspension the suspension module's cache eviction, called by the same settle.
      * @param forgetSuspendedRun the suspension module's suspension removal, called by the same settle.
      * @param recordLog the run module's run log writer, called by the same settle.
@@ -220,7 +220,7 @@ export class ExtensionsModule {
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
         private readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'],
         private readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'],
-        private readonly claimAdvance: SuspensionModule['claimAdvance'],
+        private readonly claimMarkedAdvance: SuspensionModule['claimMarkedAdvance'],
         private readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly recordLog: RunModule['recordLog'],
@@ -719,7 +719,7 @@ export class ExtensionsModule {
      *    After it, a flow can leave only by an explicit withdrawal. An
      *    embedded host that never seals keeps the pre-#23963 behaviour.
      *  - **Another consumer got there first.** The row is consumed through
-     *    `SuspensionModule#claimAdvance`, the compare-and-set the resume path takes: the
+     *    `SuspensionModule#claimMarkedAdvance`, the compare-and-set the resume path takes: the
      *    store removes the row only while it is still parked where this
      *    replica read it. `lost` means a concurrent resume or cancel already
      *    consumed it and wrote its own outcome, so nothing is written here.
@@ -739,7 +739,7 @@ export class ExtensionsModule {
         // once, before its first `await`, so the value passed is the one it read.
         const host: ThisParameterType<typeof settleUnresumableSuspension> = {
             nodeTypeVocabularySealed: this.nodeTypeVocabularySealed,
-            claimAdvance: this.claimAdvance,
+            claimMarkedAdvance: this.claimMarkedAdvance,
             evictConsumedSuspension: this.evictConsumedSuspension,
             forgetSuspendedRun: this.forgetSuspendedRun,
             recordLog: this.recordLog,

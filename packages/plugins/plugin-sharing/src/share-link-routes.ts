@@ -54,7 +54,7 @@ import { sendOk, sendError, sendServerFault } from '@objectstack/types';
 import { readSharePasswordHeader, SHARE_LINK_PUBLIC_VARY, type SharePasswordHeaderReading } from '@objectstack/types';
 // [#26991] The resolve answer — redaction and the field display projection
 // included — from the ONE builder the dispatcher twin serves it with.
-import { buildShareLinkResolveAnswer, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
+import { buildShareLinkResolveAnswer, readSharedRecordUnitLabels, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
 // The public answers' field shape — capped to what the link's owner may read,
 // shaped for a reader who holds nothing — read and applied by the ONE helper
 // the dispatcher twin uses too.
@@ -325,6 +325,19 @@ export function registerShareLinkRoutes(
   const base = opts.basePath ?? '/api/v1/share-links';
   const ctxOf = opts.contextFromRequest ?? defaultContext;
 
+  // The link owner's context, resolved when asked; `null` only for an owner who
+  // cannot be found.
+  const ownerContextOf = async (link: unknown) => {
+    const owner = shareLinkOwnerOf(link);
+    // A found owner caps the answer whatever they hold, read on the object
+    // included. The owner is resolved in the link's organization only while a
+    // current membership backs it (`vetMembership`), as a session's
+    // organization is.
+    return owner
+      ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {})
+      : null;
+  };
+
   /**
    * The field shape a public answer on `object` is served in, for the link
    * `link`: capped to what the link's owner may read, resolved now, and shaped
@@ -340,16 +353,7 @@ export function registerShareLinkRoutes(
       // The organization the owner is judged in: an owner the membership rule
       // no longer places there is served no field.
       organization: shareLinkOwnerOf(link)?.tenantId,
-      owner: async () => {
-        const owner = shareLinkOwnerOf(link);
-        // `null` only for an owner who cannot be found; a found owner caps the
-        // answer whatever they hold, read on the object included. The owner is
-        // resolved in the link's organization only while a current membership
-        // backs it (`vetMembership`), as a session's organization is.
-        return owner
-          ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {})
-          : null;
-      },
+      owner: () => ownerContextOf(link),
     });
 
   /**
@@ -614,11 +618,17 @@ export function registerShareLinkRoutes(
       // (`fields`). The object's label is read in the request's locale
       // (`Accept-Language`), as the dispatcher twin reads it.
       const shape = await fieldShapeOf(resolved.link.object_name, resolved.link);
-      sendOk(res, buildShareLinkResolveAnswer(record, resolved, engine.getSchema?.(resolved.link.object_name), {
+      const schema = engine.getSchema?.(resolved.link.object_name);
+      // The names of the organization's own units the record shows, read as the
+      // link's owner.
+      const unitLabels = await readSharedRecordUnitLabels({
+        record, resolved, schema, shape, engine, owner: () => ownerContextOf(resolved.link),
+      });
+      sendOk(res, buildShareLinkResolveAnswer(record, resolved, schema, {
         acceptLanguage: headerText(req.headers?.['accept-language']),
         i18n: opts.i18n?.(),
         protocol: opts.protocol?.(),
-      }, shape));
+      }, shape, unitLabels));
     },
     failure: 'Failed to resolve link',
   });

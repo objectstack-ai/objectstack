@@ -92,7 +92,7 @@ export const MetricCard: React.FC<MetricCardProps & SchemaHostProps> = ({
   // Resolve icon via lazy resolver — each icon ships as its own micro-chunk
   const IconComponent = icon ? getLazyIcon(icon) : null;
   // Label text follows the active UI language (not the tenant's number locale).
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const resolvedTitle = pickLocalized(title, language) || undefined;
   // Never a description that only repeats the title (objectstack#32165).
   const subtitle = metricTileSubtitle(resolvedTitle, pickLocalized(description, language) || undefined);
@@ -114,7 +114,7 @@ export const MetricCard: React.FC<MetricCardProps & SchemaHostProps> = ({
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground" data-testid="metric-card-loading">
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-sm">Loading…</span>
+            <span className="text-sm">{t('dashboard.loading', { defaultValue: 'Loading…' })}</span>
           </div>
         ) : error ? (
           <div className="flex items-center gap-2" data-testid="metric-card-error" role="alert">
