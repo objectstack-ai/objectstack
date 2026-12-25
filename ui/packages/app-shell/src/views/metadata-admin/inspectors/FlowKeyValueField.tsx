@@ -312,9 +312,10 @@ export interface FlowKeyValueFieldProps {
    * objectui#11788: what the KEY cell is picked from — the target object's
    * fields on a record node's map, a connector action's declared inputs. Each is
    * shown by its label and stored as its value. A key the list does not hold is
-   * still typeable; omitted or empty, the key is a plain box.
+   * still typeable; omitted or empty, the key is a plain box. A `typedOnly` key
+   * is listed only once it is typed in full.
    */
-  keyOptions?: ReadonlyArray<{ value: string; label: string }>;
+  keyOptions?: ReadonlyArray<{ value: string; label: string; typedOnly?: boolean }>;
   /** One line under the rows about where {@link keyOptions} come from. */
   keyHint?: string;
   /**
@@ -451,7 +452,7 @@ export function FlowKeyValueField({
   // its fields not read) the key is the plain box.
   const pickKeys = !!keyOptions && keyOptions.length > 0;
   const keyPickerOptions = React.useMemo(
-    () => (keyOptions ?? []).map((o) => ({ value: o.value, label: o.label })),
+    () => (keyOptions ?? []).map((o) => ({ value: o.value, label: o.label, typedOnly: o.typedOnly })),
     [keyOptions],
   );
 

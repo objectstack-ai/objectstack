@@ -262,6 +262,25 @@ async function mount(position = { name: 'sales_mgr', label: 'Sales manager', del
 const shownUsers = () => screen.queryAllByTestId('position-members-row').map((r) => r.getAttribute('data-user'));
 const rowOf = (user: string) =>
   screen.getAllByTestId('position-members-row').find((r) => r.getAttribute('data-user') === user)!;
+/** A row's menu, opened: it holds every action but Edit (objectstack#45085). */
+const menuOf = (user: string) => {
+  fireEvent.keyDown(within(rowOf(user)).getByTestId('position-members-more'), { key: 'Enter' });
+  return screen.getByRole('menu');
+};
+const pick = (user: string, testId: string) => fireEvent.click(within(menuOf(user)).getByTestId(testId));
+/** The buttons a row draws, the menu's own included. */
+const buttonsOf = (user: string) =>
+  within(rowOf(user)).queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+/** Every action a row offers: its buttons, then what its menu holds. */
+const actionsOf = (user: string) => {
+  const more = within(rowOf(user)).queryByTestId('position-members-more');
+  const inline = within(rowOf(user)).queryAllByRole('button').filter((b) => b !== more).map((b) => b.textContent);
+  if (!more) return inline;
+  const menu = menuOf(user);
+  const folded = within(menu).getAllByRole('menuitem').map((i) => i.textContent);
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  return [...inline, ...folded];
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -311,13 +330,43 @@ describe('the rows', () => {
     const wu = rowOf('u_3');
     expect(within(wu).getByTestId('position-members-validity')).toHaveTextContent('Until 2026-12-20 (6 days left)');
     expect(within(wu).getByTestId('position-members-note')).toHaveTextContent('Delegate for Zhang Wei, Leave cover');
-    expect(within(wu).getAllByRole('button').map((b) => b.textContent)).toEqual(['End early']);
-    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    expect(actionsOf('u_3')).toEqual(['End early']);
+    expect(actionsOf('u_1')).toEqual([
       'Edit',
       'Move to another position…',
       'Remove',
     ]);
     expect(screen.getByTestId('position-members-footer')).toHaveTextContent('This position allows delegation');
+  });
+});
+
+describe('[#45085] a row keeps its actions narrow, so none is cut off on a laptop', () => {
+  it('several actions: Edit is a button, Move and Remove are in the menu', async () => {
+    await mount();
+    expect(buttonsOf('u_1')).toEqual(['Edit', 'More']);
+    expect(within(menuOf('u_1')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Move to another position…',
+      'Remove',
+    ]);
+  });
+
+  it('without Edit the menu alone; a lone action stays a button and needs no menu', async () => {
+    delegableRead = async () => ({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
+    await mount();
+    await waitFor(() => expect(buttonsOf('u_1')).toEqual(['More']));
+    expect(buttonsOf('u_3')).toEqual(['End early']);
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    expect(buttonsOf('u_5')).toEqual(['Add again']);
+  });
+
+  it('CONTROL: a phone card keeps every action a button', async () => {
+    await mount();
+    const card = screen.getAllByTestId('position-members-card').find((c) => c.getAttribute('data-user') === 'u_1')!;
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Edit',
+      'Move to another position…',
+      'Remove',
+    ]);
   });
 });
 
@@ -346,7 +395,7 @@ describe('the filters and the search', () => {
     expect(shownUsers()).toEqual(['u_5']);
     expect(within(rowOf('u_5')).getByTestId('position-members-validity')).toHaveTextContent('Ended on 2026-12-11');
     // An ended row offers only Add again (objectstack#41805).
-    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add again']);
+    expect(actionsOf('u_5')).toEqual(['Add again']);
   });
 
   it("searches the name and the department, the followed one included", async () => {
@@ -363,7 +412,7 @@ describe('the filters and the search', () => {
 describe('Remove and End early', () => {
   it('confirms first and names the person; Cancel writes nothing', async () => {
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     const dialog = await screen.findByTestId('position-members-remove-dialog');
     expect(within(dialog).getByRole('heading')).toHaveTextContent('Remove Wang Fang from “Sales manager”?');
     fireEvent.click(screen.getByTestId('position-members-remove-cancel'));
@@ -390,7 +439,7 @@ describe('Remove and End early', () => {
       });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
     expect(await screen.findByTestId('position-members-remove-error')).toHaveTextContent(
       'The change was not saved: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied: outside your delegated subtree)',
@@ -628,7 +677,7 @@ describe('an org admin who may manage members but not author metadata (no manage
     grants.write = true;
     await mount();
     expect(screen.getByTestId('position-members-add')).toBeEnabled();
-    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toBeInTheDocument();
+    expect(actionsOf('u_1')).toContain('Remove');
     expect(within(rowOf('u_3')).getByTestId('position-members-end-early')).toBeInTheDocument();
     expect(screen.queryByTestId('position-members-read-only')).toBeNull();
     expect(document.body.textContent).not.toMatch(/managing members needs|管理成员需要/);
@@ -639,7 +688,7 @@ describe('an org admin who may manage members but not author metadata (no manage
     locale.value = 'zh-CN';
     await mount();
     expect(screen.getByTestId('position-members-add')).toHaveTextContent('添加成员');
-    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toHaveTextContent('移除');
+    expect(actionsOf('u_1')).toContain('移除');
     expect(document.body.textContent).not.toContain('管理成员需要');
   });
 });
@@ -711,7 +760,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
 
   it('after a remove: the count moves without a reload', async () => {
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
@@ -737,7 +786,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
       throw Object.assign(new Error('Record not found'), { code: 'NOT_FOUND', httpStatus: 404 });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
@@ -749,7 +798,7 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
       throw Object.assign(new Error('Access denied'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
     });
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    pick('u_1', 'position-members-remove');
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
 
     await screen.findByTestId('position-members-remove-error');
@@ -759,36 +808,35 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
 });
 
 describe('objectstack#41805 — Edit, Move and Add again', () => {
-  const buttonsOf = (user: string) => within(rowOf(user)).queryAllByRole('button').map((b) => b.textContent);
   const scope = { setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] };
 
   describe('the row actions, by row kind and by capability', () => {
     it('a caller without the row grant: no Edit, Move or Add again either', async () => {
       grants.write = false;
       await mount();
-      expect(buttonsOf('u_1')).toEqual([]);
+      expect(actionsOf('u_1')).toEqual([]);
       fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-      expect(buttonsOf('u_5')).toEqual([]);
+      expect(actionsOf('u_5')).toEqual([]);
     });
 
     it('an organization administrator, whose right creates and removes rows only: Move, Remove and Add again, no Edit', async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
       await mount();
-      await waitFor(() => expect(buttonsOf('u_1')).toEqual(['Move to another position…', 'Remove']));
+      await waitFor(() => expect(actionsOf('u_1')).toEqual(['Move to another position…', 'Remove']));
       fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-      expect(buttonsOf('u_5')).toEqual(['Add again']);
+      expect(actionsOf('u_5')).toEqual(['Add again']);
     });
 
     it('a delegate whose scope covers the position: every action; one whose scope does not: none', async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr'] });
       const first = await mount();
       // A row anchored in their department: every action. An unanchored row is a tenant administrator's: none (#42593).
-      await waitFor(() => expect(buttonsOf('u_2')).toEqual(['Edit', 'Move to another position…', 'Remove']));
-      expect(buttonsOf('u_1')).toEqual([]);
+      await waitFor(() => expect(actionsOf('u_2')).toEqual(['Edit', 'Move to another position…', 'Remove']));
+      expect(actionsOf('u_1')).toEqual([]);
       first.unmount();
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: [] });
       await mount();
-      await waitFor(() => expect(buttonsOf('u_2')).toEqual([]));
+      await waitFor(() => expect(actionsOf('u_2')).toEqual([]));
     });
   });
 
@@ -837,7 +885,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
 
   describe('Move to another position', () => {
     async function openMove(user: string) {
-      fireEvent.click(within(rowOf(user)).getByTestId('position-members-move'));
+      pick(user, 'position-members-move');
       await screen.findByTestId('position-members-move-dialog');
       await screen.findAllByTestId('position-members-move-option');
     }
@@ -921,7 +969,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     it("a delegate sees a position outside what they may assign, and cannot pick it", async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr', 'sales_rep'] });
       await mount();
-      await waitFor(() => expect(within(rowOf('u_2')).queryByTestId('position-members-move')).not.toBeNull());
+      await waitFor(() => expect(within(rowOf('u_2')).queryByTestId('position-members-more')).not.toBeNull());
       await openMove('u_2');
       expect(within(option('sales_vp')).getByRole('radio')).toBeDisabled();
       expect(option('sales_vp')).toHaveTextContent('outside what you may assign');
@@ -956,14 +1004,14 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
   it('in Chinese: 修改, 调到其他岗位… and 重新添加, and the editMem title', async () => {
     locale.value = 'zh-CN';
     await mount();
-    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual(['修改', '调到其他岗位…', '移除']);
+    expect(actionsOf('u_1')).toEqual(['修改', '调到其他岗位…', '移除']);
     fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-edit'));
     const dialog = await screen.findByTestId('position-members-edit-dialog');
     expect(within(dialog).getByRole('heading')).toHaveTextContent('修改 Wang Fang 在「Sales manager」中的设置');
     expect(screen.getByTestId('position-members-edit-confirm')).toHaveTextContent('保存');
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     fireEvent.click(screen.getByTestId('position-members-filter-ended'));
-    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['重新添加']);
+    expect(actionsOf('u_5')).toEqual(['重新添加']);
   });
 });
 
@@ -993,7 +1041,7 @@ describe('[#42249] Move never offers an organization identity', () => {
       ];
       await mount();
       expect(screen.getByTestId('position-members-add')).toHaveTextContent(addWord);
-      fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+      pick('u_1', 'position-members-move');
       await screen.findByTestId('position-members-move-dialog');
       const offered = (await screen.findAllByTestId('position-members-move-option')).map((o) => o.getAttribute('data-position'));
       expect(offered).toEqual(['sales_rep', 'sales_vp', 'org_desk']);
@@ -1028,7 +1076,7 @@ describe('giving a person a position whose holder counts as an administrator', (
   it('the move dialog says so for the picked target alone', async () => {
     extraPositions = [{ name: 'platform_ops', label: 'Platform ops', permissionSets: ['app_builder'] }];
     await mount();
-    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+    pick('u_1', 'position-members-move');
     const options = await screen.findAllByTestId('position-members-move-option');
     const choose = (position: string) =>
       fireEvent.click(within(options.find((o) => o.getAttribute('data-position') === position)!).getByRole('radio'));

@@ -11,9 +11,9 @@
  * error banner.
  */
 import * as React from 'react';
-import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { serverCopyFor, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { AlertCircle, RefreshCw, XCircle, TriangleAlert } from 'lucide-react';
-import { aiQuotaCopyFor, isRateLimitError, parseAiQuotaError, summarizeChatError } from '../tool-display';
+import { isRateLimitError, parseAiQuotaError, summarizeChatError } from '../tool-display';
 
 /**
  * Inline notice for a message that couldn't be SENT (rejected before reaching
@@ -109,9 +109,9 @@ export function formatSizeLimit(bytes: number, locale: string): string {
  * switcher entirely (objectui#2871).
  *
  * A spent AI credit balance's refusal (cloud#5834) carries its sentence and its
- * button's label in four languages (`messages`, `actionLabels`); those are read
- * in the console's language first, so ja and es read their own words too, and
- * the pair above stays for a refusal that carries neither.
+ * button's label in the platform's languages (`messages`, `actionLabels`);
+ * those are read in the console's language first, and the pair above stays for
+ * a refusal that carries neither.
  *
  * The title and the action follow the refusal's own next-step flags, never a
  * default: `topUp` offers a credit top-up, `upgrade` offers the plan upgrade, and
@@ -129,7 +129,7 @@ function useAiQuotaCopy(
   if (!quota) return null;
   const isZh = language.toLowerCase().startsWith('zh');
   const serverText = quota.messages
-    ? aiQuotaCopyFor(quota.messages, language)
+    ? serverCopyFor(quota.messages, language)
     : isZh
       ? quota.message
       : quota.messageEn ?? quota.message;
@@ -144,7 +144,7 @@ function useAiQuotaCopy(
       quota.upgrade && !quota.topUp
         ? tt('chatbotQuota.title', 'Upgrade needed')
         : tt('chatbotQuota.limitTitle', 'AI credits used up'),
-    cta: ownCta && quota.actionLabels ? aiQuotaCopyFor(quota.actionLabels, language) : ownCta,
+    cta: ownCta && quota.actionLabels ? serverCopyFor(quota.actionLabels, language) : ownCta,
   };
 }
 

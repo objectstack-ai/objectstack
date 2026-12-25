@@ -481,9 +481,10 @@ yourself — the engine does not apply `columnMap` there. `tenancy.tenantField` 
 alone, so on an external object a `tenantField` naming another column is refused at boot
 with the same remedy. A save, a publish, a restore or an import of an object that states
 nothing is refused the same way, naming the three ways out; a draft is saved, and its publish
-is refused. An object that reaches a running server some other way (a package installed at
-runtime) and states nothing is **denied**: every read answers zero rows and every write is
-refused, and the server log says why, until it declares one of the three.
+is refused. Installing a package that carries such an object is refused too, and nothing of the
+package is installed. An object that reaches a running server some other way and states nothing
+is **denied**: every read answers zero rows and every write is refused, and the server log says
+why, until it declares one of the three.
 
 ### The engine re-applies every query
 

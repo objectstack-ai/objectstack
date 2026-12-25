@@ -11,6 +11,7 @@ import { useFieldTranslation } from './useFieldTranslation.js';
 // (objectui#4037). Behaviour here is unchanged; only the definition moved.
 import {
   formatAddress,
+  isBlankAddress,
   readPostalCode,
   type AddressValue,
   type LegacyAddressValue,
@@ -27,7 +28,7 @@ export type { AddressValue } from './address-format.js';
  * Address field widget - provides a structured address input
  * Supports street, city, state, postal code, and country
  */
-export function AddressField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<AddressValue>) {
+export function AddressField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<AddressValue | null>) {
   const address = value || {};
   // DOM pass-through (objectui#3318): the whitelist spread goes onto the FIRST
   // sub-input (street) — one carrier for the form renderer's aria-describedby;
@@ -98,11 +99,15 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     // the record — the very data loss this fixes, one build later.
     const canonical: LegacyAddressValue = { ...address };
     delete canonical.zipCode;
-    onChange({
+    const next: AddressValue = {
       ...canonical,
       ...(postalCode ? { postalCode } : null),
       [fieldName]: fieldValue,
-    });
+    };
+    // An address with no filled part is no address, so it is written as `null`:
+    // the one empty value every `required` check knows. An object of blank
+    // strings would pass for a value.
+    onChange(isBlankAddress(next) ? null : next);
   };
 
   if (readonly) {

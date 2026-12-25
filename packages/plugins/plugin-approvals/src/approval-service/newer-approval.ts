@@ -1,8 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Whether a newer approval took the record: it was decided, and the record's
- * status field reads a closed value now.
+ * Whether a newer approval took the record from an older one: before the older
+ * one opens a further request ({@link newerApprovalOnRecord}), and before its
+ * flow goes on once it is over ({@link newerApprovalSinceOutcome}).
+ * Both are asked of a status field that closes on `approved`, on `rejected` or
+ * on both, and go by the outcomes the object closes on.
+ *
+ * The first question: the newer one was decided, and the record's status field
+ * reads a closed value now.
  *
  * The rule: an approval does not open a further request, a later step or the
  * round after a resubmission, once a newer approval was decided on the record
@@ -19,6 +25,13 @@
  * an approval by its runs and answers about the record, so a run can be judged
  * by it wherever it stands.
  *
+ * The second question: the outcome of the older one was written on the record as
+ * a closed value, and a newer approval has opened a request on the same field
+ * since, whatever became of it. It reads approvals only, never what the record
+ * holds. `flow-after-approval.ts` asks it as a run goes on from a pause. Where
+ * the object closes on `rejected` and not on `approved`, and the older one was
+ * approved, the first question is asked in its place.
+ *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
 
@@ -26,10 +39,13 @@ import { closedValuesOf } from '@objectstack/metadata-core';
 import type { ApprovalSentenceRender } from '../admin-rescue-note.js';
 import { approvalMessageKey, interpolate } from '../approval-notification-text.js';
 import { enMessages } from '../translations/messages.js';
-import { isMarked } from './between-steps.js';
+import { isMarked, saysOutcomeNotWritten, stampOf } from './between-steps.js';
 import { approvalsBeside, statusFieldOf, type Beside } from './late-outcome.js';
 import type { ApprovalEngine } from './options.js';
-import type { OverlapHost } from './overlapping-approvals.js';
+import { abandonedAmong, isOfAnotherApproval, type OverlapHost } from './overlapping-approvals.js';
+import { parseJson } from './parse-json.js';
+import { platformLines } from './platform-lines.js';
+import { FLOW_STOPPED_KEY, OUTCOME_WRITTEN_KEY } from './status-mirror.js';
 
 type Row = Record<string, any>;
 
@@ -53,17 +69,12 @@ export interface NewerApproval {
   request: string;
 }
 
-/**
- * Whether the rule applies to a status field that closes on `closed`. It does
- * where the object closes on `approved`. Where it closes on `rejected` and not
- * on `approved` it does not, and an approval goes on there beside a newer one
- * that was rejected: this is the one place to switch that on.
- */
+/** Whether the rules apply to a status field that closes on `closed`: where that is the outcome of an approval, `approved`, `rejected` or both. */
 function ruleApplies(closed: readonly string[]): boolean {
-  return closed.includes('approved');
+  return closed.includes('approved') || closed.includes('rejected');
 }
 
-/** The status fields of `object` the rule applies to, each with what it closes on. A schema that cannot be read closes on nothing, as for the mirror. */
+/** The status fields of `object` the rules apply to, each with what it closes on. A schema that cannot be read closes on nothing, as for the mirror. */
 function fieldsJudged(engine: Pick<ApprovalEngine, 'getSchema'>, object: string): Map<string, readonly string[]> {
   let closed: ReturnType<typeof closedValuesOf>;
   try {
@@ -130,6 +141,88 @@ export async function newerApprovalOnRecord(
     return { request: String(a.newest.id) };
   }
   return undefined;
+}
+
+/** An approval that is over, by the runs that passed its steps. */
+export interface ApprovalPassed {
+  object: string;
+  recordId: string;
+  rootRunId?: string | null;
+  runIds: readonly string[];
+}
+
+/**
+ * The newer approval that opened a request on the status field since the
+ * outcome of `own` was written on the record as a closed value, with the
+ * latest request of `own`; `undefined` where none did. One that is open, not
+ * judged yet, or whose outcome is not on the record is not asked about.
+ *
+ * Where the field closes on `rejected` and not on `approved`, and `own` was
+ * approved: the newer approval that was rejected and holds the field in a
+ * closed value now ({@link newerApprovalOnRecord}), whether the outcome of
+ * `own` is on the record or not.
+ *
+ * Nothing is read on an object the rule does not apply to, one time for an
+ * approval that is not over, and otherwise two times where no approval opened
+ * since; the first question has its own reads on top of the one. A read that
+ * fails is thrown.
+ */
+export async function newerApprovalSinceOutcome(
+  host: OverlapHost & { readonly engine: Pick<ApprovalEngine, 'find' | 'getSchema'> },
+  own: ApprovalPassed,
+): Promise<{ latest: Row; newer: string } | undefined> {
+  const judged = fieldsJudged(host.engine, own.object);
+  if (judged.size === 0) return undefined;
+  const on = { object_name: own.object, record_id: own.recordId };
+  const context = host.systemContext;
+  const requests: Row[] = await host.engine.find('sys_approval_request', {
+    where: { ...on, $or: [...(own.rootRunId ? [{ root_run_id: own.rootRunId }] : []), { flow_run_id: { $in: [...own.runIds] } }] },
+    orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context,
+  }) ?? [];
+  const latest = requests[0];
+  const outcome = String(latest?.status);
+  const field = latest && statusFieldOf(latest);
+  const closed = field ? judged.get(field) : undefined;
+  if (!field || !closed || (outcome !== 'approved' && outcome !== 'rejected')) return undefined;
+  // `approved` closes nothing here: what counts is a newer approval that was rejected.
+  const byRejection = outcome === 'approved' && !closed.includes('approved');
+  if (!byRejection && !closed.includes(outcome)) return undefined;
+  const snapshot = parseJson<Row>(latest.node_config_json, {});
+  // The mark of a stop that was noted is not one of an outcome still to be judged.
+  if (requests.some((r) => r.status === 'pending' || (isMarked(r) && !(r === latest && snapshot[FLOW_STOPPED_KEY])))) return undefined;
+
+  if (byRejection) {
+    const newer = await newerApprovalOnRecord(host, {
+      object: own.object, recordId: own.recordId, rootRunId: latest.root_run_id ?? own.rootRunId, runId: latest.flow_run_id, statusField: field,
+    });
+    return newer && { latest, newer: newer.request };
+  }
+
+  const later: Row[] = await host.engine.find('sys_approval_request', {
+    where: { ...on, created_at: { $gte: snapshot[OUTCOME_WRITTEN_KEY]?.at ?? latest.completed_at } },
+    fields: ['id', 'object_name', 'record_id', 'root_run_id', 'flow_run_id', 'created_at', 'node_config_json'],
+    orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context,
+  }) ?? [];
+  const others = later.filter((r) => isOfAnotherApproval(r, latest) && statusFieldOf(r) === field);
+  if (others.length === 0) return undefined;
+  // Those of them that had opened by then: an approval that is older opens a further request as well.
+  const older: Row[] = await host.engine.find('sys_approval_request', {
+    where: {
+      ...on, created_at: { $lte: requests[requests.length - 1].created_at },
+      $or: (['root_run_id', 'flow_run_id'] as const).map((key) => ({ [key]: { $in: [...new Set(others.map((r) => r[key]).filter(Boolean))] } })),
+    },
+    fields: ['id', 'root_run_id', 'flow_run_id'], limit: 500, context,
+  }) ?? [];
+  const newer = others.find((r) => older.every((o) => isOfAnotherApproval(o, r)));
+  return newer && await outcomeWasWritten(host, latest) ? { latest, newer: String(newer.id) } : undefined;
+}
+
+/** Whether the outcome of `latest`, whose approval is over and judged, went on the record. */
+async function outcomeWasWritten(host: OverlapHost, latest: Row): Promise<boolean> {
+  if ((await abandonedAmong(host, [latest])).size > 0) return false;
+  const lines = await platformLines(host, String(latest.id));
+  // A refused write of an approval that is judged is made again until it lands.
+  return !lines.some((line) => saysOutcomeNotWritten(line, String(latest.status), stampOf(latest) === undefined));
 }
 
 /** When the approval of `request` opened its first request on the record. */

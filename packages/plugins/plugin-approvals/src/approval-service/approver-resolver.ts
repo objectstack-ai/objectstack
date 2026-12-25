@@ -166,7 +166,8 @@ export class ApproverResolver {
    * Resolve an `expression` approver (#3447 P2): evaluate its CEL source at
    * node entry against the three explicit roots — `current` (live record),
    * `trigger` (submit snapshot), `vars` (flow variables) — then expand the
-   * result into people per `resolveAs`.
+   * result into people per `resolveAs`. `today()` is the day in the run's zone
+   * ({@link ApproverExpressionContext.timezone}).
    *
    * Every failure here THROWS (config/parse errors as `VALIDATION_FAILED`,
    * evaluation faults as `EXPRESSION_FAILED`) so the approval node fails
@@ -213,7 +214,10 @@ export class ApproverResolver {
 
     const result = ExpressionEngine.evaluate(
       { dialect: 'cel', source },
-      { extra: { current: liveRecord ?? {}, trigger: exprCtx?.trigger ?? {}, vars: exprCtx?.vars ?? {} } },
+      {
+        extra: { current: liveRecord ?? {}, trigger: exprCtx?.trigger ?? {}, vars: exprCtx?.vars ?? {} },
+        ...(exprCtx?.timezone ? { timezone: exprCtx.timezone } : {}),
+      },
     );
     if (!result.ok) {
       throw new Error(
@@ -624,7 +628,7 @@ export class ApproverResolver {
       origins?: Record<string, string[]>;
       /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
       originLabels?: Record<string, string | null>;
-      /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
+      /** #3447 P2: `trigger`/`vars` roots, and the run's zone, for `expression` approvers. */
       exprCtx?: ApproverExpressionContext;
       /**
        * #3447 P2 audit collector: what each dynamic spec resolved FROM (the

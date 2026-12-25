@@ -24,8 +24,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "ID de presencia"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and their presence status (computed on read)"
+        label: "Título",
+        help: "Título del registro: el usuario y su estado de presencia (calculado al leer)"
       },
       created_at: {
         label: "Creado el"

@@ -233,6 +233,7 @@ export const fr: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Indicateurs des utilisateurs',
       measures: {
         user_count: {
           label: 'Nombre d’utilisateurs',
@@ -241,6 +242,7 @@ export const fr: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Indicateurs des organisations',
       measures: {
         org_count: {
           label: 'Nombre d’organisations',
@@ -249,6 +251,7 @@ export const fr: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Indicateurs des sessions',
       measures: {
         session_count: {
           label: 'Nombre de sessions',
@@ -257,6 +260,7 @@ export const fr: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Indicateurs des installations de packages',
       measures: {
         package_count: {
           label: 'Nombre d’installations',
@@ -265,6 +269,7 @@ export const fr: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Indicateurs du journal d’audit',
       dimensions: {
         action: {
           label: 'Type d’action',

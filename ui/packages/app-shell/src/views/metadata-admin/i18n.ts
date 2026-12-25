@@ -66,6 +66,7 @@ import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 // imports it: drop the import and the gates stop reading them.
 import { studioString, useStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { isZhLocale } from './schema-field-label.js';
+import { celRefusalText, type CelRefusalRow } from './celRefusalWords.js';
 // Type-only (erased at build): the overlay-scope and lock-state label tables
 // below are keyed by their producer's own union rather than by hand — see
 // `LAYER_SCOPE_ZH` and `LOCK_STATE_ZH`.
@@ -1119,12 +1120,13 @@ function patternSource(pattern: string): string {
  * The spec's message is the contract's voice, and English is its language.
  * The `engine.validation.spec.*` family has zh rows only, read through
  * {@link tOptional}: an en console finds nothing and shows the spec's own
- * sentence, never a copy of it kept in this repo. An issue with no `detail`
- * (a server diagnostic, a CEL lint finding) takes
- * {@link translateValidationMessage} unchanged.
+ * sentence, never a copy of it kept in this repo. A CEL refusal carries the
+ * rows that say it (`celRefusalWords.ts`), read the same way. An issue with
+ * neither (a server diagnostic) takes {@link translateValidationMessage}
+ * unchanged.
  */
 export function translateSchemaIssue(
-  issue: { message: string; detail?: SchemaIssueDetail },
+  issue: { message: string; detail?: SchemaIssueDetail; refusal?: readonly CelRefusalRow[] },
   locale?: SupportedLocale | string,
 ): string {
   const d = issue.detail;
@@ -1137,6 +1139,8 @@ export function translateSchemaIssue(
     const row = key ? tOptional(key, locale) : undefined;
     if (row) return row;
   }
+  const refusal = celRefusalText(issue.refusal, (key) => tOptional(key, locale));
+  if (refusal !== undefined) return refusal;
   return translateValidationMessage(issue.message, locale);
 }
 
