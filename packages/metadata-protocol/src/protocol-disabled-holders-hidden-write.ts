@@ -20,8 +20,10 @@
  *  - nothing is stored, and the write would store the second kind.
  *
  * FROM (`main` fb7b5cb4): the draft save, the save, the per-item publish, the
- * rollback and the draft discard each answered success there. The delete of a
- * published row of no package is not asked: it removes that row, as before.
+ * rollback, the draft discard and the delete each answered success there. The
+ * maintainer ruled on #37499 that every write door refuses, "even when a
+ * package-unbound row is stored". The delete asks this only of a row of no
+ * package: `disabledPackageRowRemovalRefusal` answers a pair's row.
  *
  * Each door asks this last of the judgments of its address, so a write
  * refused before keeps its answer; the save and the publish throw a pair's

@@ -367,13 +367,10 @@ requests it covers:
   enabled, the same request is still refused `403`, and the message then names
   the paired `.custom` package the stored row moves into.
 
-  A few requests that name no package are not refused this way, so check that
-  the package is enabled before you send one:
-  - A write that reaches a row or draft in the disabled package's paired
-    `.custom` package, while an enabled package holds the name too.
-  - A delete of a row stored under no package, for a `view`, `translation`,
-    `position` or `form`, where the disabled package has no stored row of the
-    name.
+  One request that names no package is not refused this way, so check that the
+  package is enabled before you send it: a write that reaches a row or draft in
+  the disabled package's paired `.custom` package, while an enabled package
+  holds the name too.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.

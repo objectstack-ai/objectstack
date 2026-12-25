@@ -1180,6 +1180,19 @@ export class ProtocolDiffDeleteLoadFacet {
                     );
                     if (addressRefusal) throw addressRefusal;
                 }
+                // [#43855, #37499, ADR-0150 D3] …nor the row stored under no
+                // package that customizes a disabled package's item, of the
+                // types `packagelessHolderRefusal` above declines to judge
+                // ({@link hiddenWithDisabledHoldersRefusal}). FROM (`main`
+                // cce5f1d7): it removed that row, so the next enable served
+                // the item without it. A delete that finds no row keeps its
+                // receipt.
+                if (request.packageId == null && packageId === null && targetState === 'active' && rowsAtAddress.unbound) {
+                    addressRefusal = hiddenWithDisabledHoldersRefusal(host, 'delete', request.type, singularTypeForRepo, request.name, {
+                        target: null, candidates: rowsAtAddress.candidates, unbound: true,
+                    });
+                    if (addressRefusal) throw addressRefusal;
+                }
 
                 // Last-write-wins parent resolution unless the caller pinned
                 // an explicit version (Studio's "Reset" button is unpinned;
