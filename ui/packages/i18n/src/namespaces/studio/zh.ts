@@ -3728,8 +3728,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.held': '未保存：{clause}。改动仍保留在页面上。',
   'engine.studio.save.publishFirst': '发布前请先保存或取消本页的改动。',
   'engine.studio.save.confirmIrreversible': '保存后以下改动立即生效，之后无法用「取消」撤回：\n{changes}\n\n仍要保存吗？',
-  'engine.studio.save.confirmRemoveField': '• 删除字段「{field}」：所有记录上这个字段的值都会被删除。',
-  'engine.studio.save.confirmRetypeField': '• 把字段「{field}」从{from}改成{to}：已存的值可能被转换或清空。',
+  'engine.studio.save.confirmRemoveField': '• 删除字段「{field}」：所有记录上不再显示这个字段的值，除非再加回 API 名称相同的字段。',
+  'engine.studio.save.confirmRetypeField': '• 把字段「{field}」从{from}改成{to}：已存的值可能不符合新类型，显示或排序会不正常。',
   // objectstack#36511 第 6 项 — 见英文条目。
   'engine.studio.aiDraft.notice': '这一项有 AI 未发布的改动，保存会一并生效',
   'engine.studio.aiDraft.discard': '放弃 AI 的改动',
