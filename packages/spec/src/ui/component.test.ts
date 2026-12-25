@@ -2511,7 +2511,7 @@ describe('the five `object-*` `sort` doors — one sort orthography, the array',
     expect(unrecognized.flatMap((i) => i.keys ?? [])).toContain('bogusProp');
   });
 
-  it('`sort` agrees with `dataSource.sort` — one shape, the four doors and the binding', () => {
+  it('`sort` agrees with `dataSource.sort` — one shape, every door above and the binding', () => {
     // The map's own copies are the same import (`SortItemSchema`), so this
     // asks the question the copies could not: do the doors AGREE, value for
     // value, with the binding every data-bound element already carries. (The
