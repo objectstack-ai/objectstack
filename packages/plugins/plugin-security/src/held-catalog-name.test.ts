@@ -228,6 +228,27 @@ describe('a new position starts with no holders', () => {
     expect(await storedRows()).toHaveLength(0);
   });
 
+  it.each([
+    [undefined, 1, { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('Send the request again') })] }, 0, true],
+    // Kept needs no restore: the judge is not asked a second time, so a name that is still held refuses nothing of it.
+    ['keep', 1, { success: true, kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0, false],
+    ['replace', 1, { success: true, replaced: [{ type: 'position', name: NAME, change: 'deleted' }] }, 1, true],
+    ['keep', Infinity, { success: true, failedCount: 0, failed: [], kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0, false],
+    ['replace', Infinity, { success: false, failed: [expect.objectContaining({ name: NAME, code: 'RESOURCE_CONFLICT' })] }, 0, true],
+  ] as const)('a name held when a revert compares, answered %s and held for %s ask(s): freed by the item\'s turn, the item is the finding it was', async (laterEdits, heldFor, answer, rows, again) => {
+    await save('position');
+    await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Second' } });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
+    await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
+    let asked = 0;
+    const holders = async () => ({ count: asked++ < heldFor ? 1 : 0, object: 'sys_user_position' });
+    bindCatalogNameHolderReaders(engine, { position: holders, permission: holders });
+    const reverted = await protocol.revertCommit({ commitId: published.commitId, laterEdits } as never);
+    expect(reverted).toMatchObject(answer);
+    // A revert that keeps every item writes nothing and records no revert commit.
+    expect([asked > 1, (await storedRows()).length, reverted.revertCommitId === undefined]).toEqual([again, rows, laterEdits === 'keep']);
+  });
+
   it('a write that carries a definition over is not a create', async () => {
     await assign('org_a');
     await save('position', NAME, { carriesDefinitionOver: true });

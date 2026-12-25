@@ -38,8 +38,10 @@ export interface IDataEngine {
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
+  updateEach?(objectName: string, entries: readonly EngineUpdateEachEntry[], options?: BaseEngineOptions): Promise<EngineUpdateEachResult>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -321,6 +323,17 @@ const tasks = await engine.insert('task', [
   { title: 'Task 3', status: 'open', priority: 'low' },
 ]);
 ```
+
+### insertMany
+
+`insert` with an array creates every record or refuses the call. `insertMany` answers each record on its own, in input order: `{ ok: true, record }`, or `{ ok: false, error }` for one the engine refuses, and the others are created. Every record passes the same permissions, hooks and validation as in `insert`. The method is optional: the platform's own engine has it.
+
+```typescript
+const outcomes = await engine.insertMany?.('task', rows, { context });
+const refused = outcomes?.filter((outcome) => !outcome.ok);
+```
+
+A **throw** is about the whole call and says nothing about what was stored. A unique violation or any other refusal by the store, a `beforeInsert` hook and an `afterInsert` hook each throw although one record caused it. For an answer per record, run the call in a transaction, and insert the records one by one once that has rolled back; the hooks then run a second time.
 
 ### DataEngineInsertOptions
 
@@ -841,6 +854,24 @@ There is no `batch` member: it was never implemented by any engine and was retir
 In process, wrap the writes in `IObjectQLEngine.transaction(cb)`;
 for a batch over one object use the metadata protocol's `batchData` with
 `options.atomic: true`; over the wire, `POST {basePath}/batch`.
+
+To change many rows of one object, each to its own values, call `updateEach`:
+
+```typescript
+const { changed, unchanged } = await engine.updateEach('stock', [
+  { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+  { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+], { context });
+```
+
+Each entry runs as `update(data, { where, multi: true })` on its one row. `unchanged`
+holds the positions of the entries that changed nothing: the row is gone, the caller may
+not change it, it does not meet the entry's conditions, or every field of `data` was
+dropped as read-only. A refused entry fails the whole call. With no transaction open, the
+call opens one, where the object is on the default datasource and its driver has
+transactions, and undoes it on a refusal; elsewhere the entries before the refused one stay
+written. In a transaction you opened, rolling back is yours.
+The member is optional: an engine that is not the platform's may not have it.
 
 ### execute (Raw Command)
 

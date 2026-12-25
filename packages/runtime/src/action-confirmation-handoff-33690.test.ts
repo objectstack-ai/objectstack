@@ -35,12 +35,15 @@
 import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 
-import { ACTION_CONFIRMATION_SERVICE, AI_ACTION_CONFIRMATION_MEMBER } from '@objectstack/spec/contracts';
+import { ACTION_CONFIRMATION_SERVICE, AI_ACTION_CONFIRMATION_MEMBER, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import { ANONYMOUS_DENY_CODE } from '@objectstack/core';
 
 import { HttpDispatcher } from './http-dispatcher.js';
 import { actionConfirmationElicitSubject, actionConfirmationRefusal } from './action-execution.js';
 import { dispatchAction, dispatchActionResume } from './action-dispatch.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 const OBJECT = 'crm_lead';
 
@@ -525,7 +528,7 @@ describe('[#33712] resume_run: a client that can be elicited is asked in place f
 
         expect(answer).toMatchObject({ ok: true, action: GATED_FLOW.name, objectName: OBJECT });
         expect(h.automation.resume).toHaveBeenCalledTimes(1);
-        expect(h.automation.resume.mock.calls[0]).toEqual([runId, { variables: { reason: 'done' } }]);
+        expect(h.automation.resume.mock.calls[0]).toEqual([runId, { variables: { reason: 'done' }, ...RECORD_CHECK }]);
         expect(service.submit).not.toHaveBeenCalled();
         expect(elicitConfirmation.mock.calls[0][0]).toMatchObject({ actionName: GATED_FLOW.name, objectName: OBJECT, recordId: 'lead_1' });
     });
@@ -635,7 +638,7 @@ describe('[#34386] dispatchActionResume: approving a handed-off resume_run resum
             data: { ok: true, action: GATED_FLOW.name, objectName: OBJECT, recordId: 'lead_1', result: { status: 'completed' } },
         });
         expect(h.automation.resume).toHaveBeenCalledTimes(1);
-        expect(h.automation.resume.mock.calls[0]).toEqual([run.runId, { variables: { reason: 'approved later' } }]);
+        expect(h.automation.resume.mock.calls[0]).toEqual([run.runId, { variables: { reason: 'approved later' }, ...RECORD_CHECK }]);
         expect(h.runs.get(run.runId)?.status).toBe('completed');
         // Never a new run, and never handed off again.
         expect(h.automation.execute).not.toHaveBeenCalled();
