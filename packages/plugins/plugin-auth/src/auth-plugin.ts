@@ -734,10 +734,11 @@ export class AuthPlugin implements Plugin {
    * `start()` registers `kernel:ready` hooks that reach
    * {@link ensureAuthSettingsBound} → {@link bindAuthSettings}, which resolves
    * the `settings` service and reads `getNamespace('auth')`.
-   * `SettingsServicePlugin` binds its data engine in ITS `start()`, ahead of
-   * every hook. Start order is the topological order over these declarations (`resolvePluginOrder`, used
-   * for BOTH phases in `ObjectKernel.bootstrap`), so declaring the edge is
-   * what puts the bind ahead of the read.
+   * `SettingsServicePlugin` lets reads through to its data engine from ITS
+   * `start()`, ahead of every hook (writes open in its `kernel:ready` hook).
+   * Start order is the topological order over these declarations
+   * (`resolvePluginOrder`, used for BOTH phases in `ObjectKernel.bootstrap`),
+   * so declaring the edge is what puts the bind ahead of the read.
    *
    * Without it the order was WRONG on the shipped composition, not merely
    * incidental: `os serve` does `kernel.use(new AuthPlugin(...))` before the
@@ -1541,8 +1542,8 @@ export class AuthPlugin implements Plugin {
     // API-key lifecycle policy — ONCE, in an internal settings record, so the anchor
     // survives restarts and every node reads the same instant (⛔ never the
     // process start). On `kernel:bootstrapped`, strictly after every
-    // `kernel:ready` handler, because the settings engine binds from one of
-    // them and a write inside that window is refused
+    // `kernel:ready` handler, because settings writes open in one of them and a
+    // write before that is refused
     // (`SETTINGS_ENGINE_NOT_BOUND`). Registered independently of
     // `registerRoutes`: the policy is judged wherever keys are admitted.
     ctx.hook('kernel:bootstrapped', async () => {
@@ -2195,7 +2196,7 @@ export class AuthPlugin implements Plugin {
       // its inline seed lands, after this plugin started — and on a seeded boot
       // it bound the `auth` namespace from the manifest defaults (the `Pre-bind
       // READ` warning), so the one-time pass could decide under a policy the
-      // deployment never chose. The engine now binds in that plugin's `start()`,
+      // deployment never chose. Reads now reach the engine from that plugin's `start()`,
       // which the `optionalDependencies` edge puts ahead of this one's.
       // A pre-ready trigger loses nothing: the `kernel:ready` pass is still
       // ahead, and it scans every row such a trigger was about.

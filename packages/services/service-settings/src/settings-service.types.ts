@@ -719,8 +719,8 @@ export interface SettingsServiceOptions {
    * service constructed without this flag keeps that reading byte for byte.
    * Only a caller that knows a bind is pending can distinguish the two, so only
    * a caller that knows says so. `SettingsServicePlugin` sets it in `init()`
-   * and clears it when it binds the engine in `start()`, or at `kernel:ready`
-   * where no engine is registered.
+   * and clears it on BOTH branches of its `kernel:ready` hook. It opens READS
+   * earlier, in `start()` (`bindSettingsReads`); writes wait for that hook.
    */
   engineBindPending?: boolean;
   /** Object name backing the K/V store. Defaults to 'sys_setting'. */
@@ -835,11 +835,16 @@ export class SettingsCryptoUnavailableError extends Error {
  *
  * ## Who was in that window
  *
- * `SettingsServicePlugin` binds the engine in its `start()`. So the window is
- * every plugin's `init()`, and the `start()` of every plugin ordered ahead of
- * it. (Until 19.1 the bind waited for the plugin's `kernel:ready` hook, which
- * put every other `start()`, the seeds loaded there included, and every
- * `kernel:ready` hook registered from an `init()` inside it too.)
+ * `SettingsServicePlugin` opens writes from a `kernel:ready` hook it registers
+ * in `start()`. (It lets reads through to the engine from `start()` on; a write
+ * is refused until that hook all the same.) Every plugin's `init()` runs before
+ * any plugin's `start()`, and hooks fire in registration order (`hooks.get(name).push(...)`
+ * in `packages/core/src/kernel-base.ts`, dispatched in array order) — so every
+ * `kernel:ready` hook registered from an `init()` runs INSIDE the window. That
+ * is an ordinarily-occupied position, not a hypothetical one:
+ * `assembleMetadataProtocol` registers the three platform migrations' hook from
+ * `ObjectQLPlugin.init()` (`packages/objectql/src/plugin.ts` `init = async` →
+ * `packages/metadata-protocol/src/plugin.ts`).
  *
  * ## Why a refusal rather than a buffered replay
  *
@@ -862,8 +867,8 @@ export class SettingsCryptoUnavailableError extends Error {
  *
  * ## Wire spelling — and why the status lives on the class
  *
- * Unreachable from an HTTP door by construction: the window closes while
- * plugins start, and HTTP servers open their socket at `kernel:listening`,
+ * Unreachable from an HTTP door by construction: the window closes at
+ * `kernel:ready`, and HTTP servers open their socket at `kernel:listening`,
  * strictly after (`packages/spec/src/contracts/plugin-lifecycle-events.ts`).
  * So there is no `sendError` site to carry the status the way
  * `settings-routes.ts` carries the others, and it is declared here instead.
@@ -884,12 +889,13 @@ export class SettingsEngineNotBoundError extends Error {
   ) {
     super(
       `Refusing to write settings ${keys.length === 1 ? 'key' : 'keys'} ` +
-        `${keys.map((k) => `'${namespace}.${k}'`).join(', ')}: the SettingsService data ` +
-        'engine is not bound yet, so the write would resolve successfully while nothing ' +
-        'reached `sys_setting`. SettingsServicePlugin binds the engine in its `start()` — so ' +
-        'every plugin `init()`, and the `start()` of a plugin ordered ahead of it, runs inside ' +
-        'this window. Move the write to `kernel:bootstrapped` (or later), which fires strictly ' +
-        'after every plugin has started. Reads are unaffected.',
+        `${keys.map((k) => `'${namespace}.${k}'`).join(', ')}: the settings service accepts ` +
+        'no write until the server is ready. SettingsServicePlugin opens writes from a ' +
+        '`kernel:ready` hook registered in its `start()`, and hooks fire in registration ' +
+        'order — so every plugin `init()` and `start()`, and every ' +
+        '`kernel:ready` hook registered from an `init()`, runs inside this window. ' +
+        'Move the write to `kernel:bootstrapped` (or later), which fires strictly after every ' +
+        '`kernel:ready` handler has settled. Reads are unaffected.',
     );
   }
 }

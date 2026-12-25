@@ -22,8 +22,8 @@
  * defaults. `check:settings-bind-window` walks `kernel:ready` handlers only, so
  * an `app:seeded` handler was outside its population.
  *
- * Two things keep the value right now. The settings plugin binds in its
- * `start()` (#45050), which the edge above puts ahead of the auth plugin's and
+ * Two things keep the value right now. The settings plugin lets reads through to
+ * the engine from its `start()` (#45050), which the edge above puts ahead of the auth plugin's and
  * of the seed; and the backfill waits for its own `kernel:ready` hook.
  *
  * ## The composition
@@ -50,8 +50,8 @@
  *     observable, so the pin names it rather than inferring it from silence.
  *
  * The control case adds a plugin that starts ahead of the settings plugin, the
- * window that remains, and reads `auth` there; it expects exactly one report: proof that the logger spy here sees the
- * reporter at all. The reporter's own suite
+ * window that remains, and reads `auth` there; it expects exactly one report:
+ * proof that the logger spy here sees the reporter at all. The reporter's own suite
  * (`settings-prebind-read-warning.test.ts`) keeps pinning its text.
  *
  * ## Resolution
@@ -125,6 +125,25 @@ interface SeedObservation {
   engineBound?: boolean;
   /** Whether `kernel:ready` had fired by that instant. */
   ready?: boolean;
+}
+
+/**
+ * Writes an `auth` setting from its own `start()`, ordered after both the
+ * settings plugin and the auth plugin.
+ */
+function startWriterPlugin(seen: { engineBound?: boolean; refusal?: unknown }): Plugin {
+  return {
+    name: 'test.settings-writer-at-start',
+    type: 'standard',
+    version: '1.0.0',
+    optionalDependencies: ['com.objectstack.service.settings', 'com.objectstack.auth'],
+    async init() {},
+    async start(ctx: PluginContext) {
+      const settings = ctx.getService<SettingsService>('settings');
+      seen.engineBound = Boolean((settings as unknown as { engine?: unknown }).engine);
+      seen.refusal = await settings.set('auth', 'email_password_enabled', false).then(() => undefined, (e: unknown) => e);
+    },
+  };
 }
 
 /**
@@ -212,7 +231,7 @@ describe('a seeded boot reads the auth settings after the settings engine binds 
    * `SettingsServicePlugin.init` stores `ctx.logger`, which is that same object,
    * so this is what the reporter really calls.
    */
-  async function boot(opts: { forcePreBindRead?: boolean } = {}) {
+  async function boot(opts: { forcePreBindRead?: boolean; extra?: Plugin } = {}) {
     const namespaceReads = vi.spyOn(SettingsService.prototype, 'getNamespace');
     kernel = new ObjectKernel({ logger: { level: 'silent' } });
     const kernelLogger = (kernel as unknown as {
@@ -230,6 +249,7 @@ describe('a seeded boot reads the auth settings after the settings engine binds 
     await kernel.use(new AuthPlugin({ secret: 'test-secret-at-least-32-chars-long', baseUrl: 'http://localhost:3000' }));
     await kernel.use(new SettingsServicePlugin({ registerRoutes: false, cryptoProvider: new InMemoryCryptoProvider() }));
     await kernel.use(seedingAppPlugin(seen));
+    if (opts.extra) await kernel.use(opts.extra);
     await kernel.bootstrap();
 
     const preBindReads = () =>
@@ -269,5 +289,16 @@ describe('a seeded boot reads the auth settings after the settings engine binds 
     const reports = preBindReads();
     expect(reports).toHaveLength(1);
     expect(reports[0]).toContain("Pre-bind READ of namespace 'auth'");
+  }, 30_000);
+
+  it('an auth setting written from a plugin `start()` is refused: writes open when the server is ready', async () => {
+    const writer: { engineBound?: boolean; refusal?: unknown } = {};
+    await boot({ extra: startWriterPlugin(writer) });
+
+    // Reads are open by then; the write is refused all the same.
+    expect(writer.engineBound).toBe(true);
+    expect(writer.refusal).toMatchObject({ code: 'SETTINGS_ENGINE_NOT_BOUND', status: 503 });
+    const settings = kernel!.getService<SettingsService>('settings');
+    expect(await settings.get('auth', 'email_password_enabled')).toMatchObject({ value: true, source: 'default' });
   }, 30_000);
 });

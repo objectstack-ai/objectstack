@@ -30,7 +30,7 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import type { IHttpServer, IDataEngine, IHttpRequest, IAuthService } from '@objectstack/spec/contracts';
 import type { SettingsContext } from './settings-service.types.js';
 import type { SettingsManifest } from '@objectstack/spec/system';
-import { SettingsService } from './settings-service.js';
+import { SettingsService, bindSettingsReads } from './settings-service.js';
 import type { ICryptoProvider } from '@objectstack/spec/contracts';
 import type { SettingsAuditWriter, SettingsEngine, SettingsSecretStore } from './settings-service.types.js';
 import type { CryptoAdapter } from './crypto-adapter.js';
@@ -189,11 +189,12 @@ export interface SettingsServicePluginOptions {
  *  1. `init`: instantiate the service, register it under `'settings'`,
  *     and ship `sys_setting` to the manifest service so the engine
  *     auto-provisions the table.
- *  2. `start`: bind the data engine (when present) and wire BOTH audit
- *     ledgers — `sys_audit_log` `config_change` rows
+ *  2. `start`: let reads through to the data engine (when present) and wire
+ *     BOTH audit ledgers — `sys_audit_log` `config_change` rows
  *     ({@link buildConfigChangeAuditSink}) and the settings-specific
  *     `sys_setting_audit` trail ({@link SettingsServicePlugin.buildAuditWriter}).
- *  3. `kernel:ready`: settle a kernel without an engine, and mount REST routes.
+ *  3. `kernel:ready`: open writes, or settle a kernel without an engine, and
+ *     mount REST routes.
  */
 export class SettingsServicePlugin implements Plugin {
   name = SETTINGS_PLUGIN_ID;
@@ -253,12 +254,10 @@ export class SettingsServicePlugin implements Plugin {
     this.service = new SettingsService({
       crypto: this.opts.crypto,
       env: this.opts.env,
-      // The engine arrives later, in this plugin's own `start()` below.
-      // Declaring the pending bind here is what lets the service REFUSE
-      // a write in that window instead of resolving it into the in-memory
-      // fallback while nothing reaches `sys_setting` — see
-      // `SettingsEngineNotBoundError`. That bind clears it, and so does the
-      // `kernel:ready` hook where no engine is coming.
+      // The engine arrives later: reads go through to it from this plugin's own
+      // `start()` below, writes from its `kernel:ready` hook. Declaring the
+      // pending bind here is what lets the service REFUSE a write until then —
+      // see `SettingsEngineNotBoundError`. Both branches of that hook clear it.
       engineBindPending: true,
       // #5204 — the service reports a rejected `OS_*` override at `error`, and
       // it must land in the deployment's real log pipeline rather than raw
@@ -356,11 +355,12 @@ export class SettingsServicePlugin implements Plugin {
         : async () => [],
     });
 
-    // Bound here, in Phase 2, and not at `kernel:ready`: a plugin that starts
+    // Reads open here, in Phase 2, and not at `kernel:ready`: a plugin that starts
     // after this one may write rows in its own `start()` (`AppPlugin` loads its
     // seed there), and a hook on such a write reads the organization's time zone
     // and language. After the key file is ruled, so the bound crypto provider
-    // reads the chosen one.
+    // reads the chosen one. Settings WRITES are still refused until the
+    // `kernel:ready` hook below calls `bindEngine`.
     const boundAtStart = startEngine ? this.bindDataEngine(ctx, startEngine) : undefined;
 
     // Every `kernel:ready` handler has run: the lists the option sources read
@@ -380,7 +380,7 @@ export class SettingsServicePlugin implements Plugin {
     });
 
     ctx.hook('kernel:ready', async () => {
-      // First, before the engine is announced (the change event names every
+      // First, before writes open (that change event names every
       // registered namespace) and before any later `kernel:ready` reader runs.
       await this.offerUnwalledOnlyNamespaces(ctx);
       // The branding logo door's write predicate and address service.
@@ -415,8 +415,8 @@ export class SettingsServicePlugin implements Plugin {
         // i18n service not registered — manifest literals remain authoritative.
       }
 
-      // Bound in `start()` where the engine was registered by then; a host that
-      // registers it later is bound here.
+      // Bound for reads in `start()` where the engine was registered by then; a
+      // host that registers it later is bound here.
       let engine: IDataEngine | null = startEngine;
       if (!engine) {
         try {
@@ -426,11 +426,10 @@ export class SettingsServicePlugin implements Plugin {
         }
       }
       if (engine) {
-        // Handing the service the engine it already has only announces it: a
-        // reader that subscribed while plugins were starting is told, now that
-        // every namespace is registered, to read again.
-        if (boundAtStart) this.service!.bindEngine(boundAtStart);
-        else this.bindDataEngine(ctx, engine);
+        // Writes open here. It also announces every namespace: a reader that
+        // subscribed while plugins were starting is told, now that all of them
+        // are registered, to read again.
+        this.service!.bindEngine(boundAtStart ?? this.bindDataEngine(ctx, engine));
         // Built here on a serving boot, so a production boot without a stable
         // key still stops at this point. A kernel that withholds the boot hooks
         // reads no key until a secret is opened or sealed.
@@ -703,9 +702,9 @@ export class SettingsServicePlugin implements Plugin {
   }
 
   /**
-   * Bind the data engine, its audit sinks and its stores on the service, and
-   * lock `localization.currency` with them, so that no write is accepted ahead
-   * of the lock. No I/O: a table that is missing is met by the first read.
+   * Give the service the data engine, its audit sinks and its stores, and lock
+   * `localization.currency` with them. Opens reads only: the caller opens writes
+   * with `bindEngine`. No I/O: a table that is missing is met by the first read.
    * Returns the engine as the service holds it.
    */
   private bindDataEngine(ctx: PluginContext, engine: IDataEngine): SettingsEngine {
@@ -725,7 +724,8 @@ export class SettingsServicePlugin implements Plugin {
     // "Update requires an ID or options.multi=true". The adapter
     // below performs the translation so SettingsService can keep
     // its narrow, bundled signature.
-    this.service!.bindEngine(
+    bindSettingsReads(
+      this.service!,
       settingsEngine,
       // [#8145] The generic-ledger sink — `sys_audit_log` rows with
       // `action: 'config_change'`. This argument was `undefined` from the
