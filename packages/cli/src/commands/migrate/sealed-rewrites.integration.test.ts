@@ -33,6 +33,9 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { MANIFEST_FILENAME, computeIntegrity, createTarGz, type ArchiveFile } from '../../utils/osplugin.js';
 
+// Paid at collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/runtime';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
 /** The shipped entry: the commands compiled in `dist/`. */

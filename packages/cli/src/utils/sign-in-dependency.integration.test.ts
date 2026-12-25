@@ -18,8 +18,18 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import '@objectstack/runtime';
+// Paid at collection, not in a case's clocked window: the modules the source
+// under test loads with `await import(…)` (check:test-source-alias).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-auth';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 import { bootSchemaStack } from './schema-migrate.js';
 import { SignInNotRunError } from './sign-in-dependency.js';
 
