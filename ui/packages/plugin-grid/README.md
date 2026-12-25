@@ -1021,20 +1021,34 @@ off a data cell (the selection cell, the row's "⋮" cell) opens the row's
 section only.
 
 - **Copy** writes the cell's value to the clipboard, as Ctrl/Cmd+C on the
-  selected cell does. A masked cell copies nothing, so it is unavailable there.
+  selected cell does. A choice is copied by its label, a percent with its sign
+  (`25%`), a date and time on the page's clock, and a lookup by the record's
+  name. A masked cell copies nothing, so it is unavailable there.
 - **Paste** reads the clipboard and writes it into the cell as a paste on the
   selected cell does: the same conversion, the checks the cell's editor makes
   (required, length, range, the email and URL shape) and the same save. Text
   the column cannot read, or a value the checks refuse, is not saved and the
   cell says why. When the browser will not hand the clipboard over, the cell
-  says so and names Ctrl/Cmd+V. It is offered on text, number, currency,
-  percent, email, URL, phone, date and single-choice fields (an option is
-  matched by value or label), and is unavailable on any other type.
+  says so and names Ctrl/Cmd+V. It is offered on every field whose
+  value text can stand for: text, email, URL, phone, figures, days and times,
+  choices and yes/no. It is unavailable on a lookup, a person, a file and a
+  structured value such as an address.
 - **Clear** empties the cell and saves it, as Backspace on the selected cell
   does. It is unavailable on a required field and on a yes/no field.
 - Paste and Clear are unavailable on a cell the reader may not edit: a
   read-only or calculated field, a grid that is not editable, a record the
   reader may not update.
+
+Pasted text is read by the rules the file import reads a cell with:
+
+| Field | Read | Not read |
+|:--|:--|:--|
+| Figures | `2300.5`, `2,300.50`, `$2,300.50`, `¥5,600`, `(500)` as minus 500 | `2.300,50`, `12 pcs` |
+| Percent | `25%` and `25`, both 25% | `a quarter` |
+| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then optionally `09:30` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
+| Choice | an option by its value or its label, in the reader's language or as declared, in any case | a word that names no option |
+| Several choices | options separated by a comma, `;` or `、` | a list with one word that names no option |
+| Yes/no | `true`, `yes`, `1`, `是`, and `false`, `no`, `0`, `否` | any other word |
 
 `data-table` hands these to the host's `renderRowContextMenu` as
 `context.cell` (`copy`, `paste`, `clear`, each absent where the table refuses

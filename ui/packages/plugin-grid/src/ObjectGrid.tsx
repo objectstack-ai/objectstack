@@ -51,7 +51,8 @@ import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
-import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, choiceFromText, inlineEditorPlacement, clearRefusalText, cellValueRefusal, pastesFromText } from './objectGridCellFacts';
+import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
+import { cellTextReader, cellTextWriter, pastesFromText } from './objectGridCellText';
 import {
   Badge, Button, NavigationOverlay, EmptyValue,
   legacyRecordDrawerWidthKey, recordOverlayWidthStorageKey,
@@ -1686,9 +1687,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord });
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1728,7 +1729,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             approvalLocks.settling(recordId),
             recordUpdate === undefined ? recordVerdict.settling() : null,
           ].filter((read): read is Promise<void> => read !== null);
-          const fromText = choiceFromText(fieldDef);
+          // objectstack#45404 — pasted text is read, and a copied value written,
+          // with the option labels the reader sees.
+          const options = objectName && Array.isArray(fieldDef?.options)
+            ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
+            : null;
+          const fromText = cellTextReader(fieldDef, options);
+          const toText = cellTextWriter(fieldDef, options);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,
@@ -1738,6 +1745,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             // objectstack#36023 — a rating is set in place: digits, or a click on a star.
             ...(type === 'rating' ? { stars: ratingScaleOf(fieldDef) } : {}),
             ...(fromText ? { fromText } : {}),
+            ...(toText ? { toText } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),

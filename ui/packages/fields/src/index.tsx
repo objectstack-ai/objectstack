@@ -39,7 +39,7 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // The same arrangement for numbers: one formatting call shared with
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
-import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
+import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale, storedFraction } from './widgets/number-format.js';
 import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
@@ -730,6 +730,8 @@ export function formatNumber(value: number, decimals: number = 2, locale?: strin
  * the same field reads the same answer by reference (objectui#11475).
  */
 export { percentCellScale };
+/** The stored fraction a displayed percentage stands for, the conversion `PercentField` writes by. */
+export { storedFraction };
 
 /**
  * Format a stored percentage at the storage the caller STATES.
