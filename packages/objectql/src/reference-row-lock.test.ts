@@ -3,7 +3,7 @@
 /**
  * [#44795] What `reference-row-lock.ts` asks a driver for, and where it asks
  * for nothing. That the locks do what they are for is measured on real drivers:
- * `packages/runtime/src/delete-against-save-real-driver.integration.test.ts`.
+ * `packages/runtime/src/cascade-delete-multivalue-lookup-real-driver-against-save.integration.test.ts`.
  *
  * The driver here is a store that writes down every held read, transaction and
  * write in the order they come.

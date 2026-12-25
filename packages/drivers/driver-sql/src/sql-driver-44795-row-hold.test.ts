@@ -5,7 +5,7 @@
  * and the databases that get none.
  *
  * What the holds are for, end to end, is in
- * `packages/runtime/src/delete-against-save-real-driver.integration.test.ts`.
+ * `packages/runtime/src/cascade-delete-multivalue-lookup-real-driver-against-save.integration.test.ts`.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
