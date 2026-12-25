@@ -323,6 +323,10 @@ export function packagelessOverlayWriteRefusal(
     }
     if (hiddenWithHolders) return closedOverlayWriteError(hiddenCustomizationSentence(request, operation));
     const { item, shipped, pair, declared, writeInto, ceremony } = closedOverlayWriteClauses(request, closed);
+    if (closed.pairMissing === true && (operation === 'save' || operation === 'publish')) {
+        // The step that creates the pair takes the room of the longer rule.
+        return closedOverlayWriteError(`${writeInto(operation)} Naming no package is closed (ADR-0146 D11); ${ceremony} moves a stored row.`);
+    }
     const rule = `A write naming no package is closed where ${ceremony} can move its row `
         + `(ADR-0146 D11); a package-less row stored before it is served until that command moves it into '${closed.pair}'.`;
     const message = operation === 'rollback'
@@ -377,21 +381,30 @@ function hiddenCustomizationSentence(
  * the three open doors acts on it — [#29392] that command, which moves it
  * into the pair with its declaration, the pair's declared override, or a
  * delete naming the base.
+ *
+ * While the pair is not installed (`pairMissing`) the fix also names the step
+ * that creates it, in the words of a form's repair (`formDoorOf`), and each
+ * sentence shortens its rule so that the whole still fits the REST door's
+ * bound for the longest names it is pinned at. The delete and the rollback
+ * naming no package save nothing into the pair by hand (`ceremony` ensures
+ * it), so they name no such step.
  */
 function closedOverlayWriteClauses(
     request: { type: string; name: string },
-    closed: { base: string; pair: string },
+    closed: { base: string; pair: string; pairMissing?: boolean },
 ) {
     const type = pluralToSingular(request.type);
     const item = `'${type}/${request.name}'`;
     const shipped = `ships in '${closed.base}'`;
     const pair = `'${closed.pair}' (?package=${closed.pair})`;
     const declared = `overrides: { package: '${closed.base}', basedOn }`;
+    const intoPair = `${pair}${closed.pairMissing === true
+        ? ` (create that package first, with POST /api/v1/packages/${closed.base}/ensure-customization)` : ''}, declaring ${declared}`;
     const writeInto = (operation: 'save' | 'publish') =>
-        `${item} ${shipped}: ${operation === 'publish' ? 'publish' : 'save'} it into ${pair}, declaring ${declared}.`;
+        `${item} ${shipped}: ${operation === 'publish' ? 'publish' : 'save'} it into ${intoPair}.`;
     const ceremony = '`os migrate packageless-overlays`';
     const boundRowServed = `is served until moved by ${ceremony}, overridden by the pair, or deleted naming the base.`;
-    return { item, shipped, pair, declared, writeInto, ceremony, boundRowServed };
+    return { item, shipped, pair, declared, intoPair, writeInto, ceremony, boundRowServed };
 }
 
 /**
@@ -478,12 +491,15 @@ export function namedBaseOverlayWriteRefusal(
     if (closed.kernelScope !== undefined) {
         return kernelOverlayWriteRefusal(request, closed.base, closed.kernelScope, 'named_base', operation);
     }
-    const { item, shipped, pair, declared, writeInto, boundRowServed } = closedOverlayWriteClauses(request, closed);
+    const { item, shipped, intoPair, writeInto, ceremony, boundRowServed } = closedOverlayWriteClauses(request, closed);
+    const missing = closed.pairMissing === true;
     const message = operation === 'rollback'
         ? `${item} ${shipped}, and a rollback of its row bound to the read-only base is closed (ADR-0146 D1, D11): `
-            + `save the version's body into ${pair}, declaring ${declared}. It ${boundRowServed}`
-        : `${writeInto(operation)} The read-only base itself takes no customization (ADR-0146 D1, D11): `
-            + `a row bound to it ${boundRowServed}`;
+            + `save the version's body into ${intoPair}.${missing ? '' : ` It ${boundRowServed}`}`
+        : missing
+            ? `${writeInto(operation)} The base takes none (ADR-0146 D1, D11); ${ceremony} moves a row bound to it.`
+            : `${writeInto(operation)} The read-only base itself takes no customization (ADR-0146 D1, D11): `
+                + `a row bound to it ${boundRowServed}`;
     return closedOverlayWriteError(message);
 }
 
@@ -526,6 +542,13 @@ export interface OverlayPairFix {
 export interface OverlayWriteClose {
     readonly base: string;
     readonly pair: string;
+    /**
+     * Present only while the pair is not installed yet: the save the refusal
+     * prescribes answers `422 WRITABLE_PACKAGE_REQUIRED` until the ensure door
+     * creates it, so the sentence names that step first, as a form's repair
+     * does (`formDoorOf`, `protocol-shipped-form-pair.ts`).
+     */
+    readonly pairMissing?: true;
     readonly kernelScope?: string;
     /**
      * [#42036] What the package-less close read of the item's PACKAGE-LESS
@@ -768,7 +791,12 @@ export function namedBaseCloseSubject(
         ? overlayMemberOfBody(type, written)
         : overlayMemberValue(type, request.member);
     if (!overlayPairFixAdmits(this, fix, { type, name: request.name, body: written, member })) return null;
-    return fix.kernelScope === undefined ? { base, pair: fix.pair } : { base, pair: fix.pair, kernelScope: fix.kernelScope };
+    return {
+        base,
+        pair: fix.pair,
+        ...(fix.pendingPairScope === undefined ? {} : { pairMissing: true }),
+        ...(fix.kernelScope === undefined ? {} : { kernelScope: fix.kernelScope }),
+    };
 }
 
 // ─────────────────────────────────────────────────────────────────────────

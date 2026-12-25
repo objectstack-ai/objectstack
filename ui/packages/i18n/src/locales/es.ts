@@ -37,7 +37,7 @@ const es = {
       manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos. Quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto, así que asígnelo solo a personas a las que nombraría administradores.",
       manage_platform_settings: "Configurar los ajustes globales de la plataforma (correo, almacenamiento, IA, licencias, …) y las páginas de configuración exclusivas de la plataforma.",
       setup_access: "Entrar en la aplicación de configuración.",
-      setup_write: "Guardar cambios en las páginas de configuración del inquilino y eliminar las filas escritas por una sincronización de datos.",
+      setup_write: "Guardar cambios en las páginas de configuración del inquilino, iniciar ahora una sincronización de datos y eliminar las filas escritas por una sincronización de datos.",
       studio_access: "Entrar en las superficies de diseño de metadatos de App Studio.",
       manage_sharing: "Administrar el uso compartido de registros: crear y evaluar reglas de uso compartido y gestionar el uso compartido de registros individuales más allá de los propios.",
       view_all_audit_log: "Leer cada fila del registro de cumplimiento (sys_audit_log) que alcanzan el permiso de registro y el ámbito de filas del titular, más allá del control de lectura del registro principal: filas sobre registros eliminados, sesiones finalizadas y registros que el titular no puede abrir. Bajo un muro de organización, el ámbito de filas de un lector de la organización son las filas sobre su organización (tenant_id); un administrador de la plataforma lee todas las filas, incluidas las de nivel de implementación. También en el modo de inquilino único, donde no se aplica ningún muro, las filas de nivel de implementación (sin tenant_id) solo se sirven al administrador de la plataforma. La seguridad a nivel de campo sigue restringiendo las instantáneas de antes y después de cada fila.",
@@ -4508,7 +4508,7 @@ const es = {
     description: "Ingrese la información requerida para continuar.",
     selectPlaceholder: "Seleccionar {{label}}",
     requiredError: "{{label}} es obligatorio",
-    placementIncomplete: "Elija también {{label}}: una ubicación necesita una unidad de negocio y al menos un puesto, o ninguno de los dos.",
+    placementIncomplete: "Elija también {{label}}: los puestos necesitan una unidad de negocio. Para invitar sin ubicación, deje los puestos vacíos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
     carryOverHint: 'Se conserva sin cambios (solo lectura)',
     preflight: {

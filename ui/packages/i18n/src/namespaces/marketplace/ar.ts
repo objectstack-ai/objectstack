@@ -124,6 +124,8 @@ const ar = {
       upToDate: "محدَّث إلى أحدث إصدار",
       about: "حول",
       noReadme: "لا يوجد readme متاح.",
+      unlisted: "لا يدرج السوق هذا التطبيق، مثلاً لأنه ثُبِّت من ملف. تعرض هذه الصفحة ما يعرفه هذا النظام عنه.",
+      disabledBadge: "معطَّل",
       versions: "الإصدارات",
       noApprovedVersions: "لا توجد إصدارات معتمدة.",
       prerelease: "ما قبل الإصدار",

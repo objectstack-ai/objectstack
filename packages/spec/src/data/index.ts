@@ -64,9 +64,14 @@ export * from './readable-ids-conformance';
 // on ADR-0139 D1's device; no operator, so no request can spell it. Nothing
 // writes it until plugin-sharing's switch (ADR-0155 plan step 6).
 export * from './shared-record-ids';
-// [ADR-0155 D4] What `SharedRecordIds` shares with ADR-0147's leaf, built once in
-// the two-leaf shape: the fixed inner read's description, and the brand
-// dispatch the comparand door's `admitFixedReadLeaves` option reads.
+// [ADR-0170 D3] `UnitSharedRecordIds` — the second leaf over sys_record_share:
+// "the ids of object X's records it grants to one of these business units", by
+// one type of unit row. Its own brand; it carries the person the units were read
+// for, which the engine seam checks. Nothing writes it yet.
+export * from './unit-shared-record-ids';
+// [ADR-0155 D4] What the fixed-read leaves share, built once: the fixed inner
+// read's description, and the brand dispatch the comparand door's
+// `admitFixedReadLeaves` option reads.
 export * from './fixed-read-leaf';
 // [ADR-0155 D4] One conformance case-set for the fixed-read leaves, a set of
 // cases per leaf: what an evaluator answers, and what the engine seam admits.
@@ -275,6 +280,9 @@ export * from './field-history-default';
 // The plain-text face of a markdown / html / richtext value (#40112, #40138): one
 // reading for plugin-audit's activity summary writer and objectui's change line.
 export * from './field-plain-text';
+// The marks and the words of a comment (#44020): one reading for the Console's
+// comment and for the notice plugin-audit writes about it.
+export * from './comment-text';
 // The unknown-authoring-key lint's CORE — comparator, finding shape, curated
 // guidance tables (#3786). Kept frontend-safe: the stack WALKER that imports
 // every schema lives in kernel/metadata-authoring-lint.ts, so this subpath's
