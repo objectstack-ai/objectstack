@@ -46,7 +46,7 @@ export const PlaceholderRenderer = ({ schema, className }: any) => {
       {schema.props && !isField && (
         <div className="mt-4 w-full text-xs text-muted-foreground bg-background/50 p-2 rounded overflow-hidden">
             <div className="opacity-70">Properties:</div>
-            <pre className="mt-1 truncate">{JSON.stringify(schema.props, null, 0)}</pre>
+            <pre dir="ltr" className="mt-1 truncate">{JSON.stringify(schema.props, null, 0)}</pre>
         </div>
       )}
     </div>

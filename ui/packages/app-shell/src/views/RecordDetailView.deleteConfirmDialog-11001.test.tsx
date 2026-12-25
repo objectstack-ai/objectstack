@@ -580,3 +580,35 @@ describe('record page Delete on a task the member owns goes through the owner do
     expect(await overflowItems()).not.toContain(EN.detail.delete);
   });
 });
+
+/**
+ * objectstack#45485 — the record page's own delete call shows a refusal in the
+ * words the server marked for the user, as the list's Delete does.
+ */
+describe('record page Delete refused by the server (objectstack#45485)', () => {
+  async function refusedWith(refusal: unknown) {
+    const dataSource = makeDataSource();
+    dataSource.delete = vi.fn(async () => {
+      throw refusal;
+    });
+    await mountRecordPage('en', dataSource);
+    await chooseHeaderDelete();
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(currentPath()).toBe(START_PATH);
+  }
+
+  it('shows the marked words, not the technical message', async () => {
+    await refusedWith(
+      Object.assign(new Error('RECORD_CLOSED: crm_call rec-call-1'), { userMessage: 'This call is closed, so it cannot be deleted' }),
+    );
+    expect(toast.error).toHaveBeenCalledWith('This call is closed, so it cannot be deleted');
+  });
+
+  it('CONTROL — a refusal with no marked words keeps its message', async () => {
+    await refusedWith(new Error('Cannot delete: referenced by 2 records'));
+    expect(toast.error).toHaveBeenCalledWith('Cannot delete: referenced by 2 records');
+  });
+});

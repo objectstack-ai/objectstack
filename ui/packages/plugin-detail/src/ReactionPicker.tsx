@@ -89,7 +89,7 @@ export const ReactionPicker: React.FC<ReactionPickerProps> = ({
 
           {showPicker && (
             <div
-              className="absolute bottom-full mb-1 left-0 bg-popover border rounded-md shadow-md z-50 p-1.5 flex gap-1"
+              className="absolute bottom-full mb-1 start-0 bg-popover border rounded-md shadow-md z-50 p-1.5 flex gap-1"
               role="listbox"
               aria-label={t('detail.emojiPicker')}
             >

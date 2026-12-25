@@ -785,6 +785,10 @@ export type {
   ListViewFieldRefSeverity,
 } from './validate-list-view-field-refs.js';
 
+// [#45477] A filter rule that compares two fields which cannot be compared,
+// shared by the list-view and the page-binding members.
+export { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
+
 // [#15254] The object-level half of the same sweep: the field-name LISTS an
 // object carries about its own fields (`highlightFields`,
 // `publicSharing.redactFields`, and since #20432 `indexes[].fields` and the

@@ -245,8 +245,8 @@ so each attempt finishes well inside its limit and a retry repeats one page
 rather than the whole sweep. Omit `timeoutMs` and a body run is still bounded by
 the sandbox's own default invocation limits, which are far shorter than a long
 sweep needs. A body also runs under the sandbox's per-run memory cap
-(`body.memoryMb`, at most 256), which is one more reason to page rather than load
-everything at once.
+(`body.memoryMb`, or `memoryMb` beside a `handler` function; 32 MB when absent, at
+most 256), which is one more reason to page rather than load everything at once.
 
 ## Pulling a mapping
 
@@ -566,20 +566,34 @@ export const OrdersPullJob = defineJob({
   - **The count and that check run before the answer**, page by page: allow up to
     20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
     purge; its `sys_sync_run` row says how it went.
-  - **The mapping's read position goes too**, so its next pull reads from the
-    start and writes the source's rows again. The answer's `jobs` lists the jobs
-    that will do so. To remove the rows for good, disable those jobs first. The
-    list of rows still refused (`open_refused_rows`, below) is cleared with the
-    position: that next pull reads them again and lists the ones it still refuses.
-  - **Another mapping's position stays.** `sharedWith` lists the enabled jobs that
-    write the same rows through another mapping. Rows they also write can be among
-    the removed ones, and an incremental pull of theirs does not bring those back.
-    To bring them back, purge the rows of that mapping too, then run its job.
+  - **The read position of every mapping that fills the object goes too**, in the
+    organization, so the next pull of each one reads from the start once and writes
+    the source's rows again. On a large source that one pull takes as long as the
+    first did. The answer's `jobs` lists the jobs that pull the purged mapping, and
+    `sharedWith` the enabled jobs that write the same rows through another mapping:
+    rows of theirs can be among the removed ones, and their next pull brings them
+    back. To remove the rows for good, disable all of these jobs first. The lists of
+    rows still refused (`open_refused_rows`, below) are cleared with the positions:
+    that next pull reads them again and lists the ones it still refuses.
+  - **A pull of another mapping can run beside the purge.** Rows it had read before
+    can be among the removed ones, so the position it reaches is recorded on its run
+    but not used (`holds_position` ends false), and its next pull reads from the
+    start. That goes by which purges had ended when the pull opened its run, not by
+    the servers' clocks. A purge that is refused has the same effect on a pull beside
+    it. The position an earlier pull stored stays, and the next pull starts from that
+    one, unless the pull beside the purge had already stored one of its own (a
+    `datasourceSource` pull stores one after each window): then the next pull reads
+    from the start.
+    While a purge row a stopped server left `running` is open, no pull into the
+    object keeps the position it reaches.
+  - **Links that pointed at a removed record stay empty.** A record the source still
+    sends comes back as a new record with a new id. The purge empties a lookup with
+    `deleteBehavior: 'set_null'` when it deletes the record, and no pull fills it again.
   - **Old rows can stay.** `left` counts rows that carry the mapping's name with
     no package (above) and belong to no mapping. To remove them, send
     `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
     That removes every row of that name with no package, whichever package's
-    mapping wrote it, and drops the read position of every mapping of that name on the object.
+    mapping wrote it.
   - **Rows with no source.** `withoutSource` counts the object's rows whose
     `_sync_source` is empty: rows pulled before the platform filled that column,
     and rows a script or another system write created. They belong to no mapping,
@@ -587,7 +601,7 @@ export const OrdersPullJob = defineJob({
     `{ "object": "erp_order_copy", "withoutSource": true }`. Nothing tells the two
     kinds apart, so both go, and a pull brings back only what its source still
     sends. It is refused while a pull or purge of any mapping into the object is
-    running, and it drops every read position on the object in the organization.
+    running.
 - **Two runs at the same moment.** A mapping runs once at a time in an
   organization, and two mappings that fill one object take turns, so no row is
   created twice.
@@ -790,13 +804,17 @@ not asked, and `error.details.reason` says why.
 | `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
 | `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
 
-**Trust `paging` only at `proven` or `complete`.** At any other `state` a pull would
-miss records, or that cannot be ruled out: `repeated` means that the source does not
-page by this parameter, `marker_missing` that no next page is named at `nextPath`,
-`second_page_empty` that the source says there is more and sent none, and
-`marker_is_link` that the next page is named by a link, which a pull cannot follow. Send
-the test again with the `paging` the source's own documentation names. A source that
-counts its pages from 0 is named (`zero_based`) only when its answer says so.
+**Trust `paging` only at `proven` or `complete`.** A test without `paging` that answers
+`complete` by `page` or `offset` after one call names a parameter that was not sent yet,
+and a pull sends it with its first request: send the test again with that `paging`. A
+`complete` with no `style` does not say how the source pages once it holds more. At any
+other `state` a pull would miss records, or that cannot be ruled out: `repeated` means
+that the source does not page by this parameter, `marker_missing` that no next page is
+named at `nextPath`, `second_page_empty` that the source says there is more and sent
+none, and `marker_is_link` that the next page is named by a link, which a pull cannot
+follow. Send the test again with the `paging` the source's own documentation names. A
+source that counts its pages from 0 is named (`zero_based`) only when its answer says
+so.
 
 To test the parameter that asks for changed records, send `watermark` with the
 `field`, the parameter's name as `param`, and the `testFrom` of that field as
@@ -808,9 +826,14 @@ every pull.
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
 as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
-external data** makes the external object, the synced object, the mapping and the
-job for one table of a connected database, publishes them and starts the first
-copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
+external data** makes the synced object, the mapping and the job, publishes them
+and starts the first copy; the object's **Sync** tab shows its runs and starts
+another. The source is one table of a connected database, for which the external
+object is made too, or one address or operation of a web service that a `rest` or
+`openapi` [connector](/docs/automation/connectors) describes. For a web service the
+wizard sends the [test](#testing-a-source-before-you-save-the-mapping) above and
+goes on only when it shows a way to every page, or when the person says that the
+service does not page. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
@@ -1116,7 +1139,11 @@ from like any other:
   `completed_at`, `duration_ms`, `attempt` (`1` for the first run, higher for
   retries and replays), `trigger` (`schedule` | `manual` | `replay`), and `error`.
 - **`sys_job`** — the per-job summary an operator reads first: `last_run_at`,
-  `last_status`, `last_error`, `run_count`, `failure_count`.
+  `last_status`, `last_error`, `run_count`, `failure_count`, and
+  `failures_in_a_row` with `failing_since` (see
+  [When a job keeps failing](#when-a-job-keeps-failing)).
+
+An administrator opens the runs under **Setup → Audit & Data → Job Runs**.
 
 `status` and `last_status` are enforced select vocabularies — `running`,
 `success`, `failed`, `timeout`, `degraded`.
@@ -1128,6 +1155,37 @@ operator note; gate on `status === 'degraded'` before treating it as a failure.
 
 Per-attempt rows can be switched off in the adapter's options, in which case
 `sys_job_run` stays empty while the `sys_job` summary counters keep updating.
+
+## When a job keeps failing
+
+After a job has failed three times in a row, the platform tells the
+administrators of the installation: an in-app message, and an email where email
+is set up. The message names the job, how often it failed, since when, and links
+to its runs. Nothing has to be declared on the job.
+
+- **One message, not one per run.** The next message about the same job comes
+  only after the job has succeeded and failed again as many times. When a job
+  works again, no message says so.
+- **What counts.** A whole run counts once, after its last retry
+  (`failure_count` counts every attempt). A run stopped by its `timeoutMs`
+  counts as failed. A `degraded` run and a run ended by a server shutdown
+  neither count nor start the count again.
+- **At most one message an hour**, on any number of servers. It lists every job
+  that is over the number and not told yet. A job that gets there later is in the
+  next message, which its own next failing run after that hour sends.
+- **Who gets it.** Every person who holds `admin_full_access` in the Default
+  Organization, and the addresses of `OS_PLATFORM_OWNER_EMAIL`. In an
+  installation that keeps its organizations apart, only those addresses, in the
+  organization that `OS_PLATFORM_OWNER_ORGANIZATION` names; without it, the
+  server's log. An administrator can mute the topic in their notification
+  preferences.
+
+**Setup → Audit & Data → Failing Jobs** switches the message off, or changes the
+number of failures.
+
+Two cases it does not see. A server that is killed in the middle of a run leaves
+that run at `running`, so it does not count as a failure. And the in-memory
+adapters (`interval`, `cron`) keep no `sys_job` rows, so they send nothing.
 
 ## Related
 

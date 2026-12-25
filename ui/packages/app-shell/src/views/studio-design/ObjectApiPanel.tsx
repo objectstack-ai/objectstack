@@ -381,7 +381,7 @@ export function ObjectApiPanel({
           <header className="border-b px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
             {t('engine.studio.api.body', locale)}
           </header>
-          <pre className="overflow-auto px-3 py-2 text-[11px] leading-5">{bodyJson}</pre>
+          <pre dir="ltr" className="overflow-auto px-3 py-2 text-[11px] leading-5">{bodyJson}</pre>
           {omitted.length > 0 && (
             <p className="border-t px-3 py-1.5 text-[11px] leading-5 text-muted-foreground">
               {tFormat('engine.studio.api.bodyOmitted', locale, { fields: omitted.join(', ') })}

@@ -41,7 +41,6 @@
 
 | Aspect | `before*` Hooks | `after*` Hooks |
 |:-|:-|:-|
-| **Purpose** | Validation, enrichment, transformation | Side effects, notifications, logging |
 | **Can modify** | `ctx.input` (mutable) | `ctx.result` (mutable) |
 | **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction (see error handling) |
 | **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
@@ -183,6 +182,9 @@ hook: it **fails the write**.
 | Runs in | An isolated **QuickJS VM** (edge-safe, capability-gated) | The host process (**full Node**) |
 | Both present? | Runtime uses **`body`** and ignores `handler` | — |
 
+A `handler` with `capabilities` beside it is neither: a [`logic/` function](#code-in-logic--handler--capabilities)
+that `os build` bundles into the `body`.
+
 ### The `body` shape
 
 ```jsonc
@@ -213,7 +215,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.previous` | object \| `undefined` | Pre-write record on update/delete. **`undefined` on insert** → use `!ctx.previous` to detect *create*. |
 | `ctx.result` | varies | `after*` only. afterUpdate: the whole record, or `null` (gotcha 1). |
 | `ctx.user` | object \| `undefined` | `{ id, name, email, organizationId }`. `undefined` for system / unauthenticated writes. |
-| `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }`. **No role list** — `session.roles` was retired in 17.0.0. |
+| `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }` (`tenantId` left in v16; `isSystem`: an engine self-write). **No role list** — `session.roles` was retired in 17.0.0: the security service judges privilege, never a session claim. |
 | `ctx.event` | string | e.g. `'afterUpdate'` — dispatch on it when one hook subscribes to several events. |
 | `ctx.object` | string | The target object name. |
 | `ctx.api` | object | Cross-object CRUD. Gated by `api.read` / `api.write` — see below. |
@@ -223,6 +225,8 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.activity` | `{ append }` | Gated by `activity.append`. |
 | `ctx.notice` | `(message) => void` | **Tell the saver what this save set in motion** — answered as the create/update `notice`, shown on the save toast. No capability; insert/update only; last call wins. [`rules/lifecycle.md` § Save Notice](../rules/lifecycle.md#save-notice). |
 | `ctx.text` | `(key, params?) => Promise<string>` | A declared sentence in the organization's language — [`texts`](#declared-texts-texts). |
+| `ctx.timezone` | string | The organization's IANA time zone (`UTC` for an anonymous request). Its day is `new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date())`; `toISOString().slice(0, 10)` is the UTC day, another day for some hours. |
+| `ctx.currency` | string \| `undefined` | The organization's default currency (ISO 4217). `undefined` when none is set or the settings cannot be read: refuse by a declared code, never write a currency of your own. |
 | `ctx.title` | `(field?) => Promise<string \| null>` | **Name the record, not its id.** `ctx.title()` resolves this object's `nameField`, a **formula** included (no extra read); `ctx.title('account_id')` resolves a lookup's title (needs `api.read`). `null` when there is no title, never the id. **Per door:** `body` has it; a deprecated `handler` gets it at runtime, undeclared on `HookContext` (TS2339 when annotated) — use `body`; `ql.registerHook` and a bare `ObjectQL` `bindHooks` lack it. |
 
 (Action bodies additionally receive `ctx.recordId` and `ctx.record`, and their
@@ -243,6 +247,7 @@ org / user / transaction. Methods:
 | `count(opts)` | `api.read` | `count({ where: { … } })` → number |
 | `insert(data)` | `api.write` | `insert({ … })` |
 | `update(data, opts?)` | `api.write` | **`update({ id, ...fields })`** — put the id **inside** `data`; bulk: `update(fields, { where, multi: true })` |
+| `updateEach(list)` | `api.write` | `updateEach([{ where: { id, … }, data }])` → `{ changed, unchanged }`, see below |
 | `delete(opts)` | `api.write` | `delete({ where: { id } })`; bulk: `delete({ where, multi: true })` |
 | `aggregate(opts)` | `api.read` | same `where` shape |
 
@@ -287,6 +292,22 @@ written. On `CONCURRENT_UPDATE` repeat it: uncaught, it fails the hook like any 
 and hooks judge the new number. An empty field is refused: declare `defaultValue: 0`.
 MongoDB refuses it (`NOT_IMPLEMENTED`).
 
+**Many records, each with its own values** (a document's stock lines): one `updateEach`,
+never a loop of `update`.
+
+```js
+const { unchanged } = await ctx.api.object('stock').updateEach([
+  { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } }, // only while on_hand is still 100
+  { where: { id: 'b' }, data: { reserved: 0 } },
+]);
+```
+
+Each entry names one record by `id` and runs an update's permissions, hooks and validation.
+One whose record is gone, is not the caller's to change or fails its conditions writes
+nothing and is no error: `unchanged` lists its position; to refuse the whole document
+then, throw inside a transaction. A refused entry fails the
+call. At most 10,000 entries.
+
 ### Capabilities — the complete list
 
 A body may only touch a `ctx` API it declared in `capabilities`. A call in the
@@ -302,7 +323,7 @@ hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
 | Token | Unlocks |
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
-| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete`; bulk via `multi: true`, above |
+| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `updateEach` / `delete`; bulk via `multi: true`, above |
 | `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
@@ -327,8 +348,8 @@ The body's VM is **not** Node:
 - **Rejected by `objectstack build`:** `import` / `require` / dynamic `import()`,
   `process`, `globalThis`, `eval`, `new Function`, and any **free identifier** —
   a name bound at module scope, e.g. a `const slugify = …` helper sitting next to
-  the hook. A `body` must be **self-contained**: inline the helper, or keep that
-  hook as a bundled (deprecated) `handler`.
+  the hook. A `body` must be **self-contained**: inline the helper, or move the
+  code to [`logic/`](#code-in-logic--handler--capabilities), where it imports one.
 - **Refused when it does not compile:** a `js` source compiles, unrun, in a
   wrapper that declares `ctx`, so `const ctx = ctx.input || {};` (or `let ctx`,
   one name declared twice, any syntax error) is `hook-body-does-not-compile`: an
@@ -342,6 +363,31 @@ The body's VM is **not** Node:
 > **A deadline stamped from an hours table is wall-clock hours** — nights, weekends and
 > holidays count. Name it `*_WALL_CLOCK_HOURS`, add `hours * 3_600_000` ms, never label it
 > "business hours"; an approval's `escalation.clock: 'working_time'` counts working hours.
+
+### Code in `logic/` — `handler` + `capabilities`
+
+A hook, a `type: 'script'` action or a job takes its code from a function that a file in
+`src/logic/` (one package's: `src/PACKAGE/logic/`) exports. `os build` bundles it with its
+imports into the `body`, so definitions share a helper without a copy of its text:
+
+```ts
+// src/logic/keep-warehouse.ts
+export async function keepWarehouse(ctx: HookContext<'warehouse', 'beforeUpdate'>) { /* … */ }
+
+// src/hooks/warehouse.hook.ts
+export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events: ['beforeUpdate'],
+  handler: keepWarehouse, capabilities: ['api.read'] }); // `[]` when it uses nothing
+```
+
+- The function is called as the body's wrapper is: `(ctx)`, an action's `(input, ctx)`.
+  `capabilities` is what says "bundle this one"; no `body`, `target` or `memoryMb` beside it.
+- A `logic/` file imports code by relative path only: `logic/` files (its package's and
+  `src/logic/`), a file of nothing but types and `export const` literals, JSON. An
+  `import type` may name anything. Anything else (an npm package, a Node module, a function
+  no `logic/` file exports), or a `ctx` call whose capability the list lacks, stops the build: this form has
+  no fallback outside the sandbox.
+- `bootStack(config)` refuses such a config: build, then
+  `bootStack(config, { artifact: 'dist/objectstack.json' })`.
 
 ### ⚠️ Gotcha 1 — on afterUpdate only `ctx.input` is partial
 
@@ -405,10 +451,13 @@ export default fillPositionOnHire;
 - **`[BodyRunner] invalid hook.body shape`** *(warn)* — `body` failed
   `HookBodySchema`; the hook is skipped. Check `language` / `source` /
   `capabilities`.
-- **`[BodyRunner] sandboxed hook threw`** *(error)* — the body raised. The
-  wrapped message names the hook; the usual causes are a missing capability, a
-  `FORBIDDEN` cross-object write (gotcha 2), or a `ReferenceError` from a free
-  identifier or an unavailable global.
+- **`[BodyRunner] sandboxed hook threw`** *(error; a refusal: `info`, shown under
+  `OS_LOG_LEVEL=info`)* — the body raised. `at` names the hook and the line and column of
+  `body.source` (`hook 'order_guard' line 12, column 9`); for a `logic/` function the file
+  and line too: `source` in development, `os locate server.log` on a production log. Throw
+  an `Error`: an object or a string has no position. The usual causes are a missing
+  capability, a `FORBIDDEN` cross-object write (gotcha 2), or a `ReferenceError` from a
+  free identifier or an unavailable global.
 - **`ctx.log.*` produced no output** — without the `log` capability the call
   **throws**; **with** it, it emits only when the runtime wired a logger into the
   hook context — otherwise it is a **silent no-op**. Never proof a hook ran: assert on
@@ -423,42 +472,21 @@ export default fillPositionOnHire;
 
 ### Context Properties
 
-```ts
-interface HookContext {
-  // Immutable
-  id?: string;  // Unique execution ID for tracing
-  object: string;  // Target object name (e.g., 'account')
-  event: HookEventType;  // Current event (e.g., 'beforeInsert')
+That `HookContext` is another shape: it has members a body lacks (`ql`, the engine;
+`transaction`; `id`, the execution id; `submitted`; `dispatch.scope`) and declares none of
+the body-only `log`, `crypto`, `email`, `activity`, `timezone`, `currency`, `title`. Its
+type is in `hook.zod.ts` (References).
 
-  input: Record<string, unknown>;  // Operation parameters (MUTABLE)
-  result?: unknown;  // Operation result (MUTABLE, after* only)
-  previous?: Record<string, unknown>; // Previous state (update/delete)
+### Typed code — `os generate types`
 
-  session?: {
-    userId?: string;
-    // Active org — the single blessed name. The former `tenantId` alias was
-    // removed in v16. Privilege is judged by the security service, never by a
-    // session claim.
-    organizationId?: string;
-    accessToken?: string;
-    isSystem?: boolean;  // Elevated system context (engine self-writes).
-  };
-
-  transaction?: unknown;
-
-  ql: IDataEngine;  // ObjectQL engine instance
-  api?: ScopedContext;
-  notice?: (message: string) => void;
-
-  // User info shortcut
-  user?: {
-    id?: string;
-    name?: string;
-    email?: string;
-    organizationId?: string;
-  };
-}
-```
+`os generate types` writes `src/types/objectstack.d.ts`: run it again after an object
+changes. A function typed
+`HookContext<'app_move', 'beforeUpdate'>` (with arguments, the sandbox `ctx`), `ActionContext<'app_batch', { reason: string }>`
+(`@objectstack/spec/ui`) or `JobContext` (`@objectstack/spec/system`) then fails `tsc`, and
+a `logic/` one the build, on an unknown object, field or select option in `ctx.input`,
+`ctx.previous`, `ctx.record` and `ctx.api` calls. Never checked: a key that arrives inside a
+spread or a variable (a literal key beside a spread is), a platform object's (`sys_*`)
+fields, the rows `aggregate` answers.
 
 ### Reading the current organization
 
@@ -598,32 +626,7 @@ const createAuditTrail = defineHook({
 });
 ```
 
-### 3. Multi-Object Logic (sandboxed `body`)
-
-<!-- os:check -->
-```ts
-import { defineHook } from '@objectstack/spec/data';
-
-const cascadeAccountUpdate = defineHook({
-  name: 'crm_cascade_account_updates',
-  object: 'account',
-  events: ['afterUpdate'],
-  body: {
-    language: 'js',
-    source: `
-      // Industry changed → update every contact of the account in one bulk write.
-      if (ctx.input.industry && ctx.previous && ctx.previous.industry !== ctx.input.industry)
-        await ctx.api.object('contact').update(
-          { account_industry: ctx.input.industry },
-          { where: { account_id: ctx.previous.id }, multi: true },
-        );
-    `,
-    capabilities: ['api.write'],
-  },
-});
-```
-
-### 4. No two of mine overlap (sandboxed `body`)
+### 3. No two of mine overlap (sandboxed `body`)
 
 No declarative key refuses two overlapping leave requests of one person; copy
 this hook, renaming its `name`, `object` and fields (`date` fields: set `DATE_ONLY`).
@@ -705,19 +708,16 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 ## Best Practices
 
 ✅ **DO** — set `async: true` for non-critical background work; go through
-`ctx.api` for cross-object operations; refuse a business rule by a
-[declared code](#declared-refusals-refusals).
+`ctx.api` for cross-object operations.
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`
 (its transaction refuses that write with `CrossDatasourceTransactionWriteError`,
 except an append-only ledger, as under `api.transaction`); let a hook re-trigger itself;
-use `object: '*'` unless you mean every object; throw in
-`after*` unless the failure must abort the operation; react to a refused or
+use `object: '*'` unless you mean every object; react to a refused or
 rolled-back write from an `async: true` hook, which never runs then — use a sync
 hook (its `ctx.api` writes roll back with the write) or record it in the caller,
-where the write is made; assume `ctx.session` exists — system operations carry
-no user.
+where the write is made.
 
 ---
 

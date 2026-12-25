@@ -721,7 +721,9 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   It is not offered while an earlier answer still holds an answered tool
   approval: the chat runtime would write the resume into that answer instead.
   Whether a turn may be resumed is the server's call; the chat never reads it
-  from `reason`.
+  from `reason`. An answer the person stopped is not offered one, and neither
+  is an answer whose resume broke off while the last read of the conversation
+  holds a newer turn end than the one on screen.
 - Pressing it calls `onResumeTurn` with the turn end's `turnId`.
   `useObjectChat().resumeTurn` sends a chat request with
   `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message,
