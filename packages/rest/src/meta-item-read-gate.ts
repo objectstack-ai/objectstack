@@ -999,7 +999,14 @@ async function refusalMessage(
     ctx: MetaReadGateCaller | undefined,
     messageKey: 'permission_denied' | DocsRefusalMessageKey,
 ): Promise<string> {
-    const locale = sources.requestLocale?.()
+    // Both ports are guarded: a refusal's wording must not turn a 403 into a 500.
+    let requested: string | undefined;
+    try {
+        requested = sources.requestLocale?.();
+    } catch {
+        requested = undefined;
+    }
+    const locale = requested
         ?? (typeof ctx?.locale === 'string' && ctx.locale.length > 0 ? ctx.locale : undefined);
     let translate: MetaReadGateMessageTranslator | undefined;
     try {

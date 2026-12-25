@@ -909,7 +909,7 @@ describe("#6654 site 2 — refused resume: the signal's rejected variable names 
         assertSilent(streams.stderr, 'signal writes engine-internal', 'stderr');
 
         // The pause stayed live: the legitimate continuation still lands.
-        const retry = await engine.resume(paused.runId!, { variables: { ok: 1 } });
+        const retry = await engine.resume(paused.runId!, { output: { ok: 1 } });
         expect(retry.success).toBe(true);
     });
 });

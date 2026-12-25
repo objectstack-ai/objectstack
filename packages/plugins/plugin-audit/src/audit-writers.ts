@@ -112,6 +112,7 @@ import {
   replyEmailDedupKey,
   type MentionBuiltinTemplate,
 } from './mention-email.js';
+import { commentNoticePreview } from './comment-notice-text.js';
 // [ADR-0139 E6] The ONE derivation of the two writer-stamped columns the
 // withheld-row rule reads, shared with the before-insert hook and the backfill.
 import {
@@ -741,6 +742,10 @@ function activityTypeFor(action: 'create' | 'update' | 'delete'): 'created' | 'u
  * The human-readable record label: the value of the object's TITLE field, with
  * the record id as the floor.
  *
+ * [#45078] The floor is for `record_label` and the summary's code, which read
+ * the id back. No sentence quotes it: the composition
+ * (`activity-summary-message.ts`) names the object alone for such a label.
+ *
  * [#21878] Which field that is, is not decided here. The caller hands in the
  * field ADR-0079's resolver answered for the object (`titleFieldOf` in the
  * writer factory, the same answer referenced-record titles use), so the label
@@ -1344,6 +1349,7 @@ function renderChangedFieldsSummary(
   newVals: Record<string, any> | null,
   locale: ActivitySummaryLocale,
   label: string,
+  recordId: string | undefined,
   maxLength: number | undefined,
 ): { text: string; fields: string[]; message: ActivitySummaryMessage } | null {
   if (!newVals) return null;
@@ -1361,7 +1367,7 @@ function renderChangedFieldsSummary(
       fields: ordered.slice(0, shown),
       more: ordered.length - shown,
     };
-    const text = composeStoredSummary(message, locale);
+    const text = composeStoredSummary(message, locale, recordId);
     if (maxLength === undefined || text.length <= maxLength) return { text, fields: ordered, message };
   }
   return null;
@@ -2890,7 +2896,7 @@ export function installAuditWriters(
     let activityType: string = activityTypeFor(action);
     if (action === 'create' || action === 'delete') {
       summaryMessage = { key: action === 'create' ? 'activityCreated' : 'activityDeleted', object: ctx.object, label };
-      summary = composeStoredSummary(summaryMessage, writeLocale);
+      summary = composeStoredSummary(summaryMessage, writeLocale, recordId);
     } else {
       // ADR-0052 §5b — declarative activity, precedence: a configured semantic
       // milestone (§5b.2) wins; else a tracked field-change diff ("Stage:
@@ -2982,6 +2988,7 @@ export function installAuditWriters(
             activityNew,
             writeLocale,
             label,
+            recordId,
             activitySummaryMaxLength(),
           );
           if (named) {
@@ -2990,7 +2997,7 @@ export function installAuditWriters(
             summarySources = [...new Set([...labelSources, ...named.fields])];
           } else {
             summaryMessage = { key: 'activityUpdated', object: ctx.object, label };
-            summary = composeStoredSummary(summaryMessage, writeLocale);
+            summary = composeStoredSummary(summaryMessage, writeLocale, recordId);
           }
         }
       }
@@ -3342,7 +3349,7 @@ export function installAuditWriters(
       const api: any = (ctx as any).api;
       actorName = api?.sudo ? (await resolveActorSnapshot(api, editorId)).name : null;
     }
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     const tenantId: string | null = sess.organizationId ?? row.organization_id ?? null;
     const commentId = row.id != null ? String(row.id) : null;
     // [#36410] The notice opens the record with its comment panel at this
@@ -3552,7 +3559,7 @@ export function installAuditWriters(
     // thread's top-level comment, scrolled to this reply.
     const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId);
     const replyUrl = consoleCommentUrl(replyPath);
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     for (const uid of userIds) {
       try {
         const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));

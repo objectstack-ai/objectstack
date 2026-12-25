@@ -97,7 +97,7 @@ const ar = {
     emptyNextStep: "يمكنك أيضًا البدء بتطبيق فارغ وبناؤه بنفسك.",
     noDescription: "لا وصف متاح.",
     back: "العودة إلى السوق",
-    browseLink: "استعراض السوق →",
+    browseLink: "استعراض السوق ←",
     versionBadge: "v{{version}}",
     installedBadge: "مثبت v{{version}}",
     load: {
@@ -242,7 +242,7 @@ const ar = {
       localManifestConflict: "{{message}}\nملاحظة: تطبيق محلي يمتلك بالفعل هذا المعرف. أزله أولاً من objectstack.config.ts.",
       localUnauthorized: "سجل الدخول إلى هذا الوقت التشغيل أولاً.",
       localMarketplaceUnavailable: "هذا الوقت التشغيل لا يحتوي على OS_CLOUD_URL مُهيأ.",
-      updateTo: "تحديث → v{{version}}",
+      updateTo: "تحديث ← v{{version}}",
       installedVersion: "مثبت v{{version}}",
       deploying: "جارٍ نشر التطبيق…",
       deployed: "تم نشر التطبيق وهو جاهز.",

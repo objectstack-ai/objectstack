@@ -26,6 +26,7 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/objectql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling nav-gate tests).
 import { RestServer } from './rest-server.js';
+import { createMetaItemReadGate } from './meta-item-read-gate.js';
 
 const SIGN_IN = {
     en: 'This documentation requires sign-in',
@@ -136,6 +137,20 @@ describe('[#45077] a refused manual says why in the language of the request', ()
         const i18n = { t: (key: string, locale: string) => (key === 'errors.docs_sign_in_required' && locale === 'zh-CN' ? '请用公司账号登录。' : key) };
         expect((await read(boot(undefined, i18n), 'book', 'finance_manual', { 'accept-language': 'zh-CN' })).message).toBe('请用公司账号登录。');
         expect((await read(boot(MEMBER, i18n), 'book', 'finance_manual', { 'accept-language': 'zh-CN' })).message).toBe(PERMISSION_SET.zh);
+    });
+
+    it('a host whose language port throws still refuses, worded in the caller\'s language or English', async () => {
+        const refusedBy = async (ctx: Record<string, unknown> | undefined) => {
+            const sources = {
+                resolveCaller: async () => ctx,
+                resolveSecurityService: async () => undefined,
+                requestLocale: () => { throw new Error('no request here'); },
+            } as unknown as Parameters<typeof createMetaItemReadGate>[0];
+            const judge = createMetaItemReadGate(sources, 'book', 'finance_manual', [BOOKS[0]], {} as Parameters<typeof createMetaItemReadGate>[4]);
+            return judge(BOOKS[0]);
+        };
+        expect(await refusedBy(undefined)).toMatchObject({ kind: 'refuse', refusal: { status: 401, message: SIGN_IN.en } });
+        expect(await refusedBy({ ...MEMBER, locale: 'zh-CN' })).toMatchObject({ kind: 'refuse', refusal: { status: 403, message: PERMISSION_SET.zh } });
     });
 });
 

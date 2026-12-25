@@ -438,7 +438,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "状态",
-        help: "“已完成”：读到的行全部写入，之前的同步拒绝的行也没有遗留。“降级”：同步已结束，但有些行在写入时被拒绝（见“已拒绝”），或者之前被拒绝的行仍未写入（见“仍未写入的行数”）。“失败”：同步被拒绝或中途停止（见“失败原因”）。",
+        help: "“已完成”：读到的行全部写入，之前的同步拒绝的行也没有遗留。“降级”：同步已结束，但有些行在写入时被拒绝（见“已拒绝”），或者之前被拒绝的行仍未写入（见“仍未写入的行数”），或者连接器的响应在映射的 `paging.nextPath` 位置上什么也没有，来源可能还有没读到的记录。“失败”：同步被拒绝或中途停止（见“失败原因”）。",
         options: {
           running: "运行中",
           completed: "已完成",
@@ -484,7 +484,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "删除处理",
-        help: "此次同步怎样处理来源中已删除的行。`judged`：完整的全量读取，没有读到的行都已标记为删除。`by deletedField`：增量同步，按来源的 `deletedField` 标记。`ignored`：映射设为忽略删除（`deletePolicy: 'ignore'`）。`unjudged, …`：没有判断，后面是全量同步没有把未读到的行标记为删除的原因：`null watermark`（有行的位置字段为空）、`no paging declared`（没有声明分页）或 `rows refused`（有行被拒绝）；在连接器同步能读取所有页之前的记录中，还可能是 `pages not followed`（没有读取后续页）。`unjudged, deletedField not seen`：声明了 `deletedField`，但读到的行都不带它，所以都当作未删除；如果全量同步还有上面的某个原因，则记录那个原因。来源只在已删除的行上发送这个标记时，这是正常的；否则说明来源可能去掉了这个字段，“已取消删除标记”不为 0 时尤其如此。同步失败时为空；目标对象没有同步来源列的连接器同步不判断删除，也为空。"
+        help: "此次同步怎样处理来源中已删除的行。`judged`：完整的全量读取，没有读到的行都已标记为删除。`by deletedField`：增量同步，按来源的 `deletedField` 标记。`ignored`：映射设为忽略删除（`deletePolicy: 'ignore'`）。`unjudged, …`：没有判断，后面是全量同步没有把未读到的行标记为删除的原因：`null watermark`（有行的位置字段为空）、`no paging declared`（没有声明分页）、`next page marker not found`（响应在 `paging.nextPath` 位置上什么也没有，路径可能写错了）或 `rows refused`（有行被拒绝）；在连接器同步能读取所有页之前的记录中，还可能是 `pages not followed`（没有读取后续页）。`unjudged, deletedField not seen`：声明了 `deletedField`，但读到的行都不带它，所以都当作未删除；如果全量同步还有上面的某个原因，则记录那个原因。来源只在已删除的行上发送这个标记时，这是正常的；否则说明来源可能去掉了这个字段，“已取消删除标记”不为 0 时尤其如此。同步失败时为空；目标对象没有同步来源列的连接器同步不判断删除，也为空。"
       },
       skipped_null_watermark: {
         label: "已跳过（位置字段为空）",
@@ -516,7 +516,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_committed: {
         label: "已保存的读取位置",
-        help: "此次运行保存的读取位置：在最后一个完成的读取区间结束时保存；来源是连接器时，在读完最后一页后保存（目标是日期字段时，不会晚于开始读取的时刻）。本组织内同一映射的下次同步从这里开始，前提是来源、字段和目标都相同。没有保存位置时为空：没有写入任何行、对连接器来源做了全量同步，或者连接器同步在最后一页之前停止。"
+        help: "此次运行保存的读取位置：在最后一个完成的读取区间结束时保存；来源是连接器时，在读完最后一页后保存（目标是日期字段时，不会晚于开始读取的时刻）。本组织内同一映射的下次同步从这里开始，前提是来源、字段和目标都相同。没有保存位置时为空：没有写入任何行、对连接器来源做了全量同步、连接器同步在最后一页之前停止，或者第一次响应中没有下一页标记。"
       },
       committed_at: {
         label: "位置保存时间",

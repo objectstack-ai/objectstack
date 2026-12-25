@@ -90,14 +90,15 @@ import {
   useAction,
   useActionTextLocalizer,
   usePredicateScope,
+  usePressedRecord,
   type ActionTextLocalizer,
   type RelatedRecordActionsValue,
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
-import { actionRendersAt, type ActionLocation } from '@object-ui/types';
+import { actionRendersAt, type ActionLocation, type ActionRecord } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
 import { createKeepsField } from '@object-ui/plugin-form/core';
@@ -385,6 +386,7 @@ export function RelatedRecordActionsBridge({
   locationRef.current = location;
   const phone = usePhoneViewport();
   const { runner } = useAction();
+  const ownPressedRecord = usePressedRecord();
   const [, setSearchParams] = useSearchParams();
   const perms = usePermissions();
   // [#4646] The host predicate scope (`features.*` / `os.user.*` / …), read
@@ -573,7 +575,7 @@ export function RelatedRecordActionsBridge({
   // A toolbar dispatch (no row) keeps the page's context, and carries the
   // parent record in scope when there is one (objectstack#41060).
   const runRowAction = useCallback(
-    async (childObject: string, record: any, action: RelatedRowActionDef, parent?: ParentInScope) => {
+    async (childObject: string, record: any, action: RelatedRowActionDef, parent?: ParentInScope, pressedRecord?: ActionRecord | null) => {
       const id = record?.id ?? record?._id;
       // Same dispatch shape as ObjectGrid.onActionDef: a metadata action's
       // `params` is the ActionParam[] COLLECTION DEFINITION — surface it as
@@ -593,8 +595,8 @@ export function RelatedRecordActionsBridge({
         def.actionParams = parent ? prefillParentParams(rawParams, childObject, objects, parent) : rawParams;
       }
       const rowContext = record && typeof record === 'object'
-        ? { record, objectName: childObject }
-        : undefined;
+        ? { record, objectName: childObject, ...statedActionRecord(def, childObject, record) }
+        : withActionRecord(def, pressedRecord ?? null);
       const res = await runner.execute(def as ActionDef, rowContext);
       // Refresh open related lists for this child object after a successful
       // mutating action (the row menu handler is otherwise fire-and-forget).
@@ -608,7 +610,7 @@ export function RelatedRecordActionsBridge({
 
   const value = useMemo<RelatedRecordActionsValue>(
     () => ({
-      resolve: ({ objectName, relationshipField, parentId, filter }) => {
+      resolve: ({ objectName, relationshipField, parentId, filter, pressedRecord = ownPressedRecord }) => {
         const childDef = objects.find((o: any) => o?.name === objectName);
         if (!childDef || !base) return {} as RelatedRecordHandlers;
         // [objectstack#3546] Intersect the child object's bucket affordances with the
@@ -849,7 +851,7 @@ export function RelatedRecordActionsBridge({
               : undefined;
           handlers.toolbarActions = toolbarActions;
           handlers.onToolbarAction = (action) =>
-            runRowAction(objectName, undefined, action, parent);
+            runRowAction(objectName, undefined, action, parent, pressedRecord);
         }
 
         return handlers;
@@ -861,7 +863,7 @@ export function RelatedRecordActionsBridge({
     // the #4646 create predicates: a parent record that changes (a save, a
     // status transition) must re-resolve "+ New" for every related list under
     // it, or the toolbar keeps answering for the record's previous state.
-    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle],
+    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle, ownPressedRecord],
   );
 
   return (

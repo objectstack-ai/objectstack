@@ -17,11 +17,6 @@
  *
  * Binding grants nothing (D4, "The platform adds no grant"), and the dialog
  * says so before the button is pressed.
- *
- * When two packages hold the agent's name, the account picked here is bound for
- * both agents. The panel's notice of that is behind this dialog, so the dialog
- * draws it too, and it is part of the dialog's accessible description
- * (objectstack#43845).
  */
 
 import * as React from 'react';
@@ -160,43 +155,12 @@ export function listAgentAccountsFrom(dataSource: FindingDataSource): ListAgentA
   };
 }
 
-/**
- * The notice that another package holds an agent of this name too, so both use
- * the one account and the one switch. The Background tab draws it above its
- * strip, and the bind dialog above its buttons.
- */
-export function AgentNameSharedNotice({
-  id,
-  name,
-  locale,
-  testId,
-}: {
-  id?: string;
-  name: string;
-  locale?: string;
-  testId: string;
-}) {
-  return (
-    <div
-      id={id}
-      className="flex items-start gap-2 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs leading-relaxed text-info-subtle-foreground"
-      role="note"
-      data-testid={testId}
-    >
-      <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{tFormat('engine.agentBackground.nameShared', locale, { name })}</span>
-    </div>
-  );
-}
-
 export interface AgentBackgroundBindDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agentLabel: string;
   /** The write-back object and fields as the dialog's sentences name them. */
   names: WriteBackNames;
-  /** The agent's name when another package holds it too; absent when none does, or while that is unread. */
-  sharedName?: string;
   /** The account bound now, preselected. */
   currentAccountId?: string;
   /** Bind the picked account; resolves when the write is answered. */
@@ -215,7 +179,6 @@ export function AgentBackgroundBindDialog({
   onOpenChange,
   agentLabel,
   names,
-  sharedName,
   currentAccountId,
   onBind,
   error,
@@ -228,7 +191,6 @@ export function AgentBackgroundBindDialog({
   const [picked, setPicked] = React.useState<string | undefined>(currentAccountId);
   const [binding, setBinding] = React.useState(false);
   const descriptionId = React.useId();
-  const sharedNoticeId = React.useId();
   // Each open starts a read generation: a return read answered after the next open is dropped.
   const generation = React.useRef(0);
   const readList = (): ListAgentAccounts | null =>
@@ -297,7 +259,7 @@ export function AgentBackgroundBindDialog({
       <DialogContent
         // A column no taller than the window: the account list gives up height, so Bind stays on screen.
         className="flex max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto sm:max-w-lg"
-        aria-describedby={sharedName ? `${descriptionId} ${sharedNoticeId}` : descriptionId}
+        aria-describedby={descriptionId}
         data-testid="agent-background-bind-dialog"
       >
         <DialogHeader>
@@ -393,15 +355,6 @@ export function AgentBackgroundBindDialog({
         <p className="text-xs leading-relaxed text-muted-foreground">
           {tFormat('engine.agentBackground.bind.grantsNothing', locale, { object: names.object, fields: names.fields })}
         </p>
-
-        {sharedName && (
-          <AgentNameSharedNotice
-            id={sharedNoticeId}
-            name={sharedName}
-            locale={locale}
-            testId="agent-background-bind-name-shared"
-          />
-        )}
 
         {error && (
           <p className="text-xs text-danger-subtle-foreground" role="alert" data-testid="agent-background-bind-error">

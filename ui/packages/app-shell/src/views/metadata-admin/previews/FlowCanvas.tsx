@@ -45,6 +45,7 @@ import {
   computeLayoutWithGeometry,
   NODE_W,
   NODE_H,
+  PADDING,
   bottomAnchor,
   topAnchor,
   rightAnchor,
@@ -287,7 +288,7 @@ export function FlowCanvas({
     return map;
   }, [nodes, regionsByNode, expandedIds]);
 
-  const { positions: layout, heights, size } = React.useMemo(
+  const { positions: layout, heights, size: cardsSize } = React.useMemo(
     () => computeLayoutWithGeometry(nodes, edges, (n) => nodeHeights.get(n.id) ?? NODE_H),
     [nodes, edges, nodeHeights],
   );
@@ -352,6 +353,21 @@ export function FlowCanvas({
     }),
     [nodes, locale],
   );
+
+  // objectstack#45340 — the diagram's own size: the cards, and the label of each
+  // branch that leads back, which stands right of them. The canvas opens, fits
+  // and centres by this size, so it cuts neither.
+  const size = React.useMemo(() => {
+    let width = cardsSize.width;
+    for (const edge of edges) {
+      const from = layout.get(edge.source);
+      const to = layout.get(edge.target);
+      const pill = branchPillSize(edge, approvalWords);
+      if (!isBackEdge(edge) || !from || !to || !pill) continue;
+      width = Math.max(width, backEdgeLabelAnchor(rightAnchor(from), rightAnchor(to)).x + pill.width / 2 + PADDING);
+    }
+    return { width, height: cardsSize.height };
+  }, [cardsSize, edges, layout, approvalWords]);
 
   const positionOf = React.useCallback(
     (id: string): Point => {

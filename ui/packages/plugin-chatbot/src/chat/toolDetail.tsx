@@ -542,23 +542,23 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                         <>
                           {files.current ? (
                             <>
-                              {renderRecordWriteFiles(files.current, recordWriteUnnamedFileLabel)}
-                              <span aria-hidden="true"> → </span>
+                              <span className="[unicode-bidi:isolate]">{renderRecordWriteFiles(files.current, recordWriteUnnamedFileLabel)}</span>
+                              <span aria-hidden="true">{' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}</span>
                             </>
                           ) : null}
-                          {renderRecordWriteFiles(files.value, recordWriteUnnamedFileLabel)}
+                          <span className="[unicode-bidi:isolate]">{renderRecordWriteFiles(files.value, recordWriteUnnamedFileLabel)}</span>
                         </>
                       ) : (
                         <>
                           {'current' in f ? (
                             <>
-                              <span className="text-muted-foreground line-through">
+                              <span className="text-muted-foreground line-through [unicode-bidi:isolate]">
                                 {f.currentLabel ?? formatRecordWriteValue(f.current)}
                               </span>
-                              <span aria-hidden="true"> → </span>
+                              <span aria-hidden="true">{' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}</span>
                             </>
                           ) : null}
-                          <span className="font-medium">{f.valueLabel ?? formatRecordWriteValue(f.value)}</span>
+                          <span className="font-medium [unicode-bidi:isolate]">{f.valueLabel ?? formatRecordWriteValue(f.value)}</span>
                         </>
                       )}
                     </dd>

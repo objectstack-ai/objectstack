@@ -428,7 +428,7 @@ describe('#5737 — the arming-path schedule warning is ONE stdout record', () =
     expect(lines, 'one call, one physical line').toHaveLength(1);
     expect(classifies(lines[0]), 'the boot buffer keeps it').toBe(true);
     expect(lines[0]).toContain('failed to schedule timer resume');
-    expect(lines[0]).toContain('resume it via resume(runId)');
+    expect(lines[0]).toContain('an operator may continue the run through the resume route');
     expect(lines[0]).toContain('is the queue running?');
   });
 

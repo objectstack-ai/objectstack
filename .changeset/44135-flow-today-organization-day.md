@@ -17,8 +17,6 @@ Metadata-protocol: semantic
 - The zone is read when a run starts and again each time it resumes, so a run parked while the setting changed reads the new one.
 - The preview of which flows a record update would start (`POST /api/v1/automation/_record-starts`) judges the start condition in the caller's zone, as the save does.
 
-One expression in a flow still names the UTC day: a screen field's `visibleWhen`, which the browser judges as well (#44540).
-
 Unchanged: an effective zone of `UTC`, `now()`, `isoDate(now())`, `isoDatetime(now())`, and a flow variable named `timezone`, which stays an ordinary variable.
 
 ## Migration
