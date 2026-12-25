@@ -82,7 +82,7 @@ Tools, registered by a new open registry behind `metadata:write`, each checking 
 
 > **Note (2026-11-17):** the two read tools are named `list_metadata_items` and `get_metadata_item`, because `list_metadata` is a cloud platform tool (`packages/spec/src/system/constants/platform-tool-names.ts:97`) and the open registry must not collide with it (seat ruling D3 on #34766, 2026-11-17).
 >
-> **Note (2026-12-25):** a save and `list_drafts` also answer `menuAdvisory`, a top-level sentence in the form of the save's `specVersionAdvisory`: present only when nothing opens what was drafted from a menu because its package holds no `app` item. It is outside the verdict and refuses nothing (`packages/runtime/src/domains/mcp-authoring-menu-advisory.ts`).
+> **Note (2026-12-25):** a save and `list_drafts` also answer `menuAdvisory`, a top-level sentence in the form of the save's `specVersionAdvisory`: present only when nothing opens what was drafted from a menu because its package holds no `app` item. It is outside the verdict and refuses nothing (`packages/runtime/src/mcp-authoring-menu-advisory.ts`).
 
 - No publish tool, no `force`: a draft executes nothing, and the destructive-change confirmation stays at the human publish.
 - `initialize` instructions and discovery state `Authoring contract: @objectstack/spec <version>` and the install line for `@objectstack/skills@<version>`.

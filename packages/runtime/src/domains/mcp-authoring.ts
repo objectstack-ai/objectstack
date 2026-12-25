@@ -139,7 +139,7 @@
  *    first ({@link clientSpecVersionVerdict}).
  *  - A save and `list_drafts` answer `menuAdvisory` when nothing opens what was
  *    drafted from a menu, because its package holds no `app` item
- *    (`mcp-authoring-menu-advisory.ts` says when, and when not). It costs one
+ *    (`../mcp-authoring-menu-advisory.ts` says when, and when not). It costs one
  *    list read of the apps with their drafts, at most four statements (the
  *    published rows and the drafts of the type, each asked under its other
  *    spelling when it holds none): after the verdict of a saved object, page,
@@ -220,7 +220,7 @@ import type { ExplainDecision } from '@objectstack/spec/security';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
-import { mayOweAnApp, menuAdvisoryOf, opensFromMenu, packagesHoldingAnApp, type MenuCandidate } from './mcp-authoring-menu-advisory.js';
+import { mayOweAnApp, menuAdvisoryOf, opensFromMenu, packagesHoldingAnApp, type MenuCandidate } from '../mcp-authoring-menu-advisory.js';
 import { FLOW_RUNTIME_STATE_KEY, flowRuntimeStateOf, studioChangesReviewLink, studioItemReviewLink } from '@objectstack/types';
 
 /** The read tools' names, in the order the registry lists them. */

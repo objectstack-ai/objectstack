@@ -45,12 +45,12 @@ export interface MenuCandidate {
 }
 
 /** The navigation entry key that names each item type a menu entry opens (`NavigationItemSchema`). */
-const NAV_TARGET_KEYS: Readonly<Record<string, string>> = Object.freeze({
-    object: 'objectName',
-    page: 'pageName',
-    dashboard: 'dashboardName',
-    report: 'reportName',
-});
+const NAV_TARGET_KEYS: ReadonlyMap<string, string> = new Map([
+    ['object', 'objectName'],
+    ['page', 'pageName'],
+    ['dashboard', 'dashboardName'],
+    ['report', 'reportName'],
+]);
 
 /** How many items one package's sentence names. */
 const NAMED_ITEMS_CAP = 3;
@@ -67,7 +67,7 @@ const isRecord = (value: unknown): value is AnyRecord => !!value && typeof value
  * to an object, which a record opens.
  */
 export function opensFromMenu(type: string, item: unknown): boolean {
-    if (!Object.hasOwn(NAV_TARGET_KEYS, type) || !isRecord(item)) return false;
+    if (!NAV_TARGET_KEYS.has(type) || !isRecord(item)) return false;
     if (type === 'object') {
         const fields = isRecord(item.fields) || Array.isArray(item.fields) ? Object.values(item.fields) : [];
         if (fields.some((field) => isRecord(field) && field.type === 'master_detail')) return false;
@@ -95,7 +95,7 @@ function namedByNavigation(apps: readonly unknown[]): Set<string> {
         if (!Array.isArray(entries)) return;
         for (const entry of entries) {
             if (!isRecord(entry)) continue;
-            const key = typeof entry.type === 'string' && Object.hasOwn(NAV_TARGET_KEYS, entry.type) ? NAV_TARGET_KEYS[entry.type] : undefined;
+            const key = typeof entry.type === 'string' ? NAV_TARGET_KEYS.get(entry.type) : undefined;
             if (key !== undefined && typeof entry[key] === 'string') named.add(`${entry.type as string} ${entry[key] as string}`);
             walk(entry.children);
         }
