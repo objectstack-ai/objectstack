@@ -456,7 +456,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                               {ed.error ? tr('engine.flowSim.edge.error', locale) : ed.result ? 'true' : 'false'}
                             </span>
                           </div>
-                          {ed.error && <div className="pl-3 text-[10px] text-rose-600">{ed.error}</div>}
+                          {ed.error && <div className="ps-3 text-[10px] text-rose-600">{ed.error}</div>}
                         </li>
                       ))}
                     </ul>

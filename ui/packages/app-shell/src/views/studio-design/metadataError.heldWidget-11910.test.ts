@@ -30,7 +30,7 @@ import { describe, expect, it } from 'vitest';
 import { DashboardSchema } from '@objectstack/spec/ui';
 import { dashboardHeldEdit, widgetMissingInputs } from './metadataError';
 import { t, tFormat } from '../metadata-admin/i18n';
-import { WIDGET_TYPE_META } from '../metadata-admin/previews/widget-types';
+import { WIDGET_TYPE_META, newWidgetTitle } from '../metadata-admin/previews/widget-types';
 
 /** The issue paths the spec's dashboard parse refuses `dashboard` at, as the door reports them. */
 function dashboardRefusals(dashboard: Record<string, unknown>): string[] {
@@ -45,7 +45,7 @@ const dash = (...widgets: Array<Record<string, unknown>>) => ({ name: 'sales_das
 /** A widget as `DashboardPreview`'s *Add widget* builds it for `type`. */
 function added(type: string, id = 'widget_1'): Record<string, unknown> {
   const meta = WIDGET_TYPE_META[type];
-  return { id, type, title: `New ${meta.label.toLowerCase()}`, ...(meta.defaults ?? {}) };
+  return { id, type, title: newWidgetTitle(type, 'en'), ...(meta.defaults ?? {}) };
 }
 
 const clause = (input: string, widget: string, locale = 'en') =>
@@ -58,7 +58,7 @@ describe('the Interfaces pillar holds a widget the spec refuses only for an abse
       expect(dashboardRefusals(body), type).toEqual(['widgets.1.dataset', 'widgets.1.values']);
       expect(widgetMissingInputs(added(type)), type).toEqual(['dataset', 'values']);
       expect(dashboardHeldEdit(body, 'en'), type).toEqual({
-        clause: clause('engine.inspector.widget.dataset', `New ${WIDGET_TYPE_META[type].label.toLowerCase()}`),
+        clause: clause('engine.inspector.widget.dataset', newWidgetTitle(type, 'en')),
         target: { kind: 'widget', id: 'widget_1' },
       });
     }
@@ -68,7 +68,7 @@ describe('the Interfaces pillar holds a widget the spec refuses only for an abse
     const body = dash({ ...added('metric'), dataset: 'sales_ds' });
     expect(dashboardRefusals(body)).toEqual(['widgets.0.values']);
     expect(dashboardHeldEdit(body, 'en')).toEqual({
-      clause: clause('engine.inspector.widget.values', 'New metric (kpi)'),
+      clause: clause('engine.inspector.widget.values', 'New metric'),
       target: { kind: 'widget', id: 'widget_1' },
     });
   });
@@ -148,14 +148,14 @@ describe('a binding input the author emptied or cleared is held like an absent o
     held: string[];
     title: string;
   }> = [
-    { input: 'dataset', state: 'absent', body: widget('metric', { dataset: undefined }), refusals: ['widgets.0.dataset'], held: ['dataset'], title: 'New metric (kpi)' },
-    { input: 'dataset', state: 'cleared', body: widget('metric', { dataset: '' }), refusals: ['widgets.0.dataset', 'widgets.0.dataset'], held: ['dataset'], title: 'New metric (kpi)' },
+    { input: 'dataset', state: 'absent', body: widget('metric', { dataset: undefined }), refusals: ['widgets.0.dataset'], held: ['dataset'], title: 'New metric' },
+    { input: 'dataset', state: 'cleared', body: widget('metric', { dataset: '' }), refusals: ['widgets.0.dataset', 'widgets.0.dataset'], held: ['dataset'], title: 'New metric' },
     { input: 'dimensions', state: 'absent, one measure', body: widget('bar', { dimensions: undefined }), refusals: [], held: [], title: 'New bar chart' },
     { input: 'dimensions', state: 'emptied, one measure', body: widget('bar', { dimensions: [] }), refusals: [], held: [], title: 'New bar chart' },
     { input: 'dimensions', state: 'absent, two measures on a scatter', body: widget('scatter', { values: TWO_MEASURES }), refusals: ['widgets.0.values'], held: ['dimensions'], title: 'New scatter plot' },
     { input: 'dimensions', state: 'emptied, two measures on a scatter', body: widget('scatter', { dimensions: [], values: TWO_MEASURES }), refusals: ['widgets.0.values'], held: ['dimensions'], title: 'New scatter plot' },
-    { input: 'values', state: 'absent', body: widget('metric', { values: undefined }), refusals: ['widgets.0.values'], held: ['values'], title: 'New metric (kpi)' },
-    { input: 'values', state: 'emptied', body: widget('metric', { values: [] }), refusals: ['widgets.0.values'], held: ['values'], title: 'New metric (kpi)' },
+    { input: 'values', state: 'absent', body: widget('metric', { values: undefined }), refusals: ['widgets.0.values'], held: ['values'], title: 'New metric' },
+    { input: 'values', state: 'emptied', body: widget('metric', { values: [] }), refusals: ['widgets.0.values'], held: ['values'], title: 'New metric' },
     { input: 'values', state: 'emptied, on a chart with a dimension', body: widget('bar', { dimensions: ['stage'], values: [] }), refusals: ['widgets.0.values'], held: ['values'], title: 'New bar chart' },
   ];
 
@@ -176,7 +176,7 @@ describe('a binding input the author emptied or cleared is held like an absent o
     const body = widget('metric', { dataset: '', values: [] });
     expect(dashboardRefusals(dash(body))).toEqual(['widgets.0.dataset', 'widgets.0.dataset', 'widgets.0.values']);
     expect(widgetMissingInputs(body)).toEqual(['dataset', 'values']);
-    expect(dashboardHeldEdit(dash(body), 'en')?.clause).toBe(clause('engine.inspector.widget.dataset', 'New metric (kpi)'));
+    expect(dashboardHeldEdit(dash(body), 'en')?.clause).toBe(clause('engine.inspector.widget.dataset', 'New metric'));
   });
 
   // CONTROLS — finished but wrong: an unset input beside it does not hide the

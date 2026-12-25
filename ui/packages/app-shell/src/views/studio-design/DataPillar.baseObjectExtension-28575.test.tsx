@@ -35,7 +35,11 @@
  *    re-read on the assistant bus's pulse, and its field shows in the Form;
  *  - objectstack#39470: in a zh-CN console a base field's label is staged as
  *    the pair's zh-CN translation, written by the page's Save and dropped by
- *    its Cancel, and the extension's patch is left alone.
+ *    its Cancel, and the extension's patch is left alone;
+ *  - objectstack#44452: a platform object opened from the organization
+ *    customization package takes the extension alone: the header names no
+ *    base, the layout is read-only, and a shipped label is a patch of the
+ *    extension in a translated console too.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -175,6 +179,7 @@ import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 import { t, tFormat } from '../metadata-admin/i18n';
+import { fieldTypeName } from '../metadata-admin/previews/fieldTypeName';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
 import { ObjectFieldInspector } from '../metadata-admin/inspectors/ObjectFieldInspector';
@@ -574,6 +579,29 @@ describe('the object header says where a base object’s extension is saved (obj
   });
 });
 
+describe('a platform object extended in the organization customization package (objectstack#44452)', () => {
+  const organization = { organization: true } as const;
+
+  it('Add field saves the extension, and the header says which package holds it, not a base’s customizations', async () => {
+    await renderBase(organization);
+    await openForm();
+    await addFromFormToolbar('Region');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2]).toStrictEqual({ extend: OBJECT, fields: { region__c: { type: 'text', label: 'Region' } } });
+    expect(extensionSaves()[0][3]).toMatchObject({ mode: 'draft', packageId: PAIR });
+    await waitFor(() => expect(screen.getByTestId('data-object-saved-to-environment')).toHaveTextContent(PAIR));
+    expect(screen.queryByTestId('data-object-saved-to')).toBeNull();
+  });
+
+  it('the layout is read-only: a shipped field is a read-only card, and nothing asks for a layout', async () => {
+    await renderBase(organization);
+    await openForm();
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'en', { label: 'Industry' }))).toHaveLength(1);
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'en', { label: 'Industry' }))).toEqual([]);
+  });
+});
+
 describe('a base object follows an extension draft the copilot writes (objectstack#32610)', () => {
   it('the pair\'s extension is re-read on the pulse, and its field shows in the Form', async () => {
     await renderBase();
@@ -669,6 +697,135 @@ describe('the Field layout tab arranges an installed object into its pair (objec
     expect(screen.queryByTestId('form-designer-add-section-footer')).toBeNull();
     expect(screen.queryByRole('button', { name: DELETE_GROUP })).toBeNull();
     await new Promise((r) => setTimeout(r, 300));
+    expect(mockClient.save).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A Save that removes or retypes a live field of the extension asks first, in
+ * the object's Save's words, and declined sends nothing; a Save that loses
+ * nothing asks nothing.
+ */
+describe('the extension\'s Save asks before a live field goes (objectstack#45312)', () => {
+  const region = { type: 'text', label: 'Region' };
+  let asked: string[] = [];
+  let agree = true;
+
+  beforeEach(() => {
+    asked = [];
+    agree = true;
+    vi.stubGlobal('confirm', (message?: string) => {
+      asked.push(String(message));
+      return agree;
+    });
+    srv.publishedExt = { extend: OBJECT, fields: { region__c: region }, _packageId: PAIR };
+    srv.served = mergedServed(srv.publishedExt);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The question for these changes, exactly as the object's Save words it. */
+  const question = (...changes: string[]) =>
+    tFormat('engine.studio.save.confirmIrreversible', 'en', { changes: changes.join('\n') });
+  const removes = (field: string) => tFormat('engine.studio.save.confirmRemoveField', 'en', { field });
+
+  async function openField(label: string): Promise<HTMLElement> {
+    await waitFor(() => expect(cardOf(label)).toHaveLength(1), { timeout: 8000 });
+    await userEvent.click(cardOf(label)[0]!);
+    return screen.findByTestId('data-field-inspector');
+  }
+
+  async function removeField(label: string): Promise<void> {
+    await openField(label);
+    await userEvent.click(screen.getByTestId('field-more-menu'));
+    await userEvent.click(await screen.findByTestId('field-remove'));
+    await userEvent.click(await screen.findByTestId('field-remove-confirm-action'));
+    await waitFor(() => expect(cardOf(label)).toHaveLength(0), { timeout: 8000 });
+  }
+
+  it('a removed live field is named with its values; declined, nothing is sent and the edit stays; agreed, it is published', async () => {
+    agree = false;
+    await renderBase();
+    await openForm();
+    await removeField('Region');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Region'))]);
+    expect(ensure).not.toHaveBeenCalled();
+    expect(mockClient.save).not.toHaveBeenCalled();
+    expect(mockClient.publish).not.toHaveBeenCalled();
+    expect(cardOf('Region')).toHaveLength(0);
+    expect(screen.getByTestId('studio-save')).toBeInTheDocument();
+
+    agree = true;
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(asked).toHaveLength(2);
+    expect(extensionSaves().map(([, , body]) => body.fields ?? {})).toEqual([{}]);
+  });
+
+  it('a live field given another type is asked about by its old and new type', async () => {
+    agree = false;
+    await renderBase();
+    await openForm();
+    const inspector = await openField('Region');
+    await userEvent.click(within(inspector).getByRole('combobox', { name: t('designer.field.type', 'en') }));
+    await userEvent.click(document.querySelector('[role="option"][data-field-type="number"]') as HTMLElement);
+    await pressStudioSave();
+    expect(asked).toEqual([
+      question(
+        tFormat('engine.studio.save.confirmRetypeField', 'en', {
+          field: 'Region',
+          from: fieldTypeName('text', 'en'),
+          to: fieldTypeName('number', 'en'),
+        }),
+      ),
+    ]);
+    expect(mockClient.save).not.toHaveBeenCalled();
+  });
+
+  it('an added field, a label edit and a base field\'s patch ask nothing', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await userEvent.type(within(await openField('Region')).getByTestId('field-label-input'), ' code');
+    await userEvent.type(within(await openField('Account Name')).getByTestId('field-label-input'), ' (legal)');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toMatchObject({
+      fields: { region__c: { label: 'Region code' }, tier__c: { label: 'Tier' } },
+      fieldPatches: { name: { label: 'Account Name (legal)' } },
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it('a field added on this page and removed before any Save asks nothing; once saved, removing it asks', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await removeField('Tier');
+    await userEvent.type(within(await openField('Region')).getByTestId('field-label-input'), ' code');
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(asked).toEqual([]);
+
+    await addFromFormToolbar('Score');
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(2), { timeout: 8000 });
+    await removeField('Score');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Score'))]);
+  });
+
+  it('a pending draft that already dropped the live field is asked about when a Save makes it live', async () => {
+    agree = false;
+    srv.draftExt = { extend: OBJECT, fields: {} };
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Region'))]);
     expect(mockClient.save).not.toHaveBeenCalled();
   });
 });
@@ -843,7 +1000,7 @@ describe('the Validations tab of an installed object writes the customer’s rul
 
 describe('a base field renamed in a translated console is the pair translation, saved by the page Save (objectstack#39470)', () => {
   /** The base ships a zh-CN translation of `name`; the console reads zh-CN; the deployment authors in en. */
-  async function renderZh() {
+  async function renderZh(over: Partial<StudioBaseCustomization> = {}, shown = '客户名称') {
     srv.locales = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
     const instance = createI18n({
       defaultLanguage: 'zh-CN',
@@ -853,7 +1010,7 @@ describe('a base field renamed in a translated console is the pair translation, 
     render(
       <I18nProvider instance={instance}>
         <StudioSaveHarness><MemoryRouter initialEntries={[`/studio/${BASE}/data`]}>
-          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf()} />
+          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf(over)} />
         </MemoryRouter></StudioSaveHarness>
       </I18nProvider>,
     );
@@ -864,11 +1021,13 @@ describe('a base field renamed in a translated console is the pair translation, 
     const cards = [
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: '客户名称' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: 'Account Name' })),
     ];
     await userEvent.click(cards[0]!);
     const inspector = await screen.findByTestId('data-field-inspector');
     const label = within(inspector).getByTestId('field-label-input');
-    await waitFor(() => expect(label).toHaveValue('客户名称'), { timeout: 8000 });
+    await waitFor(() => expect(label).toHaveValue(shown), { timeout: 8000 });
     return label;
   }
 
@@ -906,5 +1065,14 @@ describe('a base field renamed in a translated console is the pair translation, 
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
     expect(translationSaves()).toEqual([]);
     expect(extensionSaves()).toEqual([]);
+  });
+
+  it('objectstack#44452 — the organization customization package takes no translation: the label itself is patched', async () => {
+    const label = await renderZh({ organization: true }, 'Account Name');
+    await userEvent.type(label, ' 2');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toStrictEqual({ extend: OBJECT, fieldPatches: { name: { label: 'Account Name 2' } } });
+    expect(translationSaves()).toEqual([]);
   });
 });

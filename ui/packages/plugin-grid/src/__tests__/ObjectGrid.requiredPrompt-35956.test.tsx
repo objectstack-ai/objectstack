@@ -759,6 +759,45 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     });
   });
 
+  describe('the list is left while a value typed again waits for the first save (objectstack#45227)', () => {
+    /** Region saved as "latam", held on the wire, then typed again as "nordic". */
+    async function typedAgain() {
+      const g = setup();
+      await screen.findByText('beta');
+      const write = g.ds.update.getMockImplementation()!;
+      let land!: () => void;
+      g.ds.update.mockImplementationOnce((...args: any[]) =>
+        new Promise((resolve) => { land = () => resolve((write as any)(...args)); }));
+      await g.type(1, 'latam');
+      await g.commit();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      await g.type(1, 'nordic');
+      await g.commit();
+      return { ...g, land: () => act(async () => land()) };
+    }
+
+    it('it is written after that save, over the version that save answered', async () => {
+      const g = await typedAgain();
+      g.unmount();
+      await g.land();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(2));
+      expect(g.ds.update.mock.calls[1][2]).toEqual({ region: 'nordic' });
+      expect(g.ds.update.mock.calls[1][3]).toEqual({ ifMatch: '2026-11-20T11:00:01.000Z' });
+      await act(async () => {});
+      expect(g.ds.update).toHaveBeenCalledTimes(2);
+      expect(g.ds.store.d1.region).toBe('nordic');
+    });
+
+    it('text still being typed when the list goes away is not sent', async () => {
+      const g = await typedAgain();
+      await g.type(1, 'nord');
+      g.unmount();
+      await g.land();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(2));
+      expect(g.ds.update.mock.calls[1][2]).toEqual({ region: 'nordic' });
+    });
+  });
+
   describe('while the record is still being read for the question', () => {
     it('the typed value stays in its cell, marked as being saved, and is written when nothing is asked', async () => {
       const g = setup();

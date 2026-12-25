@@ -151,6 +151,7 @@ import type {
   DiscardPackageDraftsResponse,
   ListPackageCommitsResponse,
   GetPackageCustomizationsResponse,
+  RevertPackageCommitRequest,
   RevertPackageCommitResponse,
   RollbackToPackageCommitResponse,
   PackageExportManifest,
@@ -862,7 +863,8 @@ export interface StandardError {
   /**
    * Seconds to wait before sending the request again. With `httpStatus` 503 and
    * `retryable: true`, the environment is still starting and the request was not
-   * executed, so a write may be sent again too.
+   * executed, so a write may be sent again too. The same holds for an atomic
+   * batch refused with 409 and `retryable: true`: nothing of it was stored.
    */
   retryAfterSeconds?: number;
   details?: Record<string, any>;
@@ -3622,8 +3624,32 @@ export class ObjectStackClient {
         return this.unwrapResponse<ListPackageCommitsResponse>(res);
     },
 
-    /** ADR-0067: revert ONE commit (the revert is itself a commit). */
-    revertCommit: async (id: string, commitId: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<RevertPackageCommitResponse> => {
+    /**
+     * ADR-0067: revert ONE commit (the revert is itself a commit).
+     *
+     * **A commit whose items were changed since it was made has to be answered
+     * for.** The server compares every item with the version the commit wrote.
+     * When one was edited, deleted or created again since, or the commit does
+     * not record what it wrote, the call rejects with `err.httpStatus` `409`
+     * and `err.code` `COMMIT_REVERT_CONFIRMATION_REQUIRED`, and nothing is
+     * written. `err.details.findings` lists each such item: its `type` and
+     * `name`, the `change`, who made it (`by`, a user id) and when (`at`).
+     *
+     * ⛔ Show the findings to the person who decides, then call again with
+     * `laterEdits`: `'keep'` leaves those items as they are and reverts the
+     * rest (the answer names them in `kept`), `'replace'` reverts them too
+     * (`replaced`). Send `err.details.findingSet` as `findingSet` with it: if
+     * an item changes once more in between, the call is refused again instead
+     * of acting on a choice made for an older state.
+     */
+    revertCommit: async (id: string, commitId: string, opts?: {
+        /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */
+        actor?: string;
+        /** The choice for items changed since the commit: `'keep'` them, or `'replace'` them with the rest. Omit it unless a revert was refused for want of it. */
+        laterEdits?: RevertPackageCommitRequest['laterEdits'];
+        /** The `findingSet` of the refusal this call answers, copied from `err.details.findingSet`. */
+        findingSet?: string;
+    }): Promise<RevertPackageCommitResponse> => {
         const route = this.getRoute('packages');
         const res = await this.fetch(
             `${this.baseUrl}${route}/${encodeURIComponent(id)}/commits/${encodeURIComponent(commitId)}/revert`,
@@ -3632,7 +3658,11 @@ export class ObjectStackClient {
         return this.unwrapResponse<RevertPackageCommitResponse>(res);
     },
 
-    /** ADR-0067: roll back through all commits newer than `commitId`. */
+    /**
+     * ADR-0067: roll back through all commits newer than `commitId`. A rollback
+     * takes later edits back with each commit and does not ask; the answer's
+     * `replaced` names every item whose later edit it replaced.
+     */
     rollback: async (id: string, commitId: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<RollbackToPackageCommitResponse> => {
         const route = this.getRoute('packages');
         const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/rollback`, {
@@ -8928,6 +8958,14 @@ export class ObjectStackClient {
      * predating this route, which respond 404 — check `error.httpStatus`)
      * must isolate it in their own adapter rather than here.
      *
+     * `options.idempotencyKey` (8 to 128 visible ASCII characters) names the
+     * save, so that a repeat under the same key, after an answer that was
+     * lost, is not stored twice. It answers `results` of `{ id }`, in order;
+     * the same key with other operations is refused with `422
+     * ERR_IDEMPOTENCY_KEY_REUSED`. ⛔ Repeat a save by yourself only when
+     * `client.capabilities.idempotentBatch` is `true`: any other server
+     * ignores the key and stores the records again.
+     *
      * URL note: the server mounts this route at the PARENT of the data
      * prefix (`POST {basePath}/batch` vs `{basePath}/data/...`, see
      * rest-server `registerBatchEndpoints`), so the path is derived by
@@ -8935,12 +8973,14 @@ export class ObjectStackClient {
      */
     batchTransaction: async (
       operations: CrossObjectBatchOperation[],
+      options?: { idempotencyKey?: string },
     ): Promise<CrossObjectBatchResponse> => {
         const dataRoute = this.getRoute('data');
         const base = dataRoute.replace(/\/[^/]+\/?$/, '') || '/api/v1';
         const request: CrossObjectBatchRequest = { operations, atomic: true };
         const res = await this.fetch(`${this.baseUrl}${base}/batch`, {
             method: 'POST',
+            ...(options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {}),
             body: JSON.stringify(request),
         });
         return this.unwrapResponse<CrossObjectBatchResponse>(res);
@@ -9882,13 +9922,17 @@ export class ScopedEnvironmentClient {
      * Atomic cross-object batch, environment-scoped
      * (`POST /api/v1/environments/:id/batch`).
      * See {@link ObjectStackClient} `data.batchTransaction` for semantics.
+     * For `idempotencyKey`, the `idempotentBatch` that counts is the one in
+     * the environment's own discovery document.
      */
     batchTransaction: async (
       operations: CrossObjectBatchOperation[],
+      options?: { idempotencyKey?: string },
     ): Promise<CrossObjectBatchResponse> => {
       const request: CrossObjectBatchRequest = { operations, atomic: true };
       const res = await this.parent._fetch(this.url('/batch'), {
         method: 'POST',
+        ...(options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {}),
         body: JSON.stringify(request),
       });
       return this.parent._unwrap<CrossObjectBatchResponse>(res);

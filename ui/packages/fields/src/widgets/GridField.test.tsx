@@ -8,6 +8,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 import { SchemaRendererContext } from '@object-ui/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
+import { GridPanelCell } from './gridCellPanels';
 import { GridField as GridFieldFace, LineItemsField, sumColumn, lookupAutofillPatch, UNTOUCHED_NEW_ROW, isUntouchedNewRow, columnHelpByField } from './GridField';
 
 const columns = [
@@ -1981,5 +1982,208 @@ describe('a lookup cell honours the child field\'s lookupFilters and allowCreate
     const ds = await openCell({});
     for (const filter of filtersSent(ds)) expect(filter).not.toHaveProperty('active');
     expect(await screen.findByTestId('lookup-create-new')).toBeTruthy();
+  });
+});
+
+describe('a key typed in one line draws that line alone (objectstack#44856)', () => {
+  const lineColumns = [
+    { name: 'note', label: 'Note', type: 'text' as const, readonlyWhen: "parent.status == 'closed'" },
+    { name: 'amount', label: 'Amount', type: 'number' as const },
+  ];
+
+  /** Lines whose `note` cell counts its reads. Not enumerable, so the footer total, which looks through every line, does not count: drawing a line does. */
+  function countedLines(count: number) {
+    const reads = new Map<string, number>();
+    const lines = Array.from({ length: count }, (_, i) => {
+      const id = `l${i}`;
+      return Object.defineProperty({ id, amount: i } as Record<string, unknown>, 'note', {
+        get: () => {
+          reads.set(id, (reads.get(id) ?? 0) + 1);
+          return `note ${i}`;
+        },
+      });
+    });
+    return { lines, reads };
+  }
+
+  /** A host that builds its columns, currencies and handler again on every render, as the master-detail form does. */
+  function Host({ lines, header = 'open', held, minRows }: {
+    lines: Record<string, unknown>[];
+    header?: string;
+    held?: (rows: Record<string, unknown>[]) => void;
+    minRows?: number;
+  }) {
+    const [rows, setRows] = React.useState(lines);
+    held?.(rows);
+    return (
+      <GridField
+        value={rows}
+        onChange={(next) => setRows(next)}
+        field={{ columns: lineColumns.map((c) => ({ ...c })), totalField: 'amount', minRows } as any}
+        columnCurrencies={{ price: 'USD' }}
+        contextRecord={{ status: header }}
+      />
+    );
+  }
+
+  it('reads no other line again, on a host that builds its columns on every render', () => {
+    const { lines, reads } = countedLines(30);
+    render(<Host lines={lines} />);
+    expect(reads.size).toBe(30);
+    reads.clear();
+    fireEvent.change(screen.getAllByLabelText('Amount')[3], { target: { value: '12' } });
+    expect(screen.getAllByLabelText<HTMLInputElement>('Amount')[3].value).toBe('12');
+    expect([...reads.keys()].filter((id) => id !== 'l3')).toEqual([]);
+    expect(screen.getByTestId('line-items-total').textContent).toBe(String((29 * 30) / 2 - 3 + 12));
+  });
+
+  it('a line not drawn since writes over the lines as they are now', () => {
+    let now: Record<string, unknown>[] = [];
+    render(<Host lines={countedLines(4).lines} held={(rows) => { now = rows; }} />);
+    const amounts = () => screen.getAllByLabelText('Amount');
+    fireEvent.change(amounts()[0], { target: { value: '10' } });
+    fireEvent.change(amounts()[2], { target: { value: '30' } });
+    expect(now.map((r) => r.amount)).toEqual([10, 1, 30, 3]);
+    fireEvent.click(screen.getByTestId('line-items-remove-1'));
+    fireEvent.change(amounts()[2], { target: { value: '40' } });
+    expect(now.map((r) => [r.id, r.amount])).toEqual([['l0', 10], ['l2', 30], ['l3', 40]]);
+    fireEvent.keyDown(amounts()[2], { key: 'Enter' });
+    expect(now).toHaveLength(4);
+  });
+
+  it('every line follows what they share: the header record, and the fewest lines the grid keeps', () => {
+    const { lines } = countedLines(3);
+    const { rerender } = render(<Host lines={lines} minRows={2} />);
+    const notesLocked = () => screen.getAllByLabelText<HTMLInputElement>('Note').map((el) => el.disabled);
+    expect(notesLocked()).toEqual([false, false, false]);
+    rerender(<Host lines={lines} minRows={2} header="closed" />);
+    expect(notesLocked()).toEqual([true, true, true]);
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(screen.getByTestId<HTMLButtonElement>('line-items-remove-0').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('line-items-remove-1').disabled).toBe(true);
+  });
+
+  it('a closed panel cell does none of its panel\'s work', () => {
+    const face = vi.fn(() => <span>units</span>);
+    render(
+      <GridPanelCell value="KGM" onWrite={() => {}} display="kilogram" label="Unit" onNavKeyDown={() => {}} data-cell="0-0" panelTestId="unit-panel">
+        {face}
+      </GridPanelCell>,
+    );
+    expect(face).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Unit'));
+    expect(screen.getByTestId('unit-panel').textContent).toBe('units');
+  });
+});
+
+/**
+ * objectstack#45096 — the total adds the column its key names, drawn or not.
+ * An amount the grid does not draw is still worked out on every edit, and its
+ * total names what it adds instead of standing under a column it does not add.
+ */
+describe('GridField — the total of an amount the grid does not draw (objectstack#45096)', () => {
+  const drawnColumns = [
+    { name: 'item', label: 'Item', type: 'text' as const },
+    { name: 'quantity', label: 'Quantity', type: 'number' as const },
+    { name: 'unit_price', label: 'Unit Price', type: 'number' as const },
+  ];
+  const amount = {
+    name: 'total_price', label: 'Line amount', type: 'number' as const, computed: true, expr: 'record.quantity * record.unit_price',
+  };
+  const stored = () => [
+    { id: 'L1', item: 'Bolt', quantity: 100, unit_price: 5, total_price: 500 },
+    { id: 'L2', item: 'Nut', quantity: 2, unit_price: 10, total_price: 20 },
+  ];
+
+  function Host({ start, field, seen, ...rest }: { start: any[]; field: any; seen?: (rows: any[]) => void } & Record<string, unknown>) {
+    const [rows, setRows] = React.useState(start);
+    return <GridField value={rows} onChange={(next: any) => { seen?.(next); setRows(next); }} field={field} {...rest} />;
+  }
+  const total = () => screen.getByTestId('line-items-total').textContent;
+  const totalRow = () => screen.getByTestId('line-items-total').closest('tr')!;
+  const type = (label: string, line: number, value: string) =>
+    fireEvent.change(screen.getAllByLabelText(label)[line], { target: { value } });
+
+  it('follows an edit of a stored line and a new line', () => {
+    const seen = vi.fn();
+    render(<Host start={stored()} field={{ columns: drawnColumns, totalField: 'total_price' }} offGridColumns={[amount]} seen={seen} />);
+    expect(total()).toBe('520');
+    type('Quantity', 0, '10');
+    expect(total()).toBe('70');
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    type('Quantity', 2, '6');
+    type('Unit Price', 2, '10');
+    expect(total()).toBe('130');
+    expect(seen.mock.lastCall![0].map((r: any) => r.total_price)).toEqual([50, 20, 60]);
+    // Worked out, not drawn: no header, no cell, no entry in a column chooser.
+    expect(screen.queryByRole('columnheader', { name: 'Line amount' })).toBeNull();
+    expect(screen.queryByTestId('line-items-columns')).toBeNull();
+  });
+
+  it('names the amount beside its total, in one cell across the whole table', () => {
+    const { container, unmount } = render(
+      <GridField value={stored()} onChange={() => {}} field={{ columns: drawnColumns, totalField: 'total_price' } as any} offGridColumns={[amount]} />,
+    );
+    const across = () => Number(totalRow().querySelector('td')!.getAttribute('colspan'));
+    expect(totalRow().querySelectorAll('td')).toHaveLength(1);
+    expect(across()).toBe(container.querySelectorAll('thead th').length);
+    expect(totalRow().textContent).toBe('Total · Line amount520');
+    unmount();
+
+    const readonly = render(
+      <GridField value={stored()} onChange={() => {}} readonly field={{ columns: drawnColumns, totalField: 'total_price' } as any} offGridColumns={[amount]} />,
+    );
+    const cells = readonly.container.querySelectorAll('tfoot td');
+    expect(cells).toHaveLength(1);
+    expect(Number(cells[0].getAttribute('colspan'))).toBe(readonly.container.querySelectorAll('thead th').length);
+    expect(cells[0].textContent).toBe('Total · Line amount520');
+  });
+
+  it('an amount behind the column chooser is worked out and named too, and its total moves under it once shown', () => {
+    const { container } = render(
+      <Host start={stored()} field={{ columns: [...drawnColumns, { ...amount, defaultHidden: true }], totalField: 'total_price' }} />,
+    );
+    type('Quantity', 0, '10');
+    expect(total()).toBe('70');
+    expect(totalRow().textContent).toBe('Total · Line amount70');
+    fireEvent.click(screen.getByTestId('line-items-columns'));
+    fireEvent.click(screen.getByLabelText('Line amount'));
+    expect(totalRow().querySelectorAll('td')[0].getAttribute('colspan')).toBe('4');
+    expect(container.querySelector('tfoot')!.textContent).toBe('Total70');
+  });
+
+  it('works an amount out after the computed columns it reads, whatever their order', () => {
+    const net = { name: 'net', label: 'Net', type: 'number' as const, computed: true, expr: 'quantity * unit_price' };
+    const gross = { ...amount, expr: 'record.net * 2' };
+    render(<Host start={[]} field={{ columns: drawnColumns, totalField: 'total_price' }} offGridColumns={[gross, net]} />);
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    type('Quantity', 0, '3');
+    type('Unit Price', 0, '4');
+    expect(total()).toBe('24');
+  });
+
+  it('is worked out again on a copied line that leaves a cell this person may not write', () => {
+    const columns = drawnColumns.map((c) => (c.name === 'unit_price' ? { ...c, writeDenied: true } : c));
+    render(<Host start={stored()} field={{ columns, totalField: 'total_price' }} offGridColumns={[amount]} newRowValues={{ unit_price: 1 }} />);
+    fireEvent.click(screen.getByTestId('line-items-duplicate-1'));
+    expect(total()).toBe('522');
+  });
+
+  it('keeps the stored amount of an undrawn formula the grid cannot work out', () => {
+    for (const expr of ['round(record.quantity * record.unit_price)', 'record.quantity * record.product.price']) {
+      const { unmount } = render(
+        <Host start={stored()} field={{ columns: drawnColumns, totalField: 'total_price' }} offGridColumns={[{ ...amount, expr }]} />,
+      );
+      type('Item', 0, 'Washer');
+      expect(total()).toBe('520');
+      unmount();
+    }
+  });
+
+  it('CONTROL: a drawn amount keeps its total under its own column', () => {
+    render(<Host start={stored()} field={{ columns: [...drawnColumns, amount], totalField: 'total_price' }} />);
+    type('Quantity', 0, '10');
+    expect(totalRow().querySelectorAll('td')[0].getAttribute('colspan')).toBe('4');
+    expect(totalRow().textContent).toBe('Total70');
   });
 });

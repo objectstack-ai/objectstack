@@ -545,7 +545,7 @@ export function ObjectFormCanvas({
 
         {reviewing && diff && diff.removed.length > 0 && (
           <div className="space-y-2.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-destructive/80 pl-1">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-destructive/80 ps-1">
               {t('designer.canvas.diffRemoved', locale)}
             </div>
             {diff.removed.map((entry) => (
@@ -898,7 +898,7 @@ function SectionHeader({
   const Chevron = collapsed ? ChevronRight : ChevronDown;
 
   return (
-    <div className="group/sec flex items-center gap-1.5 pl-0.5 min-h-[24px]">
+    <div className="group/sec flex items-center gap-1.5 ps-0.5 min-h-[24px]">
       <button
         type="button"
         onClick={onToggleCollapse}
