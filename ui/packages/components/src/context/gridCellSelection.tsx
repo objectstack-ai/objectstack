@@ -140,8 +140,9 @@ export interface GridCellSelection {
    * Whether a row's record no longer exists, asked when a finished read left
    * out a row whose refused edit the table still keeps (objectstack#45197). The
    * table cannot tell from its rows: a page, a filter or a search leaves a row
-   * out the same way a delete does. `true` drops the edit; `false`, a
-   * rejection or no such member keeps it.
+   * out the same way a delete does. `true` drops the edit, and is also the
+   * answer for a record the reader may no longer read: nothing can be saved to
+   * either. `false`, a rejection or no such member keeps it.
    */
   isRecordGone?: (row: any) => Promise<boolean>;
   /**

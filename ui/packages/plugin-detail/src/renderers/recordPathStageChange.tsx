@@ -380,10 +380,13 @@ export function useStageChange(
   // fillable field it names joins the dialog); every other refusal reads as
   // this surface's own line at the dialog's foot. The stage does not move.
   const submitWithFields = async (stage: StageTarget, values: Record<string, unknown>) => {
-    if (!pressable || held || !admits(stage.value)) {
+    if (!pressable || !admits(stage.value)) {
       setTarget(null);
       return;
     }
+    // The page came to be held while the dialog was open: it says so at its
+    // foot and keeps what was typed.
+    if (held) throw Object.assign(new Error(held), { userMessage: held });
     setBusy(true);
     try {
       await updateVia(dataSource, objectName!, recordId!, { ...values, [statusField!]: stage.value }, ifMatchOf());

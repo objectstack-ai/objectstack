@@ -25,7 +25,7 @@ import { GridCellSelectionProvider, type GridCellSelection } from '../context/gr
 
 afterEach(cleanup);
 
-const ROWS = [{ id: '1', name: 'Alpha' }, { id: '2', name: 'Beta' }];
+const ROWS = [{ id: '1', name: 'Alpha', note: 'a' }, { id: '2', name: 'Beta', note: 'b' }];
 
 let page: { hold: ReturnType<typeof useRecordChangesHold>; discard: () => void };
 function PageProbe() {
@@ -44,7 +44,7 @@ function renderTable(selection: GridCellSelection, onRowSave: (...args: any[]) =
         <DataTable
           schema={{
             type: 'data-table',
-            columns: [{ header: 'Name', accessorKey: 'name' }],
+            columns: [{ header: 'Name', accessorKey: 'name' }, { header: 'Note', accessorKey: 'note' }],
             data, editable: true, searchable: false, pagination: false, rowActions: true, onRowSave,
           }}
         />
@@ -52,8 +52,8 @@ function renderTable(selection: GridCellSelection, onRowSave: (...args: any[]) =
     </RecordChangesProvider>
   );
   const utils = render(tree(ROWS));
-  const type = (row: number, value: string) => {
-    const cell = utils.container.querySelectorAll('tbody tr')[row].querySelector('td[data-grid-cell]') as HTMLElement;
+  const type = (row: number, value: string, column = 0) => {
+    const cell = utils.container.querySelectorAll('tbody tr')[row].querySelectorAll('td[data-grid-cell]')[column] as HTMLElement;
     fireEvent.click(cell);
     fireEvent.change(utils.container.querySelector('[data-slot="cell-type-catcher"]')!, { target: { value: value.slice(0, 1) } });
     const editor = utils.container.querySelector('td[data-editing-cell] input')!;
@@ -87,11 +87,17 @@ describe('data-table — a kept edit whose record is gone (objectstack#45197)', 
     await t.read([ROWS[0]]);
     expect(isRecordGone).toHaveBeenCalledTimes(1);
     expect(page.hold).toBe('unsaved');
+    // The same rows in a new array, as a grouped grid hands them: not a new read.
+    await t.read([ROWS[0]]);
+    expect(isRecordGone).toHaveBeenCalledTimes(1);
     // Back on it: the typed value and its refusal are still there.
     await t.read([...ROWS]);
     expect(t.container.textContent).toContain('Beta 2');
     // The question fails: the edit stays. Asked again at the next read, it goes.
     isRecordGone.mockRejectedValueOnce(new Error('offline'));
+    await t.read([{ ...ROWS[0] }]);
+    expect(page.hold).toBe('unsaved');
+    isRecordGone.mockImplementationOnce(() => { throw new Error('host'); });
     await t.read([{ ...ROWS[0] }]);
     expect(page.hold).toBe('unsaved');
     isRecordGone.mockResolvedValueOnce(true);
@@ -124,5 +130,47 @@ describe('data-table — a kept edit whose record is gone (objectstack#45197)', 
     expect(t.container.textContent).toContain('Alpha 2');
     await act(async () => { land(); });
     await waitFor(() => expect(page.hold).toBeNull());
+  });
+
+  describe('an edit that waits for its own row\'s running save', () => {
+    /** One cell of a row being saved, `then` typed meanwhile. */
+    async function typeDuringSave(column: number, value: string) {
+      const lands: Array<{ ok: () => void; no: () => void }> = [];
+      const onRowSave = vi.fn(() => new Promise<void>((resolve, reject) => {
+        lands.push({ ok: resolve, no: () => reject(new Error('No stock')) });
+      }));
+      const t = renderTable({}, onRowSave);
+      t.type(0, 'Alpha 2');
+      await waitFor(() => expect(onRowSave).toHaveBeenCalledTimes(1));
+      expect(page.hold).toBe('saving');
+      t.type(0, value, column);
+      await waitFor(() => expect(page.hold).toBe('unsaved'));
+      return { ...t, lands, onRowSave };
+    }
+
+    it.each([['another cell', 1, 'note', 'late memo'], ['the same cell again', 0, 'name', 'Alpha 3']] as const)(
+      '%s holds the page as unsaved until it is sent',
+      async (_which, column, field, value) => {
+        const t = await typeDuringSave(column, value);
+        await act(async () => { t.lands[0].ok(); });
+        await waitFor(() => expect(t.onRowSave).toHaveBeenCalledTimes(2));
+        expect((t.onRowSave.mock.calls as unknown[][])[1][1]).toEqual({ [field]: value });
+        expect(page.hold).toBe('saving');
+        await act(async () => { t.lands[1].ok(); });
+        await waitFor(() => expect(page.hold).toBeNull());
+      },
+    );
+
+    it('is dropped on its own: the running save keeps what it sent, and nothing follows it', async () => {
+      const t = await typeDuringSave(1, 'late memo');
+      act(() => page.discard());
+      expect(page.hold).toBe('saving');
+      expect(t.container.textContent).not.toContain('late memo');
+      // Refused, what was sent is kept, as without the other edit.
+      await act(async () => { t.lands[0].no(); });
+      await waitFor(() => expect(page.hold).toBe('unsaved'));
+      expect(t.container.textContent).toContain('Alpha 2');
+      expect(t.onRowSave).toHaveBeenCalledTimes(1);
+    });
   });
 });

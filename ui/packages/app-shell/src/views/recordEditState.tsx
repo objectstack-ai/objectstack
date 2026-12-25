@@ -532,7 +532,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           // new edit; the header's Edit is off and says so (objectstack#44729).
           if (uploading) return;
           openFormRef.current = null;
-          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
+          if (droppable || (inline?.editing && draftHoldsChanges(inline.draft, stored))) setConfirmDiscard(true);
           else enterNow();
         },
         requestForm: (open) => {

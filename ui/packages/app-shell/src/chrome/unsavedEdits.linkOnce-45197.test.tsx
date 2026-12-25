@@ -6,7 +6,7 @@
  * else is let through on it.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { confirmUnsavedLeaveTo, registerUnsavedEdits } from './unsavedEdits';
 
 const confirm = vi.fn((_message?: string): boolean => true);
@@ -38,6 +38,17 @@ describe('confirmUnsavedLeaveTo (objectstack#45197)', () => {
     clickLink('/apps/demo/help?tab=1');
     await Promise.resolve();
     confirmUnsavedLeaveTo('/apps/demo/help?tab=1', go);
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a link written without a leading slash from the app root, not from where the browser resolves it', () => {
+    const address = window.location.href;
+    window.history.replaceState(null, '', '/apps/demo/order/record/o-1');
+    onTestFinished(() => window.history.replaceState(null, '', address));
+    const go = vi.fn();
+    clickLink('apps/demo/help');
+    confirmUnsavedLeaveTo('/apps/demo/help', go);
     expect(go).toHaveBeenCalledTimes(1);
     expect(confirm).toHaveBeenCalledTimes(1);
   });

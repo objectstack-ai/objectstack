@@ -14,7 +14,7 @@ import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
 import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
-import { useKeptEditsOfGoneRecords, withoutKeys } from './keptCellEdits';
+import { editsNotSent, keepSentEdits, useKeptEditsOfGoneRecords, withoutKeys } from './keptCellEdits';
 import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
@@ -2274,11 +2274,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // What each running autosave sent, by record: `inFlightRef` as render reads it.
+  const [sendingEdits, setSendingEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
   // objectstack#44855 — on a record page, its actions wait for a cell that is
-  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
-  // page asks first and may drop them here.
-  const savingRow = (rowKey: PendingRowKey) => Object.values(cellSaveStates.get(rowKey) ?? {}).includes('saving');
-  const keptEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !savingRow(rowKey)));
+  // saving, and for one that is not: a refusal kept it, or it waits for its
+  // row's running save (objectstack#45197). Leaving drops those, so the page
+  // asks first and may drop them here.
+  const unsentEdits = editsNotSent(pendingChanges, sendingEdits);
+  const restingEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !sendingEdits.has(rowKey)));
   /** Drop every kept edit of these rows, with what their refusals said. */
   const dropKeptRows = (rowKeys: readonly PendingRowKey[]) => {
     setPendingChanges((prev) => withoutKeys(prev, rowKeys));
@@ -2286,15 +2289,20 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     setRowRefusals((prev) => withoutKeys(prev, rowKeys));
     setFailureNotice((prev) => (prev && rowKeys.includes(prev.rowKey) ? null : prev));
   };
-  // A kept edit holds the page also while another row is being saved.
+  // An edit nobody has sent holds the page also while another one is being saved.
   useReportRecordChanges({
-    unsaved: keptEdits.size > 0,
-    saving: keptEdits.size === 0 && Array.from(cellSaveStates.keys()).some(savingRow),
-    discard: () => dropKeptRows(Array.from(keptEdits.keys())),
+    unsaved: unsentEdits,
+    saving: !unsentEdits && sendingEdits.size > 0,
+    discard: () => {
+      dropKeptRows(Array.from(restingEdits.keys()));
+      // A row being saved keeps what its save sent, and nothing follows it.
+      for (const rowKey of sendingEdits.keys()) saveAgainRef.current.delete(rowKey);
+      setPendingChanges((prev) => keepSentEdits(prev, sendingEdits));
+    },
   });
   // objectstack#45197 — a kept edit goes with its record.
   useKeptEditsOfGoneRecords({
-    kept: keptEdits,
+    kept: restingEdits,
     rows: data,
     keyOf: pendingRowKeyOf,
     isRecordGone: cellSelection?.isRecordGone,
@@ -3491,6 +3499,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // The row sorts as it does now until the next load, whatever the save writes.
     setSortBasis((prev) => (prev.has(rowKey) ? prev : new Map(prev).set(rowKey, row)));
     setCellSaveState(rowKey, sentKeys, 'saving');
+    setSendingEdits((prev) => new Map(prev).set(rowKey, sentChanges));
     try {
       await whileInFlight(sent, async () => {
         // The row the edits began on goes along only where the table has taken
@@ -3554,6 +3563,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setSaveAnnouncement((prev) => (prev.text === '' ? prev : { seq: prev.seq + 1, text: '' }));
     } finally {
       runningSavesRef.current.delete(rowKey);
+      setSendingEdits((prev) => withoutKeys(prev, [rowKey]));
       const left = leftEditsRef.current.get(rowKey);
       leftEditsRef.current.delete(rowKey);
       if (left) void autosaveRow(rowKey, left);

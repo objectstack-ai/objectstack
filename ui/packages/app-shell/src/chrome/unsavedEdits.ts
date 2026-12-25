@@ -94,10 +94,15 @@ let leaveConfirmed = false;
  */
 let allowedByClick: { readonly to: string; readonly from: string } | null = null;
 
-/** `address` as this document resolves it, or `null` when it is none. */
-function resolved(address: string): string | null {
+/**
+ * An in-app address, read from the app's root whether or not it is written with
+ * a leading slash (an authored page writes `apps/<app>/<object>`), or `null`
+ * when it is none. Neither the page's own address nor the host's `<base>` takes
+ * part: the page that follows its own link does not read them either.
+ */
+function appAddress(address: string): string | null {
   try {
-    return new URL(address, window.location.href).href;
+    return new URL(address, window.location.origin).href;
   } catch {
     return null;
   }
@@ -113,6 +118,12 @@ function latestMessage(url?: URL): string | undefined {
   return message;
 }
 
+/** The link a click landed on, if any. */
+function linkOf(e: MouseEvent): HTMLAnchorElement | null {
+  const target = e.target instanceof Element ? e.target : null;
+  return (target?.closest('a[href]') as HTMLAnchorElement | null | undefined) ?? null;
+}
+
 /**
  * The page a click on the document would take the user to, in this app, or
  * `null` when it stays. Mirrors what the router itself skips: a modified or non-primary click
@@ -123,8 +134,7 @@ function latestMessage(url?: URL): string | undefined {
 function leavesThisPage(e: MouseEvent): URL | null {
   if (e.defaultPrevented) return null;
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
-  const target = e.target instanceof Element ? e.target : null;
-  const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+  const anchor = linkOf(e);
   if (!anchor) return null;
   if (anchor.target && anchor.target !== '_self') return null;
   if (anchor.hasAttribute('download')) return null;
@@ -153,7 +163,9 @@ function onDocumentClick(e: MouseEvent): void {
   const message = latestMessage(url);
   if (message === undefined) return;
   if (window.confirm(message)) {
-    allowedByClick = { to: url.href, from: window.location.href };
+    // As the link is written, not as the browser resolves it: see `appAddress`.
+    const to = appAddress(linkOf(e)?.getAttribute('href') ?? '');
+    allowedByClick = to === null ? null : { to, from: window.location.href };
     return;
   }
   // Kept: the router never sees the click, so the URL and the edits stay.
@@ -235,7 +247,7 @@ export function confirmUnsavedLeave(go: () => unknown): void {
 export function confirmUnsavedLeaveTo(address: string, go: () => unknown): void {
   const allowed = allowedByClick;
   allowedByClick = null;
-  if (allowed && allowed.from === window.location.href && allowed.to === resolved(address)) leaveAsAgreed(go);
+  if (allowed && allowed.from === window.location.href && allowed.to === appAddress(address)) leaveAsAgreed(go);
   else confirmUnsavedLeave(go);
 }
 

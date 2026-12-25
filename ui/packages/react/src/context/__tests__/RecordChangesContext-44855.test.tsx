@@ -130,6 +130,28 @@ describe('RecordChangesProvider — what the page holds (objectstack#44855)', ()
     act(() => result.current.inline.setField('name', ''));
     expect(result.current.hold).toBe('unsaved');
   });
+
+  it('a session that names its record is compared with that one, not with the page\'s (objectstack#45197)', () => {
+    const { result } = renderHook(() => ({ inline: useInlineEdit()!, hold: useRecordChangesHold() }), {
+      wrapper: ({ children }) => (
+        <RecordContextProvider objectName="order" recordId="1" data={{ status: 'open' }}>
+          <RecordChangesProvider>
+            <InlineEditProvider record={{ status: 'draft', quantity: 3 }}>{children}</InlineEditProvider>
+          </RecordChangesProvider>
+        </RecordContextProvider>
+      ),
+    });
+    act(() => result.current.inline.enter());
+    act(() => result.current.inline.setField('quantity', ''));
+    expect(result.current.hold).toBe('unsaved');
+    act(() => {
+      result.current.inline.setField('quantity', 3);
+      result.current.inline.setField('status', 'draft');
+    });
+    expect(result.current.hold).toBeNull();
+    act(() => result.current.inline.setField('status', 'open'));
+    expect(result.current.hold).toBe('unsaved');
+  });
 });
 
 describe('useRecordActionHold — which actions wait, and what they say (objectstack#44855)', () => {

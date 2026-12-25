@@ -30,6 +30,10 @@ export interface KeptEditsOfGoneRecords {
   drop: (rowKeys: readonly unknown[]) => void;
 }
 
+/** The same rows: a grouped grid hands over a new array on every render. */
+const sameRows = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a === b || (a.length === b.length && a.every((row, i) => row === b[i]));
+
 /**
  * Asks once per read about each kept row the read left out, and drops the edits
  * of a record that no longer exists. An answer that comes after the row is back
@@ -48,14 +52,15 @@ export function useKeptEditsOfGoneRecords(args: KeptEditsOfGoneRecords): void {
   useEffect(() => {
     latest.current = args;
     const { kept, rows, keyOf, isRecordGone } = args;
-    if (asked.current.rows !== rows) asked.current = { rows, keys: new Set() };
+    if (!sameRows(asked.current.rows, rows)) asked.current = { rows, keys: new Set() };
     if (kept.size === 0 || !isRecordGone) return;
     const shown = new Set(rows.map(keyOf));
     const { keys } = asked.current;
     for (const [rowKey, { row }] of kept) {
       if (shown.has(rowKey) || keys.has(rowKey)) continue;
       keys.add(rowKey);
-      isRecordGone(row).then(
+      // Asked inside the promise, so that a host that throws counts as unanswered.
+      Promise.resolve().then(() => isRecordGone(row)).then(
         (gone) => {
           const now = latest.current;
           if (!gone || !mounted.current || !now.kept.has(rowKey)) return;
@@ -68,10 +73,43 @@ export function useKeptEditsOfGoneRecords(args: KeptEditsOfGoneRecords): void {
   });
 }
 
+type Edits = Record<string, unknown>;
+
+/** Whether any pending edit is not the value its row's running save sent. */
+export function editsNotSent(
+  pending: ReadonlyMap<unknown, { changes: Edits }>,
+  sending: ReadonlyMap<unknown, Edits>,
+): boolean {
+  return Array.from(pending).some(([rowKey, { changes }]) => {
+    const sent = sending.get(rowKey);
+    return !sent || Object.keys(changes).some((key) => !(key in sent) || !Object.is(changes[key], sent[key]));
+  });
+}
+
+/**
+ * The pending edits of each row being saved, back to what its save sent: the
+ * save still needs those when it settles. Every other row is left as it is.
+ */
+export function keepSentEdits<E extends { changes: Edits }>(
+  pending: Map<unknown, E>,
+  sending: ReadonlyMap<unknown, Edits>,
+): Map<unknown, E> {
+  if (!editsNotSent(new Map(Array.from(pending).filter(([rowKey]) => sending.has(rowKey))), sending)) return pending;
+  const next = new Map(pending);
+  for (const [rowKey, sent] of sending) {
+    const row = pending.get(rowKey);
+    if (!row) continue;
+    const keys = Object.keys(row.changes).filter((key) => key in sent);
+    if (keys.length > 0) next.set(rowKey, { ...row, changes: Object.fromEntries(keys.map((key) => [key, sent[key]])) });
+    else next.delete(rowKey);
+  }
+  return next;
+}
+
 /** `map` without these keys; `map` itself when it holds none of them. */
-export function withoutKeys<V>(map: Map<unknown, V>, keys: readonly unknown[]): Map<unknown, V> {
+export function withoutKeys<M extends ReadonlyMap<unknown, unknown>>(map: M, keys: readonly unknown[]): M {
   if (!keys.some((key) => map.has(key))) return map;
   const next = new Map(map);
   for (const key of keys) next.delete(key);
-  return next;
+  return next as ReadonlyMap<unknown, unknown> as M;
 }

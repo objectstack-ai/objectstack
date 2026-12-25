@@ -388,6 +388,13 @@ export interface InlineEditProviderProps {
   approvalTagDrawnByHost?: boolean;
   /** Optional human-readable lock reason, surfaced as the band tooltip. */
   lockedReason?: string;
+  /**
+   * The stored record this session edits (objectstack#45197): a draft value
+   * equal to its own is no unsaved change. Omitted ⇒ the record context around
+   * the provider. A session for another record than that one must name its own,
+   * as an overlay over a record page does.
+   */
+  record?: Readonly<Record<string, unknown>> | null;
   children: React.ReactNode;
 }
 
@@ -401,6 +408,7 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   approvalRecallDrawnByHost = false,
   approvalTagDrawnByHost = false,
   lockedReason,
+  record,
   children,
 }) => {
   // A locked record always has an approval running; the converse is what
@@ -421,7 +429,8 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   // The page's record actions wait for this session's draft and its save
   // (objectstack#44855), and leaving the page asks for it. No `discard`: ending
   // the session is its owner's, by Cancel, Esc or the page's Edit.
-  const stored = useRecordContext()?.data as Record<string, unknown> | null | undefined;
+  const around = useRecordContext()?.data as Record<string, unknown> | null | undefined;
+  const stored = record === undefined ? around : record;
   useReportRecordChanges({ unsaved: draftHoldsChanges(draft, stored), saving });
 
   const enter = React.useCallback(

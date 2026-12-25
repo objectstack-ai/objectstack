@@ -45,7 +45,7 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll, onTestFinished } from 'vitest';
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -6493,8 +6493,13 @@ describe('RecordDetailView.unsavedFourCases-45197', () => {
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  it('a link on the page asks once, and so does an action that opens an address', async () => {
-    await openPage(LINE_ITEMS, LINK);
+  // Both spellings an authored page uses. The browser resolves the second one
+  // against the page's own address, so the document stands on the record's.
+  it.each(['/apps/demo/help', 'apps/demo/help'])('a link on the page (%s) asks once, and so does an action that opens an address', async (href) => {
+    const address = window.location.href;
+    window.history.replaceState(null, '', `/apps/demo/${PARENT}/record/${RECORD_ID}`);
+    onTestFinished(() => window.history.replaceState(null, '', address));
+    await openPage(LINE_ITEMS, { ...LINK, href });
     await typeLine('5');
     const here = at.current;
     await act(async () => { fireEvent.click(button('Help page')!); });
