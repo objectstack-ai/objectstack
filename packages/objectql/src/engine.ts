@@ -6809,10 +6809,10 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * Roll back a handle obtained from {@link beginTransaction}.
    *
    * ABSTAINS for a JOINED handle (#6406), mirroring the callback faces: their
-   * joined branch issues no rollback either, and a throw inside it propagates
-   * to the outer owner, which rolls back the whole unit of work. Rolling the
-   * outer transaction back from here would be the mirror-image error — an inner
-   * failure silently discarding writes the outer caller has not finished with.
+   * joined branch issues no rollback either, and a throw inside it propagates to
+   * the outer owner, which rolls back the whole unit of work. From here it would
+   * silently discard writes the outer caller has not finished with. Throws when a
+   * short transaction ended by itself, with the reason; then nothing was stored.
    */
   rollbackTransaction(handle: unknown): Promise<void> {
     // [#30052 codemod] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).

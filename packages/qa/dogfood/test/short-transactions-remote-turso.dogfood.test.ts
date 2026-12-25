@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { saveReceiptFor, saveUnitOf, storedSaveRecordsOf, type Plugin, type PluginContext } from '@objectstack/core';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -56,6 +56,7 @@ const makeApp = (): any => ({
         note: { type: 'text', label: 'Note', unique: true },
       },
     },
+    { name: 'stx_log', label: 'Log', nameField: 'name', enable: { apiMethods: ['get', 'list'] }, fields: { name: { type: 'text', label: 'Name' } } },
   ],
   actions: [{
     name: 'stx_place', label: 'Place', objectName: ORDER, type: 'script', locations: ['list_toolbar'],
@@ -129,6 +130,19 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
   const post = async (path: string, body: unknown, on = { stack, token }) => {
     const res = await on.stack.apiAs(on.token, 'POST', path, body);
     return { status: res.status, body: (await res.json()) as any };
+  };
+  /** The same request with a caller's key for the save. */
+  const postAs = async (key: string, path: string, body: unknown, on = { stack, token }) => {
+    const res = await on.stack.api(path, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${on.token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    });
+    return { status: res.status, body: (await res.json()) as any, repeated: res.headers.get('Idempotent-Replayed') };
+  };
+  const advertised = async (on = stack) => {
+    const { capabilities, data } = (await (await on.api('/discovery')).json()) as any;
+    const { transactionalBatch, idempotentBatch } = capabilities ?? data.capabilities;
+    return [transactionalBatch.enabled, idempotentBatch.enabled];
   };
   const stored = async (name: string) => (await stack.rows(ORDER, { name })).length;
   const lines = async () => (await stack.rows(LINE, {})).length;
@@ -272,6 +286,79 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     expect((await stack.apiAs(token, 'GET', '/data/sys_write_receipt')).status).toBeGreaterThanOrEqual(400);
   });
 
+  it('[#44544] over HTTP: a batch sent twice under one key is stored once, and the repeat names the records of the first', async () => {
+    expect(await advertised()).toEqual([true, true]);
+    const twins = await Promise.all([1, 2].map(() => postAs('order-form-1', '/batch', order('form', 2))));
+    const later = await postAs('order-form-1', '/batch', order('form', 2));
+    const ids = twins[0]!.body.results.map((row: any) => row.id);
+    expect(ids).toHaveLength(3);
+    for (const { status, body } of [...twins, later]) expect([status, body.results.map((row: any) => row.id)]).toEqual([200, ids]);
+    expect(twins.map(({ repeated }) => repeated).sort()).toEqual([null, 'true'].sort());
+    expect(later).toMatchObject({ repeated: 'true', body: { results: ids.map((id: string) => ({ id })) } });
+    expect(await stack.rows(ORDER, { name: 'form' })).toMatchObject([{ id: ids[0], line_count: 2 }]);
+
+    const atomic = (...names: string[]) => ({ operation: 'create', records: names.map((name) => ({ data: { name } })), options: { atomic: true } });
+    const [first, second] = [await postAs('rows-form-1', `/data/${ORDER}/batch`, atomic('r1', 'r2')), await postAs('rows-form-1', `/data/${ORDER}/batch`, atomic('r1', 'r2'))];
+    expect([first.repeated, second.repeated]).toEqual([null, 'true']);
+    expect(second.body).toEqual({
+      success: true, operation: 'create', total: 2, succeeded: 2, failed: 0,
+      results: first.body.results.map(({ id }: any, index: number) => ({ id, success: true, index })),
+    });
+
+    // A save whose answer was lost with the connection is found again.
+    loseCommitAnswer = true;
+    cutAsking = true;
+    expect((await postAs('order-form-2', '/batch', order('lost-form', 1))).status).toBe(500);
+    loseCommitAnswer = false;
+    cutAsking = false;
+    expect(await postAs('order-form-2', '/batch', order('lost-form', 1))).toMatchObject({ status: 200, repeated: 'true' });
+    expect(await stored('lost-form')).toBe(1);
+  }, 60_000);
+
+  it('[#44544] a refused key: other content under it, or not the shape of a key', async () => {
+    await postAs('shared-key-1', '/batch', order('mine', 1));
+    const other = await postAs('shared-key-1', '/batch', order('mine-changed', 1));
+    expect([other.status, codeOf(other.body), other.repeated]).toEqual([422, 'ERR_IDEMPOTENCY_KEY_REUSED', null]);
+    // The other door is other content too.
+    expect((await postAs('shared-key-1', `/data/${ORDER}/batch`, { operation: 'create', records: [{ data: { name: 'mine-2' } }], options: { atomic: true } })).status).toBe(422);
+    for (const key of ['short', 'with a space', 'x'.repeat(129)]) {
+      const { status, body } = await postAs(key, '/batch', order('bad-key', 1));
+      expect([status, codeOf(body)], key).toEqual([400, 'VALIDATION_FAILED']);
+    }
+    expect([await stored('mine-changed'), await stored('mine-2'), await stored('bad-key')]).toEqual([0, 0, 0]);
+  });
+
+  it('[#44544] an operation of its own that is not found, not allowed or not supported is answered 422, never as "no transactions here"', async () => {
+    const withLast = (name: string, last: Record<string, unknown>) => ({ operations: [...order(name, 1).operations, last] });
+    const answerOf = ({ status, body }: { status: number; body: any }) => [status, codeOf(body)];
+    // 404 and 405 elsewhere: a record that is gone, and an object that is closed to saves.
+    expect(answerOf(await post('/batch', withLast('gone', { object: LINE, action: 'update', id: 'no-such-line', data: { amount: 1 } })))).toEqual([422, 'RECORD_NOT_FOUND']);
+    expect(answerOf(await post('/batch', withLast('closed', { object: 'stx_log', action: 'create', data: { name: 'x' } })))).toEqual([422, 'OBJECT_API_METHOD_NOT_ALLOWED']);
+    const create = vi.spyOn(driver, 'create').mockRejectedValueOnce(Object.assign(new Error('not on this database'), { code: 'NOT_IMPLEMENTED', status: 501 }));
+    expect(answerOf(await post('/batch', order('unsupported', 1)))).toEqual([422, 'NOT_IMPLEMENTED']);
+    create.mockRestore();
+    expect([await stored('gone'), await stored('closed'), await stored('unsupported')]).toEqual([0, 0, 0]);
+  });
+  it('[#44544] a save too large for a short transaction is refused before it starts', async () => {
+    const before = opened;
+    const batch = await post('/batch', order('too-large', 50));
+    const atomic = await post(`/data/${ORDER}/batch`, { operation: 'create', records: Array.from({ length: 51 }, () => ({ data: {} })), options: { atomic: true } });
+    for (const { status, body } of [batch, atomic]) expect([status, body.code, body.max]).toEqual([400, 'BATCH_TOO_LARGE', 50]);
+    expect(opened).toBe(before);
+  });
+
+  it('[#44544] a save that takes longer than 5 s is refused with 409, and not offered again', async () => {
+    ql.registerHook('beforeInsert', () => new Promise((resolve) => { setTimeout(resolve, 5_500); }), { object: LINE, packageId: 'dogfood.slow' });
+    const { status, body } = await post('/batch', order('slow', 1));
+    const action = await post(`/actions/${ORDER}/stx_place`, { params: { name: 'slow-action' } });
+    ql.unregisterHooksByPackage('dogfood.slow');
+    // Not what the check of the line's order made of it: that the order does not exist.
+    expect([status, codeOf(body), body.retryable, body.retryAfterSeconds, body.failedOperation], JSON.stringify(body))
+      .toEqual([409, 'ERR_TRANSACTION_TIME_LIMIT', undefined, undefined, undefined]);
+    expect(codeOf(action.body), JSON.stringify(action.body)).toBe('ERR_TRANSACTION_TIME_LIMIT');
+    expect([await stored('slow'), await stored('slow-action')]).toEqual([0, 0]);
+  }, 30_000);
+
   it('a connection lost halfway refuses the whole save with 409, no row to blame, and nothing is stored', async () => {
     const count = await lines();
     cutAt = 'cut-here';
@@ -282,6 +369,7 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     cutAt = undefined;
     for (const { status, body } of answers) {
       expect([status, codeOf(body), body.results], JSON.stringify(body)).toEqual([409, 'ERR_TRANSACTION_ENDED', undefined]);
+      expect([body.retryable, body.retryAfterSeconds, body.failedOperation]).toEqual([true, 1, undefined]);
     }
     expect([await stored('cut-batch'), await stored('cut-atomic'), await lines()]).toEqual([0, 0, count]);
   });
@@ -300,6 +388,7 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     const saves = Array.from({ length: 11 }, (_, i) => post('/batch', order(`rush-${i}`, 2)));
     const first = await Promise.race(saves);
     expect([first.status, codeOf(first.body)]).toEqual([409, 'ERR_TRANSACTION_BUSY']);
+    expect(first.body).toMatchObject({ retryable: true, retryAfterSeconds: 2 });
     finish();
     await other;
     expect((await Promise.all(saves)).filter(({ status }) => status === 200)).toHaveLength(10);
@@ -332,6 +421,13 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
       const { requests, ...remote } = await seen({ stack, token });
       const { requests: _none, ...sqlite } = await seen(at);
       expect(remote).toEqual(sqlite);
+      // [#44544] An ordinary transaction keeps no receipt: discovery says so, and the header is not read.
+      expect(await advertised(local)).toEqual([true, false]);
+      for (const key of ['order-form-1', 'order-form-1', 'short']) {
+        const answer = await postAs(key, '/batch', { operations: [{ object: ORDER, action: 'create', data: {} }] }, at);
+        expect([answer.status, answer.repeated]).toEqual([200, null]);
+      }
+      expect((await local.rows(ORDER, {})).length).toBe(4);
       expect(remote.order).toMatchObject([{ total: 55, line_count: 10, created_by: 'me' }]);
       expect(requests).toBeGreaterThan(12);
       expect(requests).toBeLessThanOrEqual(50);

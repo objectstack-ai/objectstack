@@ -648,3 +648,46 @@ describe('ActionResultDialog — a tall answer scrolls between the title and the
     expect(screen.getByRole('button', { name: 'actions.resultDialog.showValue' })).toHaveFocus();
   });
 });
+
+describe('ActionResultDialog — the cross and Escape close it, a click outside does not (objectstack#45165)', () => {
+  const openWithSpy = () => {
+    i18nState.language = 'en';
+    const onAcknowledge = vi.fn();
+    render(
+      <ActionResultDialog
+        state={{
+          open: true,
+          spec: { title: 'New key', acknowledge: 'I have saved it', fields: [{ path: 'key', format: 'secret' }] },
+          data: { key: 's3cr3t' },
+        }}
+        onAcknowledge={onAcknowledge}
+      />,
+    );
+    return onAcknowledge;
+  };
+
+  it('the cross acknowledges, once, as the button does', () => {
+    const onAcknowledge = openWithSpy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onAcknowledge).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
+    expect(onAcknowledge).toHaveBeenCalledTimes(2);
+  });
+
+  it('Escape acknowledges, once', () => {
+    const onAcknowledge = openWithSpy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onAcknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click outside keeps it open', async () => {
+    const onAcknowledge = openWithSpy();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields the one macrotask after which Radix listens for a press outside; there is nothing to poll for
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(onAcknowledge).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'New key' })).toBeInTheDocument();
+  });
+});

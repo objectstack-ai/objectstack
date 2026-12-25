@@ -112,10 +112,11 @@ Externally sourced rows key on `'external_id'`.
 
 ### Relationship references
 
-For `lookup` fields, supply the target record's **natural key**. The
-loader resolves it, and lookups order the load:
-a child loads after its parent however the array lists them (array order
-only breaks ties).
+For a reference field (`lookup`, `master_detail`, `user`, `tree`), supply the
+target record's **natural key**. The loader resolves it, and a reference to
+another object orders the load: a child loads after its parent however the
+array lists them (array order only breaks ties). A `tree` parent is a row of
+the same dataset and may come after its child.
 
 > If a lookup value matches no natural key, the loader falls back to
 > resolving it as the target's `id`. Rely on it only for records you didn't

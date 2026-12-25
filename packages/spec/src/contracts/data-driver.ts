@@ -570,7 +570,11 @@ export interface IDataDriver {
    *  - with a `receipt`, stores one save per `receipt.id`. When it is stored
    *    already, this call throws and nothing runs: an error that carries the
    *    stored records in `storedSaveRecords`, or `ERR_IDEMPOTENCY_KEY_REUSED`
-   *    when the content differs.
+   *    when the content differs. `commit` throws the same, with this save rolled
+   *    back, when its own COMMIT was lost and another save took the key meanwhile;
+   *  - when it ended by itself, says why in the handle's `endedEarly`, an
+   *    `Error`. The engine answers the save with that, and not with what a
+   *    check inside made of a read that was refused.
    */
   beginShortTransaction?(options?: { maxWaitMs?: number; receipt?: SaveReceipt }): Promise<unknown>;
 

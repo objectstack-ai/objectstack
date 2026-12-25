@@ -97,7 +97,7 @@ const NavItem = ({ item, currentPath, isSidebarOpen, onNavigate, level = 0 }: an
         isActive 
           ? 'bg-primary text-primary-foreground' 
           : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-      } ${isSidebarOpen ? 'px-3' : 'justify-center px-2'} ${level > 0 && isSidebarOpen ? 'pl-10' : ''}`}
+      } ${isSidebarOpen ? 'px-3' : 'justify-center px-2'} ${level > 0 && isSidebarOpen ? 'ps-10' : ''}`}
     >
       {Icon && (
         // eslint-disable-next-line react-hooks/static-components -- getLazyIcon returns a module-cached stable component per name, not one created during render
