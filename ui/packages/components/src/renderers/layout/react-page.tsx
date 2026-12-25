@@ -28,6 +28,9 @@
  *     moves when a write to the named object is reported on the bus. A page
  *     names it in the effect that reads through `useAdapter`, so that read
  *     re-runs in place (objectui#10887).
+ *   - `recordContext`         — the record the page was opened from by an action:
+ *     `{ objectName, recordId }`, or `null` when it was opened from none.
+ *     Identity only; the page reads the record through `useAdapter`.
  *   - `data` / `variables`   — page data + local variables, for convenience.
  *
  * Styling — page source is metadata, not build input. A react page styles with
@@ -43,8 +46,9 @@
 
 import * as React from 'react';
 import { ComponentRegistry, isCapabilityEnabled, CAP_REACT_PAGES } from '@object-ui/core';
-import { SchemaRenderer, SchemaRendererProvider, useAdapter, useDataInvalidation } from '@object-ui/react';
+import { SchemaRenderer, SchemaRendererProvider, useActionRecord, useAdapter, useDataInvalidation } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
+import type { ActionRecord } from '@object-ui/types';
 
 type RuntimeModule = typeof import('@object-ui/react-runtime');
 
@@ -151,10 +155,13 @@ function buildComponentScope(): Record<string, React.ComponentType<any>> {
 /**
  * The scope a react page's `source` is compiled against. Everything in it is
  * either module-level (the block wrappers resolve through the registry when
- * they render, the hooks are module functions) or read off `schema`, so equal
- * schema content yields an equivalent scope.
+ * they render, the hooks are module functions) or read off `schema` and the
+ * record, so equal schema content for the same record yields an equivalent scope.
  */
-function buildPageScope(schema: { data?: unknown; variables?: unknown } | null | undefined): Record<string, unknown> {
+function buildPageScope(
+  schema: { data?: unknown; variables?: unknown } | null | undefined,
+  record: ActionRecord | null,
+): Record<string, unknown> {
   return {
     ...buildComponentScope(),
     // Live data access — `const adapter = useAdapter()` inside the page, then
@@ -169,6 +176,8 @@ function buildPageScope(schema: { data?: unknown; variables?: unknown } | null |
     // remount. A module-level function, so it leaves the scope's identity
     // exactly as stable as before.
     useDataInvalidation,
+    // The pressed record, never the address's (objectstack#45410).
+    recordContext: record ? { objectName: record.objectName, recordId: record.recordId } : null,
     data: schema?.data ?? schema?.variables ?? {},
     variables: schema?.variables ?? {},
     page: schema ?? {},
@@ -254,6 +263,7 @@ export const ReactKindPage: React.FC<{ schema: any }> = ({ schema }) => {
   // The live data source for the injected data blocks (and the page's own
   // `useAdapter()` calls). Same object the rest of the app renders against.
   const adapter = useAdapter();
+  const record = useActionRecord();
   const { t } = useObjectTranslation();
   // Gate: default-closed, on only where the host enabled it. Read here so the hooks
   // below stay unconditional; the disabled notice is returned after them, and
@@ -285,7 +295,8 @@ export const ReactKindPage: React.FC<{ schema: any }> = ({ schema }) => {
   //
   // The scope is rebuilt only when what it is compiled FROM changes: the
   // schema's CONTENT (`page` carries all of it, `data` / `variables` are read
-  // off it) or the adapter. Not the schema object's identity — the console's
+  // off it), the record it was opened from, or the adapter. Not the schema
+  // object's identity — the console's
   // `PageView` hands a fresh spread of the page on every render, and any host
   // may, so keying on identity remounted the page on every host re-render
   // (objectui#13268). The scope is held in state, not in a `useMemo`: React
@@ -301,10 +312,10 @@ export const ReactKindPage: React.FC<{ schema: any }> = ({ schema }) => {
   // host connecting one) is what re-runs it. Dropping the trigger would keep
   // the page's state across a swap, but it would also leave such a page empty.
   // That is a separate behaviour change, not made here.
-  const [compiled, setCompiled] = React.useState(() => ({ schema, adapter, scope: buildPageScope(schema) }));
+  const [compiled, setCompiled] = React.useState(() => ({ schema, adapter, record, scope: buildPageScope(schema, record) }));
   let scope = compiled.scope;
-  if (compiled.adapter !== adapter || !sameContent(compiled.schema, schema)) {
-    const next = { schema, adapter, scope: buildPageScope(schema) };
+  if (compiled.adapter !== adapter || !sameContent(compiled.record, record) || !sameContent(compiled.schema, schema)) {
+    const next = { schema, adapter, record, scope: buildPageScope(schema, record) };
     setCompiled(next);
     scope = next.scope;
   }
