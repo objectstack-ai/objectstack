@@ -5053,6 +5053,7 @@ export class ObjectQL implements IObjectQLEngine {
       executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
       engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
       transaction: (...a) => this.transaction(...a),
+      find: (...a) => this.find(...a),
       update: (...a) => this.update(...a),
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),

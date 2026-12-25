@@ -1076,6 +1076,18 @@ describe('a restore that would close a parent loop', () => {
     return error.message as string;
   }
 
+  /** What a security layer does to a read of `area` by anyone but the system: withholds records, or a field. */
+  function limitReads(made: Made, change: (rows: Row[]) => Row[]) {
+    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.object === 'area' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = change(opCtx.result);
+    });
+  }
+  const withoutRecord = (id: string) => (rows: Row[]) => rows.filter((r) => r.id !== id);
+  const withoutParent = (rows: Row[]) => rows.map(({ parent: _parent, ...row }) => row);
+  const valueOf = (made: Made, entryId: string, options: any = ORG1_USER) =>
+    made.engine.restore(entryId, options).then(() => undefined, (e: any) => e.fields[0]);
+
   /** b sits under a, a under x. a is deleted, which leaves b on top. */
   async function deleteMiddle() {
     const made = await grow({ x: null, a: 'x', b: 'a' });
@@ -1116,7 +1128,11 @@ describe('a restore that would close a parent loop', () => {
   it('through a loop stored before the check, between a row and a live record', async () => {
     const made = await grow({ a: 'b', b: 'a', x: null });
     const entryId = await drop(made, 'a');
-    expect(await refusal(made, entryId)).toContain("('a' → 'b' → 'a')");
+    // b's parent was cleared with a, so there is nothing to move it out of.
+    expect(await refusal(made, entryId)).toBe(
+      "This record cannot be restored: 'a' would come back with 'b' as its Parent, and 'b' has no Parent now, "
+      + "so the restore would also put it back below 'a', which makes a loop ('a' → 'b' → 'a'). Choose another Parent for 'b' first, then restore again.",
+    );
     // Any other parent for b keeps the restore from re-linking it.
     await move(made, 'b', 'x');
     await made.engine.restore(entryId, ORG1_USER);
@@ -1140,15 +1156,55 @@ describe('a restore that would close a parent loop', () => {
     const { made, entryId } = await deleteMiddle();
     made.driver.seed('area', { id: 'secret', name: 'secret', parent: 'b', organization_id: 'org_1' });
     made.driver.seed('area', { id: 'x', name: 'x', parent: 'secret', organization_id: 'org_1' });
-    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
-      await next();
-      if (opCtx.object === 'area' && opCtx.context?.isSystem !== true && Array.isArray(opCtx.result)) {
-        opCtx.result = opCtx.result.filter((r: Row) => r.id !== 'secret');
-      }
-    });
+    limitReads(made, withoutRecord('secret'));
     const message = await refusal(made, entryId);
     expect(message).toContain("('a' → 'x' → … → 'b' → 'a')");
     expect(message).not.toContain('secret');
+  });
+
+  it('names a re-linked record and the parent when the caller reads them, in one read, and to the system with none', async () => {
+    const { made, entryId } = await deleteMiddle();
+    await move(made, 'x', 'b');
+    for (const [options, reads] of [[ORG1_USER, ['find']], [SYSTEM, []]] as const) {
+      made.dispatches.length = 0;
+      expect(await refusal(made, entryId, options)).toContain("'a' would come back with 'x' as its Parent, and 'x' would then sit below 'a', which makes a loop ('a' → 'x' → 'b' → 'a')");
+      expect(made.dispatches.filter((d) => d.operation !== 'restore').map((d) => d.operation)).toEqual(reads);
+      expect(await valueOf(made, entryId, options)).toMatchObject({ value: 'x' });
+    }
+  });
+
+  it('does not name a re-linked record the caller cannot read', async () => {
+    const { made, entryId } = await deleteMiddle();
+    await move(made, 'x', 'b');
+    limitReads(made, withoutRecord('b'));
+    const message = await refusal(made, entryId);
+    expect(message).toContain("'x' would then sit below 'a', which makes a loop ('a' → 'x' → … → 'a')");
+    expect(message).not.toContain("'b'");
+  });
+
+  it('does not name the parent when the caller cannot read it, or its field, or the read fails', async () => {
+    const refused = () => { throw new Error('refused'); };
+    for (const [change, path] of [
+      [withoutRecord('x'), "'a' → … → 'b' → 'a'"],
+      [withoutParent, "'a' → … → 'a'"],
+      [refused, "'a' → … → 'a'"],
+    ] as const) {
+      const { made, entryId } = await deleteMiddle();
+      await move(made, 'x', 'b');
+      limitReads(made, change);
+      expect(await refusal(made, entryId)).toBe(
+        "This record cannot be restored: 'a' would come back with a record you cannot see as its Parent, and that record would then sit below 'a', "
+        + `which makes a loop (${path}). Ask someone who can see it to choose a Parent for it that is not below 'a', then restore again.`,
+      );
+      expect(await valueOf(made, entryId)).not.toHaveProperty('value');
+    }
+  });
+
+  it('reads nothing more when nothing is refused', async () => {
+    const { made, entryId } = await deleteMiddle();
+    made.dispatches.length = 0;
+    await made.engine.restore(entryId, ORG1_USER);
+    expect(made.dispatches.map((d) => d.operation)).not.toContain('find');
   });
 
   it('is answered before a parent in the recycle bin: restoring that one first would not let this one through', async () => {
@@ -1192,6 +1248,11 @@ describe('a restore that would close a parent loop', () => {
   it('refuses a chain it cannot check within the bound', async () => {
     const chain = Array.from({ length: TREE_PARENT_MAX_DEPTH + 1 }, (_, i) => [`n${i}`, `n${i + 1}`]);
     const made = await grow({ ...Object.fromEntries(chain), a: 'n0' });
-    expect(await refusal(made, await drop(made, 'a'))).toContain(`more than ${TREE_PARENT_MAX_DEPTH} levels deep`);
+    const entryId = await drop(made, 'a');
+    expect(await refusal(made, entryId)).toContain("it would come back with 'n0' as its Parent, and the records above that one go more than");
+    limitReads(made, withoutRecord('n0'));
+    const message = await refusal(made, entryId);
+    expect(message).toContain(`it would come back with a record you cannot see as its Parent, and the records above that one go more than ${TREE_PARENT_MAX_DEPTH} levels deep`);
+    expect(message).not.toContain('n0');
   });
 });

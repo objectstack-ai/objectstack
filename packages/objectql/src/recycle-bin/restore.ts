@@ -68,10 +68,13 @@
  * re-links are judged together, as the restore would leave them: a row alone
  * can close one (its parent moved below a record that still names the row), and
  * so can a re-link. A loop that was stored when the rows were deleted is
- * refused the same way, never repaired. Nothing is locked between this check
- * and the writes, so each re-link is judged once more, by `engine.update`; a
- * record moved in between, or by a hook of that update, is refused there in the
- * edit's words, and the restore undone.
+ * refused the same way, never repaired. The refusal names a record the restore
+ * does not bring back only when the caller's own read returns it
+ * ({@link readableRecords}). Nothing is locked between this check and the
+ * writes: each re-link is judged once more when it is written, by
+ * `engine.update`, and a row alone is not. A record moved in between, or by a
+ * hook of that update, is refused there in the edit's words, and the restore
+ * undone.
  *
  * The writes then run in one unit of work: in one transaction when every
  * object involved is stored by the bin's driver, and otherwise with each write
@@ -92,6 +95,7 @@ import {
   RECYCLE_BIN_GRANT_KEYS,
   RECYCLE_BIN_OBJECT,
   RecycleBinSnapshotSchema,
+  type EngineQueryOptions,
   type RecycleBinClearedReference,
   type RecycleBinSnapshotRow,
 } from '@objectstack/spec/data';
@@ -166,6 +170,7 @@ export interface RecycleBinRestoreHost {
   /** The Layer 0 verdict over the engine's own facts (`engine-driver-options.ts`). */
   engineLayer0Verdict(execCtx: ExecutionContext | undefined, activeOrganization: string | undefined): TenantLayer0Verdict;
   transaction<T>(callback: (trxCtx: any) => Promise<T>, baseContext?: any): Promise<T>;
+  find(object: string, query?: EngineQueryOptions): Promise<any[]>;
   update(object: string, data: any, options?: any): Promise<unknown>;
   recomputeSummaries(childObject: string, records: any, previous: any, execCtx?: ExecutionContext): Promise<SummaryRecomputeFailure[]>;
   publishDataEvent(
@@ -715,7 +720,31 @@ async function judgeParentLoops(
       const relink = await pendingRelink.call(this, ref, driverOptions);
       if (relink) relinks.push({ id: ref.id, field: ref.field, parent: relink.next });
     }
-    await guard.judgeRestore(rows.filter((r) => r.object === object), relinks);
+    await guard.judgeRestore(rows.filter((r) => r.object === object), relinks, (field, ids) => readableRecords.call(this, object, field, ids, context));
+  }
+}
+
+/**
+ * [#44008] Which of `ids`, live records of `object`, a parent-loop refusal may
+ * name to the caller: those its own read returns with `field` on them. The read
+ * is the engine's, as the caller, and sorts by `field`, so a caller who may not
+ * query the field is refused as a listing sorted by it is. A read that is
+ * refused, or fails, names nothing: the restore is refused either way, and only
+ * its sentence says less. The system, and a call with no context, may name all.
+ */
+async function readableRecords(
+  this: Pick<RecycleBinRestoreHost, 'find'>,
+  object: string,
+  field: string,
+  ids: readonly string[],
+  context: ExecutionContext | undefined,
+): Promise<ReadonlySet<string>> {
+  if (!context || context.isSystem === true) return new Set(ids);
+  try {
+    const rows = await this.find(object, { where: { id: { $in: [...ids] } }, fields: ['id', field], orderBy: [{ field }], limit: ids.length, context });
+    return new Set(rows.filter((row) => Object.prototype.hasOwnProperty.call(row, field)).map((row) => String(row.id)));
+  } catch {
+    return new Set();
   }
 }
 

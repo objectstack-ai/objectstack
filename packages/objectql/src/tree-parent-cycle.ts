@@ -28,8 +28,9 @@
  *    error: a check that could not read the chain never answers "no loop".
  *  - The chain is read elevated inside the caller's organization, as the
  *    reference check reads a `tree` target (`engine-referential-integrity.ts`).
- *    The refusal names only the value the caller sent, and a restore's only
- *    the records its entry names.
+ *    The refusal names only the value the caller sent. A restore's names a
+ *    record it would bring back, and any other only when the caller's own read
+ *    returns it ({@link TreeRecordReader}).
  *
  * ## Which writes
  *
@@ -87,6 +88,9 @@ export interface TreeRelink {
   readonly parent: unknown;
 }
 
+/** Which of `ids`, live records of the guard's object, the caller's own read returns with `field` on them. */
+export type TreeRecordReader = (field: string, ids: readonly string[]) => Promise<ReadonlySet<string>>;
+
 export interface TreeParentGuard {
   /** Whether `data` names a parent at all: a write that names none needs no stored row read. */
   sets(data: Readonly<Record<string, unknown>>): boolean;
@@ -99,8 +103,10 @@ export interface TreeParentGuard {
    * ancestor once all of them are back and `relinks` are made. Every loop a
    * restore closes holds one of its rows: a re-link's parent is one. A loop
    * that holds none was stored above them already, and is not this restore's.
+   * `readable` is asked at most once, and only for a refusal that would name a
+   * record the restore does not bring back.
    */
-  judgeRestore(rows: ReadonlyArray<TreeRestoredRow>, relinks: ReadonlyArray<TreeRelink>): Promise<void>;
+  judgeRestore(rows: ReadonlyArray<TreeRestoredRow>, relinks: ReadonlyArray<TreeRelink>, readable: TreeRecordReader): Promise<void>;
 }
 
 /** A stored id as the reference check compares one: a string, or a number as its string form. */
@@ -142,39 +148,60 @@ const LOOP_NAMES_MAX = 10;
 /**
  * The refusal of a restore: a row would come back into `loop`, which starts at
  * it and climbs, or (`loop` undefined) the chain above its parent `proposed` is
- * too deep to check. The chain is read elevated, so only the ids the entry
- * holds are spelled out: its rows, the parent a row comes back with, and the
- * records it re-links. The others show as an ellipsis.
+ * too deep to check. The chain is read elevated, so the sentence and `value`
+ * hold the ids of the records the restore brings back and, of the others, only
+ * the parent a row comes back with and the records re-linked, each when
+ * `readable` returns it. The rest show as an ellipsis.
  */
-function restoreRefusal(
+async function restoreRefusal(
   field: string,
   def: { label?: string } | undefined,
   proposed: string,
   loop: readonly string[] | undefined,
   restored: ReadonlySet<string>,
   relinked: ReadonlySet<string>,
+  readable: TreeRecordReader,
   messages: ValidationMessageContext | undefined,
-): FieldValidationError {
+): Promise<FieldValidationError> {
   const label = resolveFieldLabel(field, def, messages);
-  if (loop === undefined) {
-    const message = `This record cannot be restored: it would come back with '${proposed}' as its ${label}, and the records above that one go `
-      + `more than ${TREE_PARENT_MAX_DEPTH} levels deep, so the restore cannot be checked for a loop.`;
-    return { field, code: 'invalid_value', message, label, value: proposed };
-  }
   // Told from a row whose parent is live, where there is one: that parent is
   // the record a person can move.
-  const from = Math.max(0, loop.findIndex((id, i) => restored.has(id) && !restored.has(loop[(i + 1) % loop.length])));
-  const told = [...loop.slice(from), ...loop.slice(0, from)];
+  const from = loop ? Math.max(0, loop.findIndex((id, i) => restored.has(id) && !restored.has(loop[(i + 1) % loop.length]))) : 0;
+  const told = loop ? [...loop.slice(from), ...loop.slice(0, from)] : [];
   const child = told[0];
-  const parent = told[1 % told.length];
-  const names = told.map((id, i) => (i < LOOP_NAMES_MAX && (i <= 1 || restored.has(id) || relinked.has(id)) ? `'${id}'` : '…'));
-  const path = [...names.filter((name, i) => name !== '…' || names[i - 1] !== '…'), `'${child}'`].join(' → ');
-  const message = restored.has(parent)
-    ? `This record cannot be restored: what it would bring back was already in a loop by its ${label} when it was deleted (${path}), `
-      + 'and a restore brings records back as they were. Create them again instead.'
-    : `This record cannot be restored: '${child}' would come back with '${parent}' as its ${label}, and '${parent}' would then sit `
-      + `below '${child}', which makes a loop (${path}). Change the ${label} of '${parent}' so that it no longer sits below '${child}', then restore again.`;
-  return { field, code: 'invalid_value', message, label, value: parent };
+  const parent = loop ? told[1 % told.length] : proposed;
+  const asked = [...new Set([parent, ...told.slice(0, LOOP_NAMES_MAX).filter((id) => relinked.has(id))])].filter((id) => !restored.has(id));
+  const read = asked.length > 0 ? await readable(field, asked) : new Set<string>();
+  const named = (id: string) => restored.has(id) || read.has(id);
+  const parentNamed = named(parent);
+  const parentShown = parentNamed ? `'${parent}'` : 'a record you cannot see';
+  const path = [...told, child]
+    .map((id, i) => ((i < LOOP_NAMES_MAX || i === told.length) && named(id) ? `'${id}'` : '…'))
+    .filter((name, i, names) => name !== '…' || names[i - 1] !== '…')
+    .join(' → ');
+
+  let message: string;
+  if (loop === undefined) {
+    message = `This record cannot be restored: it would come back with ${parentShown} as its ${label}, and the records above that one go `
+      + `more than ${TREE_PARENT_MAX_DEPTH} levels deep, so the restore cannot be checked for a loop.`;
+  } else if (restored.has(parent)) {
+    message = `This record cannot be restored: what it would bring back was already in a loop by its ${label} when it was deleted (${path}), `
+      + 'and a restore brings records back as they were. Create them again instead.';
+  } else {
+    message = `This record cannot be restored: '${child}' would come back with ${parentShown} as its ${label}, and `;
+    if (!parentNamed) {
+      message += `that record would then sit below '${child}', which makes a loop (${path}). `
+        + `Ask someone who can see it to choose a ${label} for it that is not below '${child}', then restore again.`;
+    } else if (relinked.has(parent)) {
+      // Its field is empty now, and any other parent there keeps the restore from filling it.
+      message += `'${parent}' has no ${label} now, so the restore would also put it back below '${child}', which makes a loop (${path}). `
+        + `Choose another ${label} for '${parent}' first, then restore again.`;
+    } else {
+      message += `'${parent}' would then sit below '${child}', which makes a loop (${path}). `
+        + `Change the ${label} of '${parent}' so that it no longer sits below '${child}', then restore again.`;
+    }
+  }
+  return { field, code: 'invalid_value', message, label, ...(parentNamed ? { value: parent } : {}) };
 }
 
 /**
@@ -250,7 +277,7 @@ export function treeParentGuard(
       if (refused.length > 0) throw new ValidationError(refused);
     },
     accept,
-    async judgeRestore(rows, relinks) {
+    async judgeRestore(rows, relinks, readable) {
       for (const row of rows) accept(row.id, row.values);
       for (const { id, field, parent } of relinks) accept(id, { [field]: parent });
       const restored = new Set(rows.map((row) => String(row.id)));
@@ -264,7 +291,7 @@ export function treeParentGuard(
           if (verdict === 'clear') continue;
           const relinked = new Set(relinks.filter((relink) => relink.field === field).map((relink) => String(relink.id)));
           throw new ValidationError([
-            restoreRefusal(field, def, proposed, verdict === 'loop' ? [id, ...above] : undefined, restored, relinked, messages),
+            await restoreRefusal(field, def, proposed, verdict === 'loop' ? [id, ...above] : undefined, restored, relinked, readable, messages),
           ]);
         }
       }
