@@ -223,8 +223,10 @@ its formulas computed over it, and the saved one as `previous`, as it does on
 the record form. Picking the status that a section waits for shows the section
 at once, so its required fields can be filled in before Save. Changing the
 status back hides it again. A value typed into a field that its own rule has
-hidden again is not saved, and a required field in a hidden section does not
-refuse the save.
+hidden again is not saved, and a required field that was never filled in does
+not refuse the save once its section is hidden again. A stored value that was
+emptied before its field was hidden is still saved as empty, and a changed value
+in a hidden section is still saved.
 
 In place, a value saves on Enter or a click elsewhere; a multi-line text saves
 on Cmd/Ctrl+Enter, since Enter starts a new line. Esc discards the edit and

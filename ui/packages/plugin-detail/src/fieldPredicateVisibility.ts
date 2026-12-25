@@ -168,8 +168,10 @@ export interface DraftToWriteInput {
 
 /**
  * The part of an in-place edit's draft a save writes (objectstack#45513): the
- * draft less what the edit itself has hidden again, so a save is never refused
- * for, and never stores, a value the reader can no longer see.
+ * draft less what was typed into fields the edit has hidden again, so a
+ * required field that was never filled in does not refuse the save from out of
+ * sight. A change to the saved record stays, hidden or not: a stored value the
+ * reader emptied, and a changed member of a hidden group.
  *
  * - A value typed into a field its own `visibleWhen` now hides is left out, as
  *   the form clears it ({@link draftWithoutHidden}).

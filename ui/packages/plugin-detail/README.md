@@ -846,8 +846,10 @@ Two ways into an edit, one write path:
   Save; change it back and the section is gone. The save writes what
   `draftToWrite` (exported here) keeps of the draft: a value typed into a field
   its own rule has hidden again is left out, and so is a member of a hidden
-  group that changes nothing, so a required field nobody can see never refuses
-  the save. A host that saves the shared draft itself passes it through
+  group that changes nothing, so a required field that was never filled in and
+  is hidden again does not refuse the save. What the reader changed on the
+  record is still written: a stored value emptied before its field was hidden
+  (a required field refuses it), and a changed value in a hidden group. A host that saves the shared draft itself passes it through
   `draftToWrite` first.
 
 The in-place editor saves through the same `<InlineEditSaveBar>`, in a session
