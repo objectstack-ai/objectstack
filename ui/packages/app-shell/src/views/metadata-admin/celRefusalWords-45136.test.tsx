@@ -25,6 +25,8 @@ import { lintCelPredicate, __setCelFormulaLoader } from './celAuthoring';
 import { celRefusalRows, celRefusalText } from './celRefusalWords';
 import { validateMetadataDraft } from './clientValidation';
 import { validateExpressionClient } from './inspectors/expression-validate';
+import { FlowNodeConfigField } from './inspectors/FlowNodeConfigField';
+import { fieldsForNodeType } from './inspectors/flow-node-config';
 import { DraftVerdictBodyContext, DraftVerdictContext } from './draftVerdict';
 
 await loadStudioCatalogue('zh');
@@ -76,11 +78,11 @@ const CASES: Array<[string, string, string, Partial<CelPredicateFieldProps>]> = 
   ['record.zzzzzzzz == "x"', 'unknown-field', '没有字段“zzzzzzzz”。', { objectName: undefined }],
   ['record.statu + "x"', 'unknown-field', '对象“account”没有字段“statu”。是否想用“status”？', { role: 'value' }],
   ['amount * 2', 'bare-reference', '不能直接写“amount”：这里要通过 record 读取记录的字段，请写成 record.amount。', { role: 'value' }],
-  ['isBlnk(record.name)', 'cel-unknown-function', '这里没有“isBlnk”这个函数。是否想用“isBlank”？', {}],
+  ['isBlnk(record.name)', 'cel-unknown-function', '这里没有可以这样调用的“isBlnk”函数。是否想用“isBlank”？', {}],
   [
     'frobnicate(record.name)',
     'cel-unknown-function',
-    '这里没有“frobnicate”这个函数。请换用平台提供的函数，或先把结果存到一个字段里，再引用该字段。',
+    '这里没有可以这样调用的“frobnicate”函数。请换用平台提供的函数，或先把结果存到一个字段里，再引用该字段。',
     {},
   ],
   ['record.name.upper()', 'cel-method-call', '“upper”不能写在点号后面调用，请写成 upper(record.name)。', { role: 'value' }],
@@ -90,7 +92,6 @@ const CASES: Array<[string, string, string, Partial<CelPredicateFieldProps>]> = 
     '“upper”不能写在点号后面调用，请把点号前面的内容放进括号，写成 upper(…)。',
     { role: 'value' },
   ],
-  ['{record.name} == "x"', 'cel-template-brace', '表达式里不能用花括号引用字段，请去掉花括号，直接写 record.name。', {}],
   ['statu == "x"', 'field-near-miss', '对象“account”没有字段“statu”。是否想用“status”？如果“statu”是流程变量，可以忽略这条提示。', { scope: 'flattened' }],
 ];
 
@@ -130,6 +131,27 @@ describe('a refusal reads in the designer language (objectstack#45136)', () => {
     const text = await findings();
     expect(text.startsWith(t('engine.celLint.invalidCel', 'zh-CN'))).toBe(true);
     expect(text).toContain('no such overload');
+  });
+
+  it.each([
+    ['{record.name} == "x"', 'record.name', 'Expected COLON, got RBRACE'],
+    // The brace sits in quoted text: the fault is the missing operand.
+    [`record.name == '{draft}' &&`, 'draft', 'Unexpected token: EOF'],
+  ])('%s: the brace is a guess, so the engine fault stays in the sentence', async (source, ref, fault) => {
+    const [error] = validateExpression('predicate', source, { objectName: 'account', fields: FIELDS, scope: 'record' }).errors;
+    expect(error.code).toBe('cel-template-brace');
+    render(editor('zh', source));
+    const text = await findings();
+    expect(text).toContain(`如果花括号是用来引用字段的，请去掉花括号，直接写 ${ref}。具体原因：`);
+    expect(text).toContain(fault);
+    cleanup();
+    render(editor('en', source));
+    expect(await findings()).toBe(error.message);
+  });
+
+  it('a function that exists only after a dot is not said to be missing', async () => {
+    render(editor('zh', "split(record.name, ',') == []"));
+    expect(await findings()).toContain('这里没有可以这样调用的“split”函数。');
   });
 
   it('a refusal this console has no words for is shown as served', async () => {
@@ -186,13 +208,33 @@ describe('the draft check and the flow inspectors read the same rows (objectstac
 
   it('a flow condition says a missing function and a syntax fault in Chinese, and as served in English', () => {
     const served = (source: string) => validateExpression('predicate', source).errors[0].message;
-    expect(validateExpressionClient('predicate', 'isBlnk(name)', 'zh-CN')?.message).toBe('这里没有“isBlnk”这个函数。是否想用“isBlank”？');
+    expect(validateExpressionClient('predicate', 'isBlnk(name)', 'zh-CN')?.message).toBe('这里没有可以这样调用的“isBlnk”函数。是否想用“isBlank”？');
     expect(validateExpressionClient('predicate', 'isBlnk(name)', 'en-US')?.message).toBe(served('isBlnk(name)'));
     const fault = validateExpressionClient('predicate', 'record.name ==', 'zh-CN')!;
     expect(fault.message).toMatch(/^这个表达式无法计算/);
     expect(fault.message).toContain('Unexpected token: EOF');
     expect(fault.served).toBe(served('record.name =='));
     expect(validateExpressionClient('predicate', 'record.name ==', 'en-US')?.message).toBe(served('record.name =='));
+  });
+});
+
+describe('a refused start condition the server refuses too (objectstack#45136)', () => {
+  it.each(['zh-CN', 'en-US'])('%s: one line, not the finding and the served sentence of the same fault', (locale) => {
+    const source = 'isBlnk(record.name)';
+    const served = `expression-invalid: ${validateExpression('predicate', source).errors[0].message}`;
+    const node = { id: 'start', type: 'start', config: { condition: source } };
+    const draft = { name: 'f', nodes: [node] };
+    const field = fieldsForNodeType('start').find((f) => f.id === 'condition')!;
+    render(
+      <DraftVerdictContext.Provider
+        value={{ valid: false, errors: [{ path: `nodes.0.${field.path.join('.')}`, message: served }] }}
+      >
+        <DraftVerdictBodyContext.Provider value={draft}>
+          <FlowNodeConfigField field={field} value={source} onCommit={() => {}} locale={locale} context={{ draft, node }} />
+        </DraftVerdictBodyContext.Provider>
+      </DraftVerdictContext.Provider>,
+    );
+    expect(screen.getAllByRole('alert').map((e) => e.textContent)).toEqual([served]);
   });
 });
 
@@ -204,7 +246,7 @@ describe('the rows (objectstack#45136)', () => {
       field: 'f', name: 'n', suggestion: 's', objectName: 'o', receiver: 'r', ref: 'b',
       reference: 'e', operator: '==', operand: 'x', answer: 'false', rewrite: 'w', detail: 'd',
     };
-    for (const code of [...new Set(CASES.map((c) => c[1])), 'list-equality', 'invalid-cel']) {
+    for (const code of [...new Set(CASES.map((c) => c[1])), 'cel-template-brace', 'list-equality', 'invalid-cel']) {
       for (const drop of [[], ['suggestion'], ['objectName'], ['receiver']]) {
         const params = Object.fromEntries(Object.entries(p).filter(([k]) => !drop.includes(k)));
         const rows = celRefusalRows({ code, params });

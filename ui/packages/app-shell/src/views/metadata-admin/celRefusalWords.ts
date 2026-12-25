@@ -73,7 +73,12 @@ const ROWS: Readonly<Record<string, RowsOf>> = {
       ? [{ key: 'engine.celRefusal.methodCallOn', vars: { name: p.name, receiver: p.receiver } }]
       : [{ key: 'engine.celRefusal.methodCall', vars: { name: p.name } }];
   },
-  'cel-template-brace': (p) => (p.ref ? [{ key: 'engine.celRefusal.templateBrace', vars: { ref: p.ref } }] : undefined),
+  // The engine guesses at the brace: any refused source that holds one gets this
+  // code, a brace inside quoted text too. So its own fault stays in the sentence.
+  'cel-template-brace': (p) =>
+    p.ref && p.detail?.trim()
+      ? [{ key: 'engine.celRefusal.templateBrace', vars: { ref: p.ref, detail: p.detail } }]
+      : undefined,
   'list-equality': (p) =>
     p.reference && p.operator && p.answer && p.rewrite
       ? [

@@ -1238,7 +1238,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         </p>
       )}
       {/* As on a connection: a refusal that already quotes the check is not drawn twice. */}
-      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.message)) && (
+      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) && (
         <p className="text-[11px] leading-snug text-destructive" role="alert">
           {exprIssue.message}
         </p>
