@@ -239,7 +239,9 @@ what each record held before the run. Just before its first write the run reads
 those values from the data source, so a field no column shows, and a lookup
 shown as its related record, are restored too. Undo is not offered when an old
 value cannot be known, for example a masked field or one the caller may not
-read. After an undo, **Retry** on a record it could not restore tries that
+read. A record someone, or an automation, changed after the run keeps its
+latest values: it is listed as not undone, with that reason and no **Retry**.
+After an undo, **Retry** on a record it could not restore tries that
 restore again, and never repeats the change.
 
 Edit and Delete also fold the server's verdict on each row: `writeScope`,

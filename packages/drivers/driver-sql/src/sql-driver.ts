@@ -413,10 +413,10 @@ export class SqlDriver implements IDataDriver {
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
       readableIdsLeaf: true,
-      // [ADR-0155 D4] One subquery per `SharedRecordIds` leaf (`applyFilterCondition`)
+      // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
-      fixedReadLeaves: ['SharedRecordIds' as const],
+      fixedReadLeaves: ['SharedRecordIds' as const, 'UnitSharedRecordIds' as const],
     };
   }
 

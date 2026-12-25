@@ -37,6 +37,7 @@ import {
 } from '../lookupAutofill.js';
 import { fillsAfterPick, sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
+import { withUploadedFiles } from '../uploadedFiles.js';
 import { toDateInputValue, toDateTimeInputValue, fromDateTimeInputValue, isImpossibleStoredDay } from '../nativeDateValue.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';
 import { toDomProps } from '../toDomProps.js';
@@ -1300,8 +1301,13 @@ function GridFieldBody({
    * upload has ended (objectstack#45351). `line` is the row the cell was drawn
    * with when the file was picked. The value goes to that line among today's
    * lines, wherever it stands now; when the line is gone, so is its value.
+   *
+   * `added` holds new files for a cell that takes several. They join the files
+   * the line holds now, and `value` is not read: the cell made it from what it
+   * was drawn with last, which is another line once a line above was removed
+   * (objectstack#45500).
    */
-  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any) => {
+  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any, added?: string[]) => {
     const id = lineIdOf(line);
     const key = lineKeys.current.get(line);
     let rowIdx = id !== undefined
@@ -1310,6 +1316,7 @@ function GridFieldBody({
     // The entry line is no row until a value makes it one.
     if (rowIdx < 0 && isGhost && key === entryLineKey.current) rowIdx = rows.length;
     if (rowIdx < 0) return;
+    if (added) value = withUploadedFiles(rows[rowIdx]?.[columnName], added);
     // Esc takes back what the person did in the cell they are in, and this
     // value is not that: the snapshot takes it too.
     const visit = cellVisit.current;
@@ -1758,7 +1765,7 @@ function GridFieldBody({
 interface LineActions {
   setCell: (rowIdx: number, col: GridColumn, raw: string) => void;
   setCellValue: (rowIdx: number, columnName: string, value: any) => void;
-  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any) => void;
+  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any, added?: string[]) => void;
   applyLookupSelection: (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => void;
   onCellKeyDown: (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => void;
   duplicateRow: (rowIdx: number) => void;
@@ -1964,7 +1971,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         <FileCell
           value={val}
           // By line, not by position: the upload ends after any number of draws.
-          onChange={(v: any) => act.setLateCellValue(row, isGhost, c.name, v)}
+          onChange={(v, added) => act.setLateCellValue(row, isGhost, c.name, v, added)}
           multiple={c.multiple}
           accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
           disabled={locked}

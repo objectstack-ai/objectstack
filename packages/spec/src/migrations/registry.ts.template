@@ -3788,7 +3788,13 @@ const step19: MigrationStep = {
     + 'package defines. The D2 conversion `field-related-list-columns-to-parent` moves them there, naming the lists '
     + 'drawn before a new entry ahead of it so none of the lists the stack carries moves (a list placement another '
     + 'package writes with no anchor, or on a parent the pass turns declared, can). Its D3 record is the semantic entry '
-    + '`field-related-list-columns-retired`.',
+    + '`field-related-list-columns-retired`. '
+    + 'A page component\'s `events` map leaves the shape (ADR-0049 enforce-or-remove): no block the platform '
+    + 'ships reads it, so a handler on one did nothing on the page. The D2 conversion '
+    + '`page-component-events-removed` deletes it from every component of a region or a slot, and from a nested '
+    + 'component when it is a map of `on…` handlers. A widget a project or a package registers may read the '
+    + 'key; under a type of its own, its value moves to `properties` by hand, before the conversion runs. Its D3 record is the semantic '
+    + 'entry `page-component-events-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

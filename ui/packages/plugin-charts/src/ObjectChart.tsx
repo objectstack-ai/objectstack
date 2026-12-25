@@ -884,7 +884,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const fetchData = useCallback(async (ds: any, mounted: { current: boolean }) => {
       if (!ds || (!schema.objectName && !schema.dataset)) {
         // No way to fetch — clear loading so the no-datasource / empty state
-        // can render instead of an indefinite "Loading chart data…".
+        // can render instead of an indefinite loading state.
         if (mounted.current) setLoading(false);
         return;
       }
@@ -1650,7 +1650,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           aria-busy="true"
           aria-live="polite"
         >
-          <span className="sr-only">Loading chart data…</span>
+          <span className="sr-only">{tt('chart.loading', 'Loading chart…')}</span>
           <ChartSkeleton className="h-full" />
         </div>
       );
@@ -1668,7 +1668,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
   }
 
   if (!dataSource && schema.objectName && finalData.length === 0) {
-      return <div className={"flex items-center justify-center text-muted-foreground text-sm p-4 " + (schema.className || '')} data-testid="chart-no-datasource">No data source available for &ldquo;{schema.objectName}&rdquo;</div>;
+      return <div className={"flex items-center justify-center text-muted-foreground text-sm p-4 " + (schema.className || '')} data-testid="chart-no-datasource">{tt('dashboard.noDataSourceFor', 'No data source available for')} &ldquo;{schema.objectName}&rdquo;</div>;
   }
 
   // Query succeeded and returned nothing → a self-describing empty state, NOT
@@ -1820,8 +1820,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // and a second answer here would disagree with the published resolver on the
     // same value.
     //
-    // `pickLocalized` answers `''` for an absent value, so `|| 'Details'` keeps
-    // the pre-existing fallback exactly as it was for the string arm.
+    // `pickLocalized` answers `''` for an absent value, so a chart with no title
+    // falls back to the drawer heading every dashboard widget uses.
     //
     // The asymmetry this comment used to record — drill heading locale-aware,
     // chart heading beside it decided by key order — is CLOSED (objectui#8943).
@@ -1856,7 +1856,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       }),
     };
     const title = interpolate(drillDown?.title ?? '', titleEvent).trim()
-      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || 'Details');
+      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || tt('dashboard.details', 'Details'));
     const target = drillDown?.target ?? 'drawer';
     const tableSchema: ObjectDataTableSchema = {
       type: 'object-data-table',

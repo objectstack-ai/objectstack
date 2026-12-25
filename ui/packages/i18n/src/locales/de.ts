@@ -1183,6 +1183,7 @@ const de = {
     itemTitle: "Zeitleisteneintrag",
   },
   gantt: {
+    loading: "Gantt-Diagramm wird geladen…",
     viewMode: {
       day: "Tag",
       week: "Woche",
