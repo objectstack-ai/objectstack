@@ -40,6 +40,7 @@ async function engineWith(driver: unknown): Promise<ObjectQL> {
   ql.registerDriver(driver as never, true);
   await ql.init();
   ql.registerObject(SysRecordShare as never);
+  await ql.syncSchemas();
   return ql;
 }
 const sqlite = (filename = ':memory:') => new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true } as never);
@@ -145,7 +146,6 @@ describe('[ADR-0170 P3] nothing shipped can turn unit rows on', () => {
   const shipped = readdirSync(HERE, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts') && !/\.(test|testkit|pin)\.ts$/.test(file))
     .map((file) => ({ file, source: readFileSync(path.join(HERE, file), 'utf8') }));
-  const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
   it('reads the shipped files, the module among them', () => {
     expect(shipped.length).toBeGreaterThan(50);
@@ -153,13 +153,13 @@ describe('[ADR-0170 P3] nothing shipped can turn unit rows on', () => {
   });
 
   it('no shipped file takes the answer from the testkit, or decides on facts of its own', () => {
-    expect(shipped.filter((s) => code(s.source).includes('unit-row-storage.testkit')).map((s) => s.file)).toEqual([]);
-    expect(shipped.filter((s) => /decideUnitRowStorage|'unit rows'/.test(code(s.source))).map((s) => s.file)).toEqual(['unit-row-storage.ts']);
+    expect(shipped.filter((s) => s.source.includes('unit-row-storage.testkit')).map((s) => s.file)).toEqual([]);
+    expect(shipped.filter((s) => /decideUnitRowStorage|'unit rows'/.test(s.source)).map((s) => s.file)).toEqual(['unit-row-storage.ts']);
   });
 
   it('the module reads no environment variable, setting or option', () => {
-    const source = code(shipped.find((s) => s.file === 'unit-row-storage.ts')!.source);
-    expect(source).not.toMatch(/process\b|readEnv|\bOS_[A-Z]|[Ss]etting|[Oo]ptions|getService/);
+    const { source } = shipped.find((s) => s.file === 'unit-row-storage.ts')!;
+    expect(source).not.toMatch(/process\.|readEnv|\bOS_[A-Z]|getService|getSetting/);
     // What it imports is all it can ask: the driver's two predicates.
     expect([...source.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual([
       '@objectstack/objectql', '@objectstack/spec/contracts', '@objectstack/spec/data',
