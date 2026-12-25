@@ -68,10 +68,11 @@ const [PLAIN_MEMO, PLAIN_INVOICE] = [MEMO, INVOICE].map((def) => ({
 /** Closes on another status, on a value of its own as well, and on the outcome of a second status field. */
 const OTHER_STATUS = { ...MEMO.fields.approval_status, name: 'other_status' };
 const PAID = { ...MEMO.fields.approval_status, options: [...MEMO.fields.approval_status.options, { label: 'paid', value: 'paid' }] };
-const [CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID] = [
+const [CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN] = [
   ['crm_order', { approval_status: ['approved'] }],
   ['crm_claim', { approval_status: ['rejected'] }],
   ['crm_bill', { approval_status: ['approved', 'rejected', 'paid'], other_status: ['approved', 'rejected'] }],
+  ['crm_payment', { approval_status: ['paid'] }],
 ].map(([name, closedStates]) => ({
   ...MEMO, name: name as string, label: name as string, fields: { ...MEMO.fields, approval_status: PAID, other_status: OTHER_STATUS }, closedStates,
 }));
@@ -206,7 +207,7 @@ beforeAll(async () => {
   });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [MEMO, INVOICE, LINE, PLAIN_MEMO, PLAIN_INVOICE, CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [MEMO, INVOICE, LINE, PLAIN_MEMO, PLAIN_INVOICE, CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -1637,9 +1638,10 @@ describe('an approval does not open a further request once a newer approval was 
 
     it.each([
       ['closes on no value', 'crm_memo', 'approve'],
-      // The rule is not switched on there: `newer-approval.ts` has the one place.
-      ['closes on `rejected` alone', 'crm_claim', 'reject'],
       ['closes on `approved` alone and the newer approval was rejected', 'crm_order', 'reject'],
+      ['closes on `rejected` alone and the newer approval was approved', 'crm_claim', 'approve'],
+      ['closes on neither decision and the newer approval was approved', 'crm_payment', 'approve'],
+      ['closes on neither decision and the newer approval was rejected', 'crm_payment', 'reject'],
     ] as const)('is taken where the object %s', async (_what, on, decision) => {
       const { id, older } = await sentBackBeside(on, decision);
 
@@ -1647,6 +1649,34 @@ describe('an approval does not open a further request once a newer approval was 
 
       expect(await statuses(id)).toEqual(['returned', decision === 'approve' ? 'approved' : 'rejected', 'pending']);
       expect(await recordOf(on, id)).toMatchObject({ approval_status: 'pending' });
+    });
+
+    it('is refused where the object closes on `rejected` alone and the newer approval was rejected, and the request can be recalled', async () => {
+      const { id, older } = await sentBackBeside('crm_claim', 'reject');
+      const before = await recordOf('crm_claim', id);
+
+      expect((await refusalOf(resubmit(older)))?.message).toMatch(/^INVALID_STATE: a newer approval was decided on /);
+
+      expect(await recordOf('crm_claim', id)).toEqual(before);
+      expect(await statuses(id)).toEqual(['returned', 'rejected']);
+      await recall(older);
+      expect(await recordOf('crm_claim', id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
+      expect(await statuses(id)).toEqual(['recalled', 'rejected']);
+    });
+
+    it('is taken where the object closes on `rejected` alone and the record was moved to an open value since', async () => {
+      const { id, older } = await sentBackBeside('crm_claim', 'reject');
+      await ql.update('crm_claim', { id, approval_status: 'draft' }, { context: SYS });
+
+      expect(await refusalOf(resubmit(older))).toBeUndefined();
+      expect((await recordOf('crm_claim', id)).approval_status).toBe('pending');
+    });
+
+    it('is taken where the object closes on neither decision, on a record that reads a closed value', async () => {
+      const { id, older } = await sentBackBeside('crm_payment', 'approve');
+      await ql.update('crm_payment', { id, approval_status: 'paid' }, { context: SYS });
+
+      expect(await refusalOf(resubmit(older))).toBeUndefined();
     });
 
     it.each([['approved', 'draft', 'open'], ['paid', 'paid', 'closed']] as const)('beside an approval that was approved goes by what the field reads now (%s to %s: %s)', async (_from, value, state) => {
@@ -1878,8 +1908,10 @@ describe('an approval does not open a further request once a newer approval was 
 
     it.each([
       ['the object closes on no value', 'crm_memo', 'approve'],
-      ['the object closes on `rejected` alone', 'crm_claim', 'reject'],
       ['the object closes on `approved` alone and the newer approval was rejected', 'crm_order', 'reject'],
+      ['the object closes on `rejected` alone and the newer approval was approved', 'crm_claim', 'approve'],
+      ['the object closes on neither decision and the newer approval was approved', 'crm_payment', 'approve'],
+      ['the object closes on neither decision and the newer approval was rejected', 'crm_payment', 'reject'],
     ] as const)('opens its request where %s', async (_what, on, decision) => {
       const id = await record(on);
 
@@ -1887,6 +1919,31 @@ describe('an approval does not open a further request once a newer approval was 
 
       expect((await statuses(id)).at(-1)).toBe('pending');
       expect((await recordOf(on, id)).approval_status).toBe('pending');
+    });
+
+    it('opens no request where the object closes on `rejected` alone and the newer approval was rejected', async () => {
+      const id = await record('crm_claim');
+
+      const first = await betweenSteps('crm_claim', id, newerDecided(id, 'reject', 'crm_claim'));
+
+      expect(await statuses(id)).toEqual(['approved', 'rejected']);
+      expect(await runStatus(first.flow_run_id)).toBe('cancelled');
+      expect(await recordOf('crm_claim', id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
+      expect((await linesOf(first.id)).filter((line) => line.includes('a newer approval was decided on the record'))).toHaveLength(1);
+      expect(toldOf(first.id)).toHaveLength(1);
+      expect(await marks(id)).not.toContain(true);
+    });
+
+    it('opens its request where the object closes on `rejected` alone and the record was moved to an open value since', async () => {
+      const id = await record('crm_claim');
+
+      await betweenSteps('crm_claim', id, async () => {
+        await newerDecided(id, 'reject', 'crm_claim')();
+        await ql.update('crm_claim', { id, approval_status: 'draft' }, { context: SYS });
+      });
+
+      expect(await statuses(id)).toEqual(['approved', 'rejected', 'pending']);
+      expect((await recordOf('crm_claim', id)).approval_status).toBe('pending');
     });
 
     it('is stopped by the reconciler where no door follows it, once', async () => {

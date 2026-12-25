@@ -163,6 +163,12 @@ const pt = {
     ungroupedSection: "Outros",
   },
   actions: {
+    nav: {
+      notConfigured: "Este item de menu não está configurado para executar uma ação.",
+      loadFailed: "Não foi possível carregar a ação “{{name}}”.",
+      notDefined: "A ação “{{name}}” não está definida.",
+      runFailed: "Não foi possível executar a ação “{{name}}”.",
+    },
     decisionOutput: {
       help: 'Entregue ao fluxo como saída da decisão.',
     },
@@ -1125,6 +1131,10 @@ const pt = {
       attachments: "Anexos: {{count}}",
     },
     uncategorized: "Sem categoria",
+    laneFull: "Cheia",
+    boardLabel: "Quadro Kanban",
+    swimlaneBoardLabel: "Quadro Kanban com raias",
+    loadError: "Erro ao carregar os dados do quadro Kanban: {{message}}",
     loadMore: "Carregar mais",
     columns: "colunas",
     addCard: "Adicionar cartão",
@@ -1184,6 +1194,9 @@ const pt = {
     unconfigured: {
       noDateAxis: "Eixo de datas da linha do tempo necessário: esta vista não declara nenhum campo de data e uma linha do tempo vinculada a um objeto não inventa nenhum. Declare um de: {{fields}}. O primeiro é a grafia da spec; os restantes são aliases legados.",
     },
+    loadError: "Erro ao carregar a linha do tempo: {{message}}",
+    loading: "Carregando linha do tempo…",
+    itemTitle: "Item da linha do tempo",
   },
   gantt: {
     viewMode: {
@@ -2004,6 +2017,13 @@ const pt = {
     drillTooMany: 'Há registros demais relacionados a este valor para listá-los aqui. Restrinja os filtros do painel e tente novamente.',
     drillUnavailable: 'Os registros deste valor não podem ser listados aqui.',
     drillFailed: 'Não foi possível carregar os registros deste valor. Tente novamente mais tarde.',
+    dataLoadFailed: "Não foi possível carregar os dados",
+    metricLoadFailed: "Não foi possível carregar a métrica",
+    pivot: {
+      unsupportedAggregation: "Agregação “{{aggregation}}” não compatível: esta tabela dinâmica aceita {{supported}}.",
+      drillHeader: "Ver detalhes de {{field}}: {{value}}",
+      drillCell: "Ver detalhes de {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Painel",
@@ -3008,6 +3028,20 @@ const pt = {
       gridOnly: 'Para alterar o proprietário de vários registros de uma vez, mude para uma visualização em grade.',
     },
     objectView: {
+      installedItems: {
+        queue: 'Os aplicativos instalados têm {{count}} filas de trabalho em vigor que não aparecem nesta lista.',
+        queue_one: 'Os aplicativos instalados têm {{count}} fila de trabalho em vigor que não aparece nesta lista.',
+        queue_many: 'Os aplicativos instalados têm {{count}} de filas de trabalho em vigor que não aparecem nesta lista.',
+        queue_other: 'Os aplicativos instalados têm {{count}} filas de trabalho em vigor que não aparecem nesta lista.',
+        assignmentRule: 'Os aplicativos instalados têm {{count}} regras de atribuição em vigor que não aparecem nesta lista.',
+        assignmentRule_one: 'Os aplicativos instalados têm {{count}} regra de atribuição em vigor que não aparece nesta lista.',
+        assignmentRule_many: 'Os aplicativos instalados têm {{count}} de regras de atribuição em vigor que não aparecem nesta lista.',
+        assignmentRule_other: 'Os aplicativos instalados têm {{count}} regras de atribuição em vigor que não aparecem nesta lista.',
+        sharingRule: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
+        sharingRule_one: 'Os aplicativos instalados têm {{count}} regra de compartilhamento em vigor que não aparece nesta lista.',
+        sharingRule_many: 'Os aplicativos instalados têm {{count}} de regras de compartilhamento em vigor que não aparecem nesta lista.',
+        sharingRule_other: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Gerenciado pela nuvem: adicione pessoas aqui, nesta página. Usuários marcados como “Não autorizado” têm só acesso básico; atribua um conjunto de permissões ou um cargo.",
@@ -4422,6 +4456,8 @@ const pt = {
     noAppsConfiguredDescription: "Nenhum aplicativo está registrado. Crie seu primeiro aplicativo ou visite as configurações do sistema para ajustá-lo.",
     appNotAvailable: "Aplicativo indisponível",
     appNotAvailableDescription: "Este aplicativo não está disponível — tente novamente em instantes.",
+    componentNotRegistered: "Componente não registrado",
+    componentNotRegisteredDescription: "Nenhum componente está registrado para {{ref}}. Verifique se o plugin que fornece esta tela está instalado e chamou {{call}}.",
     appNotFound: "Não é possível abrir este aplicativo",
     appNotFoundDescription: "O servidor não retornou este aplicativo para a sua conta.",
     appUnreachable: "Não foi possível acessar o servidor",
@@ -6403,6 +6439,24 @@ const pt = {
       retry: "Tentar carregar o mapa novamente",
       listLabel: "Locais",
       listEmpty: "Nenhum local para listar.",
+      loading: "Carregando mapa…",
+      searchPlaceholder: "Buscar locais…",
+      showMyLocation: "Mostrar minha localização",
+      yourLocation: "Sua localização",
+      geolocationUnavailable: "A geolocalização não está disponível neste navegador.",
+      locationFailed: "Não foi possível obter a localização.",
+      detailsTitle: "Detalhes do local",
+      detailsLabel: "Detalhes do local",
+      closeDetails: "Fechar detalhes",
+      untitledMarker: "Marcador",
+      clusterCount: "{{count}} marcadores",
+      clusterCount_one: "{{count}} marcador",
+      clusterCount_many: "{{count}} de marcadores",
+      clusterCount_other: "{{count}} marcadores",
+      canvasLabel: "Mapa",
+      closePopup: "Fechar pop-up",
+      resetBearing: "Arraste para girar o mapa; clique para voltar ao norte",
+      toggleAttribution: "Mostrar ou ocultar a atribuição",
     },
     timeline: {
       sourceUnresolved: "Não foi possível resolver a fonte de dados desta linha do tempo",
@@ -6413,6 +6467,9 @@ const pt = {
       apiRefused: "A fonte de dados de API deste componente foi recusada",
       apiUnreadable: "Não foi possível ler a fonte de dados de API deste componente",
       unavailable: "Esta parte da página não pode ser exibida.",
+      unknownType: "Tipo de componente desconhecido: {{type}}",
+      unknownTypeSuggestion: "Tipo de componente desconhecido: {{type}}. Você quis dizer “{{suggestion}}”?",
+      pluginLoadFailed: "Não foi possível carregar o plugin: {{message}}",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} nesta visualização.",

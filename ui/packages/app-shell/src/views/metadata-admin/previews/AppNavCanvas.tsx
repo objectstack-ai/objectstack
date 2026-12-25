@@ -152,7 +152,7 @@ const KIND_TONE: Record<string, KindTone> = {
  * inline style). The spec nests one level under a `group`; deeper trees take
  * the last step.
  */
-const DEPTH_INDENT = ['', 'pl-4', 'pl-8'] as const;
+const DEPTH_INDENT = ['', 'ps-4', 'ps-8'] as const;
 
 function kindTone(kind: string): KindTone {
   return KIND_TONE[kind] ?? KIND_TONE.untyped;

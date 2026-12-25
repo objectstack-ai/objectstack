@@ -43,7 +43,7 @@ export function InstallConfirmFindings({ refusal, door = 'runtime' }: {
           <p className="text-muted-foreground">{t(`${prefix}.intro`)}</p>
         </div>
       </div>
-      <ul className="list-disc space-y-1 pl-6">
+      <ul className="list-disc space-y-1 ps-6">
         {refusal.findings.map((f, i) => (
           <li key={f.id ?? i} data-testid={`${testId}-finding`} className="break-words">
             {f.describe}

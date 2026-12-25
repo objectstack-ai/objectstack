@@ -161,6 +161,12 @@ const ja = {
     ungroupedSection: "その他",
   },
   actions: {
+    nav: {
+      notConfigured: "このメニュー項目には実行する操作が設定されていません。",
+      loadFailed: "操作「{{name}}」を読み込めませんでした。",
+      notDefined: "操作「{{name}}」は定義されていません。",
+      runFailed: "操作「{{name}}」を実行できませんでした。",
+    },
     decisionOutput: {
       help: '決定の出力としてフローに渡されます。',
     },
@@ -1106,6 +1112,10 @@ const ja = {
       attachments: "添付ファイル: {{count}}",
     },
     uncategorized: "未分類",
+    laneFull: "上限到達",
+    boardLabel: "カンバンボード",
+    swimlaneBoardLabel: "スイムレーン付きカンバンボード",
+    loadError: "カンバンデータの読み込みエラー: {{message}}",
     loadMore: "さらに読み込む",
     columns: "カラム",
     addCard: "カードを追加",
@@ -1165,6 +1175,9 @@ const ja = {
     unconfigured: {
       noDateAxis: "タイムラインの日付軸が必要です — このビューは日付フィールドを宣言しておらず、オブジェクト連動のタイムラインが日付フィールドを作り出すことはありません。次のいずれかを宣言してください: {{fields}}。最初のものが spec の記法で、残りは旧来のエイリアスです。",
     },
+    loadError: "タイムラインの読み込みエラー: {{message}}",
+    loading: "タイムラインを読み込み中…",
+    itemTitle: "タイムラインの項目",
   },
   gantt: {
     viewMode: {
@@ -1957,6 +1970,13 @@ const ja = {
     drillTooMany: 'この値に関連するレコードが多すぎるため、ここには一覧表示できません。ダッシュボードのフィルターを絞り込んでから再度お試しください。',
     drillUnavailable: 'この値に対応するレコードはここでは一覧表示できません。',
     drillFailed: 'この値に対応するレコードを読み込めませんでした。しばらくしてから再度お試しください。',
+    dataLoadFailed: "データを読み込めませんでした",
+    metricLoadFailed: "指標を読み込めませんでした",
+    pivot: {
+      unsupportedAggregation: "集計「{{aggregation}}」には対応していません。このピボットテーブルで使えるのは {{supported}} です。",
+      drillHeader: "{{field}}: {{value}} の詳細を表示",
+      drillCell: "{{row}}、{{column}} の詳細を表示",
+    },
     config: {
       breadcrumb: {
         dashboard: "ダッシュボード",
@@ -2949,6 +2969,17 @@ const ja = {
       gridOnly: '複数のレコードの所有者をまとめて変更するには、グリッドビューに切り替えてください。',
     },
     objectView: {
+      installedItems: {
+        queue: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_one: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_other: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_one: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_other: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_one: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_other: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
@@ -4347,6 +4378,8 @@ const ja = {
     noAppsConfiguredDescription: "登録されているアプリケーションがありません。最初のアプリを作成するか、システム設定でシステムを構成してください。",
     appNotAvailable: "アプリを利用できません",
     appNotAvailableDescription: "このアプリは利用できません — しばらくしてからもう一度お試しください。",
+    componentNotRegistered: "コンポーネントが登録されていません",
+    componentNotRegisteredDescription: "{{ref}} に対応するコンポーネントが登録されていません。この画面を提供するプラグインがインストールされ、{{call}} を呼び出していることを確認してください。",
     appNotFound: "このアプリを開けません",
     appNotFoundDescription: "サーバーはお使いのアカウントに対してこのアプリを返しませんでした。",
     appUnreachable: "サーバーに接続できませんでした",
@@ -6251,6 +6284,23 @@ const ja = {
       retry: "地図を再読み込み",
       listLabel: "場所",
       listEmpty: "表示する場所はありません。",
+      loading: "地図を読み込み中…",
+      searchPlaceholder: "場所を検索…",
+      showMyLocation: "現在地を表示",
+      yourLocation: "現在地",
+      geolocationUnavailable: "このブラウザーでは位置情報を利用できません。",
+      locationFailed: "位置情報を取得できませんでした。",
+      detailsTitle: "場所の詳細",
+      detailsLabel: "場所の詳細",
+      closeDetails: "詳細を閉じる",
+      untitledMarker: "マーカー",
+      clusterCount: "{{count}} 個のマーカー",
+      clusterCount_one: "{{count}} 個のマーカー",
+      clusterCount_other: "{{count}} 個のマーカー",
+      canvasLabel: "地図",
+      closePopup: "ポップアップを閉じる",
+      resetBearing: "ドラッグで地図を回転、クリックで北を上に戻す",
+      toggleAttribution: "地図の出典表示を切り替え",
     },
     timeline: {
       sourceUnresolved: "このタイムラインのデータソースを解決できませんでした",
@@ -6261,6 +6311,9 @@ const ja = {
       apiRefused: "このコンポーネントの API データソースは拒否されました",
       apiUnreadable: "このコンポーネントの API データソースを読み取れませんでした",
       unavailable: "ページのこの部分は表示できません。",
+      unknownType: "不明なコンポーネントの種類: {{type}}",
+      unknownTypeSuggestion: "不明なコンポーネントの種類: {{type}}。「{{suggestion}}」のことですか？",
+      pluginLoadFailed: "プラグインを読み込めませんでした: {{message}}",
     },
     metadataViewer: {
       missingKey: "このビューには {{key}} がありません。",

@@ -66,6 +66,8 @@ import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
+import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
+import { isPlatformObjectOfPackage } from './platformObjects.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
@@ -191,6 +193,42 @@ function AreaItem({ editor }: { editor: AreaEditorProps }): React.ReactElement {
   );
 }
 
+/** objectstack#44452 — a platform object opened from the organization customization package. */
+function PlatformObjectDesigner({
+  name,
+  organizationPackageId,
+  editor,
+}: {
+  name: string;
+  organizationPackageId: string;
+  editor: AreaEditorProps;
+}): React.ReactElement {
+  const locale = useMetadataLocale();
+  const platform = usePlatformObjectCustomization(name, organizationPackageId);
+  if (platform.status === 'loading') return <AreaLoading locale={locale} />;
+  if (platform.status === 'failed') {
+    return (
+      <div role="alert" className="p-6 text-sm text-destructive">
+        {platform.message}
+      </div>
+    );
+  }
+  return (
+    <div className="h-full min-h-0" data-testid="studio-object-designer">
+      <DataPillar
+        packageId={platform.owner}
+        objectName={name}
+        readOnly
+        customization={platform.customization}
+        publishNonce={editor.publishNonce}
+        onDraftSaved={editor.onDraftSaved}
+        onHeldEditChange={editor.onHeldEditChange}
+        onReviewChanges={editor.onReviewChanges}
+      />
+    </div>
+  );
+}
+
 function AreaItemOpen({
   type,
   name,
@@ -226,6 +264,9 @@ function AreaItemOpen({
     },
     [reportDraftSaved, name],
   );
+  if (opens.designer && host?.packageId && isPlatformObjectOfPackage(host.packageId, type, name)) {
+    return <PlatformObjectDesigner name={name} organizationPackageId={host.packageId} editor={editor} />;
+  }
   if (opens.designer && host?.packageId && type === 'object') {
     // objectstack#36904 — the object designer, full-screen on the object's address.
     return (

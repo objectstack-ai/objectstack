@@ -68,4 +68,17 @@ describe('controls inside an input box and the room kept for them name the start
       .flatMap((line) => line.match(PHYSICAL) ?? []);
     expect(fixed).toEqual([]);
   });
+
+  // objectstack#44676 — these files draw more than their search box, so only the magnifier is read.
+  it.each([
+    'packages/app-shell/src/console/marketplace/MarketplacePage.tsx',
+    'packages/app-shell/src/views/metadata-admin/previews/ViewColumnPanes.tsx',
+    'packages/app-shell/src/views/studio-design/StudioRail.tsx',
+    'packages/app-shell/src/views/sync-wizard/SyncWizard.tsx',
+    'packages/plugin-list/src/conditions/FieldList.tsx',
+  ])('the magnifier of %s stands at the start', (file) => {
+    const magnifiers = readFileSync(path.join(UI, file), 'utf-8').match(/<Search\b[^>]*\babsolute\b[^>]*>/g) ?? [];
+    expect(magnifiers.length).toBeGreaterThan(0);
+    for (const tag of magnifiers) expect(tag).toMatch(/ start-\d/);
+  });
 });

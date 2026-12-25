@@ -190,8 +190,17 @@ for (const placement of ['local', 'remote'] as const) {
 
       print = stack.kernel.getService<IPrintService>('print');
       ql = stack.kernel.getService<IDataEngine>('objectql');
-      const protocol = await stack.kernel.getServiceAsync<{ saveMetaItem(r: Record<string, unknown>): Promise<unknown> }>('protocol');
-      await protocol.saveMetaItem({ type: 'page', name: PROJECT_BRIEF_PAGE.name, item: PROJECT_BRIEF_PAGE });
+      const protocol = await stack.kernel.getServiceAsync<{
+        saveMetaItem(r: Record<string, unknown>): Promise<unknown>;
+        installPackage(r: Record<string, unknown>): Promise<unknown>;
+      }>('protocol');
+      // A new page goes into a writable package, and may show only objects of its
+      // own package, of a declared dependency, or of the platform.
+      const packageId = 'com.dogfood.printbrief';
+      await protocol.installPackage({
+        manifest: { id: packageId, name: 'Print brief', version: '0.1.0', type: 'app', namespace: 'printbrief', dependencies: { [APP]: '*' } },
+      });
+      await protocol.saveMetaItem({ type: 'page', name: PROJECT_BRIEF_PAGE.name, item: PROJECT_BRIEF_PAGE, packageId });
       // Observe each mint (the plugin reads the auth service per call): keep the
       // cookie so the test can ask, afterwards, whether it still opens a session.
       const auth = stack.kernel.getService<IAuthService>('auth');
