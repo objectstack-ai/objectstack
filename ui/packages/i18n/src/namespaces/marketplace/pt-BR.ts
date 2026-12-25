@@ -59,7 +59,7 @@ const pt = {
       dismissedToast: "Sugestão de \"{{set}}\" dispensada.",
       guestUnsupported: "Não é possível conceder aqui: os conjuntos da posição Guest não são derivados de sugestões aceitas.",
       acceptedState: "\"{{set}}\" foi aceito para todos os usuários autenticados (a posição Everyone).",
-      notInForceState: "\"{{set}}\" foi aceito, mas ainda não está em vigor: a posição Everyone não mudou nesta solicitação. O log do servidor informa o motivo.",
+      notInForceState: "\"{{set}}\" foi aceito, mas não está em vigor e não concede nada aos membros.",
       dismissedState: "\"{{set}}\" não está concedido: a sugestão foi dispensada ou revogada.",
       revoke: "Revogar",
       revoking: "Revogando…",
