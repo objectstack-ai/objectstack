@@ -11,10 +11,11 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { ObjectKernel, bulkWrite } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin, ScopedContext, runInSavepoint } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
+import { MAX_BATCH_ENTRIES } from './audit-batch-scope.js';
 import { installAuditWriters } from './audit-writers.js';
 import { SysActivity, SysAuditLog } from './objects/index.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -159,7 +160,7 @@ describe('#44245 — the audit rows of one unit of work', () => {
   });
 
   it('writes inside one millisecond keep their order, in the ledger and on the timeline', async () => {
-    const { engine, stored, create } = await boot();
+    const { engine, create } = await boot();
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-24T08:00:00.000Z') });
     try {
       await engine.transaction(async () => {
@@ -168,10 +169,13 @@ describe('#44245 — the audit rows of one unit of work', () => {
     } finally {
       vi.useRealTimers();
     }
-    const written = Array.from({ length: 9 }, (_, i) => `o${i}`);
-    expect((await stored('sys_audit_log')).map((r) => r.record_id)).toEqual(written);
-    const timeline = [...(await stored('sys_activity'))].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || -1);
-    expect(timeline.map((r) => r.record_id)).toEqual(written);
+    const latestFirst = Array.from({ length: 9 }, (_, i) => `o${8 - i}`);
+    for (const [table, field] of [['sys_audit_log', 'created_at'], ['sys_activity', 'timestamp']] as const) {
+      // As the object's own list views sort it.
+      const rows = (await engine.find(table, { orderBy: [{ field, order: 'desc' }] }, { context: SYS })) as Row[];
+      expect(rows.map((r) => r.record_id)).toEqual(latestFirst);
+      expect(new Set(rows.map((r) => Date.parse(r[field])))).toEqual(new Set([Date.parse('2026-12-24T08:00:00.000Z')]));
+    }
   });
 
   it('a unit that rolls back leaves no row', async () => {
@@ -373,5 +377,166 @@ describe('#44245 — the audit rows of one unit of work', () => {
     expect(failed).toBe(true);
     expect((await stored('sys_audit_log')).map((r) => r.record_id)).toEqual(['o1', 'o2', 'o3']);
     expect(await stored('sys_activity')).toHaveLength(3);
+  });
+});
+
+describe('#44313 — the audit rows of an insert of several rows outside any unit', () => {
+  const lines = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, name: `Line ${i}` }));
+  const LEDGERS = ['sys_audit_log', 'sys_activity'] as const;
+  const ids = (rows: Row[]) => rows.map((r) => r.record_id);
+
+  it('one insert per table, and the rows are the ones single saves store', async () => {
+    const context = { ...SYS, userId: 'u_1', tenantId: 'org_default' };
+    const alone = await boot();
+    for (const row of lines(10)) await alone.engine.insert(LINE, row, { context } as any);
+    const together = await boot();
+    together.inserts();
+    await together.engine.insert(LINE, lines(10), { context } as any);
+    expect(together.inserts()).toEqual({ ledger: 1, activity: 1 });
+    for (const table of LEDGERS) {
+      const rows = await together.stored(table);
+      expect(ids(rows)).toEqual(lines(10).map((l) => l.id));
+      expect(byRecordAndAction(rows)).toEqual(byRecordAndAction(await alone.stored(table)));
+    }
+  });
+
+  it('a row that is refused is refused alone: it leaves no audit row, the others keep theirs', async () => {
+    const { engine, stored, inserts, errors } = await boot();
+    const rows = lines(4);
+    rows[1]!.no_such_field = 'x';
+    inserts();
+    const outcomes = await engine.insertMany(LINE, rows, { context: SYS } as any);
+    expect(outcomes.map((o) => o.ok)).toEqual([true, false, true, true]);
+    expect(inserts()).toEqual({ ledger: 1, activity: 1 });
+    for (const table of LEDGERS) expect(ids(await stored(table))).toEqual(['l0', 'l2', 'l3']);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('a row that collides in the database costs itself alone, as a seed load writes it', async () => {
+    const { engine, stored, create } = await boot();
+    await create(LINE, 'l1', 'already there');
+    const on = { context: SYS } as any;
+    const outcomes = await bulkWrite(lines(4), {
+      writeBatch: (rows) => engine.insert(LINE, rows, on),
+      writeBatchPartial: (rows) => engine.insertMany(LINE, rows, on),
+      writeOne: (row) => engine.insert(LINE, row, on),
+    });
+    expect(outcomes.map((o) => o.ok)).toEqual([true, false, true, true]);
+    for (const table of LEDGERS) expect(ids(await stored(table))).toEqual(['l1', 'l0', 'l2', 'l3']);
+    expect(JSON.parse((await stored('sys_audit_log'))[0]!.new_value).name).toBe('already there');
+  });
+
+  it('no row is dated ahead of the clock, so a later write of the same record sorts after it', async () => {
+    const { engine, stored } = await boot();
+    await engine.insert(LINE, lines(300), { context: SYS } as any);
+    const done = Date.now();
+    await engine.update(LINE, { id: 'l299', note: 'checked' }, { context: SYS } as any);
+    for (const table of LEDGERS) {
+      const rows = await stored(table);
+      expect(Date.parse(rows[299]!.created_at)).toBeLessThanOrEqual(done);
+      expect(ids(rows)).toEqual([...lines(300).map((l) => l.id), 'l299']);
+    }
+  });
+
+  it('two writers at once: every row once, each naming its own writer', async () => {
+    const { engine, stored } = await boot();
+    const by = (user: string) => engine.insert(
+      LINE, lines(30).map((l) => ({ ...l, id: `${user}_${l.id}` })), { context: { ...SYS, userId: user } } as any,
+    );
+    await Promise.all([by('u_1'), by('u_2')]);
+    for (const [table, actor] of [['sys_audit_log', 'user_id'], ['sys_activity', 'actor_id']] as const) {
+      const rows = await stored(table);
+      expect(new Set(ids(rows)).size).toBe(60);
+      expect(rows).toHaveLength(60);
+      expect(rows.filter((r) => !String(r.record_id).startsWith(r[actor]))).toEqual([]);
+    }
+  });
+
+  it('a stop of the process never costs more than the held writes: a long insert is written on the way', async () => {
+    const { engine, driver, inserts, stored } = await boot();
+    const real = (driver as any).bulkCreate.bind(driver);
+    let written = 0;
+    (driver as any).bulkCreate = async (object: string, rows: Row[], options: any) => {
+      const answer = await real(object, rows, options);
+      if (object === 'sys_audit_log') written += rows.length;
+      return answer;
+    };
+    let turn = 0;
+    let most = 0;
+    engine.registerHook('afterInsert', async () => {
+      turn += 1;
+      most = Math.max(most, turn - written);
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    inserts();
+    await engine.insert(LINE, lines(250), { context: SYS } as any);
+    expect(inserts()).toEqual({ ledger: 3, activity: 3 });
+    expect(most).toBe(MAX_BATCH_ENTRIES);
+    expect(await stored('sys_audit_log')).toHaveLength(250);
+  });
+
+  it('a slow after hook does not keep the rows before it out of the ledger', async () => {
+    const { engine, inserts } = await boot();
+    let duringTheHook: unknown;
+    engine.registerHook('afterInsert', async (ctx: any) => {
+      if (ctx.result.id !== 'l1') return;
+      inserts();
+      await vi.waitFor(() => expect((duringTheHook = inserts())).toEqual({ ledger: 1, activity: 1 }), { timeout: 5_000 });
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    await engine.insert(LINE, lines(3), { context: SYS } as any);
+    expect(duringTheHook).toEqual({ ledger: 1, activity: 1 });
+    expect(inserts()).toEqual({ ledger: 1, activity: 1 });
+  }, 15_000);
+
+  it('a hook that reads the ledger finds the rows of the writes before it', async () => {
+    const { engine, stored } = await boot();
+    const seen: number[] = [];
+    engine.registerHook('afterInsert', async () => {
+      seen.push(await engine.count('sys_audit_log', {}, { context: SYS }));
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    await engine.insert(LINE, lines(3), { context: SYS } as any);
+    expect(seen).toEqual([1, 2, 3]);
+    expect(await stored('sys_activity')).toHaveLength(3);
+  });
+
+  it('a transaction a hook opens keeps its own audit rows, and loses them with its writes', async () => {
+    const { engine, stored } = await boot();
+    engine.registerHook('afterInsert', async (ctx: any) => {
+      const id = `o_${ctx.result.id}`;
+      await engine.transaction(async () => {
+        await engine.insert(ORDER, { id, name: id }, { context: SYS } as any);
+        await engine.count('sys_audit_log', {}, { context: SYS });
+        if (id === 'o_l1') throw new Error('undone');
+      }).catch(() => undefined);
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    await engine.insert(LINE, lines(3), { context: SYS } as any);
+    for (const table of LEDGERS) {
+      expect(ids(await stored(table)).sort()).toEqual(['l0', 'l1', 'l2', 'o_l0', 'o_l2']);
+    }
+  });
+
+  it('writes an after hook makes share the inserts, those it leaves running are recorded too', async () => {
+    const { engine, inserts, stored, create } = await boot();
+    let late: Promise<unknown> | undefined;
+    engine.registerHook('afterInsert', async (ctx: any) => {
+      await create(ORDER, `o_${ctx.result.id}`, 'made by the hook');
+      late ??= new Promise((r) => setTimeout(r, 200)).then(() => create(ORDER, 'late', 'after the insert'));
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    inserts();
+    await engine.insert(LINE, lines(3), { context: SYS } as any);
+    expect(inserts()).toEqual({ ledger: 1, activity: 1 });
+    expect(await stored('sys_audit_log')).toHaveLength(6);
+    await late;
+    for (const table of LEDGERS) expect(ids(await stored(table)).at(-1)).toBe('late');
+  });
+
+  it('an insert that fails after its rows are stored keeps the audit rows already due', async () => {
+    const { engine, driver, stored } = await boot();
+    // Without transactions nothing takes the stored rows back.
+    Object.defineProperty(driver, 'supports', { value: { ...(driver as any).supports, transactions: false } });
+    engine.registerHook('afterInsert', async (ctx: any) => {
+      if (ctx.result.id === 'l1') throw new Error('refused by the app');
+    }, { object: LINE, priority: 1_000, onError: 'abort', packageId: 'com.acme.app' } as any);
+    await expect(engine.insert(LINE, lines(3), { context: SYS } as any)).rejects.toThrow('refused by the app');
+    expect(ids(await stored('sys_audit_log'))).toEqual(['l0', 'l1']);
   });
 });
