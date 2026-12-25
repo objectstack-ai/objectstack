@@ -197,9 +197,10 @@
  * A `$User` path that never resolved served nothing in every run, and the
  * sentence says leaving the value out keeps exactly that.
  *
- * ## A `loop`'s or a `map`'s collection — the list must be one
+ * ## A `collection` — the list must be one
  *
- * A `collection` is the list the node iterates (`COLLECTION_SLOTS`, keyed by
+ * A `collection` is the list a `loop` or a `map` iterates, or a `create_record`
+ * creates its records from (`COLLECTION_SLOTS`, keyed by
  * the ledger entry). Its literal is an inline array, iterated AS WRITTEN: the
  * executors never interpolated one, so its strings are data, and this judge
  * reads only the value itself — a string carrying a token. The remedy is the
@@ -854,11 +855,11 @@ const SCREEN_VALUE_SLOTS: Readonly<Record<string, ScreenSlot>> = {
 
 /**
  * The ledger entries (`<nodeType> <path>`) that are a node's COLLECTION — the
- * list a `loop` or a `map` iterates (#19939; see the module docblock, "A
- * `loop`'s or a `map`'s collection") — judged with
+ * list a `loop` or a `map` iterates (#19939), or a `create_record` creates its
+ * records from; see the module docblock, "A `collection`". Judged with
  * {@link ValueSlotTemplateOptions.collection}.
  */
-const COLLECTION_SLOTS: ReadonlySet<string> = new Set(['loop collection', 'map collection']);
+const COLLECTION_SLOTS: ReadonlySet<string> = new Set(['loop collection', 'map collection', 'create_record collection']);
 
 /**
  * [#19939] The ledger entries (`<nodeType> <path>`) that name who a `notify`

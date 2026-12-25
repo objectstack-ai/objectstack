@@ -4551,6 +4551,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:^
         version: link:../../../packages/spec
+      '@objectstack/types':
+        specifier: workspace:^
+        version: link:../../../packages/types
       '@sentry/react':
         specifier: ^10.70.0
         version: 10.70.0(@types/react@19.3.0)(react@19.3.0)
