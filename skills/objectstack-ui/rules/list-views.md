@@ -108,6 +108,14 @@ Operators (no others): `equals`, `not_equals`, `contains`,
 `greater_than_or_equal`, `less_than_or_equal`, `in`, `not_in` (list values),
 `is_empty`, `is_not_empty`, `is_null`, `is_not_null`, `before`, `after`, `between` (`[min, max]`).
 
+A rule compares two stored fields of the record:
+`{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }`, with
+`equals`, `not_equals`, the four orderings, `before` or `after`. Both are the list's own
+object's and of one kind (a date and a datetime are two); a formula, a list, a file or a
+related record's field is refused (`filter-field-comparison-refused`). Nothing is
+converted: compare home amounts, or base quantities. An ordering never matches where
+either field is empty.
+
 A group holds flat rules only and never `or: []`; `$or`,
 `any` / `anyOf`, `logic` / `conditions` on a rule are refused naming this shape.
 The Console builder saves its OR toggle as one group and edits a filter that is
@@ -159,14 +167,8 @@ const triage: ListView = {
 };
 ```
 
-| The object … | The allowed set is |
-|:--|:--|
-| declares `searchableFields` | **that list, verbatim** — any stored field type |
-| declares nothing | the auto-default: the name field + the text-like columns (`text` / `email` / `phone` / `url` / `autonumber` / `textarea` / `markdown` / `select`) + every field marked `searchable: true`, of any type except `secret` / `password` / `vector` or a virtual `formula` |
-
-`searchable: false`, the default, removes nothing the type default scans.
-
-Modelling side: **objectstack-data → Search Fields**. Query side: **objectstack-query → Full-Text Search**.
+The allowed set is the object's `searchableFields`, verbatim, or its auto-default
+without one: **objectstack-data → Search Fields**. Query side: **objectstack-query → Full-Text Search**.
 
 #### ⛔ One bad entry 400s EVERY search on that list
 
@@ -179,9 +181,6 @@ Modelling side: **objectstack-data → Search Fields**. Query side: **objectstac
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
 To remove the search box: `userActions: { search: false }` on the list.
-
-**Searching by a related record's title:** mirror it into a **stored** field
-and narrow to that.
 
 ### Sorting
 
