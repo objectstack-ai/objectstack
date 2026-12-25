@@ -55,8 +55,9 @@
  * error, and the next write that names one of them settles it.
  *
  * Inside a transaction the engine refuses a hook's write to an object on
- * another datasource. So a code-registered hook on this object that writes one
- * makes the create of a membership fail, whether or not it names a flag.
+ * another datasource, a system ledger excepted (it is written outside the
+ * transaction). So a code-registered hook on this object that writes one makes
+ * the create of a membership fail, whether or not it names a flag.
  *
  * ## Whose read judges the unit
  *
@@ -163,9 +164,13 @@ function storedInstant(v: unknown): number | null {
  * reader of the dates asks, does not tell that from one that has not begun, so
  * this asks core's reading of a past end, made of the same parts: a membership
  * has ended AT its end, one with no end never has, and an end that cannot be
- * read is past.
+ * read is past. The end goes there as a `Date`: core reads a number below 1e12
+ * as seconds, which would put an end before September 2001 far in the future.
  */
-const hasEnded = (row: Row, nowMs: number): boolean => isGrantExpired({ valid_until: storedInstant(row.effective_to) }, nowMs);
+function hasEnded(row: Row, nowMs: number): boolean {
+  const end = storedInstant(row.effective_to);
+  return isGrantExpired({ valid_until: end === null ? null : new Date(end) }, nowMs);
+}
 
 function refuse(field: string, message: string): Error {
   return validationFailure(message, [{ field, code: 'invalid_value', message }]);

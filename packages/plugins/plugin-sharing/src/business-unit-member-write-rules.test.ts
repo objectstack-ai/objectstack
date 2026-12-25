@@ -283,6 +283,23 @@ describe('a primary membership that has ended (real engine, shipped objects)', (
     }
   });
 
+  it.each([['the last century', '1995-04-01', '2000-03-31'], ['before 1970', '1962-04-01', '1969-03-31']])(
+    '[#44073] an end in %s has ended, stored or sent',
+    async (_name, effective_from, effective_to) => {
+      const HISTORY = { effective_from, effective_to };
+      // The history of a person in order: the old membership, then the current one.
+      const engine = await boot();
+      await add(engine, 'm1', 'east', { is_primary: true, ...HISTORY });
+      await add(engine, 'm2', 'south');
+      expect(await flags(engine)).toEqual({ m1: false, m2: true });
+      expect(await projected(engine)).toBe('south');
+      // Added after a membership that has ended too, it takes the flag from none.
+      const past = await moved();
+      await add(past, 'm2', 'south', HISTORY);
+      expect(await flags(past)).toEqual({ m1: true, m2: false });
+    },
+  );
+
   it('[#44073] an end written without a zone is read as it is stored, in UTC, wherever the server runs', async () => {
     vi.stubEnv('TZ', 'Asia/Shanghai');
     // The process follows it: a bare wall clock is eight hours behind UTC's reading of it.

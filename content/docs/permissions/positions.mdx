@@ -127,11 +127,12 @@ There are three ways to give someone a position's depth where they need it:
    then applies in every unit below that one.
 
 One person holds a position once in each unit. The database refuses the same
-position in the same unit a second time. It also refuses a second assignment of
-it without a unit, which would only repeat the first: an assignment without a
-unit already applies in every unit the person belongs to. One without a unit can
-stand beside others that name one, and they add up. Removing one of them leaves
-the others in force.
+position in the same unit a second time. A SQL database and MongoDB also refuse a
+second assignment of it without a unit, which would only repeat the first: an
+assignment without a unit already applies in every unit the person belongs to.
+The in-memory driver stores that one. An assignment without a unit can stand
+beside others that name one, and they add up. Removing one of them leaves the
+others in force.
 
 A version before this one keeps one assignment of a position for each person in
 an organization, whatever the unit. A database upgraded from it loses the old
