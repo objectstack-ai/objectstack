@@ -3296,6 +3296,9 @@ importers:
       pg-connection-string:
         specifier: ^2.14.0
         version: 2.14.1
+      pinyin-pro:
+        specifier: 3.29.4
+        version: 3.29.4
     devDependencies:
       '@objectstack/driver-mongodb':
         specifier: workspace:*
@@ -6629,6 +6632,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:^
         version: link:../../../packages/spec
+      '@objectstack/types':
+        specifier: workspace:^
+        version: link:../../../packages/types
       pinyin-pro:
         specifier: ^3.29.4
         version: 3.29.4

@@ -107,6 +107,8 @@ const fr = {
       errorCount_other: "{{count}} erreurs",
       undoImport: "Annuler l'import",
       undoing: "Annulation…",
+      undoingProgress: "Annulation : {{processed}} sur {{total}}…",
+      undoInterrupted: "L'annulation s'est interrompue à {{processed}} lignes sur {{total}}. Annuler à nouveau reprend avec les lignes restantes.",
       undoConfirm: "Annuler cet import ? Les enregistrements créés seront supprimés et les enregistrements mis à jour seront rétablis à leurs valeurs précédentes.",
       reverted: "Annulé",
       undoPartial: "{{count}} lignes n'ont pas été annulées. Annuler à nouveau ne réessaie que ces lignes.",

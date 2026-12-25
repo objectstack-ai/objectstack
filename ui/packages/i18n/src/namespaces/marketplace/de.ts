@@ -108,6 +108,8 @@ const de = {
       upToDate: "Aktuell",
       about: "Über",
       noReadme: "Kein Readme vorhanden.",
+      unlisted: "Der Marktplatz führt diese App nicht, zum Beispiel weil sie aus einer Datei installiert wurde. Diese Seite zeigt, was dieses System über sie weiß.",
+      disabledBadge: "Deaktiviert",
       versions: "Versionen",
       noApprovedVersions: "Keine genehmigten Versionen.",
       prerelease: "Vorab",

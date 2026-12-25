@@ -37,7 +37,7 @@ const es = {
       manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos. Quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto, así que asígnelo solo a personas a las que nombraría administradores.",
       manage_platform_settings: "Configurar los ajustes globales de la plataforma (correo, almacenamiento, IA, licencias, …) y las páginas de configuración exclusivas de la plataforma.",
       setup_access: "Entrar en la aplicación de configuración.",
-      setup_write: "Guardar cambios en las páginas de configuración del inquilino y eliminar las filas escritas por una sincronización de datos.",
+      setup_write: "Guardar cambios en las páginas de configuración del inquilino, iniciar ahora una sincronización de datos y eliminar las filas escritas por una sincronización de datos.",
       studio_access: "Entrar en las superficies de diseño de metadatos de App Studio.",
       manage_sharing: "Administrar el uso compartido de registros: crear y evaluar reglas de uso compartido y gestionar el uso compartido de registros individuales más allá de los propios.",
       view_all_audit_log: "Leer cada fila del registro de cumplimiento (sys_audit_log) que alcanzan el permiso de registro y el ámbito de filas del titular, más allá del control de lectura del registro principal: filas sobre registros eliminados, sesiones finalizadas y registros que el titular no puede abrir. Bajo un muro de organización, el ámbito de filas de un lector de la organización son las filas sobre su organización (tenant_id); un administrador de la plataforma lee todas las filas, incluidas las de nivel de implementación. También en el modo de inquilino único, donde no se aplica ningún muro, las filas de nivel de implementación (sin tenant_id) solo se sirven al administrador de la plataforma. La seguridad a nivel de campo sigue restringiendo las instantáneas de antes y después de cada fila.",
@@ -193,6 +193,7 @@ const es = {
     completedNamed: 'Acción completada: {{action}}',
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
+    serverFault: 'La acción no se completó por un error en el servidor. Vuelva a intentarlo. Si sigue fallando, póngase en contacto con su administrador.',
     recordStillLoading: 'Este registro todavía se está cargando. Vuelva a intentarlo en un momento.',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este sistema. Contacte con su administrador.',
     printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',
@@ -211,6 +212,7 @@ const es = {
     // template supplies its own masculine head ("el campo") and the adjective
     // agrees with THAT for every label.
     required: "El campo {{field}} es obligatorio",
+    requiredParts: "El campo {{field}} debe incluir {{parts}}",
     minLength: "{{field}} debe tener al menos {{min}} caracteres",
     maxLength: "{{field}} debe tener como máximo {{max}} caracteres",
     min: "{{field}} debe ser al menos {{min}}",
@@ -230,6 +232,7 @@ const es = {
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
     environmentStarting: "El sistema se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
     environmentStartingNoButton: "El sistema se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
+    saveTooLarge: "Este guardado contiene {{changes}} cambios y solo se pueden guardar {{max}} a la vez. No se guardó nada y todo lo que escribiste sigue aquí. Deshaz al menos {{over}} de los cambios, guarda y vuelve a hacerlos después.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
     openRecordFailed: "No se pudo abrir este registro. Inténtalo de nuevo.",
@@ -1013,6 +1016,9 @@ const es = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "La exportación necesita su propio permiso. Puede activarlo en un conjunto de permisos.",
+    openPermissionSets: "Abrir conjuntos de permisos",
     color: "Color",
     rowColor: "Color de fila",
     colorByField: "Colorear por campo",
@@ -4506,7 +4512,7 @@ const es = {
     description: "Ingrese la información requerida para continuar.",
     selectPlaceholder: "Seleccionar {{label}}",
     requiredError: "{{label}} es obligatorio",
-    placementIncomplete: "Elija también {{label}}: una ubicación necesita una unidad de negocio y al menos un puesto, o ninguno de los dos.",
+    placementIncomplete: "Elija también {{label}}: los puestos necesitan una unidad de negocio. Para invitar sin ubicación, deje los puestos vacíos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
     carryOverHint: 'Se conserva sin cambios (solo lectura)',
     preflight: {
@@ -4666,6 +4672,10 @@ const es = {
     totals: "Totales",
     subtotal: "Subtotal",
     loading: "Cargando…",
+    noMeasures: "Este informe aún no tiene medidas. Elige al menos una medida para mostrarlo.",
+    chartTypeUnsupported: "Este informe no puede dibujar el tipo de gráfico «{{type}}». Los números están en su tabla.",
+    sourceUnsupported: "Este origen de datos no admite informes.",
+    nothingToDisplay: "No hay ningún informe que mostrar",
     forbiddenMessage: "No tienes permiso para ver los datos de este informe.",
     dateRange: {
       from: "Desde",
@@ -4673,6 +4683,7 @@ const es = {
       comparePrevious: "Comparar con el período anterior",
       datasetUnreadable: "El periodo de este informe no indica ninguna dimensión y no se pudo leer el conjunto de datos «{{dataset}}» para encontrar su dimensión de fecha ({{reason}}).",
       noSingleDateDimension: "El periodo de este informe no indica ninguna dimensión y el conjunto de datos «{{dataset}}» declara {{total}} dimensiones de fecha ({{found}}) cuando necesita exactamente una. Indique la dimensión de fecha en dateRange.dimension del informe.",
+      dimensionWithoutField: "El conjunto de datos «{{dataset}}» no indica ningún campo para su dimensión de fecha «{{dimension}}», por lo que el informe no se puede limitar a este periodo.",
     },
     aggregate: {
       count: "Contar",
@@ -6236,6 +6247,7 @@ const es = {
     saveAndContinue: 'Guardar y continuar',
     nextStep: 'Guardado — paso siguiente',
     completed: 'Flujo «{{flow}}» completado',
+    waiting: 'El flujo «{{flow}}» aún no ha terminado. Está en espera y continuará cuando termine la espera.',
     alreadySubmitted: 'Su envío anterior se completó. El flujo ha avanzado a este paso.',
     noLongerWaiting: 'Es posible que este paso ya se haya procesado. Cierre este cuadro de diálogo y revise el registro antes de volver a intentarlo.',
     savedRecordHidden: 'Su registro se guardó, pero no tiene acceso a él, por lo que el flujo no puede continuar. Contacte con su administrador.',

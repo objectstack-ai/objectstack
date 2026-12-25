@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { ComponentRegistry, resolveFieldRuleState, evalFieldPredicate, resolveCascadingOptions, resolveDependsOnFields, CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, isValueStillOffered, isMissingForRequired, isServerOwnedValue, isActionSwitchedOff, declaresUnitCode, quantityUnitCodePointers, withUnitCodePointer, type FieldRulePredicate } from '@object-ui/core';
+import { ComponentRegistry, resolveFieldRuleState, evalFieldPredicate, resolveCascadingOptions, resolveDependsOnFields, CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, isValueStillOffered, isMissingForRequired, missingRequiredParts, isServerOwnedValue, isActionSwitchedOff, declaresUnitCode, quantityUnitCodePointers, withUnitCodePointer, type FieldRulePredicate } from '@object-ui/core';
 import type { FormSchema, FormField as FormFieldConfig, FormFieldTab, FormFieldPane, FieldCondition, SelectOption } from '@object-ui/types';
 import { useForm, type RefCallBack } from 'react-hook-form';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage, FormDescription } from '../../ui/form';
@@ -42,7 +42,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 import { CharacterCount } from '../../custom/character-count';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -565,6 +565,12 @@ const useSafeFormTranslation = createSafeTranslation(
     // English literal this replaced.
     'fields.options.empty': 'No options available',
     'validation.required': '{{field}} is required',
+    'validation.requiredParts': '{{field}} must include {{parts}}',
+    'fields.address.street': 'Street Address',
+    'fields.address.city': 'City',
+    'fields.address.state': 'State / Province',
+    'fields.address.postalCode': 'ZIP / Postal Code',
+    'fields.address.country': 'Country',
     'validation.minLength': '{{field}} must be at least {{min}} characters',
     'validation.maxLength': '{{field}} must be at most {{max}} characters',
     'validation.min': '{{field}} must be at least {{min}}',
@@ -3590,7 +3596,13 @@ ComponentRegistry.register('form',
       const target = fieldWrapper(name);
       if (target) {
         target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        const focusable = target.querySelector<HTMLElement>(
+        // An address is one field with five inputs: go to the first required
+        // part left blank. Read from the inputs, because the errors under them
+        // are not drawn yet when a refused submit asks.
+        const blankPart = target.querySelector('[data-slot="address-parts"]')
+          ? [...target.querySelectorAll<HTMLInputElement>('input[aria-required="true"]')].find((el) => el.value.trim() === '')
+          : undefined;
+        const focusable = blankPart ?? target.querySelector<HTMLElement>(
           'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
         );
         focusable?.focus?.({ preventScroll: true });
@@ -3745,6 +3757,13 @@ ComponentRegistry.register('form',
         });
         if (notExecuted) {
           raiseRefusal(notExecuted, true);
+          return;
+        }
+        // The record and its lines are more changes than one save takes, so
+        // none was written (objectstack#45358). It names no field either.
+        const tooLarge = saveTooLargeMessage(error, t);
+        if (tooLarge) {
+          raiseRefusal(tooLarge);
           return;
         }
         // The server can reject field-by-field: `@objectstack/objectql`'s
@@ -4002,6 +4021,11 @@ ComponentRegistry.register('form',
     // reasons `requiredMessages` gives: read by a validator at call time.
     const invalidInputMessagesRef = React.useRef<Map<string, string> | undefined>(undefined);
     const invalidInputMessages = (invalidInputMessagesRef.current ??= new Map<string, string>());
+    // Per field name, the refusal of an address that lacks parts its
+    // `requiredParts` lists, or `null` for one that lacks none. Republished on
+    // every render like `requiredMessages`, and read at call time likewise.
+    const requiredPartsChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
+    const requiredPartsChecks = (requiredPartsChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
 
     // --- Field rendering ---------------------------------------------------
     // Renders ONE field row (or a virtual section divider). Hoisted out of the
@@ -4229,6 +4253,31 @@ ComponentRegistry.register('form',
       } else {
         requiredMessages.delete(name);
       }
+      // An address judged part by part, whether or not the field is required.
+      // On an edit form the stored address rests under the rule until it is
+      // changed: the save leaves an unchanged field out, and the server does
+      // not judge a field a write leaves out (ADR-0113).
+      const requiredParts = (fieldProps.field as { requiredParts?: readonly string[] } | undefined)?.requiredParts;
+      if (requiredParts?.length && !readonly) {
+        requiredPartsChecks.set(name, (value) => {
+          if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
+          const missing = missingRequiredParts(requiredParts, value);
+          if (missing.length === 0) return null;
+          const partNames: Record<string, string> = {
+            street: t('fields.address.street'),
+            city: t('fields.address.city'),
+            state: t('fields.address.state'),
+            postalCode: t('fields.address.postalCode'),
+            country: t('fields.address.country'),
+          };
+          return t('validation.requiredParts', {
+            field: label || name,
+            parts: missing.map((part) => partNames[part] ?? part).join(t('validation.formInvalidJoiner')),
+          });
+        });
+      } else {
+        requiredPartsChecks.delete(name);
+      }
       const authoredValidate = rules.validate;
       rules.validate = {
         // Text the widget could not parse was never written, so the value
@@ -4248,6 +4297,7 @@ ComponentRegistry.register('form',
           if (requiredMessage === undefined) return true;
           return !isMissingForRequired(value) || requiredMessage;
         },
+        requiredParts: (value: unknown) => requiredPartsChecks.get(name)?.(value) ?? true,
       };
 
       // Localize the standard validation messages emitted by
@@ -4631,7 +4681,8 @@ ComponentRegistry.register('form',
                   // third-party / AI-authored widgets are written against.
                   //
                   // A widget consumes it for `aria-invalid` ONLY; the message
-                  // TEXT belongs to `<FormMessage/>` below. Both halves matter:
+                  // TEXT belongs to `<FormMessage/>` below (`AddressField` alone
+                  // also names the parts it lacks, under their inputs). Both halves matter:
                   // `aria-invalid` has to sit on the input element, which only
                   // the widget renders, and `<FormControl>`'s Slot does hand a
                   // correct `aria-invalid` down — but a widget that computes
@@ -4829,7 +4880,18 @@ ComponentRegistry.register('form',
                   {t('form.aiRevert')}
                 </button>
               )}
-              <FormMessage />
+              {/* `AddressField` writes these two refusals under the inputs they
+                  name, so the line here is kept for screen readers alone: the
+                  control's `aria-describedby` points at it. */}
+              <FormMessage
+                className={
+                  requiredParts?.length &&
+                  normalizeFieldType(resolvedType) === 'address' &&
+                  (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')
+                    ? 'sr-only'
+                    : undefined
+                }
+              />
             </FormItem>
           )}
         />

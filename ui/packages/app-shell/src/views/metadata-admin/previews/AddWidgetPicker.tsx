@@ -109,7 +109,7 @@ export function AddWidgetPicker({ onAdd, label = 'Add widget' }: AddWidgetPicker
                     <button
                       key={t.id}
                       type="button"
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent"
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs hover:bg-accent"
                       onClick={() => {
                         onAdd(t.id);
                         setOpen(false);

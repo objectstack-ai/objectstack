@@ -7,9 +7,9 @@
  */
 
 /**
- * objectstack#44719: a pick does not fill a column this person may not write.
- * The save leaves such a field out, so a filled price would show a total the
- * line does not get.
+ * objectstack#44719, objectstack#45309: a pick does not fill a field this person
+ * may not write, whether or not a column draws it. The save leaves such a field
+ * out, so a filled price would show a total the line does not get.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -20,25 +20,31 @@ const PICKED = { id: 'p1', name: 'Widget', description: 'Standard widget', unit_
 const PRODUCT: GridColumn = { name: 'product', type: 'lookup', reference: 'product' };
 const PRICE: GridColumn = { name: 'unit_price', type: 'number' };
 const DESCRIPTION: GridColumn = { name: 'description', type: 'text' };
-/** What `applyColumnPermissions` (`@object-ui/plugin-form`) makes of a refused column. */
-const refused = (col: GridColumn) => ({ ...col, readonlyWhen: 'true', writeDenied: true }) as GridColumn;
+const mayWrite = (name: string) => name !== 'unit_price';
 const LIST_PRICE = [{ source: 'list_price', target: 'unit_price' }];
 
-describe('planLookupAutofill and a column the person may not write (objectstack#44719)', () => {
+describe('planLookupAutofill and a field the person may not write (objectstack#44719, objectstack#45309)', () => {
   it('the same-named copy leaves it alone and fills the others', () => {
-    const { patch } = planLookupAutofill([PRODUCT, DESCRIPTION, refused(PRICE)], PRODUCT, PICKED, { row: {} });
+    const { patch } = planLookupAutofill([PRODUCT, DESCRIPTION, PRICE], PRODUCT, PICKED, { row: {}, mayWrite });
     expect(patch).toEqual({ product: 'p1', description: 'Standard widget' });
   });
 
   it('a declared pair leaves it alone, and the copy does not step in for the pair', () => {
-    const { patch } = planLookupAutofill([PRODUCT, DESCRIPTION, refused(PRICE)], PRODUCT, PICKED, { row: {}, pairs: LIST_PRICE });
+    const { patch } = planLookupAutofill([PRODUCT, DESCRIPTION, PRICE], PRODUCT, PICKED, { row: {}, pairs: LIST_PRICE, mayWrite });
     expect(patch).toEqual({ product: 'p1', description: 'Standard widget' });
+  });
+
+  it('a declared pair leaves a field with no column alone too', () => {
+    const { patch } = planLookupAutofill([PRODUCT, DESCRIPTION], PRODUCT, PICKED, { row: {}, pairs: LIST_PRICE, mayWrite });
+    expect(patch).toEqual({ product: 'p1', description: 'Standard widget' });
+    const { patch: allowed } = planLookupAutofill([PRODUCT, DESCRIPTION], PRODUCT, PICKED, { row: {}, pairs: LIST_PRICE });
+    expect(allowed).toEqual({ product: 'p1', description: 'Standard widget', unit_price: 30 });
   });
 
   it('a stored value stays, also when the picked record holds none', () => {
     const { patch } = planLookupAutofill(
-      [PRODUCT, refused(PRICE)], PRODUCT, { id: 'p3', unit_price: null },
-      { row: { id: 'l1', product: 'p1', unit_price: 25 }, previous: PICKED },
+      [PRODUCT, PRICE], PRODUCT, { id: 'p3', unit_price: null },
+      { row: { id: 'l1', product: 'p1', unit_price: 25 }, previous: PICKED, mayWrite },
     );
     expect(patch).toEqual({ product: 'p3' });
   });

@@ -16,9 +16,11 @@ import { buildPortalBooks, type Book, type ResolverDoc } from './book-nav';
  * pages already use (`meta.getItems`), so this works the moment the backend
  * serves these types — no new endpoint required.
  *
- * Degrades softly: a backend that doesn't serve `book` yet (or returns an
- * error for it) yields `books: []`, letting callers fall back to the legacy
- * package-grouped view rather than failing the whole page.
+ * Degrades softly: a backend that doesn't serve `book` (404), or fails to
+ * answer for it, yields no authored books, so the docs stay readable in their
+ * packages' implicit books rather than failing the whole page. A failed read is
+ * reported in `booksFailure` (objectstack#45429): a page may then not say that
+ * a book is missing.
  */
 export interface BookData {
   /** Authored books exactly as published. */
@@ -33,6 +35,16 @@ export interface BookData {
   state: 'loading' | 'ready' | 'error';
   /** The failed read's own message; absent when it carried none. */
   error?: string;
+  /**
+   * Set when the docs were read (`state: 'ready'`) but the authored books were
+   * not: `authoredBooks` is then empty because it is unknown.
+   */
+  booksFailure?: BooksFailure;
+}
+
+/** Why the list of books could not be read: the failed read's own message, when it carried one. */
+export interface BooksFailure {
+  message?: string;
 }
 
 function unwrapList(result: unknown): any[] {
@@ -76,6 +88,7 @@ interface RawState {
   docs: ResolverDoc[];
   state: 'loading' | 'ready' | 'error';
   error?: string;
+  booksFailure?: BooksFailure;
 }
 
 /**
@@ -102,15 +115,17 @@ function useBookDataFetch(): BookData {
         // yet) — so tolerate a book fetch failure without failing the page.
         const docsRaw = await client.meta.getItems('doc');
         let booksRaw: unknown = [];
+        let booksFailure: BooksFailure | undefined;
         try {
           booksRaw = await client.meta.getItems('book');
-        } catch {
-          booksRaw = [];
+        } catch (err: any) {
+          // 404: this backend serves no `book` type, so there are none.
+          if (err?.httpStatus !== 404) booksFailure = { message: err?.message };
         }
         if (cancelled) return;
         const docs = unwrapList(docsRaw).map(toDoc).filter((d): d is ResolverDoc => d !== null);
         const authoredBooks = unwrapList(booksRaw).map(toBook).filter((b): b is Book => b !== null);
-        setData({ authoredBooks, docs, state: 'ready' });
+        setData({ authoredBooks, docs, state: 'ready', booksFailure });
       } catch (err: any) {
         if (cancelled) return;
         setData({ authoredBooks: [], docs: [], state: 'error', error: err?.message });
