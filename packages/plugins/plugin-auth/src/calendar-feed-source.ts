@@ -354,7 +354,7 @@ function comparisonReader(registry: CalendarFeedEngine['registry'], objectName: 
   const objectOf = (name: string) => asRecord(registry?.getObject?.(name));
   const fieldOf = (object: Record<string, any> | undefined, name: string) => {
     const fields = asRecord(object?.fields);
-    return fields && Object.hasOwn(fields, name) ? asRecord(fields[name]) : undefined;
+    return fields && Object.prototype.hasOwnProperty.call(fields, name) ? asRecord(fields[name]) : undefined;
   };
   const listed = objectOf(objectName);
   return ([name, operator, value]) => {
