@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "用於分類和報表。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和標誌。類型不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "用於分類和報表。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -1326,8 +1326,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "客戶付款的收款帳號。預設所有內部成員都能看到，只有管理員能修改。"
       },
       logo: {
-        label: "標誌",
-        help: "列印在公司單據上的標誌。"
+        label: "徽標",
+        help: "列印在公司單據上的徽標。"
       },
       parent_business_unit_id: {
         label: "上級業務單位",

@@ -1292,7 +1292,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "类型",
-        help: "用于分类和报表。类型为“公司”的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和 Logo。类型不会改变该单元在组织中的位置和覆盖范围。",
+        help: "用于分类和报表。类型为“公司”的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和徽标。类型不会改变该单元在组织中的位置和覆盖范围。",
         options: {
           company: "公司",
           division: "事业部",
@@ -1326,8 +1326,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "客户付款的收款账号。默认所有内部成员都能看到，只有管理员能修改。"
       },
       logo: {
-        label: "Logo",
-        help: "打印在公司单据上的 Logo。"
+        label: "徽标",
+        help: "打印在公司单据上的徽标。"
       },
       parent_business_unit_id: {
         label: "上级业务单元",

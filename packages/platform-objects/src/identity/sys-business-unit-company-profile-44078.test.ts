@@ -56,7 +56,7 @@ describe('[#44078] sys_business_unit company profile', () => {
       const served = (SetupAppTranslations as any)[locale].objects.sys_business_unit.fields;
       return Object.keys(PROFILE).map((name) => served[name]?.label);
     };
-    expect(labelsOf('zh-CN')).toEqual(['公司全称', '税号', '注册地址', '开户银行', '银行账号', 'Logo']);
+    expect(labelsOf('zh-CN')).toEqual(['公司全称', '税号', '注册地址', '开户银行', '银行账号', '徽标']);
     const help = (locale: string) => (SetupAppTranslations as any)[locale].objects.sys_business_unit.fields.bank_account.help;
     for (const locale of Object.keys(SetupAppTranslations)) {
       expect(labelsOf(locale).every((l) => typeof l === 'string' && l.length > 0), locale).toBe(true);
