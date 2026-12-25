@@ -114,7 +114,7 @@ describe('[#44882] a new row without a key, on the remote face', () => {
   });
 
   it('a conflict key that no index backs is refused, also for a row that leaves it empty', async () => {
-    for (const row of [{ id: null }, { code: 'c' }, { title: 'new', code: 'c' }]) {
+    for (const row of [{ id: null }, { code: 'C1' }, { title: 'new', code: 'C1' }]) {
       await expect(driver.upsert('ext_numbers', row, ['title'], BYPASS)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     }
     expect(await stored('numbers')).toEqual([]);
