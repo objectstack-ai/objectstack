@@ -396,7 +396,7 @@ describe('[ADR-0168 D3.2] the generic doors refuse a change of an app position\'
       items: [{ type: TYPE, name: POSITION, existedBefore: false, prevVersion: null }],
     });
     expect(commit?.commitId, 'the commit was recorded').toEqual(expect.any(String));
-    const res = await as(adminToken, 'POST', `/packages/${PAIR}/commits/${commit.commitId}/revert`, {});
+    const res = await as(adminToken, 'POST', `/packages/${PAIR}/commits/${commit.commitId}/revert`, { laterEdits: 'replace' });
     const answer = res.body?.data ?? res.body;
     expect(answer?.success, JSON.stringify(res.body)).toBe(false);
     expect(answer?.failed).toEqual([expect.objectContaining({ name: POSITION, code: 'VALIDATION_ERROR' })]);

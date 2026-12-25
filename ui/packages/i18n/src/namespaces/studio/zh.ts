@@ -1977,6 +1977,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesSummary': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesUnavailable': '暂时读不到应用市场的更新信息，这里无法显示哪些应用有新版本。',
+  'engine.packages.installedApps.localListUnread': '暂时读不到直接安装在本系统中的应用清单，部分应用可能未显示，或没有「详情」和「卸载」。',
   'engine.packages.installedApps.modulesOne': '{count} 个模块',
   'engine.packages.installedApps.modules': '{count} 个模块',
   'engine.packages.installedApps.showModules': '展开 {name} 的 {count} 个模块',
@@ -4818,6 +4819,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.note.loopCollection': '集合 “{ref}” 有 {count} 项;按单次执行模拟。',
   'engine.flowSim.note.loopNotArray': '集合 “{ref}” 不是数组;运行时循环可能不会执行。',
   'engine.flowSim.note.loopCollectionNotList': '集合 “{ref}” 不是列表;运行时该循环在此失败。',
+  'engine.flowSim.note.createCollectionNotList': '集合 “{ref}” 不是列表;运行时该步骤在此失败,不创建任何记录。',
   'engine.flowSim.note.mockedCall': '已模拟对 “{fn}” 的调用(未执行任何函数)。',
   'engine.flowSim.note.retiredAction':
     '已退役的 “{action}” 动作 —— 它从未投递过任何内容;请改用通知节点(Slack 请用连接器)。',

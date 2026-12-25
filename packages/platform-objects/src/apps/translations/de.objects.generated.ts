@@ -5019,7 +5019,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Hashwert aus Organisation, Benutzer und Schlüssel des Speichervorgangs."
+        help: "Mit einem Schlüssel des Aufrufers: Hashwert aus Organisation, Benutzer und diesem Schlüssel. Sonst eine zufällige ID."
       },
       state: {
         label: "Zustand",
@@ -5039,7 +5039,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Erstellt am",
-        help: "Wann der Speichervorgang begann."
+        help: "Wann diese Zeile geschrieben wurde."
       }
     }
   },
