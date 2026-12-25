@@ -60,7 +60,7 @@ for (const cell of CELLS) {
         for (const name of TABLES) {
           engine.registry.registerObject({
             name, label: name, tenancy: { enabled: false },
-            fields: { title: { type: 'text' }, code: { type: 'text', maxLength: 60, unique: true } },
+            fields: { title: { type: 'text' }, slug: { type: 'text', maxLength: 60, unique: true } },
           } as never, PACKAGE);
         }
         engines.push(engine);
@@ -70,7 +70,7 @@ for (const cell of CELLS) {
         engine.registerHook(event, hook as never, { object: ITEM, packageId: PACKAGE, requireTransaction: true });
       const titles = async (on: SqlDriver, table: string) =>
         (await on.find(table, {} as never)).map((row) => String(row.title)).sort();
-      const note = (ctx: any, title: string, code?: string) => ctx.api.object(NOTE).insert({ title, ...(code ? { code } : {}) });
+      const note = (ctx: any, title: string, slug?: string) => ctx.api.object(NOTE).insert({ title, ...(slug ? { slug } : {}) });
       const seed = async (...names: string[]) => {
         for (const title of names) await driver.create(ITEM, { id: title, title });
       };
@@ -209,7 +209,7 @@ for (const cell of CELLS) {
       // savepoint per hook the COMMIT stores nothing.
       it('a hook that catches a refused statement does not cost the write', async () => {
         const engine = await newEngine();
-        await driver.create(NOTE, { id: 'taken', title: 'taken', code: 'taken' });
+        await driver.create(NOTE, { id: 'taken', title: 'taken', slug: 'taken' });
         const careless = async (ctx: any, title: string) => {
           await note(ctx, title);
           await note(ctx, 'refused', 'taken').catch(() => {});
