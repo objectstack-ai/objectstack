@@ -391,7 +391,7 @@ describe('the oracle dialect (ADR-0015 §4.6)', () => {
   });
 
   it('[#43516] reads a MySQL BINARY(16) as a UUID kept as bytes, and other bytes as binary', () => {
-    for (const spelled of ['binary(16)', 'BINARY(16)', 'binary (16)']) {
+    for (const spelled of ['binary(16)', 'BINARY(16)', 'binary (16)', '\tbinary(16)\n']) {
       expect(canonicalizeSqlType(spelled, 'mysql'), spelled).toBe('uuid');
       expect(suggestFieldTypeForSqlType(spelled, 'mysql'), spelled).toBe('text');
       expect(isCompatible(spelled, 'text', 'mysql'), spelled).toBe('lossy');

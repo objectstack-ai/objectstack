@@ -497,7 +497,7 @@ export function isCompatible(
   const canonical = canonicalizeSqlType(rawType, dialect);
   const entry = CANONICAL_TO_FIELD[canonical];
   const declared = dialect ? DIALECT_LOSSY_RULES[dialect]?.[canonical] : undefined;
-  const rule = declared?.spelled?.(rawType) === false ? undefined : declared;
+  const rule = declared?.spelled?.(rawType.trim()) === false ? undefined : declared;
   if (entry.exact.includes(fieldType)) return rule?.demoteExact?.includes(fieldType) ? 'lossy' : true;
   if (entry.lossy.includes(fieldType) || rule?.addLossy?.includes(fieldType)) return 'lossy';
   // Unknown remote types are permissive-but-lossy against text/json only,
