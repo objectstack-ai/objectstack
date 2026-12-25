@@ -174,7 +174,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Захвачено узлом",
-        help: "ID узла в состоянии in_flight"
+        help: "ID узла в состоянии «отправляется»"
       },
       claimed_at: {
         label: "Время захвата (мс)"

@@ -27,8 +27,8 @@
  */
 
 import { mailHolePattern, parseMailHole } from '@objectstack/formula';
-import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { holderPackageOf } from '../permission-set-holder.js';
 
 /** The template faces the renderer substitutes holes in. */
@@ -176,7 +176,7 @@ export interface EmailRenderRequest {
 export async function renderEmailTemplate(request: EmailRenderRequest, signal?: AbortSignal): Promise<EmailRenderOutcome> {
   let res: Response;
   try {
-    res = await createAuthenticatedFetch()(`${apiBase()}/email/render`, {
+    res = await consoleApiFetch()(`${apiBase()}/email/render`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },

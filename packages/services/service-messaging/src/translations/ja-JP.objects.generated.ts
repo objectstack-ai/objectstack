@@ -77,126 +77,126 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_receipt: {
-    label: "Notification Receipt",
-    pluralLabel: "Notification Receipts",
-    description: "Per-recipient × channel receipt; the source of truth for notification read-state.",
+    label: "通知の受領記録",
+    pluralLabel: "通知の受領記録",
+    description: "受信者 × チャネルごとの受領記録。通知の既読状態の正本です。",
     fields: {
       id: {
-        label: "Receipt ID"
+        label: "受領記録 ID"
       },
       notification_id: {
-        label: "Notification Event",
+        label: "通知イベント",
         help: "この受領記録が状態を記録している通知です。"
       },
       delivery_id: {
-        label: "Delivery",
+        label: "配信レコード",
         help: "この受領記録が属する配信記録です。現在は入力されません。"
       },
       user_id: {
-        label: "Recipient User"
+        label: "受信ユーザー"
       },
       channel: {
-        label: "Channel",
-        help: "Channel id this receipt is for (inbox / email / push / …)"
+        label: "チャネル",
+        help: "この受領記録が対象とするチャネルの ID（inbox / email / push / …）"
       },
       state: {
-        label: "State",
+        label: "状態",
         options: {
-          delivered: "delivered",
-          read: "read",
-          clicked: "clicked",
-          dismissed: "dismissed"
+          delivered: "配信済み",
+          read: "既読",
+          clicked: "クリック済み",
+          dismissed: "非表示済み"
         }
       },
       at: {
-        label: "At",
-        help: "When the receipt reached its current state"
+        label: "状態日時",
+        help: "受領記録が現在の状態になった日時"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       }
     }
   },
   sys_notification_delivery: {
-    label: "Notification Delivery",
-    pluralLabel: "Notification Deliveries",
-    description: "Durable per-recipient × channel delivery outbox.",
+    label: "通知の配信",
+    pluralLabel: "通知の配信",
+    description: "受信者 × チャネルごとの永続的な配信アウトボックス。",
     fields: {
       id: {
-        label: "Delivery ID"
+        label: "配信 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the delivery channel and the person it is for, or the address when the recipient is not a user (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：配信チャネルと宛先の人。受信者がユーザーでない場合はそのアドレス（読み取り時に計算）"
       },
       notification_id: {
-        label: "Notification Event",
+        label: "通知イベント",
         help: "この配信が送信する通知です。"
       },
       recipient_id: {
-        label: "Recipient",
-        help: "The address the delivery is sent to: a user id, or an email address or phone number kept as given."
+        label: "受信者",
+        help: "配信の送信先アドレス。ユーザー ID、または指定されたままのメールアドレスか電話番号です。"
       },
       recipient_user_id: {
-        label: "Recipient User",
-        help: "The user the delivery is for. Empty when the recipient is an email address or phone number no user holds."
+        label: "受信ユーザー",
+        help: "配信の対象ユーザー。受信者が、どのユーザーのものでもないメールアドレスや電話番号の場合は空です。"
       },
       channel: {
-        label: "Channel"
+        label: "チャネル"
       },
       topic: {
-        label: "Topic"
+        label: "トピック"
       },
       digest_key: {
-        label: "Digest Key",
-        help: "recipient|channel|window grouping key for batched (digest) deliveries; null for normal sends."
+        label: "ダイジェストキー",
+        help: "まとめ配信（ダイジェスト）用の recipient|channel|window グループ化キー。通常の送信では null です。"
       },
       payload: {
-        label: "Payload",
-        help: "Snapshot of the rendered notification content for dispatch."
+        label: "ペイロード",
+        help: "送信用にレンダリングされた通知内容のスナップショット。"
       },
       status: {
-        label: "Status",
+        label: "ステータス",
         options: {
-          pending: "pending",
-          in_flight: "in_flight",
-          success: "success",
-          failed: "failed",
-          dead: "dead",
-          suppressed: "suppressed"
+          pending: "保留中",
+          in_flight: "送信中",
+          success: "成功",
+          failed: "失敗",
+          dead: "配信不能",
+          suppressed: "抑制済み"
         }
       },
       attempts: {
-        label: "Attempts"
+        label: "試行回数"
       },
       partition_key: {
-        label: "Partition Key"
+        label: "パーティションキー"
       },
       claimed_by: {
-        label: "Claimed By",
-        help: "Node id while in_flight"
+        label: "処理ノード",
+        help: "「送信中」の間のノード ID"
       },
       claimed_at: {
-        label: "Claimed At (ms)"
+        label: "処理開始時刻（ミリ秒）"
       },
       next_attempt_at: {
-        label: "Next Attempt At (ms)"
+        label: "次回試行時刻（ミリ秒）"
       },
       last_attempted_at: {
-        label: "Last Attempted At (ms)"
+        label: "最終試行時刻（ミリ秒）"
       },
       error: {
-        label: "Error"
+        label: "エラー"
       },
       record_change_chain: {
-        label: "Record Change Chain",
-        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
+        label: "レコード変更チェーン",
+        help: "レコードの変更で始まったフロー実行が、この配信に至るまでに何回あったかと、そのうち最新のもの。該当する実行がない場合は空です。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       }
     },
     _views: {
@@ -210,51 +210,51 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_preference: {
-    label: "Notification Preference",
-    pluralLabel: "Notification Preferences",
-    description: "Which topics and channels each user receives; admins set the defaults.",
+    label: "通知設定",
+    pluralLabel: "通知設定",
+    description: "各ユーザーが受け取るトピックとチャネル。既定値は管理者が設定します。",
     fields: {
       id: {
-        label: "Preference ID"
+        label: "設定 ID"
       },
       display_title: {
-        label: "Title",
+        label: "タイトル",
         help: "レコードのタイトル:この設定の対象ユーザー(または All users)、トピック、チャネル(読み取り時に計算)"
       },
       user_id: {
-        label: "User",
+        label: "ユーザー",
         help: "この設定を適用するユーザー。空のままにすると、すべてのユーザーに適用される既定値になります。"
       },
       topic: {
-        label: "Topic",
+        label: "トピック",
         help: "通知の送信に使われるトピック:フローの通知ステップが指定するトピック、またはプラットフォームが送信するトピック(例: approval.requested、collab.mention)。すべてのトピックを対象にするには * を入力します。どこからも送信されないトピックは何にも一致しません。"
       },
       channel: {
-        label: "Channel",
+        label: "チャネル",
         help: "チャネル:inbox(アプリ内の通知、常に利用可能)、email(メールサービスの設定後)、sms(SMS サービスの設定後)、push(プッシュサービスの設定後、ユーザーの登録済みデバイスへ)、またはインストール済みプラグインが追加したチャネルの ID。すべてのチャネルを対象にするには * を入力します。どのチャネルも使用しない ID は何にも一致しません。"
       },
       enabled: {
-        label: "Enabled",
-        help: "When false, this (user, topic, channel) is muted."
+        label: "有効",
+        help: "false の場合、この（ユーザー、トピック、チャネル）の組み合わせはミュートされます。"
       },
       digest: {
-        label: "Digest",
+        label: "ダイジェスト",
         help: "これらの通知を 1 件ずつ送らず、1 通のまとめにします。daily は深夜 0 時、weekly は月曜の深夜 0 時に送信し、none は 1 件ずつすぐに送信します。緊急の通知は常にすぐに送信されます。チャネルが *（すべてのチャネル）の設定でのみ有効です。空のままにすると、次の設定が決めます（全ユーザーの既定、その次は none）。",
         options: {
-          none: "none",
-          daily: "daily",
-          weekly: "weekly"
+          none: "なし",
+          daily: "毎日",
+          weekly: "毎週"
         }
       },
       quiet_hours: {
-        label: "Quiet Hours",
+        label: "おやすみ時間",
         help: "通知を保留し、終了時にまとめて配信する毎日の時間帯。例: { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }。時刻はそのタイムゾーンの HH:MM で指定します（tz を省略した場合は UTC）。時間帯は深夜 0 時をまたいでもかまいません。緊急の通知は保留されません。チャネルが *（すべてのチャネル）の設定でのみ有効です。{ \"off\": true } はおやすみ時間なしを意味します。空のままにすると、次の設定が決めます（全ユーザーの既定、その次はなし）。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       }
     },
     _views: {
@@ -268,53 +268,53 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_template: {
-    label: "Notification Template",
-    pluralLabel: "Notification Templates",
+    label: "通知テンプレート",
+    pluralLabel: "通知テンプレート",
     description: "各通知トピックが言語ごとに送信するメールと SMS のテキストです。アプリ内の受信トレイはこれらのテンプレートを使用しません。",
     fields: {
       id: {
-        label: "Template ID"
+        label: "テンプレート ID"
       },
       topic: {
-        label: "Topic"
+        label: "トピック"
       },
       channel: {
-        label: "Channel",
+        label: "チャネル",
         help: "このテンプレートを使用するチャネル：email または sms。その他の値は拒否されます。アプリ内の受信トレイは使用しません。アプリ内の内容は、メールテンプレートを作成して通知ステップの template で指定してください。"
       },
       locale: {
-        label: "Locale",
-        help: "BCP-47 locale, e.g. 'en' / 'en-US' / 'zh-CN'."
+        label: "言語",
+        help: "BCP-47 の言語コード（例: 'en' / 'en-US' / 'zh-CN'）。"
       },
       version: {
-        label: "Version"
+        label: "バージョン"
       },
       subject: {
-        label: "Subject / Title",
+        label: "件名 / タイトル",
         help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。変数: {{ topic }}、選択したトピックが送る各値（{{ name }} または {{ payload.name }} と書きます。トピックの選択欄に一覧があります）、および通知として送られるトピックでのみ {{ title }} と {{ body }}（通知自体のタイトルと本文）。"
       },
       body: {
-        label: "Body",
+        label: "本文",
         help: "テンプレート本文です。`format` に従って解釈されます。変数: {{ topic }}、選択したトピックが送る各値（{{ name }} または {{ payload.name }} と書きます。トピックの選択欄に一覧があります）、および通知として送られるトピックでのみ {{ title }} と {{ body }}（通知自体のタイトルと本文）。"
       },
       format: {
-        label: "Body Format",
+        label: "本文の形式",
         options: {
-          markdown: "markdown",
-          html: "html",
-          text: "text",
-          mjml: "mjml"
+          markdown: "Markdown",
+          html: "HTML",
+          text: "プレーンテキスト",
+          mjml: "MJML"
         }
       },
       is_active: {
-        label: "Active",
-        help: "Only active templates are selected at render time."
+        label: "有効",
+        help: "レンダリング時に選択されるのは有効なテンプレートだけです。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       }
     },
     _views: {
@@ -333,37 +333,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_http_delivery: {
-    label: "HTTP Delivery",
-    pluralLabel: "HTTP Deliveries",
-    description: "Outgoing HTTP calls made by webhooks and flows, one row per call, with its delivery status.",
+    label: "HTTP 配信",
+    pluralLabel: "HTTP 配信",
+    description: "Webhook とフローが行う外部への HTTP 呼び出し。呼び出しごとに 1 行で、配信ステータスを記録します。",
     fields: {
       id: {
-        label: "Delivery ID",
-        help: "UUID — also doubles as the receiver-side idempotency key"
+        label: "配信 ID",
+        help: "UUID。受信側の冪等性キーを兼ねます"
       },
       display_title: {
         label: "タイトル",
         help: "レコードタイトル：配信ラベル（設定されている場合）と送信先 URL（読み取り時に計算）"
       },
       source: {
-        label: "Source",
-        help: "Provenance domain, e.g. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        label: "ソース",
+        help: "発生元の領域（例: 'webhook' | 'flow'）。UNIQUE(source, dedup_key)。"
       },
       ref_id: {
-        label: "Ref ID",
-        help: "Partition/ordering anchor within source (webhook id, flow id, …)"
+        label: "参照 ID",
+        help: "ソース内でのパーティション分けと順序付けの基準（Webhook ID、フロー ID など）"
       },
       dedup_key: {
-        label: "Dedup Key",
-        help: "UNIQUE(source, dedup_key) for at-most-once enqueue"
+        label: "重複排除キー",
+        help: "キューへの登録を最大 1 回に抑える UNIQUE(source, dedup_key)"
       },
       label: {
-        label: "Label",
-        help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
+        label: "ラベル",
+        help: "診断用のラベル / イベントタイプ。X-Objectstack-Event に出力されます"
       },
       event: {
         label: "イベント",
-        help: "この配信を送ったレコード変更の種類。隣の「Label」列には、受信側システムが受け取るのと同じイベント名がそのまま表示されます。フローからの呼び出しでは空です。",
+        help: "この配信を送ったレコード変更の種類。隣の「ラベル」列には、受信側システムが受け取るのと同じイベント名がそのまま表示されます。フローからの呼び出しでは空です。",
         options: {
           "data.record.created": "レコード作成",
           "data.record.updated": "レコード更新",
@@ -375,32 +375,32 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       url: {
-        label: "Target URL",
-        help: "Snapshotted at enqueue so config edits do not rewrite live rows"
+        label: "ターゲット URL",
+        help: "キューへの登録時に記録されるため、設定を変更しても処理中の行は書き換わりません"
       },
       method: {
-        label: "Method"
+        label: "メソッド"
       },
       headers_json: {
-        label: "Headers JSON",
-        help: "Authored request headers for this delivery — the ordinary place a credential goes, so never returned on the generic data path. The dispatcher recovers it through the engine's privileged accessor on the claim path."
+        label: "ヘッダー JSON",
+        help: "この配信のために設定されたリクエストヘッダー。資格情報が入るのが普通の場所なので、一般のデータ経路では返されません。ディスパッチャーは、配信を引き受けるときにエンジンの特権アクセサーを通じて取得します。"
       },
       signature: {
-        label: "HMAC Signature",
-        help: "X-Objectstack-Signature sent with this delivery (sha256=<hex>). Computed at enqueue; the signing secret is never persisted."
+        label: "HMAC 署名",
+        help: "この配信とともに送信される X-Objectstack-Signature（sha256=<hex>）。キューへの登録時に計算され、署名シークレットは保存されません。"
       },
       timeout_ms: {
-        label: "Timeout (ms)"
+        label: "タイムアウト（ミリ秒）"
       },
       payload_json: {
-        label: "Payload JSON"
+        label: "ペイロード JSON"
       },
       partition_key: {
-        label: "Partition",
-        help: "hash(ref_id) mod partitionCount — precomputed for cheap WHERE"
+        label: "パーティション",
+        help: "hash(ref_id) mod partitionCount。WHERE の負荷を抑えるために事前計算されます"
       },
       status: {
-        label: "Status",
+        label: "ステータス",
         help: "この配信の現在の状態。「送信待ち」には失敗後の再試行待ちも含まれます。「断念」はこれ以上試行しないことを意味し、理由はエラーに表示されます。",
         options: {
           pending: "送信待ち",
@@ -411,51 +411,51 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       attempts: {
-        label: "Attempts",
+        label: "試行回数",
         help: "これまでの試行回数。終了状態の行で 0 の場合、その配信は PARKED — 一度も送信されず、署名を持たないため再配信もできません;原因は `error` を参照してください。"
       },
       claimed_by: {
-        label: "Claimed By"
+        label: "処理ノード"
       },
       claimed_at: {
-        label: "Claimed At (ms)"
+        label: "処理開始時刻（ミリ秒）"
       },
       next_retry_at: {
-        label: "Next Retry At (ms)"
+        label: "次回再試行時刻（ミリ秒）"
       },
       last_attempted_at: {
-        label: "Last Attempted At (ms)"
+        label: "最終試行時刻（ミリ秒）"
       },
       response_code: {
-        label: "HTTP Status"
+        label: "HTTP ステータス"
       },
       response_body: {
-        label: "Response Body (capped)"
+        label: "レスポンス本文（一部省略）"
       },
       error: {
-        label: "Error",
-        help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+        label: "エラー",
+        help: "この行が配信済みの呼び出しでない理由。最後の通信エラー、または試行回数が 0 の行では配信を準備できなかった理由です。"
       },
       record_change_chain: {
-        label: "Record Change Chain",
-        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
+        label: "レコード変更チェーン",
+        help: "レコードの変更で始まったフロー実行が、この配信に至るまでに何回あったかと、そのうち最新のもの。該当する実行がない場合は空です。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       }
     },
     _views: {
       recent: {
-        label: "Recent"
+        label: "最近"
       },
       failures: {
-        label: "Failures"
+        label: "失敗"
       },
       pending: {
-        label: "Pending"
+        label: "送信待ち"
       }
     }
   },

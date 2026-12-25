@@ -176,8 +176,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "التطبيق",
+        help: "التطبيق الذي تتبع له القاعدة التي جاءت مع تطبيق. تملؤه المنصة؛ ويكون فارغًا للقواعد المنشأة هنا."
       },
       customized: {
         label: "مخصَّصة",
@@ -340,8 +340,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "اسم قائمة الانتظار التي ينتمي إليها هذا العضو."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "تطبيق قائمة الانتظار",
+        help: "التطبيق الذي تأتي منه قائمة الانتظار. تملؤه المنصة؛ ويكون فارغًا لقوائم الانتظار المنشأة هنا."
       },
       recipient_type: {
         label: "نوع العضو",
@@ -468,21 +468,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "المنح بأثر رجعي لقاعدة المشاركة",
+    pluralLabel: "عمليات المنح بأثر رجعي لقواعد المشاركة",
+    description: "إصدار كل قاعدة مشاركة مُعلنة اكتمل منح وصولها بأثر رجعي.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "قاعدة المشاركة",
+        help: "اسم قاعدة المشاركة المُعلنة."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "الإصدار",
+        help: "تجزئة الإعلان الذي اكتمل المنح بأثر رجعي له."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "تاريخ الإكمال",
+        help: "وقت اكتمال المنح بأثر رجعي لهذا الإصدار."
       }
     }
   },

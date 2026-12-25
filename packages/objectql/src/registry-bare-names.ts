@@ -165,8 +165,19 @@ export class BareNamesFacet {
    */
   static bareNameHolderOrStackNamespace(this: Pick<BareNamesHost, 'bareNameHolderNamespace' | 'getPackage'>, packageId: string): string | undefined {
     return this.getPackage(packageId) === undefined
-      ? residualOwnerNamespaces.get(this)?.get(packageId)
+      ? BareNamesFacet.residualOwnerNamespaceOf.call(this, packageId)
       : this.bareNameHolderNamespace(packageId);
+  }
+
+  /**
+   * The body of `SchemaRegistry#residualOwnerNamespaceOf`: the namespace
+   * recorded for `id` ({@link recordResidualOwnerNamespace}), or `undefined`:
+   * none declared, or an id that is no recorded residual owner. A reader asks
+   * it only for an id with no package record: a record always wins, also one
+   * that declares none.
+   */
+  static residualOwnerNamespaceOf(this: object, id: string): string | undefined {
+    return residualOwnerNamespaces.get(this)?.get(id);
   }
 
   /**

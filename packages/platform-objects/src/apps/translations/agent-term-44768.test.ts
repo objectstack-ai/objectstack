@@ -25,16 +25,6 @@ const OTHER_MEANINGS: ReadonlyArray<readonly [key: string, meaning: string]> = [
   ['objects.sys_session.fields.device.help', 'a browser user agent'],
 ];
 
-/**
- * zh-Hant leaves of the objects catalog that say 智慧代理 for an AI agent:
- * objectstack#45009 rewords them, and its change deletes these rows; nothing
- * here fails when it lands first.
- */
-const PENDING: readonly string[] = [
-  'objects.sys_user._actions.register_service_account.description',
-  'objects.sys_user._actions.register_service_account.params.name.helpText',
-];
-
 /** Every string leaf of a catalog, by its dot path. */
 function leaves(node: unknown, path = ''): Array<[string, string]> {
   if (typeof node === 'string') return [[path, node]];
@@ -51,7 +41,7 @@ describe('objectstack#44768: 代理 never names an AI agent in the Chinese catal
   for (const [locale, catalog] of Object.entries(CATALOGS)) {
     it(`${locale}: every leaf that says 代理 is on the list of its other meanings`, () => {
       const saying = leaves(catalog).filter(([, text]) => text.includes('代理')).map(([key]) => key);
-      const known = new Set([...OTHER_MEANINGS.map(([key]) => key), ...PENDING]);
+      const known = new Set(OTHER_MEANINGS.map(([key]) => key));
       expect(saying.filter((key) => !known.has(key))).toEqual([]);
     });
   }

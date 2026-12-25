@@ -174,7 +174,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "認領節點",
-        help: "in_flight 期間的節點 ID"
+        help: "「傳送中」期間的節點 ID"
       },
       claimed_at: {
         label: "認領時間（毫秒）"

@@ -54,6 +54,7 @@ import { announceUnservedKnowledgeSources } from './knowledge-source-unserved.js
 import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
+import { installExchangeRateHooks } from './exchange-rate-hooks.js';
 import { readRecycleBinRetentionEnv, type RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { lifecycleSettingsManifest } from './lifecycle/lifecycle-settings.js';
 import {
@@ -64,10 +65,12 @@ import {
 import type { DanglingReferenceAuditOptions } from './integrity/dangling-reference-audit.js';
 import {
   GLOBAL_ACTION_OBJECT_KEY,
+  isObjectLessActionKey,
   runActionGovernanceInventory,
   standaloneActionOwnerKey,
   standaloneActionOwnsRoute,
 } from './action-governance.js';
+import { ActionsFacet } from './engine-actions.js';
 // [ADR-0126 §8] The packaged-action activation ledger's durable store. The
 // engine holds the projection; this plugin is what attaches the store and
 // hydrates it once the deployment has finished registering objects.
@@ -604,6 +607,15 @@ async function securityServiceRegistered(ctx: PluginContext): Promise<boolean> {
   }
 }
 
+/**
+ * The package an action is stamped with: a real `_packageId`, never the
+ * `sys_metadata` sentinel a package-less row carries.
+ */
+function actionPackageOf(action: any): string | undefined {
+  const id = action?._packageId;
+  return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
+}
+
 export class ObjectQLPlugin implements Plugin {
   name = 'com.objectstack.engine.objectql';
   type = 'objectql' as const;
@@ -695,6 +707,14 @@ export class ObjectQLPlugin implements Plugin {
    * registers.
    */
   private boundActionTargetsSealed = false;
+
+  /**
+   * Set when an artifact registers after this plugin's `kernel:ready` pass:
+   * the authored actions were bound before its own were known. Read once, at
+   * `kernel:bootstrapped`, which settles the environment's own against them. A
+   * later install announces `metadata:reloaded`, which binds them all again.
+   */
+  private artifactArrivedAfterActionSync = false;
   /** Unsubscribe handles for metadata-event subscriptions (ADR-0008 PR-7). */
   private metadataUnsubscribes: Array<() => void> = [];
   /** ADR-0057 lifecycle enforcement (Reaper/Rotator/Archiver). */
@@ -1255,6 +1275,7 @@ export class ObjectQLPlugin implements Plugin {
         // has registered, for the pairs naming one of its packages on either
         // side. Reported, never refused — nothing above is undone.
         if (this.boundActionTargetsSealed) {
+          this.artifactArrivedAfterActionSync = true;
           const arrived = new Set(scope.packageIds);
           const residualOwner = residual?.ownerId ?? residualItems?.ownerId;
           if (residualOwner !== undefined) arrived.add(residualOwner);
@@ -1559,6 +1580,12 @@ export class ObjectQLPlugin implements Plugin {
         // hooks: there the doors never refuse.
         const registry = this.ql?.registry;
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
+        // The authored actions were bound at `kernel:ready`, before the
+        // install-local rehydrate brought its packages back: settle the
+        // environment's own against every package of this boot, their
+        // declarations with them, so a restart serves and runs the action the
+        // install did (ADR-0150 D4).
+        if (this.artifactArrivedAfterActionSync) await this.settleEnvironmentActions();
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
         // the ones the stored rows were computed for. From here on an install
@@ -1790,6 +1817,8 @@ export class ObjectQLPlugin implements Plugin {
             return { currency: await one('currency'), timezone: await one('timezone') };
         };
         this.ql.setHomeLocalizationResolver(readLocalization);
+        // [#44741] The same reading refuses an exchange rate for the home currency.
+        installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
         // the calendar cache on every calendar or exception write. A create
         // that leaves `timezone` out takes the organization's
@@ -4472,14 +4501,19 @@ export class ObjectQLPlugin implements Plugin {
    * {@link isArtifactShippedHook}.
    *
    * [#32990] Judged against every holder's artifact of the name
-   * ({@link artifactActionsNamed}), each by the object it owns
-   * ({@link standaloneActionOwnsRoute}: an object-less artifact owns every
-   * object), never by the bare name alone. Two packages may hold one action
+   * ({@link artifactActionsNamed}), each by its own owner key, never by the
+   * bare name alone. For an action that names no package, an object-less
+   * artifact owns the object-less key and no object's
+   * ({@link standaloneActionOwnerKey}); for a row that names one, it owns every
+   * object's ({@link standaloneActionOwnsRoute}). Two packages may hold one action
    * name on different objects (ADR-0150 D4 keys the action by
    * `(package, objectName, name)`), and the environment's own action on an
    * object none of them binds is its own item, whose declaration the route
    * serves (#32751): the bare-name test found a holder's artifact and left
    * it with no handler.
+   *
+   * A disabled package still owns its keys: nothing answers there until it is
+   * enabled or uninstalled.
    */
   private isArtifactShippedAction(action: any): boolean {
     const name = action?.name;
@@ -4487,7 +4521,12 @@ export class ObjectQLPlugin implements Plugin {
     const registry: any = this.ql?.registry;
     if (!registry || typeof registry.getArtifactItem !== 'function') return false;
     const objectKey = standaloneActionOwnerKey(action);
-    if (this.artifactActionsNamed(name).some((artifact) => standaloneActionOwnsRoute(artifact, objectKey))) return true;
+    const namesPackage = actionPackageOf(action) !== undefined;
+    if (this.artifactActionsNamed(name).some((artifact) => {
+      if (namesPackage) return standaloneActionOwnsRoute(artifact, objectKey);
+      const owner = standaloneActionOwnerKey(artifact);
+      return isObjectLessActionKey(owner) ? isObjectLessActionKey(objectKey) : owner === objectKey;
+    })) return true;
     if (objectKey !== GLOBAL_ACTION_OBJECT_KEY) {
       const artifactObject: any = registry.getArtifactItem('object', objectKey);
       if (Array.isArray(artifactObject?.actions)
@@ -5017,6 +5056,79 @@ export class ObjectQLPlugin implements Plugin {
     return run;
   }
 
+  /**
+   * The registry entries {@link settleEnvironmentActionDeclarations} retired,
+   * by `OWNER:NAME`, so that a package's uninstall gives them back.
+   */
+  private readonly retiredActionDeclarations = new Map<string, unknown>();
+
+  /**
+   * [ADR-0150 D4] Bring the registry's declarations of the environment's own
+   * stored actions (`rows`: the ones that name no package) to what the handlers
+   * are bound to in the same resync, so the action served on an object, its
+   * declaration and its body are one item's.
+   *
+   * A row on the key of a code package's action ({@link isArtifactShippedAction})
+   * is a leftover the metadata reads decline and whose body is not bound. The
+   * boot's hydration registered it when it ran before that package arrived (an
+   * install on the running server, or the rehydrate of one after a restart), so
+   * its entry is retired here, as a metadata re-read would. Once no package
+   * ships the key (an uninstall), the entry retired here is registered again.
+   * The stored row itself is never touched.
+   */
+  private settleEnvironmentActionDeclarations(rows: readonly any[]): void {
+    const registry = this.ql?.registry;
+    if (typeof registry?.removeOverlayEntry !== 'function' || typeof registry.packagelessActionsAsideOf !== 'function') return;
+    const present = new Set<string>();
+    for (const row of rows) {
+      if (typeof row?.name !== 'string' || this.declaredActionOverrides.has(row)) continue;
+      const name: string = row.name;
+      const owner = standaloneActionOwnerKey(row);
+      const key = `${owner}:${name}`;
+      present.add(key);
+      const entry = [registry.getItem('action', name), ...registry.packagelessActionsAsideOf(name)].find((item: any) =>
+        isTenantAuthored(item) && (item._packageId === undefined || item._packageId === 'sys_metadata')
+        && standaloneActionOwnerKey(item) === owner);
+      if (this.isArtifactShippedAction(row)) {
+        if (entry !== undefined && registry.removeOverlayEntry('action', name)) this.retiredActionDeclarations.set(key, entry);
+      } else {
+        const retired = this.retiredActionDeclarations.get(key);
+        if (retired !== undefined && entry === undefined) registry.registerItem('action', retired as any, 'name' as any);
+        this.retiredActionDeclarations.delete(key);
+      }
+    }
+    // A row the store no longer holds is never given back.
+    for (const key of this.retiredActionDeclarations.keys()) if (!present.has(key)) this.retiredActionDeclarations.delete(key);
+  }
+
+  /**
+   * The environment's own stored actions (the ones that name no package), as
+   * the last {@link resyncAuthoredActions} that could read them bound them.
+   * Kept so {@link settleEnvironmentActions} asks the database nothing: a
+   * request waits for the boot it runs in.
+   */
+  private environmentActionRows: readonly any[] | undefined;
+
+  /**
+   * [ADR-0150 D4] For the environment's own actions (the ones that name no
+   * package) alone: retire the declaration and the handler of each whose key a
+   * package ships. What is bound for a row that names a package, a
+   * customization among them, stays as the last resync and the package's
+   * arrival left it.
+   */
+  private settleEnvironmentActions(): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => {
+      if (!this.ql || this.environmentActionRows === undefined) return;
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
+      ActionsFacet.removeEnvironmentActions.call(
+        this.ql as unknown as ThisParameterType<typeof ActionsFacet.removeEnvironmentActions>,
+        (objectName, name) => this.isArtifactShippedAction({ objectName, name }),
+      );
+    });
+    this.authoredActionResyncChain = run.catch(() => undefined);
+    return run;
+  }
+
   private async resyncAuthoredActionsNow(ctx: PluginContext): Promise<void> {
     const ql: any = this.ql;
     if (!ql
@@ -5038,16 +5150,11 @@ export class ObjectQLPlugin implements Plugin {
     const authoredActions = await this.readAuthoredActionRows(ctx);
     if (serviceActions === null && authoredActions === null) return; // nothing readable — keep current registrations
 
-    // [ADR-0150 D4, #41815] The package a row is stamped with is the
-    // coordinate its body binds at: a real `_packageId`, never the
-    // `sys_metadata` sentinel a package-less row carries. It is part of the
-    // union key too, so two packages' rows of one name on one object each
-    // bind their own body.
-    const packageOf = (a: any): string | undefined => {
-      const id = a?._packageId;
-      return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
-    };
-    const unionKey = (a: any): string => `${packageOf(a) ?? ''}|${standaloneActionOwnerKey(a)}:${a.name}`;
+    // [ADR-0150 D4, #41815] The package a row is stamped with
+    // ({@link actionPackageOf}) is the coordinate its body binds at. It is
+    // part of the union key too, so two packages' rows of one name on one
+    // object each bind their own body.
+    const unionKey = (a: any): string => `${actionPackageOf(a) ?? ''}|${standaloneActionOwnerKey(a)}:${a.name}`;
     const byKey = new Map<string, any>();
     for (const a of serviceActions ?? []) {
       if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
@@ -5061,6 +5168,10 @@ export class ObjectQLPlugin implements Plugin {
     const bindable = Array.from(byKey.values()).filter(
       (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
     );
+    if (authoredActions !== null) {
+      this.environmentActionRows = authoredActions.filter((a) => actionPackageOf(a) === undefined);
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
+    }
 
     // Full replace: tear down the package set, then re-register survivors —
     // deleting the last authored action must unregister it.
@@ -5103,7 +5214,7 @@ export class ObjectQLPlugin implements Plugin {
         // coordinate, where a call naming that package reaches it, under the
         // same `metadata-service` label (the teardown above prunes every
         // slot); a package-less one stays in the environment's slot.
-        const coordinate = packageOf(action);
+        const coordinate = actionPackageOf(action);
         if (coordinate !== undefined) {
           ql.registerAction(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service', coordinate);
         } else {
