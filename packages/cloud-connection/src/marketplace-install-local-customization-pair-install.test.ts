@@ -832,8 +832,8 @@ describe('install-local — the organization customization package is installed 
         expect(h.ensureOrganizationCustomizationPackage).toHaveBeenCalledWith({});
         expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
         expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r)).toEqual([
-            { type: 'permission', name: 'sales_read', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER, item: { name: 'sales_read', label: 'Sales read', objects: {} } },
-            { type: 'position', name: 'sales_rep', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER, item: { name: 'sales_rep', label: 'Sales rep' } },
+            { type: 'permission', name: 'sales_read', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], requestObjectExtensions: [], actor: INSTALLER, item: { name: 'sales_read', label: 'Sales read', objects: {} } },
+            { type: 'position', name: 'sales_rep', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], requestObjectExtensions: [], actor: INSTALLER, item: { name: 'sales_rep', label: 'Sales rep' } },
         ]);
         expect(res.payload.data).toMatchObject({
             manifestId: ORG,
@@ -873,7 +873,7 @@ describe('install-local — the organization customization package is installed 
         }));
         expect(res.status).toBe(422);
         expect(res.payload.error.code).toBe('VALIDATION_ERROR');
-        expect(res.payload.error.message).toMatch(/takes positions, permission sets and views only/);
+        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views and object extensions only/);
         expect(res.payload.error.message).toContain("dashboard 'rep_board'");
         expect(res.payload.error.details.problems).toHaveLength(2);
         expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
@@ -993,7 +993,7 @@ describe('install-local — the organization customization package is installed 
                 ['permission', 'plain'], ['permission', 'on_project'], ['permission', 'on_task'], ['position', 'sales_rep'],
             ]);
             expect(judge.mock.calls[0][1]).toEqual({
-                type: 'permission', name: 'plain', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER,
+                type: 'permission', name: 'plain', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], requestObjectExtensions: [], actor: INSTALLER,
                 item: { name: 'plain', label: 'Plain', objects: {} },
             });
         });
@@ -1057,7 +1057,7 @@ describe('install-local — the organization customization package is installed 
             const h = await mount(dir, { judge: refuseGrants });
             const res = await h.install(threeSets());
             expect(res.status).toBe(422);
-            expect(res.payload.error.message).toContain('No position, permission set or view was written.');
+            expect(res.payload.error.message).toContain('No object extension, permission set, position or view was written.');
             expect(res.payload.error.message).toContain('it was created and is empty');
             expect(res.payload.error.message).not.toContain('Nothing was installed or written');
             expect(h.deletePackage).not.toHaveBeenCalled();
@@ -1080,6 +1080,22 @@ describe('install-local — the organization customization package is installed 
             expect(res.status).toBe(200);
             for (const requests of [judge.mock.calls.map(([, r]) => r), h.saveMetaItem.mock.calls.map(([r]: any[]) => r)]) {
                 expect(requests.map((r: any) => r.inheritedGrantObjects)).toEqual([['sys_comment', 'sys_file'], ['sys_comment', 'sys_file']]);
+            }
+        });
+
+        it('the object extensions of the file are stated together to the check and to every save', async () => {
+            const h = await mount(dir);
+            const extensions = [{ extend: 'sys_user', fields: { points__c: { type: 'number', label: 'Points' } } }, { extend: 'sys_organization', label: 'Company' }];
+            const res = await h.install(exportedOrg({ objectExtensions: extensions }));
+            expect(res.status).toBe(200);
+            const checked = judge.mock.calls.map(([, r]) => r);
+            const saved = h.saveMetaItem.mock.calls.map(([r]: any[]) => r);
+            expect(saved.map((r: any) => r.type)).toEqual(expect.arrayContaining(['object_extension', 'permission', 'position']));
+            for (const requests of [checked, saved]) {
+                expect(requests.length).toBeGreaterThan(0);
+                for (const r of requests as any[]) {
+                    expect(r.requestObjectExtensions.map((e: any) => e.extend), `${r.type} '${r.name}'`).toEqual(['sys_user', 'sys_organization']);
+                }
             }
         });
     });

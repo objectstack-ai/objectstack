@@ -17,14 +17,16 @@
  *      the cell; Esc, selected or editing, goes back to the stored value.
  *   3. A row holding a refused cell sends its next commit together with it,
  *      as one update (a rule that needs two fields changed together).
- *   4. A commit made while the record's save runs is sent after it, alone.
+ *   4. A commit made while the record's save runs is sent after it, alone, also
+ *      when the list is left meanwhile (objectstack#45227).
  *   5. A refusal naming a field the list cannot edit offers to open the record.
  *   6. A client-sorted row a save updated stays where it is until the rows load.
  *   7. No staged fallback (objectstack#35827): without the provider, or
  *      without `onRowSave`, an editable table renders read-only and warns once.
- *   8. A commit the host asks to confirm (`confirmCommit`, slice S3) is held
- *      with nothing staged: No leaves the cell as it was, Yes writes it; a
- *      paste is asked too, an unchanged value is not.
+ *   8. A commit the host asks to confirm (`confirmCommit`, slice S3) is held:
+ *      its cell shows it as being saved (objectstack#44659) and nothing goes
+ *      out; No puts back what the cell held, Yes writes it; a paste is asked
+ *      too, an unchanged value is not.
  *   9. objectstack#35689: a save is said in the table's one live region,
  *      there from the first render; a refusal is said once, by the cell's
  *      alert. With rows checked, a cell edit writes that one cell, and the
@@ -225,6 +227,72 @@ describe('data-table autosave — a commit during a running save waits for it', 
   });
 });
 
+describe('data-table autosave — the list is left while a commit waits for a running save (objectstack#45227)', () => {
+  /** A first save of Name on the wire, held by the test. */
+  async function firstSaveRunning() {
+    const save = deferredSave();
+    const t = renderTable(save.onRowSave);
+    t.typeAndEnter(0, 0, 'Alpha 2');
+    await waitFor(() => expect(save.onRowSave).toHaveBeenCalledTimes(1));
+    return { ...save, ...t, sent: () => save.calls.map((call) => call.changes) };
+  }
+  const land = (t: Awaited<ReturnType<typeof firstSaveRunning>>, n: number) => act(async () => { t.calls[n].resolve(); });
+  const refuse = (t: Awaited<ReturnType<typeof firstSaveRunning>>, n: number) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    return act(async () => { t.calls[n].reject(new Error('Server unavailable')); });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a value typed again in the cell being saved is sent once, after that save', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 0, 'Alpha 3');
+    t.unmount();
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }]);
+    await land(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 3' }]);
+    await land(t, 1);
+    expect(t.onRowSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('it is sent once also when that save is refused', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 0, 'Alpha 3');
+    t.unmount();
+    await refuse(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 3' }]);
+    // Its own refusal starts nothing more.
+    await refuse(t, 1);
+    expect(t.onRowSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('a value in another cell of the row goes alone after a save that landed', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 1, 'won');
+    t.unmount();
+    await land(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { stage: 'won' }]);
+  });
+
+  it('it goes together with the refused cell, as it does while the list is open', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 1, 'won');
+    t.unmount();
+    await refuse(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 2', stage: 'won' }]);
+  });
+
+  it('with nothing typed since, a single save is not sent again, landed or refused', async () => {
+    const landed = await firstSaveRunning();
+    landed.unmount();
+    await land(landed, 0);
+    expect(landed.onRowSave).toHaveBeenCalledTimes(1);
+    const refused = await firstSaveRunning();
+    refused.unmount();
+    await refuse(refused, 0);
+    expect(refused.onRowSave).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('data-table autosave — a rule the list cannot complete', () => {
   it('offers to open the record when the refusal names a field the list does not draw', async () => {
     const onRowClick = vi.fn();
@@ -360,7 +428,7 @@ describe('data-table autosave — a commit the host asks to confirm first (objec
     return { ...utils, cell, editor, catcher, typeAndEnter, asks, confirmCommit };
   }
 
-  it('No writes nothing: the editor closes, nothing is staged or sent, the cell shows what it had', async () => {
+  it('No writes nothing: the value waits in its cell until the answer, then the cell shows what it had', async () => {
     const { onRowSave } = deferredSave();
     const t = renderConfirming(onRowSave);
     t.typeAndEnter(0, 1, 'won');
@@ -368,16 +436,17 @@ describe('data-table autosave — a commit the host asks to confirm first (objec
     expect(t.confirmCommit).toHaveBeenCalledTimes(1);
     expect(t.asks[0].row).toBe(ROWS[0]);
     expect(t.asks[0].value).toBe('won');
-    // While the host asks: the editor is closed, the cell shows the stored
-    // value with no save state, and nothing went out.
+    // While the host asks: the editor is closed, the cell shows the value as
+    // one being saved, and nothing went out.
     expect(t.editor()).toBeNull();
-    expect(t.cell(0, 1).textContent).toContain('open');
-    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toBeNull();
+    expect(t.cell(0, 1).textContent).toContain('won');
+    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toHaveAttribute('data-state', 'saving');
     expect(onRowSave).not.toHaveBeenCalled();
     await act(async () => { t.asks[0].answer(false); });
     expect(onRowSave).not.toHaveBeenCalled();
     expect(t.cell(0, 1).textContent).toContain('open');
     expect(t.cell(0, 1).textContent).not.toContain('won');
+    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toBeNull();
     // Focus is back on the selected cell, so the keys carry on.
     expect(document.activeElement).toBe(t.catcher());
   });

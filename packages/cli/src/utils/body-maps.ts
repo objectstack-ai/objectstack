@@ -70,12 +70,16 @@ export function locateBodies(log: string, folder: string): LocatedBody[] {
 
 /** `undefined` when the file is not a map that can be read. */
 function placesOf(at: string, file: string): string[] | undefined {
-  let map: SourceMap;
   try {
-    map = new SourceMap(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return placesInMap(at, fs.readFileSync(file, 'utf8'));
   } catch {
     return undefined;
   }
+}
+
+/** `FILE:LINE:COLUMN` of each place that `at` names, by the source map of that body. */
+export function placesInMap(at: string, mapText: string): string[] {
+  const map = new SourceMap(JSON.parse(mapText));
   return [...at.matchAll(/line (\d+), column (\d+)/g)].flatMap(([, line, column]) => {
     const entry = map.findEntry(Number(line) - 1, Number(column) - 1);
     // An entry of an earlier line is the bundler's own text after it.

@@ -105,6 +105,8 @@ import { extensionFieldSuffixRefusalError, judgeExtensionFieldSuffix } from './p
 import { clientFacingFailureCode, clientFacingFailureText, declaresClientRefusal } from './protocol-client-failures.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { withWrittenVersions } from './protocol-commit-changed-since.js';
+import { commitPlanKey } from './protocol-bundle-members.js';
 
 /** What the door is asked, after the route parsed the body. */
 export interface MoveIntoPackageRequest {
@@ -395,7 +397,7 @@ export class ProtocolPackageMoveInFacet {
 
         // [#40333, ADR-0146 D3 merge question 18] The type gate, per item,
         // before any write: the organization customization package takes
-        // positions, permission sets and views only. Judged here rather than left to
+        // positions, permission sets, views and object extensions only. Judged here rather than left to
         // each item's save, which would refuse only after the loose row was
         // deleted (and the move then undone). See
         // `organizationCustomizationTypeRefusal`.
@@ -528,6 +530,8 @@ export class ProtocolPackageMoveInFacet {
         const objects = items.filter((i) => i.type === 'object');
         const others = items.filter((i) => i.type !== 'object');
         const landed: Array<{ item: LooseItem; state: 'active' | 'draft' }> = [];
+        /** [ADR-0067 D3] The version token each item's save into the target answered, by plan key. */
+        const wrote = new Map<string, string | null>();
         let commitId: string | undefined;
         let current: LooseItem | undefined;
         /** One item: its loose row out through the delete door (storage kept), its body into the target through the save door. */
@@ -555,7 +559,7 @@ export class ProtocolPackageMoveInFacet {
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 landed.push({ item, state });
-                await host.saveMetaItem({
+                const saved = await host.saveMetaItem({
                     type: item.type,
                     name: item.name,
                     item: body,
@@ -566,6 +570,7 @@ export class ProtocolPackageMoveInFacet {
                     carriesDefinitionOver: true,
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);
+                if (state === 'active') wrote.set(commitPlanKey({ type: item.type, name: item.name, ...(item.bundleMember ? { member: item.bundleMember } : {}) }), saved.version);
             }
             current = undefined;
         };
@@ -577,10 +582,16 @@ export class ProtocolPackageMoveInFacet {
                 operation: 'apply',
                 message: `Move ${items.length} loose item(s) into package '${target}'`,
                 ...(request.actor ? { actor: request.actor } : {}),
-                items: [...objects, ...others].filter((i) => i.active).map((i) => ({
+                // [ADR-0067 D3] Each item with the version its row in the
+                // target stands at now, read back: what a revert of this
+                // commit compares with. An object moved before this
+                // transaction, and every item where there is none, is read
+                // back after other saves could land: a row that is no longer
+                // the version its own save answered records none.
+                items: await withWrittenVersions({ findEnvironmentRow: async (table, query) => (await host.findEnvironmentRows(table, query))[0] ?? null }, target, [...objects, ...others].filter((i) => i.active).map((i) => ({
                     type: i.type, name: i.name, existedBefore: false, prevVersion: null,
                     ...(i.bundleMember ? { member: i.bundleMember } : {}),
-                })),
+                })), { versions: wrote, spell: (checksum) => host.receiptVersion(checksum) }),
             });
             commitId = commit?.commitId;
         };

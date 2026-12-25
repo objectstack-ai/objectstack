@@ -14,7 +14,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { DeletePreconditionOptions, UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, EngineUpdateEachEntry, EngineUpdateEachResult, UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -331,7 +331,7 @@ import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 // [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
 // [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
-import { SecurityResolversFacet } from './engine-security-resolvers.js';
+import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
 // [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 // [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
@@ -352,6 +352,7 @@ import { FindFacet } from './engine-find.js';
 import { InsertFacet } from './engine-insert.js';
 // [#29986 codemod] Update: the methods of the same names below hand the bodies what they read (`UpdateHost`).
 import { UpdateFacet } from './engine-update.js';
+import { updateEach } from './engine-update-each.js';
 // [#29986 codemod] Cascade and referential delete planning: the methods of the same names below hand the bodies what they read (`CascadePlanningHost`).
 import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 // [#29986 codemod] Delete, count, aggregate and execute: the methods of the same names below hand the bodies what they read (`DeleteAndAggregateHost`).
@@ -374,6 +375,7 @@ import { ScopedContextFacet } from './engine-scoped-context.js';
 // [#30052 codemod] The scoped facets' hosts, one per instance, which each class's static block builds.
 import { objectRepositoryHost, scopedContextHost } from './engine-scoped-hosts.js';
 import { captureStoredExpressions, type StoredExpressionCapture } from './stored-expression-backfill.js';
+import { registeredSummaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 
 // [#29986 codemod] The statics of `ObjectQL` its facet modules read, private ones included, as
 // the class declares them (an indexed access on the class). The static block at the end of
@@ -1508,10 +1510,10 @@ export class ObjectQL implements IObjectQLEngine {
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
    */
-  private _effectiveObjectPermissionsResolver?: (context: unknown) => Promise<unknown>;
+  private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
   /** Wire the effective object-permission source (#18783). Last registration wins. */
-  registerEffectiveObjectPermissionsResolver(fn: (context: unknown) => Promise<unknown>): void {
+  registerEffectiveObjectPermissionsResolver(fn: EffectiveObjectPermissionsResolver): void {
     // [#29986 codemod] The body moved to `engine-security-resolvers.ts` (see `SecurityResolversHost`).
     return SecurityResolversFacet.registerEffectiveObjectPermissionsResolver.call(securityResolversHost.of(this), fn);
   }
@@ -2836,18 +2838,19 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   private async resolvePredicateRelated(
-    schema: any,
-    rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
-    context: unknown,
+    ...args: Parameters<typeof resolvePredicateRelated>
   ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
     // [#25522 cut 14] The body moved to `engine-master-detail-related.ts`, its docblock with it (see `MasterDetailRelatedHost`).
     const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
     const host: ThisParameterType<typeof resolvePredicateRelated> = {
       buildReferentialFieldClear: (...a) => this.buildReferentialFieldClear(...a),
       get _registry() { return readRegistry(); },
       resolveOneHopRelated: (...a) => this.resolveOneHopRelated(...a),
+      find: (...a) => this.find(...a),
+      get logger() { return readLogger(); },
     };
-    return resolvePredicateRelated.call(host, schema, rows, context);
+    return resolvePredicateRelated.call(host, ...args);
   }
 
   private async resolveOneHopRelated(
@@ -4867,6 +4870,9 @@ export class ObjectQL implements IObjectQLEngine {
     return UpdateFacet.update.call(updateHost.of(this), object, data, options);
   }
 
+  /** Change many rows, each with its own values and condition: see `IDataEngine.updateEach` and `engine-update-each.ts`. */
+  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
+
   private planCascadeAtomicity(object: string): 'none' | 'split' | 'atomic' {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
     return CascadePlanningFacet.planCascadeAtomicity.call(cascadePlanningHost.of(this), object);
@@ -5323,13 +5329,12 @@ export class ObjectQL implements IObjectQLEngine {
     return count.call(host, object, query, options);
   }
 
-  /**
-   * The `internal: true` evaluate refusal for EVERY caller — the
-   * `QueryEvaluationGate` member of the `objectql` slot contract. The body is
-   * `internal-field-evaluation-guard.ts`, the one definition, which this
-   * engine's own read path also applies to every non-system caller; a door
-   * asks this method and never restates it.
-   */
+  /** Why a roll-up may not be computed, with `declared` in place of what is registered: `summary-read-guard.ts`. */
+  summaryReadRefusal(parent: string, field: string, operations: unknown, declared?: ReadonlyMap<string, unknown>): SummaryReadRefusal | undefined {
+    return registeredSummaryReadRefusal(this._registry, parent, field, operations, declared);
+  }
+
+  /** The `internal: true` evaluate refusal for EVERY caller (`QueryEvaluationGate`); the one definition is `internal-field-evaluation-guard.ts`. */
   assertNoInternalFieldEvaluated(
     object: string,
     query: InternalFieldEvaluationQuery,
@@ -6215,7 +6220,6 @@ export class ObjectQL implements IObjectQLEngine {
       buildHookApi: (...a) => engine.buildHookApi(...a),
       buildPerRowAfterContexts: (...a) => engine.buildPerRowAfterContexts(...a),
       buildProvenance: (...a) => engine.buildProvenance(...a),
-      buildReferentialFieldClear: (...a) => engine.buildReferentialFieldClear(...a),
       buildSession: (...a) => engine.buildSession(...a),
       buildUser: (...a) => engine.buildUser(...a),
       dispatchPerRowBeforeHooks: (...a) => engine.dispatchPerRowBeforeHooks(...a),
@@ -6333,20 +6337,16 @@ export class ObjectRepository implements IScopedObjectRepository {
   }
 
   /**
-   * [commit 5c8f5af50] Declared `Promise<Record<string, any> | number | null>`, the same
-   * re-widening as {@link findOne} and repaired the same way: the record for
-   * the single-record form, the affected-row count for the predicate form
-   * (`{ where, multi: true }`), `null` when the write matched nothing.
-   *
-   * ⛔ `updateById` is deliberately NOT touched here. Its `Promise<any>` is
-   * what `IScopedObjectRepository.updateById` itself declares, so the class
-   * matches its contract and there is no drift to repair on this side; that
-   * member is `packages/spec`'s to narrow (its spec half: commit 6059b29c0).
+   * [commit 5c8f5af50] The record for the single-record form, the affected-row count for the predicate form
+   * (`{ where, multi: true }`), `null` when the write matched nothing; declared so, as {@link findOne} is.
    */
   update(data: any, options: any = {}): Promise<Record<string, any> | number | null> {
     // [#30052 codemod] The body moved to `engine-object-repository.ts` (see `ObjectRepositoryHost`).
     return ObjectRepositoryFacet.update.call(objectRepositoryHost.of(this), data, options);
   }
+
+  /** Update many records, each with its own values and condition: see `IDataEngine.updateEach`. */
+  updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult> { return ObjectRepositoryFacet.updateEach.call(objectRepositoryHost.of(this), entries); }
 
   /** Update a single record by ID */
   updateById(id: string | number, data: any): Promise<any> {
@@ -6809,10 +6809,10 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * Roll back a handle obtained from {@link beginTransaction}.
    *
    * ABSTAINS for a JOINED handle (#6406), mirroring the callback faces: their
-   * joined branch issues no rollback either, and a throw inside it propagates
-   * to the outer owner, which rolls back the whole unit of work. Rolling the
-   * outer transaction back from here would be the mirror-image error — an inner
-   * failure silently discarding writes the outer caller has not finished with.
+   * joined branch issues no rollback either, and a throw inside it propagates to
+   * the outer owner, which rolls back the whole unit of work. From here it would
+   * silently discard writes the outer caller has not finished with. Throws when a
+   * short transaction ended by itself, with the reason; then nothing was stored.
    */
   rollbackTransaction(handle: unknown): Promise<void> {
     // [#30052 codemod] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).

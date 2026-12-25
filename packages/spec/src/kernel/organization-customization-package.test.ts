@@ -13,6 +13,7 @@ import {
   ORGANIZATION_CUSTOMIZATION_NAMESPACE,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+  isCustomerLayerPackage,
   isOrganizationCustomizationMetadataType,
   isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
@@ -27,6 +28,8 @@ import {
 import { MANIFEST_ID_PATTERN, NAMESPACE_PATTERN, validateNamespaceNotAddressLiteral } from './address-grammar';
 import { ManifestSchema } from './manifest.zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from './metadata-plugin.zod';
+import { entry as kernelObjectEntry } from '../migrations/entries/semantic/19.object-extension-kernel-object-refused';
+import { EXTENSIBLE_IDENTITY_OBJECTS } from '../system/constants/system-names';
 import { deriveNamespaceFromPackageId } from './namespace-prefix';
 import { hasPlatformObjectPrefix } from '../system/constants/platform-object-names';
 
@@ -73,13 +76,13 @@ describe('organization customization package — identity (merge question 17)', 
 });
 
 describe('organization customization package — the types it takes (merge question 18)', () => {
-  it('takes positions, permission sets and views, and no other type', () => {
-    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission', 'view']);
+  it('takes positions, permission sets, views and object extensions, and no other type', () => {
+    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission', 'view', 'object_extension']);
     expect(Object.isFrozen(ORGANIZATION_CUSTOMIZATION_METADATA_TYPES)).toBe(true);
   });
 
-  it('each type is registered and runtime-creatable; a position and a permission set are security-catalog types, a view is an ordinary one', () => {
-    const basis = { position: 'adr_0146_d6_security_catalog', permission: 'adr_0146_d6_security_catalog', view: 'adr_0146_d2_listed' };
+  it('each type is registered and runtime-creatable; a position and a permission set are security-catalog types, a view is an ordinary one, an extension extends', () => {
+    const basis = { position: 'adr_0146_d6_security_catalog', permission: 'adr_0146_d6_security_catalog', view: 'adr_0146_d2_listed', object_extension: 'adr_0146_d10_extended' };
     for (const type of ORGANIZATION_CUSTOMIZATION_METADATA_TYPES) {
       const row = DEFAULT_METADATA_TYPE_REGISTRY.find((entry) => entry.type === type);
       expect(row, type).toBeDefined();
@@ -97,6 +100,8 @@ describe('organization customization package — the types it takes (merge quest
     ['queue', false],
     ['view', true],
     ['views', false],
+    ['object_extension', true],
+    ['picklist_extension', false],
     ['report', false],
     ['dataset', false],
     ['mapping', false],
@@ -113,10 +118,26 @@ describe('organization customization package — the types it takes (merge quest
     ['position', true],
     ['permission', true],
     ['view', false],
+    ['object_extension', false],
     ['dashboard', false],
     [undefined, false],
     [42, false],
   ])('[merge question 25] isOrganizationCustomizationNamedFirst(%s) is %s', (type, expected) => {
     expect(isOrganizationCustomizationNamedFirst(type)).toBe(expected);
+  });
+
+  it.each([
+    [ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, true],
+    ['com.example.crm.custom', true],
+    ['com.example.crm', false],
+    [undefined, false],
+  ])('isCustomerLayerPackage(%s) is %s: a pair or this package', (id, expected) => {
+    expect(isCustomerLayerPackage(id)).toBe(expected);
+  });
+
+  it('[#44453] the upgrade entry, which spells the names out, names this package and every object it extends', () => {
+    const names = EXTENSIBLE_IDENTITY_OBJECTS.map((name) => `\`${name}\``).join(' and ');
+    expect(kernelObjectEntry.replacement).toContain(`For ${names}, save the extension into the organization customization package`);
+    expect(kernelObjectEntry.replacement).toContain(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
   });
 });

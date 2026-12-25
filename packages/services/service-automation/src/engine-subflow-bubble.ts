@@ -21,6 +21,7 @@ import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger, ResumeSignal } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { wasEndedByJudge } from './resume-judges.js';
 import { carriedRefusalOfResult } from './inner-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { failSuspendedRun, failAncestors, takeSubflowParentStrand } from './run-resume.js';
@@ -87,6 +88,9 @@ export class SubflowBubbleModule {
         private readonly readResuming: () => SuspensionModule['resuming'],
         private readonly keepAdvance: ResumeAdmissionModule['keepAdvance'],
         private readonly storedUnderWay: ResumeAdmissionModule['storedUnderWay'],
+        private readonly claimFailedAncestor: ResumeAdmissionModule['claimFailedAncestor'],
+        private readonly releaseFailedAncestor: ResumeAdmissionModule['releaseFailedAncestor'],
+        private readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'],
     ) {}
 
     private get logger(): Logger { return this.collaborators.logger; }
@@ -172,11 +176,9 @@ export class SubflowBubbleModule {
      * parked, or did not store its pause by `deadline` (epoch ms). Never throws.
      *
      * A parent that did not park in time goes on waiting. A resume of it is
-     * refused when it waits for a failed `map` item, or for a called run that is
-     * still marked here: the run whose own resume failed. A called run further
-     * up was failed by this walk and has no mark, so a resume can take its
-     * caller past it, after a wait that ran out and during one. The log line
-     * says to cancel, not to resume.
+     * refused, now and later: it waits for a failed `map` item, or for a called
+     * run whose mark is kept here, whether that run's own resume failed or this
+     * walk failed it. The log line says to cancel, not to resume.
      *
      * A run resumed through its parent never asks: that parent's own frame
      * fails it, under the gate this would wait for.
@@ -187,7 +189,7 @@ export class SubflowBubbleModule {
         this.logger.error(
             `[automation] ${childRunId === undefined ? 'a nested run' : `run '${childRunId}'`} failed, but its parent run '${parentRunId}' did ` +
                 `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the failure was not handed to it and the parent stays ` +
-                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which can take it ` +
+                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which does not take it ` +
                 `past the failed run: end it with cancelRun('${parentRunId}') and start it again. If no such run is parked, the ` +
                 `process that had it under way has stopped: only start it again.`,
         );
@@ -299,6 +301,8 @@ export class SubflowBubbleModule {
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
             const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
+            // The parent was ended as it was asked, by the one that says why.
+            if (wasEndedByJudge(parentRes)) return;
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries
                 // a failing node's / driver's text VERBATIM (#5912 left it
@@ -447,11 +451,13 @@ export class SubflowBubbleModule {
      *   descendant is beyond repair promises a chain repair that cannot be
      *   completed, and an operator acting on that promise resumes the ancestor
      *   past a nested node whose child never ran.
+     * @param durableRecordAlreadyConsumed - `forgetSuspendedRun`'s own: the
+     *   caller has claimed this pause, so its stored row is gone.
      *
      * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
-     * traversal has touched: this seam is reached with the pause still live
-     * (the ancestor never resumed at all, or — on the delegation path — its
-     * own resume has not passed the consumption point yet), so `run.steps` is
+     * traversal has touched: this seam is reached with no node run since the
+     * pause (the ancestor never resumed at all, or — on the delegation path —
+     * its own resume took the pause only to fail it), so `run.steps` is
      * the pause's own step log and `run.variables` the pause's own scope. That
      * is why there is no {@link ConsumedSuspensionModule.cloneVariablesAtPause} here: the #15660
      * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
@@ -461,6 +467,7 @@ export class SubflowBubbleModule {
         run: SuspendedRun,
         error: string,
         repairableDescendant?: string,
+        durableRecordAlreadyConsumed?: boolean,
     ): Promise<void> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof failSuspendedRun> = {
@@ -468,7 +475,7 @@ export class SubflowBubbleModule {
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             recordLog: (...a) => this.recordLog(...a),
         };
-        return failSuspendedRun.call(host, run, error, repairableDescendant);
+        return failSuspendedRun.call(host, run, error, repairableDescendant, durableRecordAlreadyConsumed);
     }
 
     /**
@@ -479,6 +486,12 @@ export class SubflowBubbleModule {
      * An ancestor still on its way to the pause that waits for the run below it
      * is waited for ({@link SubflowBubbleModule.loadParkedAncestor}), with one
      * deadline for the whole walk.
+     *
+     * Each ancestor is claimed under a mark before it is failed, and marked
+     * until the walk is over, so the run that waits for it reads it as going
+     * on, never as ended without a result: a resume of that run is refused, in
+     * any process, until the walk has failed it too. An ancestor that somebody
+     * else consumed first is left as that ending recorded it, and ends the walk.
      *
      * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
      * journalled for as long as the thing under it is repairable — the leaf on
@@ -499,6 +512,10 @@ export class SubflowBubbleModule {
         const deadline = Date.now() + PARENT_GATE_WAIT_MS;
         const host: ThisParameterType<typeof failAncestors> = {
             loadParkedAncestor: (parentRunId, childRunId) => this.loadParkedAncestor(parentRunId, childRunId, deadline),
+            claimFailedAncestor: (...a) => this.claimFailedAncestor(...a),
+            releaseFailedAncestor: (...a) => this.releaseFailedAncestor(...a),
+            keepUndelivered: (...a) => this.keepUndelivered(...a),
+            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
         };

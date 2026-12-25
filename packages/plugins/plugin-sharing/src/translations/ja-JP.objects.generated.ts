@@ -176,8 +176,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "提供元アプリ",
+        help: "アプリに付属するルールの、提供元のアプリ。プラットフォームが自動で入力します。ここで作成したルールでは空です。"
       },
       customized: {
         label: "カスタマイズ済み",
@@ -302,22 +302,22 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_queue: {
     label: "作業キュー",
     pluralLabel: "作業キュー",
-    description: "A named group of people that unassigned records can wait in until one of them takes the record.",
+    description: "担当者のいないレコードを、メンバーの誰かが引き受けるまで待機させておく、名前の付いた人のグループ。",
     fields: {
       label: {
-        label: "Display Label"
+        label: "表示名"
       },
       name: {
-        label: "API Name",
-        help: "Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing rules. Lowercase letters, digits and underscores only."
+        label: "API 名",
+        help: "レコード、割り当てルール、承認、共有ルールなど、使われるすべての場所でキューを識別します。使用できるのは半角小文字、数字、アンダースコアのみです。"
       },
       description: {
-        label: "Description"
+        label: "説明"
       }
     },
     _views: {
       all_queues: {
-        label: "All",
+        label: "すべて",
         emptyState: {
           title: "キューはまだありません",
           message: "キューは、入ってくる仕事を分担する人のグループです。レコードは、メンバーの誰かが引き受けるまでキューで待機します。キューを作成してから、メンバーを追加してください。"
@@ -326,26 +326,26 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       queue_name_shape: {
-        message: "The API name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as after_sales. Records, assignment rules, approvals and sharing rules refer to the queue by it."
+        message: "API 名は半角小文字で始め、半角小文字、数字、アンダースコアだけを使ってください（例: after_sales）。レコード、割り当てルール、承認、共有ルールはこの名前でキューを参照します。"
       }
     }
   },
   sys_queue_member: {
-    label: "Queue Member",
-    pluralLabel: "Queue Members",
-    description: "Who belongs to a queue: a user, a team, a position or a business unit.",
+    label: "キューメンバー",
+    pluralLabel: "キューメンバー",
+    description: "キューに属するもの：ユーザー、チーム、ポジション、またはビジネスユニット。",
     fields: {
       queue: {
-        label: "Queue",
-        help: "The name of the queue this member belongs to."
+        label: "キュー",
+        help: "このメンバーが属するキューの名前。"
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "キューの提供元アプリ",
+        help: "キューの提供元のアプリ。プラットフォームが自動で入力します。ここで作成したキューでは空です。"
       },
       recipient_type: {
-        label: "Member Type",
-        help: "What kind of member this is. A team, position or business unit makes everyone in it a member. \"Business unit and subordinates\" also covers every unit below the one you pick.",
+        label: "メンバータイプ",
+        help: "メンバーの種類。チーム、ポジション、ビジネスユニットを選ぶと、そこに属する全員がメンバーになります。「ビジネスユニットと下位階層」では、選んだユニットの配下にあるすべてのユニットも対象になります。",
         options: {
           user: "ユーザー",
           team: "チーム",
@@ -355,13 +355,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       recipient_id: {
-        label: "Member",
-        help: "The specific user, team, position or business unit."
+        label: "メンバー",
+        help: "対象となる具体的なユーザー、チーム、ポジション、またはビジネスユニット。"
       }
     },
     _views: {
       by_queue: {
-        label: "By Queue",
+        label: "キュー別",
         emptyState: {
           title: "キューメンバーはまだいません",
           message: "各行は、ユーザー・チーム・役職・ビジネスユニットのいずれかをキューに加えます。そこに含まれる人は、キューで待機しているレコードを表示・編集・引き受けできます。先にキューを作成してください。"
@@ -468,21 +468,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "共有ルールの遡及付与",
+    pluralLabel: "共有ルールの遡及付与",
+    description: "宣言済みの各共有ルールについて、アクセスの遡及付与が完了しているバージョン。",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "共有ルール",
+        help: "宣言済みの共有ルールの名前。"
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "バージョン",
+        help: "遡及付与が完了した宣言のハッシュ。"
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "完了日時",
+        help: "このバージョンの遡及付与が完了した日時。"
       }
     }
   },

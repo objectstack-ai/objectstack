@@ -49,8 +49,8 @@ import type { ObjectStackProtocolImplementation, BatchDataLoopOutcome, BatchData
 import { byIdUpdateRecord, rowRequiredIdError, toRowApiError } from './protocol.js';
 import type { BatchUpdateRequest, BatchUpdateResponse, DeleteManyDataRequest, UpdateManyDataRequest } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent, EngineQueryOptionsParsed } from '@objectstack/spec/data';
-import type { ISecurityService } from '@objectstack/spec/contracts';
-import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
+import type { ISecurityService, SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
+import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, saveUnitOf } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { writeAtVersion } from './protocol-record-reads.js';
 import { StoredRows } from './stored-rows.js';
@@ -181,8 +181,8 @@ export interface BatchDataHost {
 /** The body of `ObjectStackProtocolImplementation#batchData`; the method's docblock there is its contract. */
 export async function batchData(
     this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'getServicesRegistry' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
-    request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
-    const { object, request: batchReq, context } = request;
+    request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
+    const { object, request: batchReq, context, receipt } = request;
     this.assertObjectRegistered(object); // [#3770]
     const { operation, records, options } = batchReq;
 
@@ -230,7 +230,7 @@ export async function batchData(
     // existing caller's failure semantics. The declaration is aligned to
     // the enforced value instead; see the schema's note.
     if (options?.atomic === true) {
-        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context, ...(matchPlan ? { matchPlan } : {}) });
+        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context, ...(receipt ? { receipt } : {}), ...(matchPlan ? { matchPlan } : {}) });
     }
 
     const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context, atomic: false, ...(matchPlan ? { matchPlan } : {}) });
@@ -248,12 +248,20 @@ export async function runAtomicBatchData(
     batchSchema: any;
     context: any;
     matchPlan?: MatchFieldsUpsertPlan;
+    /** [#44544] The caller's key for this save. A repeat throws, with the first save's records on the error (`storedSaveRecordsOf`). */
+    receipt?: SaveReceipt;
 }): Promise<BatchUpdateResponse> {
-    const { object, operation, records, options, batchSchema, context, matchPlan } = args;
+    const { object, operation, records, options, batchSchema, context, matchPlan, receipt } = args;
+    let stored: StoredSaveRecord[] = [];
     return await this.runAtomicBatch({
         object,
         context,
-        runLoop: (trxCtx) => this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) }),
+        oneSave: receipt ? { ...receipt, records: () => stored } : true,
+        runLoop: async (trxCtx) => {
+            const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) });
+            stored = outcome.results.map(({ id }) => ({ object, id: String(id ?? ''), action: operation }));
+            return outcome;
+        },
         onCommit: (outcome) => this.buildBatchDataResponse(operation, records, options, outcome),
         onRollback: (outcome) => this.buildRolledBackBatchResponse(operation, records, outcome),
     });
@@ -265,11 +273,13 @@ export async function runAtomicBatch(
     args: {
     object: string;
     context: any;
+    /** [#44542] `batchData`'s, which also runs in a short transaction (ADR-0119 D4). The others keep their refusal there. */
+    oneSave?: boolean | SaveReceipt;
     runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
     onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
     onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
 }): Promise<BatchUpdateResponse> {
-    const { object, context, runLoop, onCommit, onRollback } = args;
+    const { object, context, oneSave, runLoop, onCommit, onRollback } = args;
 
     // Two-level probe, shared with the ADR-0119 D2 migration-journal runner
     // as `engineCanRollBack` (#4617). `engine.transaction()` runs the
@@ -284,9 +294,12 @@ export async function runAtomicBatch(
     // condition written twice, and two copies of "can this runtime actually
     // roll back?" drift by one clause and leave one caller believing it has
     // atomicity it does not have.
-    const engineTx = engineCanRollBack(this.engine)
-        ? this.engine.transaction.bind(this.engine)
-        : undefined;
+    let engineTx: typeof this.engine.transaction | undefined;
+    if (oneSave) {
+        if (engineCanSaveWhole(this.engine)) engineTx = saveUnitOf(this.engine, oneSave === true ? undefined : oneSave);
+    } else if (engineCanRollBack(this.engine)) {
+        engineTx = this.engine.transaction.bind(this.engine);
+    }
 
     if (!engineTx) {
         // REFUSE, do not degrade. A caller that asked for atomicity is
@@ -297,7 +310,9 @@ export async function runAtomicBatch(
         // rather than registering an ADR-0112 synonym.
         const err: any = new Error(
             `Atomic batch on '${object}' requires engine transaction support; this runtime cannot roll back. ` +
-            `Retry without options.atomic, or probe capabilities.transactionalBatch on /discovery first.`,
+            (engineCanSaveWhole(this.engine)
+                ? `Send the rows to the object's batch route instead, which can run them as one save here.`
+                : `Retry without options.atomic, or probe capabilities.transactionalBatch on /discovery first.`),
         );
         err.status = 501;
         err.code = 'NOT_IMPLEMENTED';
@@ -316,7 +331,7 @@ export async function runAtomicBatch(
                 throw ABORT;
             }
             return onCommit(outcome);
-        }, context));
+        }, context, oneSave ? { require: true } : undefined));
     } catch (err) {
         if (err === ABORT && aborted) {
             return onRollback(aborted);
@@ -729,6 +744,9 @@ async function runBatchDataRows(
                     failed++;
             }
         } catch (err: any) {
+            // [#44542] The short transaction is over: that answers the whole
+            // request, and no row is to blame for it.
+            if (atomic && isSaveUnitOver(err)) throw err;
             // [#8502] `operation` is the request's own verb, so a mixed
             // batch's withheld rows each name what THEY were doing.
             results.push({ id: record.id, success: false, index, errors: [toRowApiError(err, rowOperationFailureFallback(operation))] });

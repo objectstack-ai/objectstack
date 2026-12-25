@@ -183,10 +183,10 @@ function refuseBodyOnStoredMetadataTarget(
  *    states;
  *  - carrying a sandboxed JS (L2) `body` — an expression (L1) body performs no
  *    IO, and a code `handler` is not metadata a parse can read;
- *  - whose `source` names a write (`insert`, `update`, `updateById`, `delete`,
- *    `updateMany`, `deleteMany`, `upsert`) on `ctx.api.object('<one of the four>')`, called
- *    on the handle or on a name the body bound it to. One issue per object, at
- *    `body.source`.
+ *  - whose `source` names a write (`insert`, `update`, `updateById`,
+ *    `updateEach`, `delete`, `updateMany`, `deleteMany`, `upsert`) on
+ *    `ctx.api.object('<one of the four>')`, called on the handle or on a name
+ *    the body bound it to. One issue per object, at `body.source`.
  *
  * Reads of the four objects stay legal, as they do at run time. The run-time
  * refusal stays the enforcement for every elevated write; this is its
@@ -1758,25 +1758,23 @@ export const HookContextSchema = lazySchema(() => z.object({
    * frozen record could keep the person it references undeletable — a GDPR
    * erasure with no way to carry it out.
    *
-   * ## One fact, two faces — this key does not replace `__referentialFieldClear`
+   * ## Not the operation-private `__referentialFieldClear`
    *
-   * The engine already stamps the operation-private
-   * `__referentialFieldClear: true` on the cleanup write's ExecutionContext.
-   * That key stays: it is the AUTHORIZATION channel — plugin-security's
-   * ownership-anchor exemption reads it off the operation context, before any
-   * hook runs — and the `__` prefix is the platform's own "not part of the
-   * contract" convention (`packages/core/src/security/operation-private-keys.ts`),
+   * The engine also stamps `__referentialFieldClear: true` on the cleanup
+   * write's ExecutionContext. That key is NOT where this one comes from: the
+   * engine sets this one from its own record of the write it issued, so a write
+   * that merely carries the context key does not get it. The `__` prefix is the
+   * platform's own "not part of the contract" convention (`packages/core/src/security/operation-private-keys.ts`),
    * which is exactly why an app must not build correctness on it. THIS key is
-   * the declared, read-only projection of the same fact onto the hook context,
-   * populated at the engine's update hook-context assembly whenever the
-   * operation's envelope carries the private marker, and — being declared —
-   * carried across the QuickJS sandbox boundary by contract
+   * the declared, read-only statement about one write, populated at the
+   * engine's update hook-context assembly for the cleanup write itself, and —
+   * being declared — carried across the QuickJS sandbox boundary by contract
    * (`buildSandboxContext` / `installCtx` in `packages/runtime`), which the
    * operation-private spelling never was: `buildSandboxApi` can hand a body a
    * shim with no `executionContext` at all, so a predicate reading the `__`
    * key could be green in a kernel rig and silently false in production (the
-   * #11552 declared≠observable family). Both faces are pinned together in
-   * objectql's cascade suite; the sandbox face in runtime's
+   * #11552 declared≠observable family). This key is pinned in objectql's
+   * cascade suite; its sandbox half in runtime's
    * referential-field-clear integration pin.
    *
    * ## Trust model
@@ -1784,10 +1782,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    * Server-derived, like `session.isSystem`: the marker is set by the engine at
    * the cascade site and transports never accept an operation-private key from
    * a client, so it cannot be forged from a request. A write a hook itself
-   * issues through `ctx.api` DURING a cleanup dispatch runs on the same
-   * inherited envelope and so carries the marker too — the operation-envelope
-   * semantics the `__` key has always had, projected faithfully rather than
-   * re-scoped.
+   * issues through `ctx.api` DURING a cleanup dispatch is a write of its own:
+   * its hooks do not get this key, and it is authorized like any other write.
    *
    * OPTIONAL for the same reason `dispatch` is: making it required would
    * reject the partial contexts `HookContextSchema.parse` accepts today. The
@@ -1799,8 +1795,8 @@ export const HookContextSchema = lazySchema(() => z.object({
     + 'from — a lookup, tree or user field that references a record being deleted, where a user field '
     + 'takes part only when it declares its deleteBehavior). Absent on every other write, including a '
     + 'user hand-clearing the same field; read as `ctx.referentialFieldClear === true`. '
-    + 'The declared projection of the operation-private `__referentialFieldClear`, carried across '
-    + 'the sandbox boundary by contract; server-derived and never client-supplied.',
+    + 'Set by the engine on that one write only: a write a hook issues through ctx.api while the cleanup runs '
+    + 'does not carry it. Carried across the sandbox boundary by contract; server-derived and never client-supplied.',
   ),
 
   /**

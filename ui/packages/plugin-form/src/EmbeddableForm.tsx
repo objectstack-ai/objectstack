@@ -616,7 +616,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                 <span className="leading-relaxed">
                   {config.consent.label ?? texts.consentLabelDefault ?? 'I agree to the privacy policy.'}
                   {consentRequired && (
-                    <span aria-hidden="true" className="text-destructive ml-0.5">*</span>
+                    <span aria-hidden="true" className="text-destructive ms-0.5">*</span>
                   )}
                   {config.consent.privacyUrl && (
                     <>

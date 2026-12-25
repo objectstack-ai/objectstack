@@ -337,6 +337,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   const [fetchedValue, setFetchedValue] = useState<string | number | null>(null);
   const [previousValue, setPreviousValue] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  // The read's own message; `''` when it threw something that carries none.
   const [error, setError] = useState<string | null>(null);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // objectstack#44330 — whether the object schema read has settled (resolved,
@@ -443,7 +444,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // The UI language — what label TEXT follows (distinct from the tenant's
   // number/currency locale above). Same source `MetricWidget` resolves its own
   // heading against, so the drill-down drawer cannot disagree with the tile.
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   // The NUMBER locale — the same hook `MetricWidget` formats every other tile
   // value with, so a currency amount formatted here reads under one convention
   // with the rest of the dashboard.
@@ -583,7 +584,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     } catch (e) {
       console.error('[ObjectMetricWidget] Fetch error:', e);
       if (mounted.current) {
-        setError(e instanceof Error ? e.message : 'Failed to load metric');
+        setError(e instanceof Error ? e.message : '');
       }
     } finally {
       if (mounted.current) setLoading(false);
@@ -751,11 +752,12 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // RETIRED key-reference form: an inline per-locale map has no such limb, so
   // an authored `title` resolved to `''` and the drawer silently fell back to
   // the literal word "Details" (objectui#5264).
+  const detailsTitle = t('dashboard.details', { defaultValue: 'Details' });
   const drawerTitle = useMemo(() => {
     const labelText = pickLocalized(label, language);
     const titleText = pickLocalized(title, language);
-    return resolveDrillTitle(drillDown, {}, titleText || labelText || 'Details');
-  }, [drillDown, label, title, language]);
+    return resolveDrillTitle(drillDown, {}, titleText || labelText || detailsTitle);
+  }, [drillDown, label, title, language, detailsTitle]);
 
   // Routed through the shared `DrillDownDrawer` — the component every other
   // widget in this package drills through (objectui#8970). This block used to
@@ -814,7 +816,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
         className={className}
         description={description}
         loading={loading}
-        error={error}
+        error={error === '' ? t('dashboard.metricLoadFailed', { defaultValue: 'Failed to load metric' }) : error}
         colorVariant={colorVariant}
         format={tileFormat}
         currency={inferredCurrency}

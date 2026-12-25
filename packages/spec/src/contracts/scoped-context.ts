@@ -126,6 +126,7 @@
  * is the half that was left open, not a second one.
  */
 
+import type { EngineUpdateEachEntry, EngineUpdateEachResult } from './data-engine.js';
 import type { EngineTransactionInfo, EngineTransactionOptions } from './objectql-engine.js';
 
 /**
@@ -194,6 +195,13 @@ export interface IScopedObjectRepository {
      * resolving `null`.
      */
     updateById(id: string | number, data: any): Promise<Record<string, any> | null>;
+
+    /**
+     * Update many records in one call, each with its own values and its own
+     * condition: `updateEach([{ where: { id, on_hand: 100 }, data: { on_hand: 97 } }])`.
+     * The rules are `IDataEngine.updateEach`'s.
+     */
+    updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult>;
 }
 
 /**

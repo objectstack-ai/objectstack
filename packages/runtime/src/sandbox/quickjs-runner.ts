@@ -66,6 +66,8 @@ import {
   type BodyErrorPosition,
 } from './body-error-position.js';
 import { installSandboxIntl } from './sandbox-intl.js';
+import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
+import { isStoredWriteRefusal } from './stored-write-mark.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
@@ -87,6 +89,11 @@ const DEFAULT_MEMORY_MB = 32;
 // interrupt handler can't fire while no VM code runs — so a separate, generous
 // wall ceiling cuts it off. 30s matches the spec cap on `ScriptBody.timeoutMs`.
 const DEFAULT_WALL_CEILING_MS = 30_000;
+// The floor of the time the `ctx.result` comparison may take at each end of a
+// run. 5,000 records of 20 keys measure under 150 ms, so what this cuts off is a
+// getter or a proxy that does not return; a body budget raised above it (a slow
+// host) raises it too.
+const RESULT_CARRY_BUDGET_MS = 2_000;
 // [#23723] What the wrapper's reject handler records for a rejection no read
 // can flatten (see REJECT_HANDLER), so the run still ends at once on the
 // "threw" path instead of at the wall ceiling. A fixed sentence: it names no
@@ -201,6 +208,7 @@ interface BodyRun {
   memoryMb: number;
   ctx: ScriptContext;
   origin: ScriptOrigin;
+  resultChange?: ScriptRunOptions['resultChange'];
 }
 
 export class QuickJSScriptRunner implements ScriptRunner {
@@ -260,6 +268,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       memoryMb: body.memoryMb ?? this.opts.memoryMb,
       ctx,
       origin: opts.origin,
+      resultChange: opts.resultChange,
     });
   }
 
@@ -358,11 +367,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // (the host-side setup evalCodes get interrupted). Elapsed-since-start is ~0
     // here, so the handler stays quiet until a real slice begins.
     let sliceStart = start;
+    // Set while the runner's own code runs in the VM on a budget of its own (the
+    // `ctx.result` comparison): the body's budget is then neither read nor spent.
+    let ownDeadline: number | undefined;
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(
-      () => cpuMs + (Date.now() - sliceStart) > cpuBudget || Date.now() > wallDeadline,
+      () => ownDeadline !== undefined
+        ? Date.now() > ownDeadline
+        : cpuMs + (Date.now() - sliceStart) > cpuBudget || Date.now() > wallDeadline,
     );
     // Map a settled-VM state to the right budget error, or null if the body is
     // simply still progressing. Callers add the just-run slice to `cpuMs` first,
@@ -426,10 +440,40 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // The encoder a data call's query argument crosses through; disposed with
     // the other handles below, before the context.
     let crossing: QueryArgumentCrossing | undefined;
+    // An `after*` hook's `ctx.result`: shown through the comparison that carries
+    // the body's change back (`hook-result-carry.ts`), never as a plain copy.
+    let resultCarry: HookResultCarry | undefined;
 
     try {
       crossing = openQueryArgumentCrossing(vm);
-      this.installCtx(vm, args.ctx, new Set(args.capabilities), args.origin, txState, deferreds, crossing);
+      this.installCtx(
+        vm, args.resultChange ? { ...args.ctx, result: undefined } : args.ctx,
+        new Set(args.capabilities), args.origin, txState, deferreds, crossing,
+      );
+      if (args.resultChange) {
+        const ctxH = vm.getProp(vm.global, '__ctx');
+        try {
+          resultCarry = openHookResultCarry(vm, ctxH, args.ctx.result, {
+            offBodyBudget(run) {
+              ownDeadline = Date.now() + Math.max(RESULT_CARRY_BUDGET_MS, cpuBudget);
+              try {
+                return run();
+              } finally {
+                ownDeadline = undefined;
+                sliceStart = Date.now();
+              }
+            },
+            allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
+            faultMark: SANDBOX_FAULT_PROP,
+            refusal: (reason) => new SandboxError(
+              `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
+                + 'The caller gets this error rather than an answer without the change.',
+            ),
+          });
+        } finally {
+          ctxH.dispose();
+        }
+      }
       // [#28898] `Intl.DateTimeFormat`, host-backed through plain values only.
       // Every body kind runs through here, so hooks, actions and jobs share one
       // global set (see `sandbox-intl.ts`).
@@ -690,8 +734,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // the body's origin: it crosses as a coded refusal
           // (`throwCapabilityDenial`) and takes the relay below like a body's
           // own coded throw.
+          // The refusal of a stored write a nested hook raised is one as well, and
+          // leaves as itself when the body passes it on.
           if (info?.sandboxFault) {
-            throw located(new SandboxError(withoutSandboxErrorPrefix(String(errStr))), stack);
+            throw relayedEngineRefusal(vm, bodyPromise) ?? located(new SandboxError(withoutSandboxErrorPrefix(String(errStr))), stack);
           }
           // [#23702] The body let an ENGINE refusal leave unchanged — the very
           // error a host call rejected with, nothing that crosses the VM
@@ -752,8 +798,14 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // can say so instead of dropping them silently (#4345).
           const droppedRecordWrites =
             args.ctx.record !== undefined ? readRecordWritesJson(vm) : undefined;
+          // …and, last, what the body did to `ctx.result`: worked out here in
+          // full, applied by the caller. Throws when it cannot be carried.
+          const resultChange = args.resultChange === 'carry' ? resultCarry?.close() : undefined;
+          const resultChanged = args.resultChange === 'detect' ? resultCarry?.changed() : undefined;
           return {
             value,
+            resultChange,
+            resultChanged,
             mutatedInput,
             mutatedInputKeys,
             droppedRecordWrites,
@@ -815,6 +867,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // between.
       releaseEngineRefusalHandles(vm, bodyPromise);
       crossing?.dispose();
+      resultCarry?.dispose();
       // Dispose the context — this frees its runtime + all QuickJS allocations
       // (QuickJSWASMModule.newContext: "the runtime will be disposed when the
       // context is disposed"). The sync `QuickJSWASMModule` has no dispose();
@@ -870,6 +923,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       vm.setProp(ctxObj, 'timezone', tzH);
       tzH.dispose();
     }
+    if (typeof ctx.currency === 'string') {
+      const currencyH = vm.newString(ctx.currency);
+      vm.setProp(ctxObj, 'currency', currencyH);
+      currencyH.dispose();
+    }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
     }
@@ -880,8 +938,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // declared shape (`true`), absent otherwise, so a body reads
     // `ctx.referentialFieldClear === true` with the spec's own back-compatible
     // absence semantics. A plain boolean: no freeze/graft ceremony needed —
-    // a VM-side reassignment cannot travel anywhere (the write-back channel
-    // reads only `ctx.input`).
+    // a VM-side reassignment cannot travel anywhere (what is written
+    // back is `ctx.input`, and `ctx.result` on an `after*` event).
     if (ctx.referentialFieldClear === true) {
       vm.setProp(ctxObj, 'referentialFieldClear', vm.true);
     }
@@ -895,8 +953,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // [commit f19475c0a] The action face's caller-scope load verdict — same true-only
     // installation, same reason: a body reads `ctx.recordLoadDenied === true`
     // and an absent key means "nothing was refused". A plain boolean, so no
-    // freeze/graft ceremony is needed (the write-back channel reads only
-    // `ctx.input`, so a VM-side reassignment travels nowhere).
+    // freeze/graft ceremony is needed (only `ctx.input` and, on an
+    // `after*` event, `ctx.result` are written back, so a VM-side
+    // reassignment travels nowhere).
     if (ctx.recordLoadDenied === true) {
       vm.setProp(ctxObj, 'recordLoadDenied', vm.true);
     }
@@ -911,7 +970,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // crossing ({@link ID_ARGUMENT_INDEX}). `updateMany`, `deleteMany` and
       // `upsert` are installed only to answer with the form that works
       // ({@link UNRUNNABLE_WRITE_FORMS}): no repository implements them.
-      const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+      const WRITE = ['insert', 'update', 'updateById', 'updateEach', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
       return wrap;
@@ -1797,6 +1856,7 @@ const QUERY_ARGUMENT_INDEX: ReadonlyMap<string, number> = new Map([
   ['aggregate', 0],
   ['delete', 0],
   ['update', 1],
+  ['updateEach', 0],
 ]);
 
 /**
@@ -1978,8 +2038,23 @@ function dumpQueryArgument(
   if (text === undefined) return vm.dump(h);
   const value: unknown = JSON.parse(text);
   if (!text.includes(crossing.markText)) return value;
+  if (method === 'updateEach' && Array.isArray(value)) settleEntryData(value, crossing.markText);
   return settleUndefinedMarks(value, crossing.markText, namesNoCondition(method, value, crossing.markText));
 }
+
+/**
+ * The `data` of each `updateEach` entry is a record's values and holds no
+ * filter, so it crosses as the payload of `update` does: a field of it named
+ * `where` is a field. Settled before the entries' own filters are.
+ */
+function settleEntryData(entries: readonly unknown[], mark: string): void {
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    settleUndefinedMarks((entry as { data?: unknown }).data, mark, false, NO_FILTER_KEYS);
+  }
+}
+
+const NO_FILTER_KEYS: ReadonlySet<string> = new Set();
 
 /**
  * Do these options belong to a write and give it no condition? Then an unset
@@ -1994,13 +2069,13 @@ function namesNoCondition(method: string, options: unknown, mark: string): boole
 }
 
 /**
- * Settle each `mark` in a parsed query argument: under a {@link FILTER_KEYS}
- * key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
+ * Settle each `mark` in a parsed query argument: under a `filterKeys`
+ * ({@link FILTER_KEYS}) key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
  * becomes what `vm.dump` would have answered there. `keepTop` also keeps the
  * root's own keys, not what is nested under them. Iterative, so nesting depth
  * costs no host stack.
  */
-function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): unknown {
+function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean, filterKeys: ReadonlySet<string> = FILTER_KEYS): unknown {
   if (root === null || typeof root !== 'object') return root;
   const pending: Array<{ node: Record<string, unknown> | unknown[]; keep: boolean }> = [
     { node: root as Record<string, unknown> | unknown[], keep: false },
@@ -2017,7 +2092,7 @@ function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): un
     }
     for (const key of Object.keys(node)) {
       const v = node[key];
-      const keepHere = keep || FILTER_KEYS.has(key);
+      const keepHere = keep || filterKeys.has(key);
       if (v === mark) {
         // An own key of a `JSON.parse` result, so these touch that key only.
         if (keepHere || (keepTop && node === root)) node[key] = undefined;
@@ -2280,6 +2355,9 @@ function hostErrorToVm(vm: QuickJSContext, err: unknown): QuickJSHandle {
  * as a `SandboxError` it was neither recognised nor carried its `cause`. Its
  * status and code are the ones the `SandboxError` lifted, `500
  * INTERNAL_ERROR`, so no door's answer moves.
+ *
+ * And for the refusal of a stored write (`hook-result-stored.ts`): its readers,
+ * the actions door and the hook-dispatch seam, know it by a mark on the object.
  */
 interface HeldEngineRefusal {
   /** A dup of the VM error {@link hostErrorToVm} built; released before `vm.dispose()`. */
@@ -2302,13 +2380,14 @@ export function markEngineRefusal(standIn: object): void {
 
 /** Is `err` one of the engine refusals a body relays as the engine's own error ({@link HeldEngineRefusal})? */
 export function isEngineRefusal(err: unknown): boolean {
-  return isEngineDuplicateRecordEnvelope(err) || isUnlandedWriteRefusal(err)
+  return isEngineDuplicateRecordEnvelope(err) || isUnlandedWriteRefusal(err) || isStoredWriteRefusal(err)
     || (typeof err === 'object' && err !== null && engineRefusalStandIns.has(err));
 }
 
 /**
  * [#23702] Remember `errH` when `err` is the engine's unique-constraint
- * envelope, or [#29527] objectql's converted stale-roll-up refusal.
+ * envelope, [#29527] objectql's converted stale-roll-up refusal, or the refusal
+ * of a stored write.
  * Best-effort: a failure leaves the error crossing as it always did.
  */
 function holdEngineRefusal(vm: QuickJSContext, errH: QuickJSHandle, err: unknown): void {

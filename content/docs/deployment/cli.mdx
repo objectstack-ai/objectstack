@@ -507,8 +507,9 @@ report again and skips an orphan whose master now exists, and it skips one whose
 now reaches a record the export does not hold. Each delete is the engine's own
 system-context delete, so a `restrict` dependent refuses it (reported as failed, with
 nothing of that orphan removed) and a `set_null` reference to a deleted row is cleared.
-A roll-up on the missing master cannot be recomputed, and the run says so. Keep the
-export until you are certain the sweep was right: it is the only copy.
+When a roll-up on a record that does exist could not be recomputed, the run names it as
+possibly stale. Keep the export until you are certain the sweep was right: it is the only
+copy.
 
 #### Console UI
 
@@ -784,11 +785,25 @@ every checkpoint from the rows the database holds now, in the hot store and in t
 `archive` datasource, and judges each row. **It is read-only: it writes no row**, and
 starts no sealer.
 
+It checks every sealed object of the deployment: the platform's `sys_audit_log`, and any
+that a plugin of `objectstack.config.ts`, a plugin installed with `os plugin install` or an
+installed package declares, on a deployment without a project config too. For that it
+composes the object set `os serve` registers. Each plugin of the config and each installed
+plugin runs its `init()`, where it declares its objects, and not its `start()`. One plugin
+is the exception: the one that declares the crypto provider (`crypto-provider` in its
+`providesServices`) runs its `start()` too. A row write through the data driver is refused while the
+plugins load. Raw SQL that a plugin runs then, and an immediate `dropTable()`, are not held
+back. The report names both kinds (`guardNote` in `--json`). Run the command with the
+environment the config needs, a licence key and the `OS_HOME` of the deployment included. The
+run prints which installations file it read and how many plugins that file records
+(`installedPlugins` in `--json`).
+
 ```bash
 os audit verify                                     # every chain, the deployment chain included
 os audit verify --org org_123 --org org_456          # only these organizations' chains
 os audit verify --from 2026-11-01 --to 2026-11-08    # only the rows of these windows
 os audit verify --json                               # the machine-readable report
+os audit verify --expect-signer local --json         # state who signs, as a scheduled run should
 os audit verify --out ledger-proof.json              # also write the proof bundle
 os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check a bundle offline
 ```
@@ -799,6 +814,8 @@ os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check
 - `--from <iso>`, `--to <iso>` — judge only the rows of the windows this range overlaps
   (ISO-8601). Links and signatures are still checked over each whole chain. A row that a
   trusted checkpoint outside the range lists is left to a run that includes it.
+- `--expect-signer <local|registered>` — state who signs this deployment's checkpoints: its
+  own local key, or a checkpoint signer that a plugin registers (see below).
 - `--out <file>` — also write the run's proof bundle (see below), an export of the ledger
   that carries personal data. It is written whatever the verdict.
 - `--bundle <file>` — check a proof bundle offline instead of the live ledger (see below).
@@ -837,30 +854,98 @@ while their window still counts as sealed (another checkpoint of the object name
 window, or one's sealed-through passes it); otherwise the removal does not show. A row
 that two checkpoints list is a fault of its own.
 
+**A ledger that was not checked is not a pass.** When the database holds checkpoints of an
+object that this run does not know, none of its rows can be read. Its plugin was removed,
+its licence lapsed, or its installed package could not be read (named in the text,
+`installedPackages` in `--json`). A plugin that this run left out, a disabled one included,
+is a cause too when a signer is registered or you stated `--expect-signer local`. Without
+either, such a run ends before this report, because the signer is not known (see below).
+The report names the object as `NOT checked` (`unchecked` in `--json`) and the run does not
+exit 0. Run the check where the stack still declares the object. If the plugin is gone for good, or the
+object was renamed, every later run keeps exit 2: a script then reads `unchecked` in
+`--json` and accepts the names it knows. A stored checkpoint that names no object at all is
+counted too (`unnamed_checkpoints` in `--json`), and the run does not exit 0. The sealer
+never writes one.
+
 Trust comes only from the deployment's own signing key. A key is trusted only when its
 wrapped private half opens with the crypto provider `os serve` seals with (the declaring
 plugin's, or the existing data key from `OS_SECRET_KEY` or the persisted key file; this
 command never mints a key). A key row added to the database by hand is named and trusted
-by nothing. The command prints the fingerprints of the keys it trusted, so you can
-publish them out of band.
+by nothing. When a plugin of the host config, or an installed one, registers its own
+checkpoint signer in `init()`, that signer is asked instead. The command prints which of the
+two it judged with (`signer` in `--json`: `local` or `registered`) and the fingerprints of
+the keys it trusted, so you can publish them out of band. On a host with a signer of its
+own, `local` means that this run did not find it. When checkpoints are stored, none is
+registered and you did not state the signer, the report says that it checked with the local
+key and names the flag that settles it (`signerNote` in `--json`).
+
+**State the signer.** `--expect-signer` tells the run what you know about the deployment:
+
+- `local`: the deployment has no signer of its own. The check uses the local key, whatever
+  plugins this run does not hold. If a signer is registered in this run, that contradicts the
+  statement, and the run gives no verdict (`signer_registered` in `--json`, exit 2).
+- `registered`: a checkpoint signer that a plugin registers signs. If none is registered in
+  this run, it gives no verdict (`signer_unknown`, exit 2). It never uses the local key.
+
+State the signer with this flag in scheduled runs.
+
+**Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
+a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
+adds by itself, and these installed plugins: one that is disabled, one that waits for its
+uninstall, one whose manifest declares another `runtime` than `node` or none, and one that
+was refused after its import and declares no crypto provider, for example because another
+plugin holds its name. Each is named (`notComposed` in `--json`).
+
+An installed plugin that is refused in any other way is not left out: it ends the run,
+because it may be the one that provides the crypto. Its files are missing or changed, its
+signing key is revoked or not known, its import failed, or it declares the crypto provider
+and a plugin of the config or another installed plugin holds its name. The run names it,
+checks nothing and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel
+refuses, for its version string for example, or that needs a service of the running auth
+plugin in any other way, through `requiresServices` or a lookup in `init()`, stops the stack
+from booting (`boot_failed`, exit 2).
+
+**When the signer is not known.** If a signer is registered, the check runs under it, and a
+plugin left out is only named. If none is and you did not state the signer, one of these
+plugins may register one that this run does not hold: a plugin left out, a disabled one
+included; a plugin that declares `audit.checkpointSigner` in `providesServices` and did not
+register it in `init()`; and a plugin of yours whose `init()` hooks `kernel:bootstrapped` or
+`kernel:listening`, two phases that this command does not reach. When checkpoints are stored,
+the run then answers `Not checked: the signer is not known` (`signer_unknown` in `--json`,
+the plugins in `mayRegisterSigner`) and exits 2, with no verdict from the local key. To get
+one:
+
+- If the deployment has no signer of its own, run with `--expect-signer local`. The plugins
+  stay as they are.
+- If one of the plugins registers the signer, make it loadable here and run with
+  `--expect-signer registered`. Enable an installed plugin that is disabled. List the AI
+  plugin that `os serve` adds in `plugins` of the config. Register a checkpoint signer in
+  `init()`, and declare it in `providesServices`.
 
 Exit codes:
 
 - **0**: every chain, link and signature verifies under a trusted key, and every row is
-  `unmodified`, `late` (sealed), `redacted` or `expired`. Also 0 when nothing is sealed.
+  `unmodified`, `late` (sealed), `redacted` or `expired`, and no sealed ledger and no
+  stored checkpoint was left unchecked. Also 0 when nothing is sealed.
 - **1**: a row is `modified`, `missing` or `late` and unsealed, a link or signature
   fails, or two checkpoints list the same row. The report names every row that is not
-  `unmodified` and every fault.
-- **2**: no verdict is given. The cause is one of these: a usage error, a stack that would
-  not boot, a crypto provider that cannot open what is sealed, an archive datasource a
-  sealed object declares that this run did not connect (every archived row would read
-  `missing`), or a check that stopped partway.
+  `unmodified` and every fault. It is 1 also when a ledger was left unchecked beside them.
+- **2**: a sealed ledger was not checked, or a stored checkpoint names no object, and
+  nothing that was checked failed. Also 2 when no verdict is given. The cause is one of
+  these: a usage error, a stack that would not boot (a plugin whose `init()` throws
+  included), a host config that does not load, a checkpoint signer that is registered and
+  cannot be resolved, a checkpoint signer that is not known or that contradicts
+  `--expect-signer`, an installed plugin that was refused, a crypto provider that cannot
+  open what is sealed, an archive datasource a sealed object declares that this run did not
+  connect (every archived row would read `missing`), or a check that stopped partway.
 
 **The proof bundle.** `--out <file>` writes what an auditor needs to repeat the check
-without your database (format `objectstack.audit.proof-bundle.v1`): the public halves of
+without your database (format `objectstack.audit.proof-bundle.v1`, or `v2` when the run left
+something unchecked): the public halves of
 the keys this run trusted, every checkpoint and amendment in scope, and each judged row's
 leaf input. A leaf input holds the row's clear columns and, for its value columns, only
-the salted commitments. The bundle holds no value, no salt and no seed.
+the salted commitments. The bundle holds no value, no salt and no seed. It also says which
+signer the run judged with (`signer`: `local` or `registered`), as that run's own statement.
 
 **A bundle carries personal data.** Its clear columns (`user_id`, `actor`, `ip_address`,
 `user_agent`, `tenant_id`) identify people. It is an export of the ledger: keep it and pass
@@ -878,10 +963,15 @@ bundle carries is used only when it hashes to a fingerprint you gave. A bundle c
 for its own keys.
 
 - A bundle keeps the scope of the run that wrote it, so `--bundle` takes no `--org`,
-  `--from` or `--to`. It also takes no `--out` and no `--database-url`.
+  `--from` or `--to`. It also takes no `--out`, no `--database-url` and no
+  `--expect-signer`: the bundle says which signer that run judged with.
 - `--trusted-key` applies to `--bundle` only.
 - Any other combination is a usage error (exit 2), as are a missing `--trusted-key` and a
   file that is not a proof bundle.
+- A `v2` bundle names what the writing run left unchecked (`unchecked` and
+  `unnamed_checkpoints`) and does not pass (exit 2). An older version of this command
+  refuses it. The two values are information from that run and are not signed: a bundle
+  without them does not prove that every ledger was checked.
 - A bundle proves what its checkpoints hold. Rows of a sealed window that no checkpoint
   lists (`late` and unsealed) are carried as the writing run found them.
 
@@ -967,7 +1057,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (104)...
+  → Running author-time rules (105)...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -1632,6 +1722,7 @@ where the data lives.
 | `os migrate record-currency-codes` | Write the currency code you give into the rows of a record-mode currency field that hold an amount and no code, the rows stored before the field was switched to `currencyMode: 'record'`. The code is never derived. No flag; idempotent. See [below](#os-migrate-record-currency-codes) |
 | `os migrate unit-codes` | Rewrite the free text a unit code field stored before it was declared one (`kg`, `公斤`) into unit codes, from a mapping file you give. Nothing is derived. Dry run by default, listing every stored value with its row count; `--apply` is refused while a value has no mapping entry. No flag; idempotent. See [below](#os-migrate-unit-codes) |
 | `os migrate recompute-home-amounts` | Recompute the home-currency amounts a record-mode currency field stores, at the exchange rates in force now, after a rate is corrected or added. Reports the rows that change and lists, without writing, the rows it cannot convert. No flag; idempotent. See [below](#os-migrate-recompute-home-amounts) |
+| `os migrate recompute-base-quantities` | Recompute the base quantities a record-mode quantity stores, by the ratios and factors in force now, after `baseQuantity` is declared on an object that already holds rows or a unit's ratio is changed. Counts the rows never converted apart from the rows stored with another result, and lists, without writing, the rows it cannot convert. No flag; idempotent. See [below](#os-migrate-recompute-base-quantities) |
 | `os migrate comment-reactions` | Carry the emoji reactions a 17.x deployment stored in the retired `sys_comment.reactions` column into `sys_comment_reaction` records, list every stored value that does not read, and record the verified run that lets `os migrate apply --allow-destructive` drop the column |
 | `os migrate organization-ownership` | The v18 ownership ceremony: write a plan of what each table's rows will become, then `--apply` that reviewed plan. It upgrades a database 17.x or an 18.0 pre-release (`18.0.0-next.*`) created; a v18 server refuses to start on one until it has run. See [below](#os-migrate-organization-ownership) |
 | `os migrate activity-changed-fields` | Stamp the two read-rule columns (`changed_fields`, `milestone_key`) on the `sys_activity` rows written before they existed. Until it runs, those rows are withheld from every reader but the system, so run it at once after upgrading. No flag; idempotent |
@@ -2214,6 +2305,62 @@ command fails. A walk cut short by `--max-records` also exits 1: rows past the b
 not looked at. Idempotent: re-running until it lists nothing and changes nothing *is* the
 verification, which is why it records no flag.
 
+#### `os migrate recompute-base-quantities`
+
+A quantity that declares `baseQuantity` is converted into its base unit when it is written,
+and stored with the factor it used
+([Units of measure](/docs/data-modeling/units#storing-a-quantity-in-its-base-unit)). Rows
+stored before the declaration hold no base quantity, and a changed unit ratio does not
+rewrite what was stored. This command converts both, after a report.
+
+```bash
+os migrate recompute-base-quantities --object stock_line                            # Dry run: reports, writes none
+os migrate recompute-base-quantities --object stock_line --org org_emea             # One organization's rows only
+os migrate recompute-base-quantities --object stock_line --field quantity --apply   # Write (prompts)
+os migrate recompute-base-quantities --object stock_line --apply --yes --json       # CI / scripts
+```
+
+**The write's own numbers.** Each stored row is converted exactly as a write converts it:
+the app's factor, else 1 for the base unit itself, else the ratio of the two units, with
+the units of the row's own organization. An applied row is written through the engine, which
+converts it again. `--field` limits the run to one quantity; without it, every quantity of
+the object that declares `baseQuantity` is recomputed. Without `--org` the run covers every
+organization.
+
+**What the report counts**, per organization:
+
+| Count | The quantity |
+|:---|:---|
+| unchanged | Already holds what a write would store now. |
+| never converted | Has no base quantity yet: stored before the declaration. |
+| stored with another result | Holds a base quantity, and a write would store another one now: a ratio was changed since, or the base field's `fixed` unit was. ⚠️ Writing it changes totals over past rows. |
+| skipped | Cannot be converted; see below. |
+
+An apply writes both kinds that change. It writes only the base quantity and the factor
+used, and `updated_at` keeps its stored value, so a consumer that syncs by `updated_at` does
+not see a recomputed row. Each one is an ordinary write: hooks and validation rules run, and
+parent summaries move with it. A row that a rule refuses is reported and the others are written.
+
+**Rows it cannot convert are listed and skipped**, each with the field to correct:
+
+| Reason | The row | Fix, then re-run |
+|:---|:---|:---|
+| `factor_missing` | No app factor, and no ratio connects the two units. | Write the factor, or give the unit a ratio. |
+| `factor_invalid` | An app factor that is not above zero, or is not 1 beside the base unit itself. | Correct or clear the factor. |
+| `unit_blank` | A quantity beside a blank unit or base unit. | Write the code, or [`os migrate unit-codes`](#os-migrate-unit-codes) with an entry for `""`. |
+| `unit_unknown` | Stored text that is no unit code. | [`os migrate unit-codes`](#os-migrate-unit-codes), or add the unit. |
+| `unit_retired` | A unit the organization has retired. | Move the row to another unit. |
+| `unit_other_dimension` | A unit of another dimension than the quantity declares. | Correct the unit. |
+| `unconvertible` | The quantity is no number. | Correct the value. |
+
+A skipped row keeps whatever it stored. The command exits 1, on a dry run and on an apply,
+while any row is skipped, a write failed, or `--max-records` cut the walk short. An applied
+run writes one run-level `sys_audit_log` entry (`metadata.event: base_quantity.recompute`)
+with the counts per organization and the skipped rows, beside the per-row entries of an
+ordinary write. An object the deployment does not declare (`OBJECT_NOT_FOUND`), and an
+object or a `--field` that declares no base quantity (`INVALID_FIELD`), are refused before
+any row is read. Idempotent: re-run it until it lists nothing and changes nothing.
+
 #### `os migrate comment-reactions`
 
 v18 retired `sys_comment.reactions`, the JSON column that held every emoji
@@ -2774,7 +2921,7 @@ either way takes it off the list.
 Modify All stopped reading fields at protocol 19.** Before protocol 19,
 `viewAllRecords` and `modifyAllRecords` also opened every field of the object;
 from 19 they widen records only. A stored permission set takes that new meaning
-as it stands, by ruling, and no pass rewrites it. So the report lists each
+as it stands, and no pass rewrites it. So the report lists each
 `objects` entry (the `'*'` entry included) that carries View All or Modify All
 and no `viewAllFields` under `viewAllFieldsReview`: the set's name, its scope
 (organization or env-wide, package, draft), the object entry and which of the
@@ -3163,7 +3310,7 @@ the platform's. To extend chat, author a skill as
 <Callout type="warn" title="`os generate schema` is retired">
 There is no `schema` type. Running `os generate schema` (or `os g schema`) fails
 and writes nothing, not even `objectstack.schema.json`. The message says it was
-retired by maintainer ruling and points at [`os validate`](#os-validate) and the
+retired and points at [`os validate`](#os-validate) and the
 per-type schemas `@objectstack/spec` publishes, rather than the generic "unknown
 type" listing. No replacement file is generated.
 
@@ -3246,7 +3393,57 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os verify` | The author-time rules `validate` runs, then boot the app in-process and verify it through the real HTTP stack |
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
 | `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+
+#### `os run`
+
+Runs one hook, action or job of the app once and prints what happened, so you
+can try a function without starting the server or running the whole test suite.
+It reads the source: no build is needed.
+
+```bash
+# A hook, through the write that fires it: an insert, an update, a delete
+os run hook order_defaults --input '{"customer":{"name":"Acme"},"qty":3}'
+os run hook order_guard --record '{"number":"SO-1001"}' --input '{"status":"open"}'
+os run hook order_guard --record '{"number":"SO-1001"}'
+
+# An action, on a record and with parameters; a job
+os run action order_ship --record '{"number":"SO-1001"}' --input '{"qty":2}' --as ada@example.com
+os run job check_reorder_levels
+```
+
+```text
+hook order_guard, by an update of order 7Hk2mVt9, as the development admin
+  info  checking {"status":"open"}
+✗ refused in 41 ms
+  ORDER_CLOSED 409: SO-1001 is closed.
+  at src/logic/order.ts:18:9 (hook 'order_guard')
+     called from src/logic/guard.ts:7:3
+```
+
+- `-r, --record <id or JSON>` — The record: its id, or the field values that one record has. Ids are new in each run, so field values are easier
+- `-i, --input <JSON>` — The field values of the write, or the parameters of the action. A lookup takes an id, or the field values that one record has
+- `--as <email>` — The user to run as: an account the app declares in `demoStaff`. Without it, the development admin. A job runs as the system
+- `-a, --app <path>` — The app config (default: `objectstack.config.ts` in the current directory)
+- `--json` — The whole report as JSON, with every write
+
+<Callout type="warn">
+For a hook, `--record` without `--input` **deletes** the record. The first line of the output says so.
+</Callout>
+
+Each run boots the app on a new in-memory database, loads its seed data and
+throws all of it away at the end, so it changes no database and no two runs
+affect each other. No mail, SMS or webhook is sent, and a flow stops at a node
+that would call another system; a mail is printed as a log line. A write to an
+object on another datasource is refused. A function of the host that the app
+calls by name (`functions`) runs as it is, and can reach the network.
+
+The other hooks and flows of the app run as well, as they do on a server: the
+output lists what they wrote. Its other jobs do not. A job that is a `pull` from
+another system has no function, and is refused. The command exits 0 when the item ran and was
+accepted, and 1 when it was refused, failed, or did not run (for example, the
+hook's condition did not hold).
 
 #### `os locate`
 
@@ -4764,8 +4961,8 @@ checked.
 of `com.objectstack.organization-customization`, the deployment's one package for the
 positions, permission sets and shared views its administrators create (`GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
 into the target's package of that id, which the install creates when absent, and saves
-each item through the save door. It takes positions, permission sets and views only: a body
-carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
+each item through the save door, object extensions first. It takes positions, permission sets,
+views and object extensions only: a body carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
 manifest other than the one its ensure door writes is refused
 `400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
 never inside a multi-package artifact (`422`), and never as an unmanaged copy or a dry

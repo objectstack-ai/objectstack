@@ -34,7 +34,7 @@ export function UpgradeNoticeBanner(props: {
     <Alert data-testid="upgrade-notice-banner" data-name={props.name}>
       <AlertDescription>
         {renamed ? <span data-testid="upgrade-notice-banner-renamed">{c('banner.renamed')} </span> : null}
-        {n > 0 ? <>{c(props.type === 'position_extension' ? 'banner.position' : 'banner.set', { n })} </> : null}
+        {n > 0 ? <>{c(props.type === 'position_extension' ? 'banner.position' : 'banner.set', { count: n })} </> : null}
         <Link to={UPGRADE_NOTICES_PATH} className="text-primary hover:underline" data-testid="upgrade-notice-banner-link">
           {c('banner.open')}
         </Link>
@@ -59,7 +59,7 @@ export function UpgradeNoticeLink(props: {
       data-testid="upgrade-notice-link"
       data-name={props.name}
     >
-      {c('banner.object', { n })}
+      {c('banner.object', { count: n })}
     </Link>
   );
 }

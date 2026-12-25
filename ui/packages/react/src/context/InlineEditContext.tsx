@@ -23,6 +23,7 @@
  */
 
 import React from 'react';
+import { useRecordContext } from './RecordContext.js';
 import { useReportRecordChanges } from './RecordChangesContext.js';
 
 /**
@@ -286,7 +287,11 @@ export interface InlineEditContextValue {
   fieldErrors: Record<string, string> | null;
   /** Enter inline-edit mode, optionally focused on `field`. No-op when `!canEdit`. */
   enter: (field?: string) => void;
-  /** Stage a single field edit into the draft. */
+  /**
+   * Stage a single field edit into the draft of the session it was read in.
+   * That session's `cancel()` or `reset()` ends it: a value it hands over
+   * later, as an upload that finishes after Cancel does, is dropped.
+   */
   setField: (field: string, value: any) => void;
   /** Exit edit mode and discard the draft (Cancel). */
   cancel: () => void;
@@ -304,6 +309,30 @@ export interface InlineEditContextValue {
 }
 
 const InlineEditContext = React.createContext<InlineEditContextValue | null>(null);
+
+const isEmptyValue = (value: unknown): boolean => value === null || value === undefined || value === '';
+
+function sameStoredValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b) || (isEmptyValue(a) && isEmptyValue(b))) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether an inline-edit draft holds anything the stored record does not: a
+ * value typed back to the stored one is no change (objectstack#45197). With no
+ * stored record to compare with, any draft is one.
+ */
+export function draftHoldsChanges(
+  draft: Readonly<Record<string, unknown>>,
+  stored: Readonly<Record<string, unknown>> | null | undefined,
+): boolean {
+  return Object.keys(draft).some((field) => !stored || !sameStoredValue(draft[field], stored[field]));
+}
 
 export interface InlineEditProviderProps {
   /**
@@ -359,6 +388,13 @@ export interface InlineEditProviderProps {
   approvalTagDrawnByHost?: boolean;
   /** Optional human-readable lock reason, surfaced as the band tooltip. */
   lockedReason?: string;
+  /**
+   * The stored record this session edits (objectstack#45197): a draft value
+   * equal to its own is no unsaved change. Omitted ⇒ the record context around
+   * the provider. A session for another record than that one must name its own,
+   * as an overlay over a record page does.
+   */
+  record?: Readonly<Record<string, unknown>> | null;
   children: React.ReactNode;
 }
 
@@ -372,6 +408,7 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   approvalRecallDrawnByHost = false,
   approvalTagDrawnByHost = false,
   lockedReason,
+  record,
   children,
 }) => {
   // A locked record always has an approval running; the converse is what
@@ -379,14 +416,22 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   // previous behavior with no code change.
   const pending = approvalPending ?? locked;
   const [editing, setEditing] = React.useState(false);
-  const [draft, setDraft] = React.useState<Record<string, any>>({});
+  // The draft and the session it belongs to, in one state so that they change
+  // together. A closed session's number is never used again.
+  const [{ session, draft }, setStaged] = React.useState<{ session: number; draft: Record<string, any> }>({
+    session: 0,
+    draft: {},
+  });
   const [autoFocusField, setAutoFocusField] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string> | null>(null);
   // The page's record actions wait for this session's draft and its save
-  // (objectstack#44855). No `discard`: the page asks for this session itself.
-  useReportRecordChanges({ unsaved: Object.keys(draft).length > 0, saving });
+  // (objectstack#44855), and leaving the page asks for it. No `discard`: ending
+  // the session is its owner's, by Cancel, Esc or the page's Edit.
+  const around = useRecordContext()?.data as Record<string, unknown> | null | undefined;
+  const stored = record === undefined ? around : record;
+  useReportRecordChanges({ unsaved: draftHoldsChanges(draft, stored), saving });
 
   const enter = React.useCallback(
     (field?: string) => {
@@ -401,16 +446,25 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
     [canEdit],
   );
 
-  const setField = React.useCallback((field: string, value: any) => {
-    setDraft((prev) => ({ ...prev, [field]: value }));
-  }, []);
+  // A widget may hand its value over long after it was asked for: an upload
+  // keeps the `onChange` it was started with, past Cancel and past the next
+  // Edit. So each session has its own `setField`, and one that is over writes
+  // nothing (objectstack#44971).
+  const setField = React.useCallback(
+    (field: string, value: any) => {
+      setStaged((prev) =>
+        prev.session === session ? { session, draft: { ...prev.draft, [field]: value } } : prev,
+      );
+    },
+    [session],
+  );
 
   // Cancel and reset share the same teardown (clear draft, exit edit, clear
   // transient state). They are named separately so call sites read
   // intentionally — `cancel()` on the Cancel button, `reset()` after a
   // successful save — and so the two can diverge later without touching callers.
   const teardown = React.useCallback(() => {
-    setDraft({});
+    setStaged((prev) => ({ session: prev.session + 1, draft: {} }));
     setEditing(false);
     setAutoFocusField(null);
     setSaving(false);

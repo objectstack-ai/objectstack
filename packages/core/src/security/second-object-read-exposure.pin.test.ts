@@ -300,6 +300,15 @@ const CALLERS: Record<string, Classification> = {
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
   },
+  // [#44290] Whether the entries of an `updateEach` may be read together.
+  'packages/objectql/src/engine-update-each.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`updateEach` asks whether a field refers to the object being updated, and whether an entry\'s condition reads a ' +
+      'referenced record, only to choose between one shared read and a run for each entry; it reads no record of the ' +
+      'target and serves nothing of it. A condition on a referenced record is lowered by the update itself ' +
+      '(`relation-filter-lowering.ts`), as for a single call',
+  },
   // [#37308] A knowledge search's record scope (ADR-0161 K8, item 17).
   'packages/services/service-knowledge/src/knowledge-search-scope.ts': {
     kind: 'not-a-served-read',
@@ -444,11 +453,20 @@ const CALLERS: Record<string, Classification> = {
       'registry, only to decide whether a roll-up recompute inside a bulk update runs at once or at the end of the ' +
       'batch; it reads no record and serves nothing of the target to any caller',
   },
+  // [#44447] The judge of a roll-up an administrator declares.
+  'packages/objectql/src/roll-up-refusal.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a roll-up's written `relationshipField` refers to, only to refuse at the metadata save a field " +
+      'that is no reference to the object declaring the roll-up; it reads declarations from the registry, no record, ' +
+      'and serves nothing of the target. Pinned by `packages/objectql/src/roll-up-refusal.test.ts`',
+  },
   // ADR-0100: the credential-column guard's filter / sort half.
   'packages/objectql/src/credential-evaluation-guard.ts': {
     kind: 'not-a-served-read',
     reason:
-      "names the object an `expand` entry the caller wrote targets, only to read that object's DECLARED credential " +
+      "names the object an `expand` entry the caller wrote targets, or (for a roll-up's filter) one a nested-relation " +
+      "condition reaches, only to read that object's DECLARED credential " +
       'fields from the registry and refuse (`INVALID_FIELD` / 400) a filter or sort key on one; it reads no record and ' +
       "serves nothing of the target — the expanded read itself is the engine's `expandRelatedRecords`. Pinned by " +
       '`packages/objectql/src/credential-evaluation-guard.test.ts` (the expand refusals assert the driver was never asked)',

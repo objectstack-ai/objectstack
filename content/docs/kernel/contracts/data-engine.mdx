@@ -38,8 +38,10 @@ export interface IDataEngine {
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
+  updateEach?(objectName: string, entries: readonly EngineUpdateEachEntry[], options?: BaseEngineOptions): Promise<EngineUpdateEachResult>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -322,6 +324,17 @@ const tasks = await engine.insert('task', [
 ]);
 ```
 
+### insertMany
+
+`insert` with an array creates every record or refuses the call. `insertMany` answers each record on its own, in input order: `{ ok: true, record }`, or `{ ok: false, error }` for one the engine refuses, and the others are created. Every record passes the same permissions, hooks and validation as in `insert`. The method is optional: the platform's own engine has it.
+
+```typescript
+const outcomes = await engine.insertMany?.('task', rows, { context });
+const refused = outcomes?.filter((outcome) => !outcome.ok);
+```
+
+A **throw** is about the whole call and says nothing about what was stored. A unique violation or any other refusal by the store, a `beforeInsert` hook and an `afterInsert` hook each throw although one record caused it. For an answer per record, run the call in a transaction, and insert the records one by one once that has rolled back; the hooks then run a second time.
+
 ### DataEngineInsertOptions
 
 ```typescript
@@ -377,7 +390,7 @@ The strips these two options cover are the engine's legal ones:
 
 | Strip | `reason` | Verbs | Writers it skips |
 |:---|:---|:---|:---|
-| Static `readonly: true` (on `insert` too since the 2026-09-03 ruling) | `readonly` | `insert` **and** `update` | `isSystem` |
+| Static `readonly: true` (on `insert` too) | `readonly` | `insert` **and** `update` | `isSystem` |
 | A TRUE `readonlyWhen` predicate | `readonly_when` | `update` | none at the API boundary — every caller, `isSystem` included; a value a `beforeUpdate` hook derived or overwrote is not a caller write and is never stripped |
 | Implicitly-readonly runtime-owned type (`RUNTIME_OWNED_FIELD_TYPES`, today `autonumber`) | `readonly` | `insert` **and** `update` | `isSystem`, `preserveAudit` |
 | Primary-key strip of a payload `id` the update dispatch already ruled is not an identifier | `primary_key` | `update` | none |
@@ -394,7 +407,7 @@ reported nor refused.
 
 Of the two AUTHOR-DECLARED strips only `readonlyWhen` is insert-exempt at this seam
 (a conditional lock has no prior record on a create); the static `readonly` strip runs
-on `insert` too since the 2026-09-03 ruling — see **On `insert`** below.
+on `insert` too — see **On `insert`** below.
 
 {/* os:check */}
 ```typescript
@@ -482,8 +495,8 @@ that insert throws (`operation: 'insert'`, every taken field in one list) and
 nothing is written; without it the values are stripped, the write completes, a
 stripped `readonly` field falls back to its `defaultValue`, and `onFieldsDropped`
 fires once with `reason: 'readonly'`. The writers exempt — and therefore never
-refused — differ per strip, and that difference is the 2026-08-08 ruling, not this
-one: `isSystem` exempts both; the `preserveAudit` historical import reinstating
+refused — differ per strip, and that difference is deliberate:
+`isSystem` exempts both; the `preserveAudit` historical import reinstating
 legacy record numbers exempts the runtime-owned strip only, and a
 non-system create that asks for it still has its static `readonly` fields stripped,
 with a `warn` saying the exemption is UPDATE-only.
@@ -572,7 +585,7 @@ the message as `notice`, on the requester's own answer to that request only and
 present only when a hook set one. Nothing is stored on the record.
 
 <Callout type="warn">
-**Layering — this is the engine seam, and since the 2026-09-03 ruling the only
+**Layering — this is the engine seam, and the only
 one.** The DataProtocol create faces (`createData`, `cloneData`, `createManyData`,
 `insertManyData`, `batchData`) forward the caller's payload whole and surface this
 seam's `onFieldsDropped` as their response `droppedFields` wherever their contract
@@ -841,6 +854,24 @@ There is no `batch` member: it was never implemented by any engine and was retir
 In process, wrap the writes in `IObjectQLEngine.transaction(cb)`;
 for a batch over one object use the metadata protocol's `batchData` with
 `options.atomic: true`; over the wire, `POST {basePath}/batch`.
+
+To change many rows of one object, each to its own values, call `updateEach`:
+
+```typescript
+const { changed, unchanged } = await engine.updateEach('stock', [
+  { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+  { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+], { context });
+```
+
+Each entry runs as `update(data, { where, multi: true })` on its one row. `unchanged`
+holds the positions of the entries that changed nothing: the row is gone, the caller may
+not change it, it does not meet the entry's conditions, or every field of `data` was
+dropped as read-only. A refused entry fails the whole call. With no transaction open, the
+call opens one, where the object is on the default datasource and its driver has
+transactions, and undoes it on a refusal; elsewhere the entries before the refused one stay
+written. In a transaction you opened, rolling back is yours.
+The member is optional: an engine that is not the platform's may not have it.
 
 ### execute (Raw Command)
 

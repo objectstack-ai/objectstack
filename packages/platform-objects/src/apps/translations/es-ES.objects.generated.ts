@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si vuelve a unirse, tendrá que configurarlos de nuevo.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -982,7 +982,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Eliminar miembro",
-        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización.",
+        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si se le vuelve a añadir, tendrá que configurarlos de nuevo.",
         successMessage: "Miembro eliminado"
       },
       transfer_ownership: {
@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Pista de categorización; no cambia la semántica del grafo.",
+        help: "Para agrupar e informar. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. El tipo no cambia el lugar de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",
@@ -1304,6 +1304,30 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Ubicación",
         help: "Provincia y ciudad donde se encuentra esta unidad, por ejemplo 浙江省绍兴市. El asistente de IA la usa para responder normas que varían según el lugar, como dietas de viaje distintas dentro y fuera de la provincia. Déjelo vacío para usar la de la unidad superior. Se lee una vez por conversación, así que un cambio se aplica a partir de la siguiente conversación."
+      },
+      legal_name: {
+        label: "Razón social",
+        help: "Nombre completo registrado de la empresa, tal como se imprime en contratos y facturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal o de IVA de la empresa, tal como se imprime en las facturas."
+      },
+      registered_address: {
+        label: "Domicilio social",
+        help: "Domicilio registrado de la empresa, escrito tal como debe imprimirse."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco y sucursal donde está la cuenta de cobro de la empresa."
+      },
+      bank_account: {
+        label: "Cuenta bancaria",
+        help: "Cuenta en la que pagan los clientes. De forma predeterminada, todos los miembros internos pueden verla y solo los administradores pueden cambiarla."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo que se imprime en los documentos de la empresa."
       },
       parent_business_unit_id: {
         label: "Unidad de negocio principal",
@@ -1398,7 +1422,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
+        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
       },
       effective_from: {
         label: "Vigente desde",
@@ -4985,6 +5009,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Cargada el",
         help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de guardado",
+    pluralLabel: "Recibos de guardado",
+    description: "Indica si un guardado quedó almacenado, una fila por guardado: si se envía de nuevo con la misma clave, se responde desde aquí y no se almacena dos veces. El usuario de la clave es aquel con cuyos permisos se escribe: el propietario de una clave de API o la persona por la que actúa un agente.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Con una clave del solicitante: hash de la organización, el usuario y esa clave. Si no, un ID aleatorio."
+      },
+      state: {
+        label: "Estado",
+        help: "Indica si el guardado quedó almacenado.",
+        options: {
+          done: "Almacenado",
+          void: "No almacenado"
+        }
+      },
+      fingerprint: {
+        label: "Huella",
+        help: "Hash de lo que se envió. La misma clave con otro contenido se rechaza."
+      },
+      result: {
+        label: "Resultado",
+        help: "Los registros que escribió el guardado, por objeto, ID y acción, en JSON. Sin valores de campos."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Cuándo se escribió esta fila."
       }
     }
   },

@@ -66,7 +66,7 @@ export interface JobRun {
 
 /** The context members that are plain values. Each crosses as JSON, which is how it enters the VM. */
 const PLAIN_MEMBERS = [
-  'input', 'previous', 'user', 'session', 'timezone', 'event', 'object', 'recordId', 'record', 'recordLoadDenied', 'result',
+  'input', 'previous', 'user', 'session', 'timezone', 'currency', 'event', 'object', 'recordId', 'record', 'recordLoadDenied', 'result',
   'dispatch', 'inputOptions', 'provenance', 'referentialFieldClear', 'referentialCascadeDelete',
 ] as const satisfies ReadonlyArray<keyof ScriptContext>;
 

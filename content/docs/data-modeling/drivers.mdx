@@ -596,7 +596,7 @@ MySQL's sentence names the **index**, never the column. There is nothing in it t
 read, so on MySQL the platform answers "not determinable" and the conflicting
 field goes unnamed.
 
-That is an accepted cost rather than an oversight (maintainer ruling 2026-08-08).
+That is an accepted cost rather than an oversight.
 Deriving `email` from `idx_email_unique` would be a guess — index names are
 free-form and a deployment's may match no column at all — and both consumers of
 the answer are worse off with a plausible wrong column than with none:

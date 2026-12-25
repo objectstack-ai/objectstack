@@ -367,6 +367,12 @@ row stored before that rule can still read back `[]`, so a client treats `null` 
 block in `packages/spec/src/data/field.zod.ts`, rendered in the
 [Field reference](/docs/references/data/field)).
 
+A `set_null` asks the caller for no permission on the record that holds the
+reference: a caller who may delete the account deletes it, whether or not they
+may read or edit the records that point at it. `cascade` still needs the
+caller's right to delete each record it removes (see
+[Whose rights `set_null` asks for](/docs/protocol/objectql/types#lookup)).
+
 A record that the same delete removes never blocks it. Before any refusal is
 judged, the delete collects every record its cascade reaches, the deleted
 record included. A `restrict` held by a record in that set is not a refusal,
@@ -405,7 +411,7 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 **Response**: `BatchUpdateResponse` with `succeeded`, `failed`, `total`, and a per-record `results` array. Each entry in `results` has `id`, `success`, `index` (the row's position in the request array), an optional `errors` array (`ApiError[]` — read `errors[0].message`, branch on `errors[0].code`), and optional `data` (the full record, present when `returnRecords` is `true`).
 
-`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`.
+`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`. An atomic batch can be [sent twice under one key](/docs/protocol/kernel/http-protocol#batch-operations) where `capabilities.idempotentBatch` is `true`.
 
 **Upsert by a business key (`matchFields`).** An `upsert` row with an `id` updates that record, or creates one under that id. To key the upsert on your own field instead (an ERP number, an email), name the field once on the request and leave `id` off the rows:
 

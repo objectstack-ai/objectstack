@@ -145,7 +145,7 @@ describe('[#37013] the protocol\'s save and restore doors write a body without t
             items: JSON.stringify([{ type: 'skill', name: 'helper', existedBefore: true, prevVersion: 1 }]),
         });
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.failed).toEqual([]);
         expect(res.revertedCount).toBe(1);
@@ -207,7 +207,7 @@ describe('[#37130] the protocol\'s restore doors refuse a restore whose row is t
             ]),
         });
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.failed).toHaveLength(1);
         expect(res.failed[0]).toMatchObject({ type: 'skill', name: 'helper', code: 'RESOURCE_CONFLICT' });
@@ -230,7 +230,7 @@ describe('[#37130] the protocol\'s restore doors refuse a restore whose row is t
             id: 'c1', commit_id: 'c1', organization_id: null, operation: 'apply', message: 'the commit under revert', created_at: '2026-01-01T00:00:00Z',
             items: JSON.stringify([{ type: 'skill', name: 'helper', existedBefore: true, prevVersion: 1 }]),
         });
-        await protocol.revertCommit({ commitId: 'c1' });
+        await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         // A process that starts over the rows, primed as the boot pass primes it (`MetadataPlugin`).
         const primed = new MetadataManager({ formats: ['json'], loaders: [new DatabaseLoader({ engine })] });
@@ -304,7 +304,7 @@ describe('[#37604] a version the platform registered is never restored into a pa
             items: JSON.stringify([{ type: 'skill', name: 'helper', existedBefore: true, prevVersion: 1 }]),
         });
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.failed).toHaveLength(1);
         expect(res.failed[0]).toMatchObject({ type: 'skill', name: 'helper', code: 'RESOURCE_CONFLICT' });

@@ -14,25 +14,25 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 15 |
-| Object name statically decidable | 9 |
+| Write call sites | 16 |
+| Object name statically decidable | 10 |
 | Object name chosen at run time | 6 |
-| Object name spelled inline | 3 |
+| Object name spelled inline | 4 |
 | Object name spelled through a `const` | 6 |
 | Object name is an `object: string` parameter | 5 |
 | Object name is some other run-time expression | 1 |
-| Against a tenancy-enabled object | 9 |
+| Against a tenancy-enabled object | 10 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 15 |
+| Threading a tenant context | 16 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 9 |
+| Threading a decidably elevated (`isSystem`) context | 10 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
 | Receiver carried a readable engine type | 3 |
-| Receiver erased, placed by the object NAME | 7 |
+| Receiver erased, placed by the object NAME | 8 |
 | Receiver erased, placed by an `object: string` PARAMETER | 4 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
 
@@ -52,6 +52,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-security/src/bootstrap-platform-admin.ts` | `insert` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-security/src/claim-seed-ownership.ts` | `update` | `schema.name` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-security/src/cleanup-package-permissions.ts` | `delete` | `object` | undecidable | elevated | 1 |
+| `packages/plugins/plugin-security/src/invitation-placement.ts` | `insert` | `sys_business_unit_member` | enabled | elevated | 1 |
 | `packages/plugins/plugin-security/src/invitation-placement.ts` | `insert` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-security/src/position-holder-moves.ts` | `update` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-security/src/position-renamed-holder-carry.ts` | `update` | `sys_user_position` | enabled | elevated | 1 |

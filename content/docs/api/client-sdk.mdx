@@ -323,6 +323,10 @@ const { results } = await client.data.batchTransaction([
   { object: 'project', action: 'create', data: { name: 'Apollo' } },
   { object: 'task', action: 'create', data: { title: 'Kickoff', project: { $ref: 0 } } },
 ]);
+
+// Where `client.capabilities.idempotentBatch` is true, a save whose answer was
+// lost can be sent again under the same key, and is stored once.
+await client.data.batchTransaction(operations, { idempotencyKey });
 ```
 
 See [Batch Operations](/docs/protocol/kernel/http-protocol#batch-operations)
@@ -390,13 +394,33 @@ const org = await client.packages.ensureOrganizationCustomization();
 ```
 
 `ensureOrganizationCustomization()` takes no argument: the package's id, namespace and
-name are the platform's. The package takes positions, permission sets and views only. Its row in
-`packages.list()` and `packages.get()` serves `admittedTypes: ['position', 'permission', 'view']`
-and `disableable: false`, `uninstallable: false`, and `disable`, `uninstall` and `duplicate`
-on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
+name are the platform's. The package takes positions, permission sets, views and object
+extensions only. Its row in `packages.list()` and `packages.get()` serves
+`admittedTypes: ['position', 'permission', 'view', 'object_extension']`,
+`disableable: false` and `uninstallable: false`, and `disable`, `uninstall` and `duplicate` on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
 id. A save, move-in or rollback of another type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`. See
 [Package Management](/docs/api/metadata-api#package-management).
+
+`packages.revertCommit(id, commitId)` reverts one commit. When an item of the commit was
+changed since, or the server cannot tell, it rejects with `code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED'`
+(`httpStatus: 409`) and nothing is written; `details.findings` names each item, who changed
+it and when. Call it again with the choice:
+
+```typescript
+try {
+  await client.packages.revertCommit(packageId, commitId);
+} catch (error) {
+  if (!isApiError(error) || error.code !== 'COMMIT_REVERT_CONFIRMATION_REQUIRED') throw error;
+  const { findingSet } = error.details as { findingSet: string };
+  // 'keep' leaves the items changed since as they are; 'replace' reverts them too.
+  const answer = await client.packages.revertCommit(packageId, commitId, { laterEdits: 'keep', findingSet });
+  console.log(answer.kept); // [{ type, name, change }]
+}
+```
+
+`isApiError` is the guard declared under [Error Handling](#error-handling).
+`packages.rollback(id, commitId)` never asks; its answer lists what it replaced in `replaced`.
 
 ### Additional Namespaces
 

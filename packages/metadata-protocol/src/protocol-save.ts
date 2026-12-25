@@ -55,7 +55,7 @@ import type {
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { flowVerdictBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
@@ -99,7 +99,8 @@ import type { ProtocolHost } from './protocol-host.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
-import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, type ObjectExtensionRegistry } from './protocol-object-extension-item.js';
+import { extensionItemSignUpVerdict, extensionSignUpNotices } from './protocol-extension-sign-up-save.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
@@ -364,7 +365,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -600,7 +601,7 @@ export class ProtocolSaveFacet {
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
             // organization customization package takes positions,
-            // permission sets and views only. Registry reads only, before any store
+            // permission sets, views and object extensions only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -1542,7 +1543,7 @@ export class ProtocolSaveFacet {
             {
                 const extensionRefusal = host.objectExtensionItemRefusal(
                     singularType, request.item, request.name,
-                    await host.saveWriteBinding(singularType, request, mode),
+                    await host.saveWriteBinding(singularType, request, mode), request.requestObjectExtensions,
                 );
                 if (extensionRefusal) throw extensionRefusal;
                 // [ADR-0168 D3.1] …and its default visibility against the published
@@ -2103,6 +2104,19 @@ export class ProtocolSaveFacet {
             if (picklistRefusal) throw picklistRefusal;
         }
 
+        // An `object` (or an `object_extension`) whose roll-up names a column
+        // the platform never returns is refused, in draft and in publish mode:
+        // stored, the engine does not compute it. A draft over an object that
+        // is itself still a draft is judged at its publish, and an extension the
+        // same request writes counts. A `migrate-stored` re-save rewrites a row
+        // the store already holds and is not judged. See {@link summaryReadSaveRefusal}.
+        if (writeSource !== 'migrate-stored') {
+            const summaryRefusal = await host.summaryReadSaveRefusal(
+                singularType, request.item, request.name, mode === 'draft' ? 'drafts' : request.requestObjectExtensions, request.writeFace,
+            );
+            if (summaryRefusal) throw summaryRefusal;
+        }
+
         // [#28952] A keyed `seed` whose `externalId` names no field of its
         // object is refused, in draft and in publish mode, after the schema and
         // before the authoring gate and every write: every load of it would
@@ -2613,6 +2627,14 @@ export class ProtocolSaveFacet {
             ...droppedWithheldKeyNotices({ type: singularTypeForRepo, name: request.name, dropped: carried.dropped }),
             // [#29673] Each author slot this save put back to its source text.
             ...translatedEchoNotices(request.name, echoes.restored),
+            // [#44447] A setting that may stop some people from signing up: the save's
+            // gate refused every one that stops them all.
+            ...(singularTypeForRepo === OBJECT_EXTENSION_TYPE && request.packageId
+                ? extensionSignUpNotices(request.name, extensionItemSignUpVerdict({
+                    item: request.item, packageId: request.packageId,
+                    registry: host.engine?.registry as ObjectExtensionRegistry | undefined,
+                }).warnings)
+                : []),
         ];
         // [#20790] …and then OUT of the body: a type with a write-only
         // credential channel (`flow`, registered by the automation plugin)
@@ -3575,7 +3597,25 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served') return { packageId: judged.packageId };
+    if (judged?.kind === 'served') {
+        // [#44110] An own `dashboard`, `report` or `email_template` of a
+        // disabled package is a holder the registry counts. Beside it the
+        // served holder may store no row of its own, and the read then serves
+        // the package-unbound row at that holder's address: the save edits
+        // that row, and never writes the holder a new one.
+        //
+        // [#44110 R1] Only beside a disabled package's OWN item
+        // ({@link disabledCandidateHoldsOwnItem}, {@link isNameHolderRow}).
+        // The cell where two packages SHIP the name, the disabled one stores
+        // its shipped item (no name holder) and a package-unbound row exists
+        // is not this guard's: there the read serves the enabled shipper and
+        // the save binds the row to that holder, as on `main`. Without the
+        // own-item check the guard also moved that write onto the unbound row.
+        const editsUnbound = address.unbound && isNameHolderType(type) && !isOwnPackageItemType(type)
+            && !address.candidates.includes(judged.packageId)
+            && await disabledCandidateHoldsOwnItem(host, type, name, address.candidates, disabled);
+        return { packageId: editsUnbound ? null : judged.packageId };
+    }
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)
@@ -3603,6 +3643,35 @@ async function servedPackagelessSaveAddress(
     const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
     const content = packagelessContentPackage({ packageId: null, candidates: [] }, shippers.map((id) => ({ _packageId: id })));
     return typeof content === 'string' ? { packageId: content } : undefined;
+}
+
+/**
+ * [#44110 R1] Beside the served holder, does a DISABLED candidate hold the
+ * name as its OWN item — a name holder row ({@link isNameHolderRow}) — rather
+ * than as its shipped item? The `editsUnbound` guard in
+ * {@link servedPackagelessSaveAddress} moves the save onto the
+ * package-unbound row only there. Where two packages ship the name and the
+ * disabled candidate's stored row is its shipped item, the row is no name
+ * holder, so the save binds the row to the served holder, as on `main`.
+ */
+async function disabledCandidateHoldsOwnItem(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, candidates: readonly string[], disabled: (id: string) => boolean,
+): Promise<boolean> {
+    if (!candidates.some(disabled)) return false;
+    let activeRows: readonly StoredOverlayRow[];
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return false;
+    }
+    const shippers = ownItemShippersOf(host.engine, type, name);
+    return activeRows.some((row) => {
+        const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
+        return packageId !== undefined && disabled(packageId) && candidates.includes(packageId)
+            && isNameHolderRow(host.engine, type, name, row, shippers);
+    });
 }
 
 /**

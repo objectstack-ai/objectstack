@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — spawns the real producer once per single-cause fixture: one sealing child, then 18 serial spawns of the built CLI's os audit verify (9 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 9 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the tests read; slowest CI reading 70.0 s (Test Core of head 84d08b31, PR #43495), x 1.25, rounded up
+// test-budget: 90 — spawns the real producer once per single-cause fixture: one sealing child, then 20 serial spawns of the built CLI's os audit verify (10 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 10 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the tests read; slowest CI reading 70.0 s (Test Core of head 84d08b31, PR #43495), x 1.25, rounded up
 
 /**
  * `os audit verify` (ADR-0154 D9) end to end: the real command, spawned from
@@ -27,8 +27,8 @@
  *      directory with no data key: the right `--trusted-key` exits 0, a wrong
  *      one 1, the tampered ledger's bundle reads tampered (1), and the flag
  *      rules (`--bundle` needs a well-formed `--trusted-key`, takes no
- *      `--out`, `--database-url` or scope flag; `--trusted-key` needs
- *      `--bundle`) exit 2. The bundle file is `0600`, even overwritten.
+ *      `--out`, `--database-url`, `--expect-signer` or scope flag;
+ *      `--trusted-key` needs `--bundle`) exit 2. The bundle file is `0600`, even overwritten.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -207,9 +207,9 @@ let archiveDb: string;
 let sealed: { checkpoints: number; archived: number | null };
 let archivedIds: string[];
 let checkpointsAfterRuns: number;
-type RunName = 'clean' | 'cleanHuman' | 'tampered' | 'badDate' | 'reversed' | 'noKey' | 'unreachable' | 'nothing';
+type RunName = 'clean' | 'cleanHuman' | 'tampered' | 'badDate' | 'badSigner' | 'reversed' | 'noKey' | 'unreachable' | 'nothing';
 type BundleRunName =
-  | 'right' | 'rightHuman' | 'wrong' | 'tampered' | 'noTrustedKey' | 'keyWithoutBundle' | 'withOut' | 'scoped' | 'withDatabaseUrl' | 'badKey';
+  | 'right' | 'rightHuman' | 'wrong' | 'tampered' | 'noTrustedKey' | 'keyWithoutBundle' | 'withOut' | 'scoped' | 'withSigner' | 'withDatabaseUrl' | 'badKey';
 const runs: Record<RunName, Run> = {} as never;
 const bundleRuns: Record<BundleRunName, Run> = {} as never;
 let cleanBundle: string;
@@ -259,6 +259,7 @@ beforeAll(async () => {
   runs.clean = await verify(dir, mainDb, ['--json', '--out', cleanBundle]);
   runs.cleanHuman = await verify(dir, mainDb, []);
   runs.badDate = await verify(dir, mainDb, ['--from', 'yesterday', '--json']);
+  runs.badSigner = await verify(dir, mainDb, ['--expect-signer', 'remote']);
   runs.reversed = await verify(dir, mainDb, ['--from', '2026-11-02', '--to', '2026-11-01', '--json']);
 
   // No data key at all: no `OS_SECRET_KEY`, and a home with no key file.
@@ -303,6 +304,7 @@ beforeAll(async () => {
   bundleRuns.keyWithoutBundle = await verify(dir, mainDb, ['--trusted-key', fingerprint, '--json']);
   bundleRuns.withOut = await offline(['--bundle', cleanBundle, '--out', join(auditor, 'again.json'), '--trusted-key', fingerprint, '--json']);
   bundleRuns.scoped = await offline(['--bundle', cleanBundle, '--org', 'org_a', '--from', '2026-11-01', '--to', '2026-11-02', '--trusted-key', fingerprint, '--json']);
+  bundleRuns.withSigner = await offline(['--bundle', cleanBundle, '--expect-signer', 'local', '--trusted-key', fingerprint, '--json']);
   bundleRuns.withDatabaseUrl = await offline(['--bundle', cleanBundle, '--database-url', `file:${mainDb}`, '--trusted-key', fingerprint, '--json']);
   bundleRuns.badKey = await offline(['--bundle', cleanBundle, '--trusted-key', 'not-a-fingerprint', '--json']);
 
@@ -393,6 +395,8 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     expect(runs.badDate.code).toBe(2);
     expect(doc(runs.badDate)).toMatchObject({ error: 'usage' });
     expect(doc(runs.badDate).message).toMatch(/--from 'yesterday' is not an ISO-8601/);
+    expect(runs.badSigner.code).toBe(2);
+    expect(runs.badSigner.stderr).toContain('Expected --expect-signer=remote to be one of: local, registered');
     expect(runs.reversed.code).toBe(2);
     expect(doc(runs.reversed).message).toMatch(/must be before --to/);
   });
@@ -458,12 +462,13 @@ describe('os audit verify --out / --bundle: the proof bundle, judged offline (AD
     expect(verdicts(run)).toEqual({ v1: 'modified', v2: 'missing' });
   });
 
-  it('7. --bundle without a well-formed --trusted-key, or with --out, --database-url or a scope flag, and --trusted-key without --bundle, exit 2', () => {
+  it('7. --bundle without a well-formed --trusted-key, or with --out, --database-url, --expect-signer or a scope flag, and --trusted-key without --bundle, exit 2', () => {
     for (const [run, message] of [
       [bundleRuns.noTrustedKey, /--bundle requires at least one --trusted-key FINGERPRINT/],
       [bundleRuns.keyWithoutBundle, /--trusted-key applies to --bundle only/],
       [bundleRuns.withOut, /it cannot also write one \(--out\)/],
       [bundleRuns.scoped, /--bundle judges the scope of the run that wrote it: --org, --from, --to apply when it is written/],
+      [bundleRuns.withSigner, /--bundle keeps the signer the run that wrote it judged with/],
       [bundleRuns.withDatabaseUrl, /--bundle verifies offline and boots nothing: --database-url does not apply/],
       [bundleRuns.badKey, /--trusted-key 'not-a-fingerprint' is not a signing key fingerprint/],
     ] as const) {

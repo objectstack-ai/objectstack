@@ -161,6 +161,8 @@ table lists the ones that answer differently from local mode.
   reads that and does not call `beginTransaction()`: it runs the callback with
   no transaction and logs a warning once per datasource, or, called with
   `require: true`, throws `TransactionUnsupportedError` before the callback runs.
+  With [`shortTransactions: true`](#saves-of-an-app) three kinds of save run in a
+  short transaction instead.
 - **Aggregation.** `aggregate()` called on the driver directly also refuses,
   with the same code, a `groupBy` entry that has a `dateGranularity`, and an
   `aggregations` entry with a non-empty `filter`. `engine.aggregate()` never
@@ -191,10 +193,24 @@ meanwhile. That is why `beginTransaction()` stays refused, and why
 `engine.transaction()` does not use this door: collect the data first, and ⛔ never
 wait for a person or another service inside.
 
+##### Saves of an app
+
+`new TursoDriver({ url, authToken, shortTransactions: true })` lets the engine
+open one by itself, for `POST /batch`, for `POST /data/:object/batch` with
+`options.atomic`, and for `ctx.api.transaction()` in an action, hook or job. It is
+off by default: those batches are then refused with 501, and
+`ctx.api.transaction()` runs without a transaction. Everything else, such as
+sign-in, publishing an app or a plugin that calls `engine.transaction()`, stays as
+described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
+A save waits at most 8 seconds for its turn. The option also bounds how many
+other writes wait at the database at once, so that reads still get through.
+
 - **Limits.** The transaction ends by itself 5 seconds after its first answer;
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in
   that time; without it there is no limit.
+- **One at a time.** The short transactions of one driver take turns before they
+  reach the database. Ten may wait; one more is refused at once with `wait`.
 - **What runs in it.** Every read and write of rows, record numbers included.
   `execute()` takes `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH` and
   `VALUES`. Schema calls and any other raw statement are refused, and the
@@ -203,6 +219,10 @@ wait for a person or another service inside.
 - **A refused statement** (a unique value that is taken, a missing column) leaves
   nothing behind, and the transaction goes on. `unit.transaction(async (part) => …)`
   runs a part of its own: undone when the function throws, kept when it does not.
+  Undoing it takes no other write along: what other code asks for meanwhile waits
+  until the part has ended, or has sent nothing for a second. A part undone over
+  a write it let in that way costs the whole: `commit()` is refused, and nothing is
+  stored.
 - **A lost connection, or a transaction that the database ended,** ends it. Every
   later call is refused, and nothing is stored.
 
@@ -210,14 +230,37 @@ A refusal of the transaction itself is a `RemoteUnitError`. Its `reason` says wh
 
 | `reason` | `code` / `status` | Stored |
 |:---|:---|:---|
-| `cap`: it held the lock for too long | `SERVICE_UNAVAILABLE` / 503 | Nothing |
-| `wait`: the lock was not free within `maxWaitMs` | `LOCK_CONFLICT` / 409 | Nothing |
-| `ended`: it is over, or the database ended it | `SERVICE_UNAVAILABLE` / 503 | Nothing, unless the message says that it was committed |
-| `transport`: a request failed, and no answer shows that it is still open | `SERVICE_UNAVAILABLE` / 503 | Nothing |
+| `cap`: it held the lock for too long | `ERR_TRANSACTION_TIME_LIMIT` / 409 | Nothing |
+| `wait`: the lock was not free within `maxWaitMs`, or ten already waited | `ERR_TRANSACTION_BUSY` / 409 | Nothing |
+| `ended`: it is over, the database ended it, or undoing a part took another write along | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
+| `transport`: a request failed, and no answer shows that it is still open | `ERR_TRANSACTION_ENDED` / 409 | Nothing |
 | `not-in-a-unit`: this call cannot run in it | `INVALID_QUERY` / 400 | The transaction goes on |
-| `commit-unknown`: `COMMIT` was sent and its answer is missing | `TIMEOUT` / 504 | ⚠️ Not known. Look for the records before you save them again |
+| `commit-unknown`: the answer to `COMMIT` was lost, and the database could not be asked either | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |
+| `key-reused`: a save with other content is stored under the caller's key | `ERR_IDEMPOTENCY_KEY_REUSED` / 422 | Nothing |
 
 `rollback()` after an unknown `COMMIT` throws the same error again.
+
+##### Receipts
+
+With `shortTransactions: true` every short transaction stores a row in
+`sys_write_receipt` together with the save. When the answer to `COMMIT` is lost,
+the driver asks that row for at most 15 seconds and `commit()` tells the truth:
+it resolves when the save is stored, and throws `ERR_TRANSACTION_ENDED` when it is
+not. The next short transaction of the process begins after that.
+
+`beginShortTransaction({ receipt: { id, fingerprint, records } })` stores one save
+per `id`. It throws, as a rule before anything runs, when that save is stored already: a
+`SaveAlreadyStoredError` with the records of the first one, or
+`ERR_IDEMPOTENCY_KEY_REUSED` when `fingerprint` differs.
+
+The table belongs to the platform objects and is made by the schema sync. While it
+is missing, `supports.shortTransactions` is not set, and an error is logged. Rows
+are deleted after 7 days. A receipt costs no extra request; one with the caller's
+own `id` costs one.
+
+Over HTTP the `id` comes from the `Idempotency-Key` header of `POST /batch` and of
+`POST /data/:object/batch` with `options.atomic`. Discovery reports it as
+`capabilities.idempotentBatch`.
 
 #### Changing a number by an amount in remote mode
 

@@ -234,7 +234,7 @@ const COUNT_READ: PropertyKey = 'count';
  * [#28861] Also the verbs whose landed write `landed-write-answer.ts` answers: one list of what a write is.
  */
 export const WRITE_RETURN_VERBS: ReadonlySet<PropertyKey> = new Set([
-  'insert', 'create', 'update', 'updateById', 'upsert', 'delete', 'deleteById', 'updateMany', 'deleteMany',
+  'insert', 'create', 'update', 'updateById', 'updateEach', 'upsert', 'delete', 'deleteById', 'updateMany', 'deleteMany',
 ]);
 
 /** Marks a scoped context this seam already serves through, so a second wrap is a no-op. */

@@ -98,8 +98,7 @@ set, and the gate resolves the name in the security catalog. The gate's rules:
 | No scope, no admin | Holders of plain CRUD on the RBAC tables with **no** scope are refused: administration is a scoped capability now, not a side effect of table access |
 | Organization administrators assign inside the boundary | A holder of `organization_admin` or `organization_admin_no_bypass` for the organization creates and removes its own members' assignment rows — never edits one in place — when every set the row distributes is inside the [organization boundary](#separation-of-duties-the-three-officer-split); outside it, a scope it also holds judges the write as for any delegate |
 
-The showcase permission zoo exercises the gate end-to-end
-(`packages/qa/dogfood/test/showcase-permission-zoo.dogfood.test.ts`): the
+The showcase permission zoo exercises the gate end-to-end: the
 in-subtree allowlisted assignment passes with a `granted_by` stamp; the
 out-of-subtree anchor and the off-allowlist grant (to self) are each
 refused.
@@ -195,10 +194,9 @@ A delegate assigns positions to people who already belong to one of its units
   delegate can staff them. The companion grants above give the delegate read on
   that object only;
 - a delegate can still [invite](#letting-a-delegate-invite-delegated_admin) a
-  new person with a placement, which is judged on the unit and the positions.
-  Accepting it writes the position assignments and no unit membership, so until
-  the person is added to a unit the delegate can remove those assignments but
-  not edit them or add others.
+  new person with a placement: a unit, with or without positions, judged on
+  both. Accepting it adds the person to that unit and assigns the positions, so
+  from then on the delegate can staff them like anyone else in the unit.
 
 ## Explaining delegated decisions
 
@@ -326,7 +324,9 @@ Six properties worth knowing:
 
 Scoped invitations are the first consumer: the invitation form
 narrows its unit/position pickers with this, and the invitation's placement
-intent is then authorized against the *issuer's* scope at issuance time.
+intent is then authorized against the *issuer's* scope at issuance time. For a
+tenant-level or organization administrator the report also lists units that are
+switched off, and an invitation into one of those is refused.
 
 ## Letting a delegate invite (`delegated_admin`)
 
@@ -382,8 +382,7 @@ as the system (`isSystem`), and the security middleware passes a system write
 through before the gate runs. So the cap — judged at issuance, while the
 inviter is still the actor — is the defense on that path.
 
-Both halves are pinned end-to-end over the real HTTP route by
-`packages/qa/dogfood/test/delegated-admin-invite.dogfood.test.ts`: a
+Both halves are tested end-to-end over the real HTTP route: a
 `delegated_admin` issues a `member` invitation successfully, the same principal
 issuing `admin` is refused with no invitation row left behind, and a plain
 member still cannot invite at all — so it is demonstrably the role, not some

@@ -231,11 +231,11 @@ Field widgets follow the same rule with their own declared set: `@object-ui/fiel
 exports a `toDomProps` that adds the form-control keys `name` and `disabled`
 (see [Field Widget Props](/docs/data-modeling/field-types)).
 
-**The gate.** `packages/app-shell/src/__tests__/widget-dom-leak-sweep.test.tsx`
+**The gate.** A sweep test in `@object-ui/app-shell`
 renders every registered widget of the packages it covers through the real
 `SchemaRenderer`, with planted canary keys from every family above, and fails
 on any attribute HTML does not define. A known leak is a ledger row in that
-file naming the issue that owns its fix, and the ledger is a two-way ratchet: a
+test's file naming the issue that owns its fix, and the ledger is a two-way ratchet: a
 new leak fails the gate, and so does a fixed one until its row is deleted.
 
 ## Implementing a Custom Field Widget

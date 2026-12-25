@@ -436,6 +436,9 @@ export interface ImportWizardProps {
      *  engine strips readonly values from updates and respects explicitly
      *  seeded values on insert. */
     matchOnly?: boolean;
+    /** Map a column to this field by itself only when the header is the field's
+     *  name, its label or a synonym, not when they share a word. */
+    wholeHeaderOnly?: boolean;
     /** Which rule the preview checks an `email` column's cells by. Left out,
      *  it is the record validator's rule, the one the generic import meets.
      *  `'identity'` is the user import endpoint's own rule (printable ASCII,
@@ -780,8 +783,8 @@ function importRequiresValue(field: ImportTargetField): boolean {
   return field.required === true && !importFillsDefault(field);
 }
 
-/** The only comma a numeric cell may carry: a thousands grouping of its integer part. */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
+/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
 
 /**
  * A numeric cell read the way the server's `parseNumberCell` reads it, or

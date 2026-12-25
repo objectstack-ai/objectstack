@@ -26,6 +26,10 @@ import {
   ImportJobWatch, ImportJobWriter, settleImportJob,
 } from './import-job-lifetime.js';
 
+// The larger cases start two engines and write hundreds of rows to a real file, one by one:
+// about 1 s alone and 3 to 6 s on a loaded CI machine, past the default limit of 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
 const TASK = {
   name: 'task', label: 'Task', systemFields: false,
   fields: {

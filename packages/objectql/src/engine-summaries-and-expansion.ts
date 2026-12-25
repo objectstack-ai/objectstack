@@ -49,6 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
+import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
@@ -419,6 +420,7 @@ export class SummariesAndExpansionFacet {
   } {
     const index = new Map<string, SummaryDescriptor[]>();
     const byParent = new Map<string, SummaryDescriptor[]>();
+    const refused = new Map<string, SummaryReadRefusal>();
     const objects: ServiceObject[] = this._registry.getAllObjects();
     for (const parent of objects as any[]) {
       const fields = parent?.fields;
@@ -507,6 +509,17 @@ export class SummariesAndExpansionFacet {
         const descriptor: SummaryDescriptor = {
           parentObject: parent.name, summaryField, childObject, fkField, fn, sourceField: so.field, filter,
         };
+        // A roll-up names no column the platform never returns: such a one is
+        // left out of both indexes, so nothing computes it and no child write
+        // fails over it, and the log names it once (`summary-read-guard.ts`).
+        // Asked about the descriptor, so what is judged is what is computed.
+        const refusal = summaryReadRefusal(parent.name, summaryField, {
+          object: childObject, function: fn, field: descriptor.sourceField, filter, relationshipField: fkField,
+        }, (name) => this._registry.getObject(name));
+        if (refusal) {
+          refused.set(`${parent.name}.${summaryField}`, refusal);
+          continue;
+        }
         const list = index.get(childObject) ?? [];
         list.push(descriptor);
         index.set(childObject, list);
@@ -520,6 +533,7 @@ export class SummariesAndExpansionFacet {
         byParent.set(parent.name, owned);
       }
     }
+    reportRefusedSummaries(this._registry, refused, this.logger);
     return { byChild: index, byParent };
   }
 
@@ -843,6 +857,28 @@ export class SummariesAndExpansionFacet {
       );
     }, this.summaryRetryOptions);
 
+    // [#44986] A roll-up without a parent record has no total to keep, so it
+    // does not fail the child's write: a cascade can remove the parent before
+    // its children, and a stored link can name a record that is not there. The
+    // read runs where the write ran, so a parent of another organization is
+    // absent too, and the answer does not tell the two apart. A parent that is
+    // there keeps the failure (a hook of it can answer "not found" about some
+    // other record), and so does one that cannot be read.
+    const parentIsAbsent = async (parentObject: string, parentId: string, err: unknown): Promise<boolean> => {
+      if ((err as { code?: unknown } | null)?.code !== 'RECORD_NOT_FOUND') return false;
+      try {
+        if (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id'], context: systemCtx })) return false;
+      } catch (readErr) {
+        // Not an answer: the write's own failure is recorded below.
+        this.logger.warn('Roll-up summary: whether its parent record exists could not be read', {
+          childObject, parentObject, parentId, error: (readErr as any)?.message,
+        });
+        return false;
+      }
+      this.logger.debug('Roll-up summary not recomputed: it has no parent record', { childObject, parentObject, parentId });
+      return true;
+    };
+
     if (reachesChild()) {
       for (const { parentObject, parentId, descs } of writes.values()) {
         const fields: Record<string, unknown> = {};
@@ -865,6 +901,7 @@ export class SummariesAndExpansionFacet {
         try {
           await writeParent(parentObject, parentId, fields);
         } catch (err) {
+          if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
         }
       }
@@ -896,6 +933,7 @@ export class SummariesAndExpansionFacet {
       try {
         await writeParent(parentObject, parentId, fields);
       } catch (err) {
+        if (await parentIsAbsent(parentObject, parentId, err)) continue;
         // The one write carried every field below, so each is as stale as
         // the write left it: one failure per field, as before.
         for (const desc of computed) recordFailure(desc, parentId, err);

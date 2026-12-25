@@ -125,6 +125,8 @@ import {
   writeWallVerdict,
   type WriteTenantWallHost,
 } from './security-plugin-write-tenant-wall.js';
+// [#44848] The field-write check's verdict for the write preview, handed over with the wall's.
+import { fieldWriteVerdict } from './security-plugin-field-write-verdict.js';
 // [#25223 cut 6] The context prologue of the engine middleware (ADR-0096 D5,
 // ADR-0090 D10) and its guest organization refusal (ADR-0138 D4); the methods
 // of the same names below hand each body the members it reads
@@ -491,7 +493,7 @@ type WriteWallRowVerdict =
   | { readonly admitted: true; readonly judgesOrganization: boolean }
   | {
       readonly admitted: false;
-      readonly field: 'organization_id' | '_record';
+      readonly field: string;
       readonly code: string;
       readonly message: string;
     };
@@ -688,6 +690,13 @@ interface RlsFilterOptions {
    * Never affects Layer 0 (the tenant wall) or any app-authored policy.
    */
   dropPlatformOwnershipFloor?: boolean;
+  /**
+   * [ruling record 8033782226] The post-image check of the engine's own
+   * referential write (`isBareReferentialWrite`): only a DECLARED `check`
+   * judges it. A policy's `using`, standing in for a `check` it does not
+   * declare, asks what the caller may reach, which this write is not asked.
+   */
+  declaredCheckOnly?: boolean;
   /**
    * [#40216] For a Modify All holder whose by-id `update` had its floor
    * replaced ({@link dropPlatformOwnershipFloor}): the declared write
@@ -1344,10 +1353,10 @@ export { describeHighPrivilegeBits } from '@objectstack/spec/security';
  */
 export function writeCheckPolicies(
   applicable: RowLevelSecurityPolicy[],
-  opts: { keepOwnershipFloor: boolean },
+  opts: { keepOwnershipFloor: boolean; declaredCheckOnly?: boolean },
 ): RowLevelSecurityPolicy[] {
   const declared = applicable.filter((p) => policyDeclaresClause(p, 'check'));
-  if (declared.length > 0) return declared;
+  if (declared.length > 0 || opts.declaredCheckOnly) return declared;
   return applicable.filter(
     (p) => policyDeclaresClause(p, 'using') && (opts.keepOwnershipFloor || !isPlatformOwnershipFloorPolicy(p)),
   );
@@ -2141,14 +2150,24 @@ export class SecurityPlugin implements Plugin {
     // and a value it refuses is answered `PERMISSION_DENIED`, not valid. The
     // probe above answers a caller class and is not this question; see
     // {@link writeWallVerdict}, which answers from the method step 3.7 calls.
+    //
+    // [#44848] The same seam carries the field-write check's verdict on the
+    // rows as the caller sent them ({@link fieldWriteVerdict}), first, as step
+    // 2.5 runs before step 3.7: a row that names a field its writer may not
+    // write is refused in the preview as the write refuses it.
     if (typeof (ql as any).registerWriteWallVerdict === 'function') {
       (ql as any).registerWriteWallVerdict(
-        (
+        async (
           object: string,
           operation: 'insert' | 'update',
           context: any,
           rows: readonly Record<string, unknown>[],
-        ): Promise<WriteWallRowVerdict[] | null> => this.writeWallVerdict(object, operation, context, rows),
+          submitted?: readonly Record<string, unknown>[],
+        ): Promise<WriteWallRowVerdict[] | null> => {
+          const fields = submitted ? await this.fieldWriteVerdict(ctx, ql, object, operation, context, submitted) : null;
+          const wall = await this.writeWallVerdict(object, operation, context, rows);
+          return fields ? rows.map((_, i) => fields[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false }) : wall;
+        },
       );
     } else {
       // Absence must be loud, for the probe's reason: the write is walled
@@ -2171,8 +2190,8 @@ export class SecurityPlugin implements Plugin {
     // `can`; a throw fails that write CLOSED there.
     if (typeof (ql as any).registerEffectiveObjectPermissionsResolver === 'function') {
       (ql as any).registerEffectiveObjectPermissionsResolver(
-        (context: unknown): Promise<Readonly<Record<string, EffectiveObjectPermission>>> =>
-          this.getEffectiveObjectPermissions(context),
+        (context: unknown, options?: { readonly grantsOnly?: boolean }): Promise<Readonly<Record<string, EffectiveObjectPermission>>> =>
+          this.getEffectiveObjectPermissions(context, options),
       );
     } else {
       // Absence must be loud, and it is functional, not durability: the engine
@@ -4210,12 +4229,24 @@ export class SecurityPlugin implements Plugin {
    * Frozen at the top level: the map is pinned data for its consumers
    * (`toEvalPermissions` copies it again on the way into a predicate), and no
    * entry aliases a permission set.
+   *
+   * `grantsOnly` answers what the sets grant, before an object's own
+   * `requiredPermissions` are applied.
    */
   private async getEffectiveObjectPermissions(
     context?: any,
+    options?: { readonly grantsOnly?: boolean },
   ): Promise<Readonly<Record<string, EffectiveObjectPermission>>> {
     const sets = await this.resolvePermissionSetsForContext(context);
-    return Object.freeze(buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource()));
+    if (options?.grantsOnly === true) {
+      return Object.freeze(buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource()));
+    }
+    return Object.freeze(buildEffectiveObjectPermissions(sets, {
+      ...this.effectiveObjectPermissionsSource(),
+      // [ADR-0066 D3/⑤] The union the door's own AND-gate asks. Not part of the
+      // shared source: a position's description is not one person's holdings.
+      heldCapabilities: this.permissionEvaluator.getSystemPermissions(sets),
+    }));
   }
 
   /**
@@ -4663,7 +4694,7 @@ export class SecurityPlugin implements Plugin {
    *
    *  - **a nested write** ({@link engineOperationScope}): a cascade or a hook
    *    issued it under the caller's context, so the caller addressed nothing;
-   *  - **the referential FK clear** (`__referentialFieldClear`, server-derived,
+   *  - **the referential FK clear** (`OperationContext.referentialClear`,
    *    update only): the engine's own integrity write on a row the caller never
    *    named — the same carve-out step 2 makes for it;
    *  - **anything the engine does not route by id.** By-id versus predicate is
@@ -4712,7 +4743,7 @@ export class SecurityPlugin implements Plugin {
    *  - **a nested write** ({@link engineOperationScope}): a cascade or a hook's
    *    own predicate write, issued under the caller's context on rows the
    *    caller never addressed, keeps today's behaviour;
-   *  - **the referential FK clear** (`__referentialFieldClear`, server-derived):
+   *  - **the referential FK clear** (`OperationContext.referentialClear`):
    *    the engine's own integrity write;
    *  - **anything the engine does not route down its predicate path.** By-id
    *    versus predicate is the ENGINE's decision, read from its own dispatch
@@ -5319,6 +5350,27 @@ export class SecurityPlugin implements Plugin {
       resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
     };
     return writeWallVerdict.call(host, object, operation, context, rows);
+  }
+
+  /** [#44848] The field-write check's verdict on each row of a write preview (`security-plugin-field-write-verdict.ts`). */
+  private fieldWriteVerdict(
+    ctx: PluginContext,
+    ql: any,
+    object: string,
+    operation: 'insert' | 'update',
+    context: any,
+    rows: readonly Record<string, unknown>[],
+  ): ReturnType<typeof fieldWriteVerdict> {
+    const host: ThisParameterType<typeof fieldWriteVerdict> = {
+      computeForbiddenFieldWrites: (...a) => this.computeForbiddenFieldWrites(...a),
+      computeQueryGuardFieldPerms: (...a) => this.computeQueryGuardFieldPerms(...a),
+      extractSingleId: (...a) => this.extractSingleId(...a),
+      getCallerPreImage: (...a) => this.getCallerPreImage(...a),
+      resolveCallerPosture: (...a) => this.resolveCallerPosture(...a),
+      resolveHopWithheldFields: (...a) => this.resolveHopWithheldFields(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
+    return fieldWriteVerdict.call(host, ctx, ql, object, operation, context, rows);
   }
 
   /**
