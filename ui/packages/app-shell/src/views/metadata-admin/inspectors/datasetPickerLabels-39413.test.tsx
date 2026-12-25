@@ -115,6 +115,28 @@ describe('A. a real match ranks before the free-text row (objectstack#39413 item
     expect(options[options.length - 1]).toHaveTextContent(/^Use /);
   });
 
+  it('a value typed in full is that value, ahead of an earlier option whose label reads the same (objectstack#45137)', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(
+      <InspectorComboField
+        label="Field"
+        value=""
+        onCommit={onCommit}
+        options={[
+          { value: 'organization_id', label: 'Organization' },
+          { value: 'external_ref', label: 'ID' },
+          { value: 'id', label: 'Record ID' },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Field' }));
+    await user.keyboard('id');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Record ID id', 'ID external_ref', 'Organization organization_id']);
+    await user.keyboard('{Enter}');
+    expect(onCommit).toHaveBeenCalledWith('id');
+  });
+
   it('CONTROL — with no match the "Use" row is the only one, and Enter commits the typed text', async () => {
     const user = userEvent.setup();
     const { trigger, onCommit } = renderCombo();

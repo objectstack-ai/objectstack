@@ -56,7 +56,7 @@ import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import type { RuleSelection } from './sharing-rule-service.js';
 import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
@@ -318,6 +318,7 @@ export async function recomputeRuleRecipients(
       },
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
         logger?.warn?.(
           `[sharing-rule] ${cause}: the re-grant failed — new recipients stay without the rule's access until the ` +
             'next reconcile (any sharing-rule write, or a restart)',
@@ -364,7 +365,7 @@ export function bindQueueRecipientRecompute(
           reportError(
             logger,
             `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
-              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
             { ...source, queues: [...every], error: err?.message },
           );
         }

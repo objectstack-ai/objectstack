@@ -203,6 +203,18 @@ const invoice = {
   },
 };
 
+/** A hierarchy: deleting an area clears the parent of the areas under it. */
+const area = {
+  name: 'area',
+  label: 'Area',
+  fields: {
+    id: text('id'),
+    name: text('name'),
+    parent: { name: 'parent', type: 'tree' as const, label: 'Parent', deleteBehavior: 'set_null' },
+    organization_id: text('organization_id'),
+  },
+};
+
 interface Dispatch { object: string; operation: string; hasAst: boolean; hasId: boolean }
 
 async function makeEngine(options: { withBin?: boolean } = {}) {
@@ -211,7 +223,7 @@ async function makeEngine(options: { withBin?: boolean } = {}) {
   const driver = makeDriver();
   engine.registerDriver(driver, true);
   await engine.init();
-  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice];
+  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice, area];
   if (options.withBin !== false) objects.push(bin);
   for (const o of objects) engine.registry.registerObject(o as any, '__test__');
   const dispatches: Dispatch[] = [];
@@ -1006,5 +1018,37 @@ describe('RESTORE_APPROVAL_CANCELLED: the approvals judge, read off the engine s
     await expect(engine.restore(contactEntry, ORG1_USER)).rejects.toMatchObject({
       code: 'RESTORE_APPROVAL_CANCELLED', status: 409, object: 'contact', recordId: 'c1', field: 'stage',
     });
+  });
+});
+
+describe('[#43730] a restore that would close a parent loop', () => {
+  /** b sits under a, a under x. a is deleted, which leaves b on top. */
+  async function deleteMiddle() {
+    const made = await makeEngine();
+    for (const [id, parent] of [['x', null], ['a', 'x'], ['b', 'a']]) {
+      made.driver.seed('area', { id, name: id, parent, organization_id: 'org_1' });
+    }
+    await made.engine.delete('area', { where: { id: 'a' }, ...ORG1_USER });
+    expect(made.driver.rowOf('area', 'b').parent).toBeNull();
+    return { ...made, entryId: entryOf(made.driver, 'a').id as string };
+  }
+
+  it('is refused whole: nothing comes back, nothing is re-linked and the entry stays', async () => {
+    const { engine, driver, entryId } = await deleteMiddle();
+    await engine.update('area', { id: 'x', parent: 'b' } as any, { where: { id: 'x' }, ...ORG1_USER } as any);
+
+    await expect(engine.restore(entryId, ORG1_USER)).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fields: [expect.objectContaining({ field: 'parent', code: 'invalid_value' })],
+    });
+    expect(driver.rowOf('area', 'a')).toBeUndefined();
+    expect(driver.rowOf('area', 'b').parent).toBeNull();
+    expect(entriesOf(driver)).toHaveLength(1);
+  });
+
+  it('goes through once the tree leaves room for it', async () => {
+    const { engine, driver, entryId } = await deleteMiddle();
+    await engine.restore(entryId, ORG1_USER);
+    expect([driver.rowOf('area', 'a').parent, driver.rowOf('area', 'b').parent]).toEqual(['x', 'a']);
   });
 });
