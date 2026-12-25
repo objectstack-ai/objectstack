@@ -1307,13 +1307,14 @@ export async function bootSchemaStack(
      */
     composeServedPlatform?: boolean;
     /**
-     * [#44895] With {@link composeServedPlatform}, also register the packages
-     * installed on the running deployment (`os package install`, Setup), which
-     * the served boot reads from its install ledger once it is up. Read-only:
-     * no ledger file is written or moved. The boot names what it could not
-     * register in `composition.installedPackages.reading`, and the caller has
-     * to say so. Set by `os migrate record-depth`, whose answer is read from
-     * the permission sets those packages bring.
+     * [#44895] Also register the packages installed on the running deployment
+     * (`os package install`, Setup), which the served boot reads from its
+     * install ledger once it is up. Read-only: no ledger file is written or
+     * moved. The boot names what it could not register in
+     * `composition.installedPackages.reading`, and the caller has to say so
+     * (`printInstalledPackages`, `./installed-packages-reading.ts`). Set by
+     * `os migrate record-depth` and, since #44990, by every `os migrate`
+     * command whose answer depends on what the deployment's packages declare.
      */
     composeInstalledPackages?: boolean;
     /**

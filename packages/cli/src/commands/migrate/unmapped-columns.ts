@@ -23,6 +23,16 @@ import {
   refuseWhenHostConfigUnloadable,
   type SchemaMigrationComposition,
 } from '../../utils/schema-migration-plugins.js';
+import { describeKeptTable, installedAppTables } from '../../utils/installed-app-columns.js';
+import {
+  describeInstalledPackages,
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
+
+/** [#44990] What this answer is missing for an installed package that could not be read. */
+const MISSING = 'A column it adds to this object is listed as unmapped here although the app uses it.';
 
 /** Rows per page of the read. The projection is `id` plus the unmapped columns, so a page stays narrow. */
 const PAGE_SIZE = 500;
@@ -301,6 +311,8 @@ export default class MigrateUnmappedColumns extends Command {
         // object a `datasourceMapping` rule routes to one — the declared
         // default's platform objects included — is in this set as in the plan's.
         composeDeclaredDatasources: true,
+        // [#44990] …and the INSTALLED packages', whose columns the plan knows.
+        composeInstalledPackages: true,
       });
     } catch (error: any) {
       if (flags.json) {
@@ -334,7 +346,14 @@ export default class MigrateUnmappedColumns extends Command {
       const declared = stack
         .allObjects()
         .find((o) => (o as { name?: unknown } | null)?.name === object) as { external?: unknown } | undefined;
-      if (!declared) throw objectNotFoundError(object);
+      if (!declared) {
+        const notFound = objectNotFoundError(object);
+        const incomplete = incompleteAnswer(stack.composition, `${object} is not declared`);
+        if (incomplete !== null) {
+          notFound.message += `. ${describeInstalledPackages(stack.composition, 'If it ships this object, the object is unknown here.').unread.join(' ')}`;
+        }
+        throw notFound;
+      }
 
       // The coverage pass's own judgement (`measureComposedCoverage`): the plan
       // diffs the objects bound to its driver and nothing else. For any other
@@ -385,12 +404,14 @@ export default class MigrateUnmappedColumns extends Command {
             columns: [],
             count: 0,
             records: [],
+            installedPackages: installedPackagesOf(stack.composition),
             duration: timer.elapsed(),
           });
           return;
         }
         printInfo(`Database: ${chalk.white(database)}`);
         printInfo(line);
+        printInstalledPackages(stack.composition, MISSING);
         printSuccess(`No unmapped column on ${object} — nothing to read.`);
         return;
       }
@@ -416,6 +437,7 @@ export default class MigrateUnmappedColumns extends Command {
           columns,
           count: records.length,
           records,
+          installedPackages: installedPackagesOf(stack.composition),
           duration: timer.elapsed(),
         });
         return;
@@ -423,6 +445,7 @@ export default class MigrateUnmappedColumns extends Command {
 
       printInfo(`Database: ${chalk.white(database)}`);
       printInfo(`Object: ${chalk.white(object)} (table ${table})`);
+      printInstalledPackages(stack.composition, MISSING);
       console.log('');
       if (columns.length === 0) {
         printSuccess(`No unmapped column on ${object} — nothing to read.`);
@@ -434,9 +457,10 @@ export default class MigrateUnmappedColumns extends Command {
       console.log('');
       for (const r of records) console.log(`  ${String(r.id)}  ${JSON.stringify(r.values)}`);
       console.log('');
+      const owner = installedAppTables(stack).get(table);
       printSuccess(
-        `Read ${records.length} record(s). Convert these values into the declared fields that replaced the ` +
-          'columns, then run "os migrate apply --allow-destructive" to drop them.',
+        `Read ${records.length} record(s). Convert these values into the declared fields that replaced the columns` +
+          (owner ? `. ${describeKeptTable(owner)}` : ', then run "os migrate apply --allow-destructive" to drop them.'),
       );
       console.log(chalk.dim(`  ${timer.display()}`));
     } catch (error: any) {

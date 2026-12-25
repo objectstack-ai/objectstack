@@ -511,9 +511,14 @@ require, tightens them to `NOT NULL` when you run it.
    `sys_sso_provider.created_by`, `sys_sso_provider.updated_by`). Any other
    destructive entry is your app's own and is decided separately, not in this
    step: `os migrate apply --allow-destructive` applies every destructive change
-   in the plan. Then run `os migrate apply --allow-destructive` in a terminal and
-   answer its `[y/N]` prompt after reading the changes it lists. In a
-   non-interactive shell it applies nothing and prints
+   in the plan. The plan also prints the apps it read from the deployment's
+   [install ledger](/docs/deployment/cli#apps-installed-on-the-deployment) and
+   the directory it read them from. If an app you installed is missing there, or
+   is named as one that could not be read, stop: the columns it added to your
+   tables would be listed as orphaned, and dropped. Otherwise run
+   `os migrate apply --allow-destructive` in a terminal and answer its `[y/N]`
+   prompt after reading the changes it lists. In a non-interactive shell it
+   applies nothing and prints
    `⚠ Confirmation required. Re-run with --yes to apply …`; 18.0.0 still exits
    `0` there, and from 18.1.0 it exits `1`.
 

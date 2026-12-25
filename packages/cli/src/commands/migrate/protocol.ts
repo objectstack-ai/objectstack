@@ -19,6 +19,11 @@ import {
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -244,6 +249,8 @@ export default class MigrateProtocol extends Command {
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
         composeAuthGatedSecurity: true,
+        // [#44990] Where the switch places a form is read from the packages, the INSTALLED ones included.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         // The boot holds its DDL back: the switch writes metadata rows and one
         // `sys_migration` row. Its only DDL is the flush below, after the
@@ -299,7 +306,7 @@ export default class MigrateProtocol extends Command {
       : listStoredFormsOf(protocol as Protocol);
 
     const before = await census();
-    const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, to, apply };
+    const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
 
     // ── Preview ────────────────────────────────────────────────────────────
     if (!apply) {
@@ -337,6 +344,11 @@ export default class MigrateProtocol extends Command {
       if (bodyRefusals.length > 0) {
         printWarning(protocolBodyRefusalText(to, before));
         return 1;
+      }
+      const incomplete = incompleteAnswer(stack.composition, `Nothing that holds the switch to protocol ${to} was found`);
+      if (incomplete !== null) {
+        printWarning(incomplete);
+        return 0;
       }
       printSuccess(`The deployment can switch to protocol ${to}. Run \`os migrate protocol --to ${to} --apply\` to switch ${chalk.dim(`(${timer.display()})`)}`);
       return 0;
@@ -442,6 +454,7 @@ export default class MigrateProtocol extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
+    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
     console.log('');
   }
 
