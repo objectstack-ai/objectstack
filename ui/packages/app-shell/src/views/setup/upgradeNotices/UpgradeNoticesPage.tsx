@@ -359,7 +359,7 @@ function UpgradeNotices(): React.ReactElement {
       </div>
       <Dialog open={pending !== null} onOpenChange={(open) => (!open ? setPending(null) : undefined)}>
         <DialogContent data-testid="upgrade-notices-confirm">
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{pending?.title}</DialogTitle>
             <DialogDescription>{pending?.body}</DialogDescription>
           </DialogHeader>
