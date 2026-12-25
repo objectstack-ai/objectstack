@@ -27,6 +27,8 @@ import { PackageFormDialog, type ManifestRecord } from './PackageFormDialog';
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -77,18 +79,27 @@ function jsonBoxes(): HTMLElement[] {
   return screen.queryAllByLabelText('Dependencies').filter((el) => el.tagName === 'TEXTAREA');
 }
 
+/** Type a package id into a row's name box and take it as typed (`Use “id”`). */
+function typePackage(box: HTMLElement, id: string) {
+  fireEvent.click(box);
+  fireEvent.change(screen.getByPlaceholderText('Search or type a package id…'), { target: { value: id } });
+  fireEvent.click(screen.getByRole('option', { name: new RegExp(`^Use .*${id}`) }));
+}
+
 function addRow(group: HTMLElement, name: string, range: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Add dependency' }));
   const names = within(group).getAllByLabelText('Package');
   const ranges = within(group).getAllByLabelText('Version range');
-  fireEvent.change(names[names.length - 1], { target: { value: name } });
+  typePackage(names[names.length - 1], name);
   fireEvent.change(ranges[ranges.length - 1], { target: { value: range } });
 }
 
+/** The requests that write: the editor also reads the package list for its suggestions. */
+const writes = () => calls.filter((c) => c.init.method === 'PATCH');
+
 function sentPatch(): Record<string, unknown> {
-  expect(calls).toHaveLength(1);
-  expect(calls[0].init.method).toBe('PATCH');
-  return JSON.parse(calls[0].init.body as string);
+  expect(writes()).toHaveLength(1);
+  return JSON.parse(writes()[0].init.body as string);
 }
 
 beforeEach(() => {
@@ -105,7 +116,7 @@ describe('PackageFormDialog — the Dependencies row is a key/value editor (obje
   it('(a) renders package / version-range rows, not the JSON fallback, and no developer hint', async () => {
     openDialog('edit', { ...MANIFEST, dependencies: { 'com.acme.core': '^1.0.0' } });
     const group = await dependencies();
-    expect((within(group).getByLabelText('Package') as HTMLInputElement).value).toBe('com.acme.core');
+    expect(within(group).getByLabelText('Package')).toHaveTextContent('com.acme.core');
     expect((within(group).getByLabelText('Version range') as HTMLInputElement).value).toBe('^1.0.0');
     // Open the Advanced section too, so every row the spec form renders is on screen.
     fireEvent.click(screen.getByText('Advanced'));
@@ -146,7 +157,7 @@ describe('PackageFormDialog — the Dependencies row is a key/value editor (obje
     const submit = screen.getByTestId('package-form-submit') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     fireEvent.click(submit);
-    expect(calls).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
   });
 
   it('(e) CONTROL — create mode shows the same editor', async () => {

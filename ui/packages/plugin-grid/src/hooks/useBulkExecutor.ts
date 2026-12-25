@@ -9,8 +9,10 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ActionResult, BulkActionDef, BulkWriteResult, DataSource } from '@object-ui/types';
 import { RelatedCountStore } from '@object-ui/components';
-import { executeBulkBatch } from '@object-ui/core';
+import { captureUpdateUndoVersions, executeBulkBatch } from '@object-ui/core';
+import { isConcurrentUpdateError } from '@object-ui/plugin-detail';
 import { declaredUserMessage } from '@object-ui/react';
+import { readBulkPriorValues, type BulkUndoFind } from './bulkUndo';
 import { normalizeMultiValuePatch, type MultiValueFieldDef } from './multiValueFields';
 
 export interface BulkRowError {
@@ -18,12 +20,19 @@ export interface BulkRowError {
   /** The failure's whole text — what the error CSV records for the row. */
   error: string;
   /**
-   * The rejection's producer-marked `userMessage` (`declaredUserMessage`),
-   * set only when a promoted per-record action's refusal carried one: the
-   * words the handler wrote for the user. The result lists it for the row in
-   * place of `error`, which stays the whole text (objectstack#34215).
+   * The refusal's producer-marked `userMessage` (`declaredUserMessage`), set
+   * only when it carried one: the words written for the user, by a handler or
+   * by the server. Every operation sets it — update, delete, a promoted
+   * per-record action, and an undo. The result lists it for the row in place
+   * of `error`, which stays the whole text (objectstack#34215).
    */
   userMessage?: string;
+  /**
+   * Set only by an undo: the record was changed after the run, so the server
+   * refused the restore and the later values stay. The result says so in its
+   * own words and offers no retry, which would be refused every time.
+   */
+  changedSince?: true;
 }
 
 /**
@@ -196,17 +205,6 @@ export async function readAggregateResult(value: unknown, selectedIds: readonly 
   };
 }
 
-/**
- * Per-row snapshot of pre-mutation field values, captured so an `update`
- * batch can be reversed. Captures only the keys the patch touched (we cannot
- * faithfully undo a `delete` without a soft-delete provider, so the executor
- * skips snapshotting for non-update operations).
- */
-export interface BulkSnapshotEntry {
-  id: string;
-  prev: Record<string, unknown>;
-}
-
 export interface BulkExecutorOptions {
   /** ObjectQL resource name (e.g. 'account'). */
   resource: string;
@@ -257,9 +255,19 @@ export interface BulkExecutorOptions {
    * `batchMutationEvents` is derived the same way, and optional for the same
    * reason (objectui#13442): when the adapter has it, a run's writes notify
    * subscribed views once at the end instead of once per row.
+   *
+   * `find` reads what the selected records hold before an `update` run writes
+   * them, which is what Undo restores. Optional: without it the selected rows'
+   * own values stand in, where they have them (`readBulkPriorValues`).
    */
   dataSource: {
-    update: (resource: string, id: string, patch: Record<string, unknown>) => Promise<unknown>;
+    find?: BulkUndoFind;
+    update: (
+      resource: string,
+      id: string,
+      patch: Record<string, unknown>,
+      opts?: { ifMatch?: string },
+    ) => Promise<unknown>;
     delete: (resource: string, id: string) => Promise<unknown>;
     bulkUpdate?: DataSource['bulkUpdate'];
     bulkDelete?: DataSource['bulkDelete'];
@@ -334,6 +342,17 @@ export interface BulkExecutorOptions {
   ) => Promise<unknown>;
 }
 
+/** Note the version a write left a record at, where its answer carries one. */
+function keepVersion(versions: Map<string, string>, id: string, record: unknown): void {
+  const { version } = captureUpdateUndoVersions(undefined, record);
+  if (version) versions.set(id, version);
+}
+
+/** Whether a run wrote something and every value it replaced is known. */
+function isEveryPriorKnown(state: { prior: ReadonlyMap<string, unknown>; written: ReadonlySet<string> }): boolean {
+  return state.written.size > 0 && [...state.written].every(id => state.prior.has(id));
+}
+
 /**
  * Sequential executor for bulk actions. Iterates the selected records in
  * configurable batches. For `update` operations the hook prefers the
@@ -342,8 +361,10 @@ export interface BulkExecutorOptions {
  * via `Promise.allSettled` so a single failure never aborts the run.
  *
  * In addition to running, the hook also exposes:
- *   - `undo()`   — replay the prior values captured during the last update run
- *   - `retry(id)`— re-attempt a single failed row using the last run's params
+ *   - `undo()`   — write back what the last update run replaced; offered only
+ *     while `undoable` is true, i.e. every prior value of every record is known
+ *   - `retry(id)`— re-attempt a single failed row: the last run's change, or,
+ *     after an undo, that record's restore
  *
  * Bulk vs per-row tradeoff:
  * - Bulk halves network round-trips and lets the server enforce atomicity
@@ -384,10 +405,18 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     inFlight: false,
   });
   const [result, setResult] = useState<BulkResult | null>(null);
-  // Captured pre-mutation state for the most recent successful update run.
-  // We intentionally keep this in a ref so it survives re-renders without
-  // forcing the dialog to re-mount its result UI.
-  const snapshotRef = useRef<BulkSnapshotEntry[]>([]);
+  // Whether Undo can put back everything the most recent update run wrote.
+  const [undoable, setUndoable] = useState(false);
+  // What the last update run needs to be undone: the values each selected
+  // record held before it, where all of them are known, the ids the run wrote,
+  // and the version it left each of them at, where the write answered one.
+  // `undone` says an undo ran, so what is left to retry is a restore.
+  const undoRef = useRef<{
+    prior: Map<string, Record<string, unknown>>;
+    written: Set<string>;
+    versions: Map<string, string>;
+    undone: boolean;
+  }>({ prior: new Map(), written: new Set(), versions: new Map(), undone: false });
   const lastRunRef = useRef<{
     def: BulkActionDef;
     rows: Array<Record<string, unknown>>;
@@ -411,7 +440,8 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
   const reset = useCallback(() => {
     setProgress({ total: 0, done: 0, failed: 0, refused: 0, paused: 0, inFlight: false });
     setResult(null);
-    snapshotRef.current = [];
+    setUndoable(false);
+    undoRef.current = { prior: new Map(), written: new Set(), versions: new Map(), undone: false };
     lastRunRef.current = null;
   }, []);
 
@@ -433,8 +463,6 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         ? Math.max(1, rows.length)
         : Math.max(1, def.batchSize ?? 200);
       const errors: BulkRowError[] = [];
-      // Record id → its per-record rejection's `userMessage` (custom runner only).
-      const userMessages = new Map<string, string>();
       // Record id → the refusal its per-record dispatch answered (custom runner only).
       const refusalMessages = new Map<string, string>();
       const refused: BulkRowRefusal[] = [];
@@ -454,22 +482,21 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       const buildPatch = (): Record<string, unknown> =>
         normalizeMultiValuePatch({ ...(def.patch ?? {}), ...params }, objectFields);
 
-      // Capture pre-mutation values for keys touched by the patch — only
-      // for `update` operations. `delete` is irreversible from the client,
-      // and `custom` actions don't necessarily mutate the record itself.
-      const snapshot: BulkSnapshotEntry[] = [];
-      if (def.operation === 'update') {
-        const patchKeys = Object.keys(buildPatch());
-        for (const row of rows) {
-          const id = String(row.id ?? '');
-          if (!id) continue;
-          const prev: Record<string, unknown> = {};
-          for (const k of patchKeys) {
-            prev[k] = (row as Record<string, unknown>)[k];
-          }
-          snapshot.push({ id, prev });
-        }
-      }
+      // Read what the run is about to replace, for `update` operations only:
+      // `delete` is irreversible from the client, and `custom` actions don't
+      // necessarily mutate the record itself.
+      setUndoable(false);
+      const prior = def.operation === 'update'
+        ? await readBulkPriorValues({
+          // Called as a member, so an adapter's own `this` is intact.
+          find: typeof dataSource.find === 'function' ? (name, query) => dataSource.find!(name, query) : undefined,
+          resource,
+          rows,
+          fields: Object.keys(buildPatch()),
+          objectFields,
+        })
+        : new Map<string, Record<string, unknown>>();
+      const versions = new Map<string, string>();
 
       await holdingMutationEvents(async () => {
         for (let i = 0; i < rows.length; i += batchSize) {
@@ -552,7 +579,13 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           let bulkCall: ((ids: string[]) => Promise<number | BulkWriteResult>) | undefined;
           let label = 'bulk';
           if (def.operation === 'update' && typeof dataSource.bulkUpdate === 'function') {
-            bulkCall = (ids) => dataSource.bulkUpdate!(resource, ids, buildPatch());
+            bulkCall = async (ids) => {
+              const answer = await dataSource.bulkUpdate!(resource, ids, buildPatch());
+              if (typeof answer !== 'number') {
+                for (const [id, version] of Object.entries(answer.versions ?? {})) versions.set(id, version);
+              }
+              return answer;
+            };
             label = 'bulk update';
           } else if (def.operation === 'delete' && typeof dataSource.bulkDelete === 'function') {
             bulkCall = (ids) => dataSource.bulkDelete!(resource, ids);
@@ -564,28 +597,22 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
               case 'delete':
                 return dataSource.delete(resource, id);
               case 'update':
-                return dataSource.update(resource, id, buildPatch());
+                return dataSource.update(resource, id, buildPatch()).then(record => keepVersion(versions, id, record));
               case 'custom':
                 // (Aggregate mode never reaches here: it settled above.)
                 // A PROMOTED def (`actionDef` present) runs its object action once
                 // per record through the injected runner. Without one, this is
                 // the historical callout shape — no mutation, caller wires
                 // onComplete.
-                // A rejection's producer-marked `userMessage` is kept per row
-                // and attached to the row's error below; the rejection itself
-                // still settles the row as failed with its whole message. A
-                // refusal or pause verdict settles the row as fulfilled and is
+                // A rejection settles the row as failed, and `executeBulkBatch`
+                // keeps its whole message and its `userMessage`. A refusal or
+                // pause verdict settles the row as fulfilled and is
                 // moved out of the succeeded count below.
                 return def.actionDef && runAction
                   ? runAction(def, rowById.get(id) ?? { id }, { ...params }).then(
                     (verdict) => {
                       if (verdict?.refusal) refusalMessages.set(id, verdict.refusal.message);
                       else if (verdict?.paused) pausedIds.add(id);
-                    },
-                    (e: unknown) => {
-                      const userMessage = declaredUserMessage(e);
-                      if (userMessage !== null) userMessages.set(id, userMessage);
-                      throw e;
                     },
                   )
                   : Promise.resolve();
@@ -609,10 +636,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           paused.push(...batchPaused);
           succeeded += outcome.succeeded - batchRefused.length - batchPaused.length;
           failed += outcome.failed;
-          errors.push(...outcome.errors.map((rowError) => {
-            const userMessage = userMessages.get(rowError.id);
-            return userMessage === undefined ? rowError : { ...rowError, userMessage };
-          }));
+          errors.push(...outcome.errors);
           setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });
         }
       });
@@ -629,10 +653,14 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         ...(aggregateUnconfirmed.length > 0 ? { aggregateUnconfirmed } : {}),
         ...(aggregateReport ? { aggregateReport } : {}),
       };
-      // Only retain the snapshot for rows that actually succeeded — there's
-      // no point trying to "undo" a row whose mutation never landed.
+      // Only rows that actually succeeded are undone: a row whose mutation
+      // never landed holds its own value already.
       const failedIds = new Set(errors.map(e => e.id));
-      snapshotRef.current = snapshot.filter(s => !failedIds.has(s.id));
+      const written = new Set(def.operation === 'update'
+        ? rows.map(row => String(row.id ?? '')).filter(id => id !== '' && !failedIds.has(id))
+        : []);
+      undoRef.current = { prior, written, versions, undone: false };
+      setUndoable(succeeded > 0 && isEveryPriorKnown(undoRef.current));
       lastRunRef.current = { def, rows, params };
       setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: false });
       setResult(finalResult);
@@ -651,15 +679,31 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     [resource, dataSource, objectFields, runAction, runAggregate, holdingMutationEvents],
   );
 
+  /** Write one record's prior values back, over the version the run left it at. */
+  const restore = useCallback((id: string, values: Record<string, unknown>): Promise<unknown> => {
+    const ifMatch = undoRef.current.versions.get(id);
+    return ifMatch
+      ? dataSource.update(resource, id, values, { ifMatch })
+      : dataSource.update(resource, id, values);
+  }, [resource, dataSource]);
+
   /**
-   * Reverse the most recent `update` run by replaying each captured snapshot
+   * Reverse the most recent `update` run by writing each record's prior values
    * back through `dataSource.update`. No-op (returns null) when the last run
-   * was a delete/custom operation or when no successful rows were recorded.
+   * was a delete/custom operation, when it wrote nothing, or when a prior
+   * value of any record it wrote is not known: a partial restore must not
+   * read as a full one.
+   *
+   * Each write names the version the run left the record at, so a record
+   * someone changed since keeps those later values and is reported as not
+   * undone (`changedSince`). A record whose version is not known goes out
+   * without one, as every other Undo does.
    */
   const undo = useCallback(async (): Promise<BulkResult | null> => {
-    const snapshot = snapshotRef.current;
-    if (!snapshot.length) return null;
-    const total = snapshot.length;
+    const state = undoRef.current;
+    if (state.undone || !isEveryPriorKnown(state)) return null;
+    const ids = [...state.written];
+    const total = ids.length;
     const errors: BulkRowError[] = [];
     let succeeded = 0;
     let failed = 0;
@@ -670,33 +714,41 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     // One refresh for the whole replay, not one per reverted row.
     const settled = await holdingMutationEvents(() =>
       Promise.allSettled(
-        snapshot.map(entry => dataSource.update(resource, entry.id, entry.prev)),
+        ids.map(id => restore(id, state.prior.get(id)!)),
       ),
     );
     settled.forEach((res, idx) => {
       if (res.status === 'fulfilled') succeeded += 1;
       else {
         failed += 1;
+        const userMessage = declaredUserMessage(res.reason);
         errors.push({
-          id: snapshot[idx].id,
+          id: ids[idx],
           error: res.reason instanceof Error ? res.reason.message : String(res.reason),
+          ...(userMessage !== null ? { userMessage } : {}),
+          ...(isConcurrentUpdateError(res.reason) ? { changedSince: true as const } : {}),
         });
       }
     });
 
     const undoResult: BulkResult = { total, succeeded, failed, errors };
-    // Clear the snapshot — undoing twice would re-apply the old values
-    // against rows that have already been reverted, which is rarely useful
-    // and easy to do by accident from a sticky toast.
-    snapshotRef.current = [];
+    // Undoing twice would re-apply the old values against rows that have
+    // already been reverted, so the undo is spent. The prior values stay: a
+    // row that could not be restored is retried from them.
+    state.undone = true;
+    setUndoable(false);
     setProgress({ total, done: succeeded, failed, refused: 0, paused: 0, inFlight: false });
     setResult(undoResult);
+    // A restored relation moves the record back under its old parent.
+    if (succeeded > 0) RelatedCountStore.invalidate(resource);
     return undoResult;
-  }, [resource, dataSource, holdingMutationEvents]);
+  }, [resource, restore, holdingMutationEvents]);
 
   /**
    * Re-attempt a single previously-failed row using the same operation +
-   * params as the original run. Returns true on success. A refused row is not
+   * params as the original run. After an undo, the failed rows are the ones it
+   * could not restore, and the retry is that restore, never the change the
+   * person has just taken back. Returns true on success. A refused row is not
    * offered for retry (the dialog lists it apart, with no button): it was a
    * deliberate answer, not a transient failure. Nor is a paused row: its run
    * waits at a screen, and a re-run would start a second one.
@@ -716,9 +768,20 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           case 'delete':
             await dataSource.delete(resource, rowId);
             break;
-          case 'update':
-            await dataSource.update(resource, rowId, patch);
+          case 'update': {
+            const state = undoRef.current;
+            if (state.undone) {
+              const values = state.prior.get(rowId);
+              if (!values) return false;
+              await restore(rowId, values);
+              break;
+            }
+            keepVersion(state.versions, rowId, await dataSource.update(resource, rowId, patch));
+            // The run has now written this row too, so Undo covers it.
+            state.written.add(rowId);
+            setUndoable(isEveryPriorKnown(state));
             break;
+          }
           case 'custom':
             // An aggregate run is a single all-or-nothing call — there is no
             // per-row slice to re-attempt. Re-running the whole action is the
@@ -775,13 +838,21 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
             failed: Math.max(0, prev.failed - 1),
           };
         });
+        RelatedCountStore.invalidate(resource);
         return true;
-      } catch {
+      } catch (e) {
+        if (undoRef.current.undone && isConcurrentUpdateError(e)) {
+          // Someone changed the record while its restore waited for a retry.
+          setResult(prev => prev && {
+            ...prev,
+            errors: prev.errors.map(row => (row.id === rowId ? { ...row, changedSince: true } : row)),
+          });
+        }
         return false;
       }
     },
-    [resource, dataSource, objectFields, runAction],
+    [resource, dataSource, objectFields, runAction, restore],
   );
 
-  return { run, undo, retry, progress, result, reset };
+  return { run, undo, undoable, retry, progress, result, reset };
 }

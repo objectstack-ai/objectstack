@@ -30,7 +30,7 @@ const TARGET = {
 const MAPPING = {
     name: 'orders', targetObject: TARGET.name, mode: 'upsert', upsertKey: ['external_no'],
     fieldMapping: [{ source: 'no', target: 'external_no' }],
-    connectorSource: { connector: 'erp', action: 'list', deletePolicy: 'ignore' },
+    connectorSource: { connector: 'erp', action: 'list', paging: { style: 'none' }, deletePolicy: 'ignore' },
 };
 
 let driver: SqlDriver | undefined;

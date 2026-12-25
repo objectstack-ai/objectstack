@@ -29,12 +29,9 @@
  * the read-only face: a notice, and no write button anywhere. It derives no
  * administrator predicate of its own.
  *
- * The host keeps ONE account and ONE switch for the agent's NAME, so when two
- * packages hold it, whatever is changed here changes both agents
- * (objectstack#43422). The panel then says so above everything it is about,
- * the strip's Bind and Resume included, and the bind dialog, which covers that
- * notice, repeats it (objectstack#43845). The read and the write name the
- * package holding this agent (objectstack#44632).
+ * An agent's name is unique inside its package only, and the host keeps the
+ * account and the switch for each package's agent (objectstack#44788), so the
+ * read and the write name the package holding this one (objectstack#44632).
  *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
@@ -79,11 +76,9 @@ import { t as tr, tFormat } from '../i18n.js';
 import { updateAgentBackground, type AgentBackgroundState, type AgentRunsSelection } from './agent-run-api.js';
 import { formatRunStart } from './AgentRunsPanel.js';
 import type { AgentWriteBack } from './agent-write-back-fields.js';
-import { useAgentNameShared } from './useAgentNameShared.js';
 import { useWriteBackLabels, writeBackNames, type WriteBackNames } from './write-back-labels.js';
 import {
   AgentBackgroundBindDialog,
-  AgentNameSharedNotice,
   setupUserRecordPath,
   type ListAgentAccounts,
 } from './AgentBackgroundBindDialog.js';
@@ -323,7 +318,6 @@ export function AgentBackgroundPanel({
   const displayLocale = useDisplayLocale();
   const inRouter = useInRouterContext();
   const labels = useWriteBackLabels(writeBack);
-  const nameShared = useAgentNameShared(agentName);
   const [bindOpen, setBindOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [writeError, setWriteError] = React.useState<string | null>(null);
@@ -577,9 +571,6 @@ export function AgentBackgroundPanel({
           {tr('engine.agentBackground.readOnly', locale)}
         </div>
       )}
-      {data && nameShared && (
-        <AgentNameSharedNotice name={agentName} locale={locale} testId="agent-background-name-shared" />
-      )}
       {strip}
       {writeError && !bindOpen && (
         <p className="text-xs text-danger-subtle-foreground" role="alert" data-testid="agent-background-write-error">
@@ -720,7 +711,6 @@ export function AgentBackgroundPanel({
           }}
           agentLabel={agentLabel}
           names={names}
-          sharedName={nameShared ? agentName : undefined}
           currentAccountId={account?.id}
           error={writeError}
           listAccounts={listAccounts}

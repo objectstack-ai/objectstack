@@ -256,11 +256,12 @@ order: Field.masterDetail('order', {
 
 A `lookupFilters` `value` can be `{ $record: 'field' }`, or one lookup hop away,
 `{ $record: 'lookup_field.field' }`: a value of the record being edited, which the picker
-of a record form sends in place of the reference.
+of a record form sends in place of the reference. In a line grid the picker of a lookup cell
+does the same, and the record being edited is the line.
 
 - **The reference** is the whole `value`. It pairs with `eq`, `ne`, `gt`, `lt`, `gte` or
-  `lte` when it names one value, and with `notIn` when it names a list. Outside a record form
-  (inline edit, an action's parameter dialog, a bulk action) the entry is left out.
+  `lte` when it names one value, and with `notIn` when it names a list. Any other picker
+  (inline edit, an action's parameter dialog, a bulk action) leaves the entry out.
 - **An empty value** drops the entry: while the referenced value is empty or cannot be read,
   the other entries alone filter.
 - **`orEmpty: true`** also matches a candidate whose column is null; it pairs with those six
@@ -456,6 +457,19 @@ and on update. Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
 until the next child write that can move the summary recomputes it.
+
+A summary names no column the platform never returns: a field declared
+`internal: true`, or a `secret` or `password` field. That covers
+`relationshipField`, the summed `field`, and every condition of the `filter`,
+one on a related object included, wherever it stands in the `filter`. A `filter`
+may still ask whether a `secret` or `password` field holds a value
+(`{ api_token: { $null: false } }`). Each name is a field its object declares, or a
+column the platform provisions such as `created_at`. Saving, publishing or restoring an object with
+a summary that names any other column is refused with `422 INVALID_METADATA`, naming
+the column; a draft save leaves a field nobody declares yet to the publish. One that
+is stored already, or that a package ships in code, is not computed: the server
+log names it once, a parent record keeps the value it holds, a new one gets
+none, and writes of the child object succeed.
 
 Because the roll-up is engine-derived state rather than a user write, the
 recompute runs under a system context: a user who may create a child does not

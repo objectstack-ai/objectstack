@@ -472,6 +472,16 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     const home = describeIn('en').get('home');
     expect(home?.example).toBeUndefined();
     expect(home?.howToFill).toContain('home.street');
+    expect(home?.howToFill).not.toContain('the row is refused');
+  });
+
+  it('an address that must carry some of its parts names their columns, and the rows that need them', () => {
+    const sentence = (locale: string, extra: object) =>
+      describeIn(locale, { fields: { home: { type: 'address', label: 'Address', requiredParts: ['street', 'postalCode'], ...extra } } }, ['home']).get('home')?.howToFill;
+    expect(sentence('en', {})).toMatch(/Fill home\.street, home\.postalCode on every row that fills any part of the address: without it the row is refused\.$/);
+    expect(sentence('en', { required: true })).toMatch(/Fill home\.street, home\.postalCode on every row: without it the row is refused\.$/);
+    expect(sentence('zh-CN', {})).toMatch(/填写了地址任一部分的行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
+    expect(sentence('zh-CN', { required: true })).toMatch(/每一行都必须填写 home\.street、home\.postalCode,否则该行会被拒绝。$/);
   });
 
   it('a code column names the value columns that need it, unless a default fills it or the column is not in the template', () => {

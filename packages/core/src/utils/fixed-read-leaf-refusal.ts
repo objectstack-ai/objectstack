@@ -2,9 +2,9 @@
 
 /**
  * [ADR-0155 D4] The one refusal every evaluator answers for a fixed-read leaf
- * (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds` today,
- * ADR-0147's leaf on the card that adds it) it will not evaluate, and its
- * once-per-evaluator log.
+ * (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`, and
+ * `UnitSharedRecordIds` of ADR-0170 D3; ADR-0147's leaf on the card that adds
+ * it) it will not evaluate, and its once-per-evaluator log.
  *
  * It is ADR-0139 D3's envelope (ADR-0112): `INTERNAL_ERROR` / 500, a message
  * naming the evaluator, the leaf and the remedy, logged at `error` once per

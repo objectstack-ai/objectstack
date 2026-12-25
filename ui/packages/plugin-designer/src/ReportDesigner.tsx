@@ -831,7 +831,7 @@ export function ReportDesigner({
           role="region"
           aria-label={LABELS.propertiesPanel}
           className={cn(
-            'border-l bg-muted/30 flex flex-col transition-[width] duration-200',
+            'border-s bg-muted/30 flex flex-col transition-[width] duration-200',
             propertyPanelOpen ? 'w-56' : 'w-0 overflow-hidden',
           )}
         >

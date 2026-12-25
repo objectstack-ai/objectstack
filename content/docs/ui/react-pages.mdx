@@ -102,6 +102,7 @@ builds for it:
 | `Block` | Escape hatch — render any registered component by type. |
 | `useAdapter` | The live data source: `find` / `findOne` / `create` / `update`. |
 | `useDataInvalidation` | The data-invalidation bus reader: `useDataInvalidation('object')` returns a number that moves when a write to that object is reported on the bus. Name it in the dependencies of the effect that reads through `useAdapter` — see [Live data](#live-data). |
+| `recordContext` | The record the page was opened from by an action: `{ objectName, recordId }`, or `null` — see [The record a page was opened from](#action-record). |
 | `data`, `variables`, `page` | The page's data, its `variables` map, and its own schema. |
 
 **On the `react` tier only.** A `kind:'html'` page's source is parsed and never evaluated,
@@ -230,6 +231,41 @@ mode is an unbounded read, not a truncated one. There is no error.
 
 `$filter` takes an ObjectQL filter array: `['field', 'op', value]`, with `and` / `or`
 compounds spelled `['and', [...], [...]]`.
+
+## The record a page was opened from [#action-record]
+
+**On the `react` tier.** A page that a `type: 'modal'` action opens reads the record the
+action was pressed on from `recordContext`: `{ objectName, recordId }`, both strings. It holds
+no field values; read the record through `useAdapter`, with the rights of the person looking:
+
+```jsx
+function Page() {
+  const adapter = useAdapter();
+  const recordId = recordContext?.recordId;
+  const [order, setOrder] = React.useState(null);
+
+  React.useEffect(() => {
+    if (!recordId) return;
+    let alive = true;
+    adapter.findOne('crm_order', recordId).then((row) => { if (alive) setOrder(row); });
+    return () => { alive = false; };
+  }, [adapter, recordId]);
+
+  if (!recordId) return <p>Open this page from an order.</p>;
+  return <p>{order ? order.name : '…'}</p>;
+}
+```
+
+The answer is the same wherever the record is drawn: its own page, a drawer, the inbox, a row
+of a list or of a related list. An action on a related list's row answers the row's record, not
+the record of the page around it. A page that this page opens with an action of its own gets
+the same record. Do not read the id from the address: each place writes it differently, and in
+the inbox the address names the message.
+
+`recordContext` is `null` when the page was opened from no record, for example from the
+navigation, a dashboard or a list's toolbar, so a page that needs one says so. The toolbar of a
+related list answers the record the list belongs to: the page's, or the one its
+`parentDataSource` names.
 
 ## Styling — a page's source is metadata, not source code [#styling]
 
@@ -475,9 +511,10 @@ function Page() {
             <ObjectChart
               objectName="showcase_invoice"
               type="bar"
-              aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }}
+              filter={['account', '=', sel]}
+              aggregate={{ field: 'amount_home', function: 'sum', groupBy: 'status' }}
               xAxis={{ field: 'status' }}
-              yAxis={[{ field: 'total' }]}
+              yAxis={[{ field: 'amount_home' }]}
               title="Invoice value by status"
             />
             <ListView data={{ provider: 'object', object: 'showcase_invoice' }} filters={['account', '=', sel]} columns={['name', 'status', 'total']} navigation={{ mode: 'none' }} />
@@ -502,8 +539,14 @@ function Page() {
 
 `<ObjectChart>`'s axes name the **result columns** of its `aggregate`, not fields on the
 object: an inline aggregate returns rows keyed by the raw field names — `status` (its
-`groupBy`) and `total` (its `field`) — which is what `xAxis.field` and `yAxis[].field`
-bind to above. `os validate` checks both halves.
+`groupBy`) and `amount_home` (its `field`) — which is what `xAxis.field` and
+`yAxis[].field` bind to above. `os validate` checks both halves.
+
+The chart sums `amount_home`, the invoice's amount in the organization's home currency.
+An amount in each record's own currency (`currencyMode: 'record'`, as the invoice's
+`total` is) adds up only when `groupBy` is its currency field: grouped by anything else,
+the server refuses the query and the chart shows that its settings don't match its data.
+`os validate` does not check this one.
 
 ## Related
 

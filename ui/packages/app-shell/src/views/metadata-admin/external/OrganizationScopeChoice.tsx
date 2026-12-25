@@ -28,6 +28,7 @@ import {
 import type { ImportObjectOpts, RemoteTable } from '@objectstack/spec/contracts';
 import { postureHasOrgWall, useTenancyPosture } from '../../../hooks/useTenancyPosture.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
+import { ChoicePrompt } from '../ChoicePrompt.js';
 
 /** The answer, as the import door takes it. `{ column: '' }` is an answer still missing its column. */
 export type OrganizationScope = NonNullable<ImportObjectOpts['organizationScope']>;
@@ -108,7 +109,7 @@ export function OrganizationScopeChoice({ state, columns, tables, disabled }: Or
           {columns ? (
             <Select value={value.column} onValueChange={(column: string) => setValue({ column })} disabled={disabled}>
               <SelectTrigger id={id} className="h-8 text-xs">
-                <SelectValue placeholder={tr('engine.form.selectEllipsis', locale)} />
+                <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
               </SelectTrigger>
               <SelectContent>
                 {columns.map((column) => (

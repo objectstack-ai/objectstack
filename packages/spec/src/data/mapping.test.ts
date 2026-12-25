@@ -330,6 +330,32 @@ describe('MappingSchema', () => {
     expect(mapping.upsertKey).toEqual(['email', 'phone']);
   });
 
+  it('[#44912] blankKeyFields names fields of upsertKey, on a mapping without a source', () => {
+    const issues = (over: Record<string, unknown>) => {
+      const parsed = MappingSchema.safeParse({
+        name: 'price_list', targetObject: 'price', fieldMapping: [{ source: 'Item', target: 'item' }],
+        mode: 'upsert', upsertKey: ['item', 'customer'], blankKeyFields: ['customer'], ...over,
+      });
+      return parsed.success ? parsed.data.blankKeyFields : parsed.error.issues.map((i) => [i.path.join('.'), i.message]);
+    };
+    expect(issues({})).toEqual(['customer']);
+    expect(issues({ blankKeyFields: ['customer', 'region'] })).toEqual([
+      ['blankKeyFields.1', expect.stringContaining("names 'region', which is not in `upsertKey`")],
+    ]);
+    expect(issues({ upsertKey: undefined })).toEqual([['blankKeyFields.0', expect.any(String)]]);
+    for (const [key, source] of [
+      ['connectorSource', { connector: 'crm', action: 'request' }],
+      ['datasourceSource', { object: 'erp_price', watermark: { field: 'changed_at', start: '2026-01-01' }, full: true }],
+    ] as const) {
+      expect(issues({ [key]: source })).toEqual([
+        ['blankKeyFields', expect.stringContaining(`A mapping with a \`${key}\` takes no \`blankKeyFields\``)],
+      ]);
+    }
+    for (const key of ['blankFields', 'optionalKeyFields', 'nullableKeyFields', 'skipBlankMatchKey']) {
+      expect(issues({ [key]: ['customer'] })).toEqual([['', expect.stringMatching(new RegExp(`${key}.*blankKeyFields`, 's'))]]);
+    }
+  });
+
   // ── Retired in 17.0.0 (#4509, ADR-0049) ───────────────────────────────────
   //
   // `extractQuery` / `errorPolicy` / `batchSize` parsed and controlled nothing.

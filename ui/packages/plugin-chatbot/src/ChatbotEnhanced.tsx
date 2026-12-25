@@ -1296,7 +1296,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     {suggestions.map((s) => (
                       <Suggestion
                         key={s}
-                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-left text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
+                        className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-full border-border/60 bg-background/80 px-3 py-1 text-start text-xs font-medium text-foreground/90 shadow-none hover:bg-muted/60"
                         suggestion={s}
                         onClick={handleSuggestionClick}
                       />

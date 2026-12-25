@@ -143,9 +143,10 @@ export async function platformSkillHolderRows(
 export async function getMetaItemsOrPlatformSkills(
     host: FormReadHost & Pick<ProtocolHost, 'convertStoredItem' | 'findEnvironmentRows'>,
     request: Parameters<typeof getMetaItems>[1],
+    options?: Parameters<typeof getMetaItems>[2],
 ): ReturnType<typeof getMetaItems> {
     const { type, packageId, names } = canonicalizeMetaRequestType(request);
-    if (type !== 'skill' || packageId !== PLATFORM_SKILLS_ADDRESS) return getMetaItems(host, request);
+    if (type !== 'skill' || packageId !== PLATFORM_SKILLS_ADDRESS) return getMetaItems(host, request, options);
     const rows = await platformSkillHolderRows(
         () => host.engine, (...a) => host.findEnvironmentRows(...a), (...a) => host.convertStoredItem(...a),
         (error) => host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata'));

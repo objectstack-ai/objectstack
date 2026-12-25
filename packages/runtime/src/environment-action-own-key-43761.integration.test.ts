@@ -336,12 +336,16 @@ const KERNELS = [
 
 describe('[#43761, #43917] an action of the environment beside an installed package\'s of its name', () => {
     const priorHome = process.env.OS_HOME;
-    let base: string;
-    beforeAll(() => { base = mkdtempSync(join(tmpdir(), 'os-43761-')); });
+    const scratch: string[] = [];
+    const newDir = (kind: 'case' | 'home') => {
+        const dir = mkdtempSync(join(tmpdir(), `os-43761-${kind}-`));
+        scratch.push(dir);
+        return dir;
+    };
     afterAll(() => {
         if (priorHome === undefined) delete process.env.OS_HOME;
         else process.env.OS_HOME = priorHome;
-        rmSync(base, { recursive: true, force: true });
+        for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
     });
 
     describe.each(KERNELS)('$title', ({ environmentId }) => {
@@ -359,9 +363,9 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
             const store = (name: string, body: object) => rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(body) }, { context: SYS });
 
             beforeAll(async () => {
-                root = mkdtempSync(join(base, 'case-'));
+                root = newDir('case');
                 // The disable door records its choice under OS_HOME: one per case, never this machine's.
-                process.env.OS_HOME = mkdtempSync(join(base, 'home-'));
+                process.env.OS_HOME = newDir('home');
                 await start('absent');
                 // Rows from before a new action needed a package: stored with none.
                 for (const { name, env } of [...ALL, INSIDE]) {
@@ -442,8 +446,8 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
         });
 
         it('after a restart, runs a customization\'s body only for a caller who holds the permission it requires', async () => {
-            const root = mkdtempSync(join(base, 'case-'));
-            process.env.OS_HOME = mkdtempSync(join(base, 'home-'));
+            const root = newDir('case');
+            process.env.OS_HOME = newDir('home');
             let rig = await boot(root, environmentId, 'installed');
             try {
                 const { packageId } = (await http(rig, 'POST', `/packages/${BETA}/ensure-customization`, {})).data;

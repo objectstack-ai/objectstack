@@ -839,6 +839,18 @@ Two ways into an edit, one write path:
   edit starts and held until it ends, so typing or clearing a value moves
   nothing. With the empty fields shown, the section keeps the authored order.
   Each row draws its label above the input, as the record form does.
+  A field group's and a field's `visibleWhen` is judged on the values being
+  edited, as the record form judges it: `record` is the edited record with its
+  formulas computed over it, `previous` the saved one (objectstack#45513). Pick
+  the status that admits a section and the section is there to fill in before
+  Save; change it back and the section is gone. The save writes what
+  `draftToWrite` (exported here) keeps of the draft: a value typed into a field
+  its own rule has hidden again is left out, and so is a member of a hidden
+  group that changes nothing, so a required field that was never filled in and
+  is hidden again does not refuse the save. What the reader changed on the
+  record is still written: a stored value emptied before its field was hidden
+  (a required field refuses it), and a changed value in a hidden group. A host that saves the shared draft itself passes it through
+  `draftToWrite` first.
 
 The in-place editor saves through the same `<InlineEditSaveBar>`, in a session
 of the field's own: `face="field"` draws no bar and binds no window
@@ -963,7 +975,8 @@ overview and places one `fields:<key>` tab per entry right after it, before
 every related and built-in tab (`fieldTabPlacement`), and
 `buildDefaultPageColumns` hands them to `RecordPageColumns` as
 `columns.fieldTabs`. The laid-out page draws a tab whose groups are drawn on
-this record (a group's `visibleWhen` is judged where the tab row is built),
+this record (a group's `visibleWhen` is judged where the tab row is built, on the edited
+values while the record is edited),
 gives each tab its own empty-field row, draws a one-group tab without its
 group's heading, and offers no move or hide on it. They count as other tabs
 for the pin. `fieldTabIdOfField` names the tab a field sits in, which the host

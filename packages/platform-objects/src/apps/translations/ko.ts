@@ -207,6 +207,11 @@ export const ko: TranslationData = {
     'com.objectstack.organization-customization': { name: '조직 맞춤 설정' },
   },
 
+  books: {
+    setup_manual: { label: '설정 설명서', groups: { all: { label: '문서' } } },
+    studio_manual: { label: 'App Studio 설명서', groups: { all: { label: '문서' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: '시스템 개요',

@@ -18,6 +18,7 @@ import { cn,
 import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
 import type { DataSource, FormField, QueryParams, LookupColumnDef, LookupFieldMetadata } from '@object-ui/types';
 import { RecordPickerDialog, lookupFiltersToRecord } from './RecordPickerDialog.js';
@@ -391,6 +392,8 @@ function OptionRowLine({ name, children }: { name: React.ReactNode; children: Re
 export function LookupField({ value, onChange, field, readonly, error: fieldError, inCell, onCommit, ...props }: FieldWidgetComponentProps<any>) {
   // objectstack#35688 — in a list cell the candidate list is open from the start.
   const [isOpen, setIsOpen] = useState(!!inCell);
+  // State for the full Record Picker dialog (Level 2)
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // Below the phone breakpoint the candidate panel opens in a bottom drawer
   // instead of the anchored popover (objectstack#36832), at the width the
   // search-first variant's own sheet switches at.
@@ -643,21 +646,30 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * record leaves the resolved list, and so every query, as it was.
    *
    * Opt-in by the host: only a field a record form stamped
-   * (`withRecordBeingEdited`) resolves against the values it is handed. On any
-   * other host — a bulk action over selected rows, an action's parameter
-   * dialog — those values are not the record the path names, so every
+   * (`withRecordBeingEdited`), or a line grid's column stamped the same way,
+   * resolves against the values it is handed. On any other host — a bulk
+   * action over selected rows, an action's parameter dialog — those values are
+   * not the record the path names, so every
    * `{ $record }` entry is left out, as on a picker given no record at all.
    * An action param's OWN entries never arrive here as `{ $record }`: the
    * dialog's resolver (`actionParamLookupFilters`) has already put the value
    * of the row the dialog was opened on in their place.
    *
    * Filters that read no record pass through as authored, the same array.
+   *
+   * A `compact` picker reads its hop when it is first opened, not at mount: a
+   * grid of twenty lines asks for no row until somebody opens a picker
+   * (objectstack#44929). `compact` is a layout prop, not the mark of a line
+   * grid: inline edit on a record page passes it too, but stamps no field, so
+   * it reads no hop either way.
    */
   const filtersReadRecord = readsRecord(lookupFilters);
   const recordBeingEdited = readRecordBeingEdited(fieldMeta);
   const editedRecord = recordBeingEdited ? resolvedDependentValues : NO_EDITED_RECORD;
+  const [hopsWanted, setHopsWanted] = useState(!props.compact);
+  if (!hopsWanted && filtersReadRecord && (isOpen || isPickerOpen)) setHopsWanted(true);
   const recordHops = useRecordHopRows(
-    filtersReadRecord ? lookupFilters : undefined,
+    filtersReadRecord && hopsWanted ? lookupFilters : undefined,
     editedRecord,
     recordBeingEdited?.hopObjects,
     dataSource,
@@ -855,8 +867,6 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const onCreateNew: ((searchQuery: string) => void) | undefined =
     props.onCreateNew ?? lookupField?.onCreateNew;
 
-  // State for the full Record Picker dialog (Level 2)
-  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // The search a scanned code opens the search-first picker with; cleared when
   // that picker closes, so the next ordinary open starts with an empty box.
   const [pickerInitialSearch, setPickerInitialSearch] = useState<string | undefined>(undefined);
@@ -921,7 +931,10 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Re-source the popover's fetch state from the kernel; all existing read sites
   // (searchQuery / loading / error / totalCount / fetchedOptions) stay unchanged.
   const searchQuery = popoverQuery.search;
-  const loading = popoverQuery.loading;
+  // The candidate query waits for a `{ $record }` hop, so that wait is a load
+  // too: without it a line grid's cell, whose hop is read when it is opened,
+  // would say "no options" before it had asked (objectstack#44929).
+  const loading = popoverQuery.loading || (isOpen && recordReadsPending);
   const totalCount = popoverQuery.total;
   // The fetch error alone gates the list. A create error — a failed inline
   // create, or a quick-created record this picker will not take
@@ -2119,6 +2132,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // in form submission, and a stray `name` on a button invites exactly the
   // accidental-submitter semantics #3306 kept it off the SelectTrigger for.
   const { name: _domName, ...triggerDomProps } = toDomProps(props);
+  // Edited in place there is no trigger: the list's search box is the control.
+  const cellSearchProps = inCell && !props.disabled ? inCellSearchProps(triggerDomProps, fieldError) : undefined;
   const triggerButton = (
     <Button
       {...triggerDomProps}
@@ -2336,6 +2351,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
               <div className="relative">
                 <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
+                  {...cellSearchProps}
                   placeholder={t('table.search')}
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
@@ -2599,6 +2615,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           <PeoplePicker
             inline
             embedded
+            searchInputProps={cellSearchProps}
             open
             onOpenChange={() => {}}
             title={lookupField?.label || t('common.select')}

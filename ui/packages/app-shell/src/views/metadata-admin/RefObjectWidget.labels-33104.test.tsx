@@ -13,20 +13,27 @@
  *     carry each entry's label to the picker from that same response (no second
  *     list read);
  *   • the FORM — `SchemaForm` with the page type's real `createSchema`, driven
- *     through the opened Radix select: the option text, and the value a click
+ *     through the opened list: the option text, and the value a click
  *     writes.
+ *
+ * objectstack#44757 — the list is one to search, business objects first, and
+ * it is driven here by keyboard alone.
  */
 
 import '@testing-library/jest-dom/vitest';
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SchemaForm } from './SchemaForm';
-import { loaded } from './loadState';
+import { loaded, type LoadState } from './loadState';
 import { registerBuiltinAnchors } from './anchors';
 import { resolveResourceConfig } from './registry';
 
@@ -36,9 +43,9 @@ const LABELLED = { name: 'r5lbl_item', label: 'R5 Label Item' };
 /** CONTROL: an object that declares no label. */
 const UNLABELLED = 'showcase_note';
 
-/** Open a Radix Select trigger the way the other suites in this directory do. */
+/** Open the picker's list from its trigger. */
 async function openSelect(trigger: HTMLElement) {
-  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(trigger);
   await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(0));
 }
 
@@ -54,7 +61,7 @@ function optionFor(name: string): HTMLElement {
 
 /** Assert one option's face: label primary, name secondary in monospace — or the bare name, once. */
 function expectFace(option: HTMLElement, name: string, label?: string) {
-  const nameLine = option.querySelector('[data-object-name-line]');
+  const nameLine = option.querySelector('.text-muted-foreground');
   if (label) {
     expect(option).toHaveTextContent(label);
     expect(nameLine).not.toBeNull();
@@ -108,6 +115,91 @@ describe('ref:object in SchemaForm (Page → Object) offers labels over machine 
     renderPageCreateForm(vi.fn());
     await openSelect(document.getElementById('mdf-object') as HTMLElement);
     expectFace(optionFor(UNLABELLED), UNLABELLED);
+  });
+});
+
+describe('ref:object is a list to search (objectstack#44757)', () => {
+  const page = resolveResourceConfig('page');
+  const NAMES = ['sys_user', 'crm_order', 'hr_order', 'crm_customer'];
+
+  function renderField(value: Record<string, unknown>, objectNames: LoadState<string[]> = loaded(NAMES)) {
+    const onChange = vi.fn();
+    render(
+      <SchemaForm
+        schema={page.createSchema}
+        value={value}
+        onChange={onChange}
+        widgetContext={{
+          conditionScope: 'flattened',
+          objectNames,
+          objectLabels: new Map([
+            ['sys_user', 'User'],
+            ['crm_order', 'Order'],
+            ['hr_order', 'Order'],
+            ['crm_customer', 'Customer'],
+          ]),
+          objectSystemNames: new Set(['sys_user']),
+        }}
+      />,
+    );
+    const written = () => (onChange.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined)?.object;
+    return { onChange, written, trigger: document.getElementById('mdf-object') as HTMLElement };
+  }
+  const offered = () => screen.queryAllByRole('option').map((o) => (o.textContent ?? '').trim());
+
+  it('business objects come first, the platform\'s last under their heading, however they are served', async () => {
+    const { trigger } = renderField({});
+    await openSelect(trigger);
+    expect(offered()).toEqual(['Order crm_order', 'Order hr_order', 'Customer crm_customer', 'User sys_user']);
+    expect(screen.getByRole('group', { name: 'System objects' })).toHaveTextContent('User sys_user');
+    // And while searching: `us` starts User and is only inside Customer.
+    await userEvent.type(screen.getByPlaceholderText('Search objects…'), 'us');
+    expect(offered()).toEqual(['Customer crm_customer', 'User sys_user']);
+  });
+
+  it('keyboard only: open, type, arrow, Enter picks; Escape closes; focus returns', async () => {
+    const { trigger, written, onChange } = renderField({});
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('order{ArrowDown}{Enter}');
+    expect(written()).toBe('hr_order');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(offered().length).toBeGreaterThan(0));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(offered()).toHaveLength(0));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('at rest it says which of two objects of one label is stored, and the stored one can be cleared', async () => {
+    const { trigger, onChange, written } = renderField({ object: 'hr_order' });
+    expect(trigger).toHaveTextContent('Order hr_order');
+    await openSelect(trigger);
+    fireEvent.click(screen.getByRole('option', { name: '— None —' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(written()).toBeUndefined();
+  });
+
+  it('with an object chosen, a search that matches nothing says so, and clearing the search brings the list back', async () => {
+    const { trigger, onChange } = renderField({ object: 'hr_order' });
+    await openSelect(trigger);
+    const search = screen.getByPlaceholderText('Search objects…');
+    await userEvent.type(search, 'zzz');
+    expect(offered()).toEqual([]);
+    expect(screen.getByRole('listbox')).toHaveTextContent('No object matches. Choose one from the list.');
+    await userEvent.clear(search);
+    expect(offered()).toEqual(['— None —', 'Order crm_order', 'Order hr_order', 'Customer crm_customer', 'User sys_user']);
+    expect(screen.getByRole('listbox')).not.toHaveTextContent('No object matches.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a stored name the list does not hold is shown as it is, and opening the list writes nothing', async () => {
+    const { trigger, onChange } = renderField({ object: 'gone_object' });
+    expect(trigger).toHaveTextContent('gone_object');
+    await openSelect(trigger);
+    await userEvent.keyboard('{Escape}');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
@@ -175,7 +267,7 @@ describe('MetadataResourceEditPage (Page → Create new) carries each object lab
         </Routes>
       </MemoryRouter>,
     );
-    // The loaded arm renders the Radix trigger (a button) under the row's id.
+    // The loaded arm renders the picker's trigger (a button) under the row's id.
     const trigger = await waitFor(
       () => {
         const el = document.getElementById('mdf-object');

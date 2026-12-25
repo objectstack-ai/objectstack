@@ -24,6 +24,11 @@ import type {
 } from '@objectstack/metadata-protocol';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -264,6 +269,8 @@ export default class MigrateStoredForms extends Command {
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
         composeAuthGatedSecurity: true,
+        // [#44990] Whose form a stored row holds is read from the packages, the INSTALLED ones included.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         deferSchemaDdl: true,
         readOnlyProbe: true,
@@ -321,6 +328,7 @@ export default class MigrateStoredForms extends Command {
       await emitJson({
         database: stack.dbLabel,
         hostConfig: stack.composition.hostConfigPath,
+        installedPackages: installedPackagesOf(stack.composition),
         canSwitch: precheck.canSwitch && bodyRefusals.length === 0,
         ...(runRefused !== undefined ? { runRefused } : {}),
         counts: precheck.counts,
@@ -338,8 +346,14 @@ export default class MigrateStoredForms extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
+    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
     console.log('');
+    const incomplete = incompleteAnswer(stack.composition, 'No stored row that holds the upgrade was found');
     if (census.forms.length === 0 && census.unreadable.length === 0 && census.drafts.length === 0) {
+      if (incomplete !== null) {
+        printWarning(incomplete);
+        return 0;
+      }
       printSuccess(`No stored row holds a form in an old shape — nothing for the upgrade to move ${chalk.dim(`(${timer.display()})`)}`);
       return 0;
     }
@@ -373,6 +387,8 @@ export default class MigrateStoredForms extends Command {
     } else if (bodyRefusals.length > 0) {
       // Never green over a body the runtime would serve invalid (ADR-0159 D2).
       printWarning(storedFormBodyRefusalSummary(bodyRefusals));
+    } else if (precheck.canSwitch && incomplete !== null) {
+      printWarning(incomplete);
     } else if (precheck.canSwitch) {
       printSuccess(`The upgrade can switch: no stored row holds it ${chalk.dim(`(${timer.display()})`)}`);
     } else {

@@ -28,8 +28,15 @@
  *   - The dialog is at most 90vh tall (objectstack#45168). Its title and its
  *     button always stay on screen, and everything between them is one
  *     scrolling region, so no answer can push the way out off the screen.
+ *   - An answer that draws a table can be printed and exported
+ *     (objectstack#45170) by whoever may run the action. The print
+ *     (`ActionResultPaper`) holds the title, the description and every field;
+ *     a CSV or XLSX file holds the tables. What is shown as a secret, a field
+ *     or a table's column, is on neither, its label included.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { toast } from 'sonner';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +44,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Button,
   cn,
   Table,
@@ -47,9 +58,18 @@ import {
   TableRow,
 } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
-import { formatDateTime, isRealCalendarDate } from '@object-ui/core';
+import { formatDateTime } from '@object-ui/core';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
-import { Copy, Eye, EyeOff, Check } from 'lucide-react';
+import { ActionResultPaper, drawnTables } from './ActionResultPaper.js';
+import {
+  compactJson,
+  isPlainObject,
+  readPath,
+  valueFitsFormat,
+  type AnswerTableColumn,
+  type FieldFormat,
+} from './actionResultValues.js';
+import { Copy, Download, Eye, EyeOff, Check, Printer } from 'lucide-react';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // for the KEYED vocabulary, which does not accept the inline per-locale map
 // this resolves. ⛔ Not `resolveKeyedI18nLabel`: the two are structurally
@@ -68,24 +88,6 @@ export interface ResultDialogState {
 interface ActionResultDialogProps {
   state: ResultDialogState;
   onAcknowledge: () => void;
-}
-
-type FieldFormat = NonNullable<ResultDialogFieldSpec['format']>;
-/**
- * A `table` column, as the runner's field spec derives it from the contract's
- * answer-field row (objectstack#34391). Both callers hand the declared row
- * through whole (the result dialog's localized spec spreads each row; the
- * preflight panel's rows are the contract's own), so `columns` arrives as
- * written.
- */
-type AnswerTableColumn = NonNullable<ResultDialogFieldSpec['columns']>[number];
-
-function readPath(root: unknown, path: string): unknown {
-  if (root == null) return undefined;
-  return path.split('.').reduce<unknown>((acc, key) => {
-    if (acc == null) return undefined;
-    return (acc as Record<string, unknown>)[key];
-  }, root);
 }
 
 export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogProps) {
@@ -132,6 +134,34 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   // dialog widens when it draws one.
   const drawsTable = fields.some(({ field, value }) => field.format === 'table' && Array.isArray(value));
 
+  const locale = useDisplayLocale();
+  const heading = title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' });
+  const tables = useMemo(
+    () => (drawsTable ? drawnTables(fields, language, locale) : []),
+    [drawsTable, fields, language, locale],
+  );
+  // The answer that has been put on paper. The paper is on the page before the
+  // browser's print dialog opens (synchronous, so the press is still what opens
+  // it) and stays, unseen, until this dialog closes: `afterprint` is no sign
+  // that a phone's browser has finished reading the page.
+  const [printed, setPrinted] = useState<ResultDialogState | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const print = () => {
+    flushSync(() => setPrinted(state));
+    window.print();
+  };
+  const exportAs = async (format: 'csv' | 'xlsx') => {
+    setExporting(true);
+    try {
+      const { downloadDrawnTables } = await import('./actionResultExport.js');
+      await downloadDrawnTables(format, tables, heading);
+    } catch (err) {
+      toast.error(t('dashboardActions.exportFailed', { message: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <Dialog
       open={state.open}
@@ -147,7 +177,11 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
         // control may be far down, and the answer opens at its start.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
-          (e.currentTarget as HTMLElement).querySelector('button')?.focus({ preventScroll: true });
+          // Print and Export are passed over: an answer with no control of its
+          // own opens on the button that closes it.
+          [...(e.currentTarget as HTMLElement).querySelectorAll('button')]
+            .find((button) => !button.closest('[data-testid="action-result-table-actions"]'))
+            ?.focus({ preventScroll: true });
         }}
         // A flex column at most 90vh tall, in which only the region below
         // gives up height. Its children take the dialog's own width, so a wide
@@ -156,7 +190,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
       >
         <DialogHeader>
           <DialogTitle>
-            {title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' })}
+            {heading}
           </DialogTitle>
         </DialogHeader>
 
@@ -171,7 +205,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
             description && '-mt-3.5',
           )}
           role="region"
-          aria-label={title || t('actions.resultDialog.defaultTitle')}
+          aria-label={heading}
           tabIndex={0}
           data-testid="action-result-body"
         >
@@ -190,12 +224,35 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className={cn(tables.length > 0 && 'gap-2 sm:justify-between sm:space-x-0')}>
+          {tables.length > 0 ? (
+            <div className="flex gap-2" data-testid="action-result-table-actions">
+              <Button type="button" variant="outline" className="flex-1 sm:flex-none" onClick={print}>
+                <Printer className="me-2 h-4 w-4" aria-hidden="true" />
+                {t('list.print')}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" className="flex-1 sm:flex-none" aria-busy={exporting}>
+                    <Download className="me-2 h-4 w-4" aria-hidden="true" />
+                    {t('list.export')}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem disabled={exporting} onSelect={() => void exportAs('csv')}>{t('list.exportAs', { format: 'CSV' })}</DropdownMenuItem>
+                  <DropdownMenuItem disabled={exporting} onSelect={() => void exportAs('xlsx')}>{t('list.exportAs', { format: 'XLSX' })}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
           <Button onClick={onAcknowledge}>
             {acknowledge || t('actions.resultDialog.acknowledge', { defaultValue: 'I have saved this' })}
           </Button>
         </DialogFooter>
       </DialogContent>
+      {state.open && printed === state ? (
+        <ActionResultPaper title={heading} description={description} fields={fields} defaultFormat={spec?.format} />
+      ) : null}
     </Dialog>
   );
 }
@@ -262,70 +319,6 @@ export function ResultField({
       ) : null}
     </div>
   );
-}
-
-/**
- * Whether a present value fits a format the way the contract's renderer
- * contract says (`resultDialog` in `@objectstack/spec`): `qrcode`, `secret`
- * and `text` take a string, `code-list` an array of strings, `datetime` an
- * ISO 8601 instant string ({@link isIsoInstant}), `json` anything. A value
- * that does not fit draws as JSON instead.
- */
-function valueFitsFormat(format: Exclude<FieldFormat, 'table'>, value: unknown): boolean {
-  switch (format) {
-    case 'qrcode':
-    case 'secret':
-    case 'text':
-      return typeof value === 'string';
-    case 'code-list':
-      return Array.isArray(value) && value.every((item) => typeof item === 'string');
-    case 'json':
-      return true;
-    case 'datetime':
-      return isIsoInstant(value);
-  }
-}
-
-/**
- * The instant spelling `datetime` takes, exactly as the contract writes it:
- * `YYYY-MM-DDTHH:mm`, then optional `:ss` and fraction, then `Z` or `±hh:mm`
- * (what `Date.prototype.toISOString` answers). Stricter on purpose than the
- * display path's own `ISO_DATETIME_RE` (`@object-ui/core`'s date-display),
- * which also admits a space separator and a value with no zone designator:
- * that pattern sniffs a stored cell value, while this one decides whether an
- * answer is an instant at all, and the contract names the `T` form with a
- * zone only. Hours run 00-23, minutes and seconds 00-59.
- */
-const ISO_INSTANT_RE =
-  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
-
-/**
- * Whether a value is an ISO 8601 instant the `datetime` format draws
- * (objectstack#39428): a string of {@link ISO_INSTANT_RE}'s shape that also
- * names a real instant. The shape alone admits a day its month does not have
- * (`2026-02-30T10:00:00Z`), which the engine would roll into March, so the
- * date is read back through the display path's own `isRealCalendarDate`, the
- * check its `toDisplayDate` refuses such a day with. The clock and the offset
- * are range-checked by the pattern itself (no hour 24 or 25, no minute 60).
- */
-function isIsoInstant(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const match = ISO_INSTANT_RE.exec(value);
-  return match !== null && isRealCalendarDate(match[1]);
-}
-
-/** A plain object: the only element a column `path` is read in. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** One line of JSON text: how `json`, and any value that does not fit its format, draws in a cell. */
-function compactJson(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /**

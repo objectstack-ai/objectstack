@@ -3347,6 +3347,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-event-seq.live-mysql-postgres.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5343,6 +5358,11 @@
     },
     {
       "file": "packages/plugins/plugin-security/src/explain-read-verdict-inputs.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/explain-row-rule-sets.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
