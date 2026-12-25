@@ -8,7 +8,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runServe } from './helpers/serve-process.js';
@@ -37,5 +37,23 @@ describe('os serve --prebuilt with `handler` functions that wait for a build', (
     const { stderr, exitCode } = await runServe(dir, ['--prebuilt'], { waitFor: /Press Ctrl\+C to stop/, config: 'config.mjs' });
     expect(exitCode, stderr).toBe(1);
     expect(stderr).toContain('turns into scripts: hook "bnd_mark", job "bnd_check", action "bnd_post" of object "bnd_note". Run `os build`');
+  }, 120_000);
+});
+
+describe('os serve from source with a function whose body the schema refuses', () => {
+  it('refuses the boot, as `os build` refuses the build', async () => {
+    mkdirSync(join(dir, 'src/logic'), { recursive: true });
+    writeFileSync(join(dir, 'src/logic/post.ts'), "export const post = () => { throw { code: 'NOT_DECLARED' }; };\n");
+    writeFileSync(join(dir, 'source.config.ts'), `import { post } from './src/logic/post.js';
+export default {
+  manifest: { id: 'com.example.source', name: 'Source', namespace: 'bnd', version: '1.0.0', type: 'app' },
+  actions: [{
+    name: 'bnd_post', label: 'Post', type: 'script', handler: post, capabilities: [], refusals: { DECLARED: { message: 'No' } },
+  }],
+};
+`);
+    const { stderr, exitCode } = await runServe(dir, [], { waitFor: /Press Ctrl\+C to stop/, config: 'source.config.ts' });
+    expect(exitCode, stderr).toBe(1);
+    expect(stderr).toMatch(/action "bnd_post": .*NOT_DECLARED/);
   }, 120_000);
 });

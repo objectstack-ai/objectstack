@@ -1427,6 +1427,7 @@ const zh = {
     bodyTableRow: '第 {{row}} 行',
     bodyTablesReadOnlyBulk: '编辑时这些明细表保持只读：要和主记录一起保存，需要在它们的对象上开启批量写入。主记录本身的字段仍可编辑和保存。',
     discardInlineEditsMessage: '此记录的字段有未保存的更改。放弃这些更改以编辑整条记录，或继续编辑并先保存。',
+    editWaitsForUpload: '文件还在上传，传完后才能编辑。',
     writeStrippedTitle: '已保存，但部分字段未生效',
     writeWarningsTitle: '已保存，但有警告',
     writeStrippedReadonly: '以下字段为只读，未生效：{{fields}}',

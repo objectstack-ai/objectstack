@@ -368,10 +368,10 @@ the localizable path:
   that member. **The locale is resolved per recipient, after fan-out**: the
   recipient's own `sys_user.locale` when set, else the deployment default
   (`II18nService.getDefaultLocale()`) — so two recipients of one notification
-  whose `locale` columns differ receive different members of the same bundle
-  (maintainer ruling, 2026-09-01). A recipient whose column is empty or unset
+  whose `locale` columns differ receive different members of the same bundle.
+  A recipient whose column is empty or unset
   always falls back to the deployment default; no value ever dead-letters a
-  delivery. A `payload.locale` set by the producer — the pre-ruling single
+  delivery. A `payload.locale` set by the producer — once the single
   value for the whole notification — is not consulted. The same chain serves
   the inbox channel's template path and the `sys_notification_template` rows
   the email and SMS channels render, so one notification cannot arrive in two
@@ -419,10 +419,21 @@ Worth knowing, because it explains what an administrator can and cannot change.
 `sendTemplate` resolves the `email_template` **metadata** itself, by
 `(name, locale)`, at every send — the same item `GET /api/v1/meta/email_template`
 serves. Three populations live there: the built-in auth templates the email
-plugin declares, the templates your app declares, and the ones saved in Studio,
-which land at environment level and override a declaration of the same
-`(name, locale)`. A template your app declares overrides the built-in copy of
-its `(name, locale)`; the built-in still serves the locales your app leaves out.
+plugin declares, the templates your app declares, and the ones saved in Studio.
+A Studio save in the app that declares a template, or in its `.custom` package,
+overrides the declaration of the same `(name, locale)`. A template your app
+declares overrides the built-in copy of its `(name, locale)`; the built-in still
+serves the locales your app leaves out.
+
+**Two apps may each hold a template of one name.** A template you publish in one
+app under a name another, unrelated app ships is a second template, not a change
+to the first. A flow of either app sends its own app's template. A send or
+render from code names the app as `callerPackageId`, and
+`POST /api/v1/email/render` as `package`. One that names no app, a flow that
+belongs to no app included, is refused `409 RESOURCE_CONFLICT` naming both.
+The built-in `auth.*` mails are the exception: a template another app publishes
+in Studio under one of those names does not replace them.
+
 Each template is validated through the canonical schema when it is resolved, so
 a malformed one fails its send loudly instead of falling through to the
 built-in copy.

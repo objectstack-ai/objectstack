@@ -52,7 +52,7 @@ import { zodIssuesToFields } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { omitInternalFieldsFromWriteResponse } from '@objectstack/core';
+import { omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -370,7 +370,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 );
                 // [#32604] One body for both "no transaction" answers: below, and the engine's refusal on a driver that cannot roll back.
                 const refuseNoTransaction = () => { res.status(501).json({ error: 'Transactional batch not supported by this runtime', code: 'NOT_IMPLEMENTED' }); };
-                if (!ql || typeof ql.transaction !== 'function') {
+                // [#44542] `transaction()`, or a short one where the driver has only that (ADR-0119 D4).
+                const openSave = saveUnitOf(ql);
+                if (!openSave) {
                     // Typed like every other 501 on this server (clone/search,
                     // #4067) so a client can key on the code, not the prose.
                     refuseNoTransaction();
@@ -688,7 +690,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 try {
-                    results = await ql.transaction(runOnce, context, { require: true });
+                    results = await openSave(runOnce, context, { require: true });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();

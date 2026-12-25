@@ -171,6 +171,7 @@ import { BareNamesFacet } from './registry-bare-names.js';
 import { ObjectRegistrationFacet } from './registry-object-registration.js';
 // [#33949 codemod] Platform-global declaration and uninstall checks: the methods of the same names below hand the bodies what they read (`PlatformGlobalHost`).
 import { PlatformGlobalFacet } from './registry-platform-global.js';
+import type { RollUpDeclaration, RollUpRefusal } from './roll-up-refusal.js';
 // [#33949 codemod] Generic metadata items and package bodies: the methods of the same names below hand the bodies what they read (`ItemsHost`).
 import { ItemsFacet } from './registry-items.js';
 // [#33949 codemod] Package-scoped addressing: the methods of the same names below hand the bodies what they read (`PackageAddressingHost`).
@@ -2016,17 +2017,14 @@ export class SchemaRegistry {
   set logLevel(level: RegistryLogLevel) { this._logLevel = level; }
 
   private log(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts` (see `StorageHost`).
     return StorageFacet.log.call(storageHost.of(this), msg);
   }
 
   private warn(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.warn.call(storageHost.of(this), msg);
   }
 
   private debug(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.debug.call(storageHost.of(this), msg);
   }
 
@@ -2072,12 +2070,10 @@ export class SchemaRegistry {
   private objectKeysByShortName = new Map<string, string[]>();
 
   private openObjectEntry(fqn: string): ObjectContributor[] {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.openObjectEntry.call(storageHost.of(this), fqn);
   }
 
   private closeObjectEntry(fqn: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.closeObjectEntry.call(storageHost.of(this), fqn);
   }
 
@@ -2170,7 +2166,6 @@ export class SchemaRegistry {
    * previously seeded set.
    */
   setInitialDisabledPackageIds(ids: Iterable<string>): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts` (see `StorageHost`).
     return StorageFacet.setInitialDisabledPackageIds.call(storageHost.of(this), ids);
   }
 
@@ -3704,17 +3699,22 @@ export class SchemaRegistry {
     return PlatformGlobalFacet.getPackagedFieldPatchBases.call(platformGlobalHost.of(this), name);
   }
 
-  /**
-   * [#28574] {@link extendContributionRefusal}, asked of the registry by the
-   * metadata doors (which reach this registry through the engine and do not
-   * import this package).
-   */
+  /** [#28574] {@link extendContributionRefusal}, for the metadata doors, which reach this registry through the engine and do not import this package. */
   extendContributionRefusal(
     schema: { name?: unknown; defaultRowScope?: unknown; membershipKeys?: unknown },
     packageId: string | undefined,
   ): Error | undefined {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts`.
     return PlatformGlobalFacet.extendContributionRefusal(schema, packageId);
+  }
+
+  /** [#44447] What an insert of `row` would be refused for, asked by the same doors. Its contract is on the facet's method. */
+  newRowRefusal(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined {
+    return PlatformGlobalFacet.newRowRefusal(schema, row);
+  }
+
+  /** [#44447] What a roll-up `summary` field would be refused for, asked by the same doors: `roll-up-refusal.ts`. */
+  rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: (name: string) => unknown): RollUpRefusal | undefined {
+    return PlatformGlobalFacet.rollUpRefusal(rollUp, schemaOf);
   }
 
   /**
@@ -5148,12 +5148,11 @@ export class SchemaRegistry {
   }
 
   /**
-   * Whether a package has been explicitly disabled. Unknown packages and
-   * items with no owning package are treated as enabled.
+   * Whether a package is disabled; unknown and unowned read enabled. `onInstall`: as an
+   * install of it would leave it, by the boot seed where it has no row yet (#18877).
    */
-  isPackageDisabled(packageId?: string): boolean {
-    // [#33949 codemod] The body moved to `registry-package-addressing.ts` (see `PackageAddressingHost`).
-    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId);
+  isPackageDisabled(packageId?: string, onInstall?: boolean): boolean {
+    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId, onInstall);
   }
 
   /**
@@ -6220,6 +6219,7 @@ export class SchemaRegistry {
       getPackage: (...a) => registry.getPackage(...a),
       getPackageScopedItem: (...a) => registry.getPackageScopedItem(...a),
       hasDisabledPackage: (...a) => registry.hasDisabledPackage(...a),
+      get initialDisabledPackageIds() { return registry.initialDisabledPackageIds; },
       invalidateAll: (...a) => registry.invalidateAll(...a),
       isBundleAddition: (...a) => registry.isBundleAddition(...a),
       isFlowOfDisabledPackage: (...a) => registry.isFlowOfDisabledPackage(...a),

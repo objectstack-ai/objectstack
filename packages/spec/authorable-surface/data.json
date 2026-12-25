@@ -218,6 +218,7 @@
     "data/DriverCapabilities:readableIdsLeaf",
     "data/DriverCapabilities:savepoints [RETIRED]",
     "data/DriverCapabilities:schemaSync [RETIRED]",
+    "data/DriverCapabilities:shortTransactions",
     "data/DriverCapabilities:streaming [RETIRED]",
     "data/DriverCapabilities:transactions [RETIRED]",
     "data/DriverCapabilities:transactionsUnsupported",
