@@ -357,11 +357,11 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
       + 'fact, not something a form document authors.',
   },
   // objectstack#44660 — a create wizard (`WizardForm`) puts this function on the
-  // hidden rows it adds for the other steps' untouched fields; no other host does.
+  // hidden rows it adds for the other steps' fields; no other host does.
   readForRules: {
     readers: ['entry@components/src/renderers/form/form.tsx'],
-    why: 'RUNTIME SLOT (objectstack#44660) — a host-supplied function: the marker of a row the form draws nothing for '
-      + 'and reads in its rules only, called with what that row reads as. The form honours a function and nothing '
+    why: 'RUNTIME SLOT (objectstack#44660) — a host-supplied function: the marker of a row the form draws nothing for, '
+      + 'reads in its rules and clears when a change hides it, called with what an untouched row reads as. The form honours a function and nothing '
       + 'else, and JSON has no function value (the objectui#6124 shape), so the key written in a document does nothing.',
   },
   // ── runtime-only, by an existing ruling ─────────────────────────────────
