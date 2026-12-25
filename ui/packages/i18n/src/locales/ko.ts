@@ -3800,6 +3800,7 @@ const ko = {
     bookNotFoundDescription: '이름이 {{name}}인 책이 설치되어 있지 않습니다.',
     bookOrDocNotFoundDescription: '이름이 {{name}}인 책이나 문서가 설치되어 있지 않습니다.',
     bookEmpty: '이 책에는 아직 문서가 없습니다.',
+    appHasNoDocs: '이 앱에는 아직 문서가 없습니다.',
     documentation: '문서',
     uncategorized: '미분류',
     backToApp: '{{app}}(으)로 돌아가기',

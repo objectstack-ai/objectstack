@@ -12,6 +12,7 @@ import { FileQuestion, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/app-shell';
 import { DocShell } from './DocShell';
+import { DocsLoadFailure } from './DocsLoadFailure';
 import BookPage, { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { bookNamedBy, bookSlug, homeBook, pkgOf } from './book-nav';
@@ -78,6 +79,9 @@ async function refusalFor(
  * name-prefix fallback, whose redirect for a name no installed doc carries lands
  * on "not found". So nothing that resolves today changes its answer.
  *
+ * When the lists themselves failed to load, the page says that and nothing about
+ * the segment (objectstack#45077).
+ *
  * A segment none of the member's lists answers is asked about ONCE, by name, before
  * that fallback (objectui#10188): a doc or book the member may not read renders the
  * refusal, in place, and a name nothing carries keeps every answer above.
@@ -85,7 +89,7 @@ async function refusalFor(
 export default function DocsSlug() {
   const { slug, appName } = useParams<{ slug: string; appName?: string }>();
   const { t } = useObjectTranslation();
-  const { books, docs, state } = useBookData();
+  const { books, docs, state, error } = useBookData();
   const adapter = useAdapter();
   // A flat permalink may name a section (`…/docs/<name>#section`); the redirect
   // to the canonical in-book URL carries that fragment, and DocPage scrolls to it.
@@ -117,6 +121,15 @@ export default function DocsSlug() {
       <div className="flex h-full items-center justify-center p-10 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin" aria-label={t('help.loadingDocumentation', { defaultValue: 'Loading documentation' })} />
       </div>
+    );
+  }
+
+  // The lists were never read, so nothing can be said to be missing from them.
+  if (state === 'error') {
+    return (
+      <DocShell>
+        <DocsLoadFailure message={error} />
+      </DocShell>
     );
   }
 

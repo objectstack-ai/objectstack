@@ -3929,6 +3929,7 @@ const zh = {
     bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
     bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
     bookEmpty: '本手册还没有任何文档。',
+    appHasNoDocs: '此应用还没有文档。',
     documentation: '文档',
     uncategorized: '未分类',
     backToApp: '返回{{app}}',
