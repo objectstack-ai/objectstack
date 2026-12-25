@@ -92,7 +92,7 @@ type Row = Record<string, unknown>;
 
 /**
  * A grouped aggregate over `rows` as the platform's door answers it: one row
- * per group key (`null` for no value), each aggregation under its alias, over
+ * per group (`null` for a key with no value), each aggregation under its alias, over
  * the rows `where` keeps (evaluated by `ValueDataSource`, as a backend would).
  */
 function groupHeadersOver(rows: Row[], object: string) {
@@ -101,20 +101,22 @@ function groupHeadersOver(rows: Row[], object: string) {
     const kept = extractRecords(
       await store.find(object, { ...(query.where ? { $filter: query.where } : {}), $top: 100000 } as any),
     ) as Row[];
-    const key = query.groupBy[0];
-    const groups = new Map<unknown, Row[]>();
+    const keys = query.groupBy as string[];
+    const groups = new Map<string, Row[]>();
     for (const row of kept) {
-      const k = row[key] ?? null;
+      const k = JSON.stringify(keys.map((key) => row[key] ?? null));
       groups.set(k, [...(groups.get(k) ?? []), row]);
     }
     return [...groups].map(([k, members]) => {
-      const out: Row = { [key]: k };
+      const group = JSON.parse(k) as unknown[];
+      const out: Row = Object.fromEntries(keys.map((key, i) => [key, group[i]]));
       for (const agg of query.aggregations) {
         const values = members.map((m) => m[agg.field]).filter((v) => v !== null && v !== undefined && v !== '') as number[];
         out[agg.alias] =
-          agg.function === 'count' ? values.length
-          : values.length === 0 ? null
+          agg.function === 'count' ? (agg.field ? values.length : members.length)
+          // The platform's door answers 0, not null, for a sum over no value.
           : agg.function === 'sum' ? values.reduce((a, b) => a + b, 0)
+          : values.length === 0 ? null
           : agg.function === 'avg' ? values.reduce((a, b) => a + b, 0) / values.length
           : agg.function === 'min' ? Math.min(...values)
           : Math.max(...values);
@@ -715,5 +717,162 @@ describe('a date lane statistic draws in the field\'s date format (objectstack#3
     const betaCard = within(lane('Open')).getAllByRole('listitem').find((card) => card.textContent?.includes('Beta'))!;
     expect(betaCard.textContent).toContain(figure!);
     expect(foot('Won')!.lastElementChild!.textContent).toContain('\'24');
+  });
+});
+
+/**
+ * objectstack#44733 (ADR-0144 D6, ADR-0158 U7 R1): a lane total over a measure
+ * whose unit each record names. A lane of one unit totals in that unit; a lane
+ * of more than one shows no total, as a list's footer shows none. The door here
+ * refuses, as the engine does, an aggregate over such a measure that does not
+ * group by its unit field.
+ */
+describe('a lane totals a measure in each record\'s own unit only inside one unit (objectstack#44733)', () => {
+  const OBJECT = 'receipt';
+  const FIELDS: Record<string, any> = {
+    name: { type: 'text', label: 'Name' },
+    weight: { type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+    weight_unit: { type: 'text', label: 'Weight unit' },
+    net: { type: 'number', label: 'Net', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+    points: { type: 'number', label: 'Points' },
+    paid: { type: 'currency', label: 'Paid', currencyConfig: { currencyMode: 'record', currencyField: 'paid_code' } },
+    paid_code: { type: 'text', label: 'Currency' },
+    stage: {
+      type: 'select',
+      label: 'Stage',
+      options: ['one', 'mixed', 'blank', 'unweighed', 'none'].map((value) => ({ value, label: value })),
+    },
+    supplier: { type: 'text', label: 'Supplier' },
+  };
+  const row = (id: string, stage: string, weight: number | null, weight_unit: string | null, more: Row = {}): Row =>
+    ({ id, name: id, stage, supplier: stage, weight, weight_unit, net: 2, points: 1, paid: 10, paid_code: weight_unit === 'GRM' ? 'EUR' : 'USD', ...more });
+  const RECEIPTS = [
+    row('a1', 'one', 20, 'KGM'),
+    row('a2', 'one', 12.5, 'KGM'),
+    // Holds no weight, so its unit adds nothing to the lane.
+    row('a3', 'one', null, 'GRM', { paid_code: 'USD' }),
+    row('b1', 'mixed', 20, 'KGM'),
+    row('b2', 'mixed', 6.8, 'GRM'),
+    // Two that hold no weight and name no unit leave the lane at 0.
+    row('d1', 'unweighed', null, null),
+    row('d2', 'unweighed', null, 'GRM'),
+    row('c1', 'blank', 3, null),
+    row('c2', 'blank', 4, 'KGM'),
+  ];
+
+  function receiptSource(rows: Row[] = RECEIPTS) {
+    const answer = groupHeadersOver(rows, OBJECT);
+    return {
+      find: vi.fn(async (object: string) => (object === OBJECT ? { data: rows, total: rows.length } : { data: [] })),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: FIELDS })),
+      queryGroupHeaders: vi.fn(async (object: string, query: any) => {
+        for (const agg of query.aggregations) {
+          const def = FIELDS[agg.field];
+          const unit = def?.unitConfig?.unitField ?? def?.currencyConfig?.currencyField;
+          if (agg.function !== 'count' && unit && !query.groupBy.includes(unit)) throw new Error('INVALID_FIELD');
+        }
+        return answer(object, query);
+      }),
+    } as any;
+  }
+  function mount(source: any, schema: Record<string, unknown>, props: Record<string, unknown> = {}) {
+    return render(
+      <SchemaRendererProvider dataSource={source}>
+        <ObjectKanban
+          schema={{ type: 'object-kanban', objectName: OBJECT, groupBy: 'stage', cardFields: ['weight'], ...schema } as any}
+          dataSource={source}
+          {...props}
+        />
+      </SchemaRendererProvider>,
+    );
+  }
+  const lane = (title: string) => screen.getByRole('group', { name: title });
+  const seen = (el: Element | null | undefined) => {
+    if (!el) return null;
+    const copy = el.cloneNode(true) as Element;
+    copy.querySelectorAll('.sr-only').forEach((n) => n.remove());
+    return (copy.textContent ?? '').replace(/\u00a0/g, ' ').trim();
+  };
+  const header = (title: string) => seen(lane(title).querySelector('[data-kanban-lane-total]'));
+  const foot = (title: string) => seen(lane(title).querySelector('[data-kanban-lane-statistic]')?.lastElementChild);
+  const cards = (title: string) => within(lane(title)).queryAllByRole('listitem');
+
+  describe.each([
+    ['the header total, over the lane\'s cards', { summarizeField: 'weight' }, header],
+    ['the foot statistic, over the server lane read', { summary: { type: 'sum', field: 'weight' } }, foot],
+  ] as const)('%s', (_name, view, total) => {
+    it('draws a lane of one unit in that unit', async () => {
+      mount(receiptSource(), view);
+      await waitFor(() => expect(total('one')).toBe('32.5 kilogram'));
+      // A lane with no weight to total stays at 0.
+      expect(total('unweighed')).toBe('0');
+      expect(total('none')).toBe('0');
+    });
+
+    it('draws no total on a lane of more than one unit, nor on one where a value names no unit', async () => {
+      mount(receiptSource(), view);
+      await waitFor(() => expect(total('one')).not.toBeNull());
+      expect(cards('mixed')).toHaveLength(2);
+      expect(total('mixed')).toBeNull();
+      expect(cards('blank')).toHaveLength(2);
+      expect(total('blank')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['avg', '16.25 kilogram'],
+    ['min', '12.5 kilogram'],
+    ['max', '20 kilogram'],
+  ])('draws the %s of a lane of one unit in that unit, and none on a mixed lane', async (type, figure) => {
+    mount(receiptSource(), { summary: { type, field: 'weight' } });
+    await waitFor(() => expect(foot('one')).toBe(figure));
+    expect(foot('mixed')).toBeNull();
+  });
+
+  it('CONTROL: a fixed-unit quantity and a plain number total every lane as before', async () => {
+    const source = receiptSource();
+    const { unmount } = mount(source, { summarizeField: 'net' });
+    await waitFor(() => expect(header('mixed')).toBe('4 kilogram'));
+    expect(header('one')).toBe('6 kilogram');
+    expect(header('none')).toBe('0 kilogram');
+    unmount();
+    mount(source, { summary: { type: 'sum', field: 'points' } });
+    await waitFor(() => expect(foot('mixed')).toBe('2'));
+    expect(source.queryGroupHeaders.mock.calls.at(-1)[1].groupBy).toEqual(['stage']);
+  });
+
+  it('judges an amount in each record\'s own currency by the same rule', async () => {
+    mount(receiptSource(), { summarizeField: 'paid' });
+    await waitFor(() => expect(header('one')).toBe('$30.00'));
+    expect(header('mixed')).toBeNull();
+  });
+
+  it('on a page a host hands in, reads the whole lane\'s units, with one read that keeps the counts', async () => {
+    const source = receiptSource();
+    // Every card on the page is in kilograms; the mixed lane's other unit is past it.
+    const page = RECEIPTS.filter((r) => r.id === 'a1' || r.id === 'b1');
+    mount(source, { groupBy: 'supplier', summarizeField: 'weight' }, { data: page, laneStatisticQuery: { search: '', reloadKey: '0' } });
+    await waitFor(() => expect(header('one')).toBe('32.5 kilogram'));
+    expect(cards('one')).toHaveLength(1);
+    expect(header('mixed')).toBeNull();
+    // The refusal of an ungrouped sum would have cost the lane its count.
+    expect(lane('one').textContent).toMatch(/one3/);
+    expect(source.queryGroupHeaders).toHaveBeenCalledTimes(1);
+    expect(source.queryGroupHeaders.mock.calls[0][1].groupBy).toEqual(['supplier', 'weight_unit']);
+  });
+
+  it('asks no figure in a unit the reader may not read, and keeps the counts', async () => {
+    permsState.isLoaded = true;
+    permsState.unreadable = ['weight_unit'];
+    const source = receiptSource();
+    const page = RECEIPTS.filter((r) => r.id === 'a1' || r.id === 'a2').map(({ weight_unit: _unread, ...rest }) => rest);
+    mount(source, { groupBy: 'supplier', summarizeField: 'weight' }, { data: page, laneStatisticQuery: { search: '', reloadKey: '0' } });
+    await waitFor(() => expect(lane('one').textContent).toMatch(/one3/));
+    expect(header('one')).toBeNull();
+    expect(source.queryGroupHeaders.mock.calls[0][1]).toEqual({ groupBy: ['supplier'], aggregations: [{ function: 'count', alias: 'count' }] });
   });
 });

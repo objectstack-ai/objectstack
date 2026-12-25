@@ -686,7 +686,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
       </>
     );
 
-    // `ms-2` = the face's `gap-1.5` plus the `ml-0.5` this trigger had when it
+    // `ms-2` = the face's `gap-1.5` plus the `ms-0.5` this trigger had when it
     // sat inside the tab, and `me-3` the tab's own right padding, so the
     // active tab keeps its measure now that the trigger is the frame's.
     const buildActionsMenu = () => (

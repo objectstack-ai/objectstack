@@ -36,7 +36,7 @@ ComponentRegistry.register('list',
         
         <ListTag 
           className={cn(
-            "ml-6 [&>li]:mt-2",
+            "ms-6 [&>li]:mt-2",
             listStyle,
             className
           )}
