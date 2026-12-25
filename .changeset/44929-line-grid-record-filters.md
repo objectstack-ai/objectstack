@@ -15,7 +15,7 @@ A lookup field can filter its candidates by the record being edited, for example
 - **Cells not saved yet count.** When the cell an entry reads changes, the picker asks again with the new value. A value picked before stays in the cell, as on the record form.
 - **One lookup hop** (`{ $record: 'product.family' }`) follows the same rule. The hop's row is read when the picker is first opened, so opening a page with many lines sends no extra request. A hop reads the stored row, so a change of the parent that is not saved yet is not seen by a saved line.
 - **An empty cell** leaves the entry out, as on the record form.
-- **A new line** holds its cells, plus the child object's declared defaults in the entry form and in the record page's table, not in `record:line_items`. It does not hold its parent, so a path through that relationship is empty there.
+- **A line started with Add** holds its cells and, in the entry form and the record page's table, the child object's static defaults. It does not hold its parent until it is saved, so a path through that relationship is empty there. A copy of a line holds what its source held, the parent included, except in a column the user may not edit.
 - **While a hop is read**, an open list says "Loading". This holds on the record form too, where the list used to say "no options" until the hop had answered.
 - **`@objectstack/spec`.** The descriptions of `lookupFilters` and of an entry's `value` name the line grid beside the record form. No key and no shape changes.
 

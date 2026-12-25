@@ -12,7 +12,7 @@
  * cells not saved yet included, asked again when the cell it reads changes, one
  * lookup hop too, and left out while that cell is empty. A path through the
  * relationship to the parent reads the stored parent on a saved line and is left
- * out on a new one, which does not hold its parent.
+ * out on one started with Add, which does not hold its parent until it is saved.
  *
  * Measured through the three hosts that edit child records in place: the entry
  * form, the record page's body table in its edit state and `record:line_items`.
@@ -191,7 +191,7 @@ describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstac
     expect(hopReads).toEqual([]);
   });
 
-  it("sends the stored parent's value on a saved line, and leaves the entry out on a new one", async () => {
+  it("sends the stored parent's value on a saved line, and leaves the entry out on one started with Add", async () => {
     const { filters } = await mount(LINE_BY_PARENT);
     await open(0, 'special_price');
     expect(offered()).toEqual(['Price for A', 'Price for B']);
