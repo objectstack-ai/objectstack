@@ -2227,6 +2227,8 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   });
 
   it('names no option of a field the caller is not told the label of (ADR-0149 D2)', async () => {
+    const read = vi.spyOn(service, 'queryDataset');
+    const asked = () => read.mock.calls.map(([, , , options]) => options?.filterOptionLabels?.fields);
     // No dimension labels `priority`.
     const bare = await ask({ priority: 'p_high' });
     expect(bare.shown).toEqual({ priority: 'p_high' });
@@ -2243,6 +2245,11 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     const out = await ask({ stage: 'needs_analysis' }, EN, withheld);
     expect(out.shown).toEqual({ stage: 'needs_analysis' });
     expect(JSON.stringify(out.out)).not.toContain('Needs Analysis');
+    // Neither field's option labels were asked for.
+    expect(asked()).toEqual([[], []]);
+    await ask({ stage: 'needs_analysis' });
+    expect(asked()[2]).toEqual(['stage']);
+    read.mockRestore();
   });
 
   it('a fault in reading the labels leaves the slot unset, and the answer stands without them', async () => {
