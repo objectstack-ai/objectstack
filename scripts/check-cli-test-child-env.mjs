@@ -2680,6 +2680,13 @@ export function selfTest() {
         // same built packages `os build` and `os start` then read. Its spawns
         // hand the child `NODE_ENV: undefined`.
         'packages/cli/test/dev-studio-files.integration.test.ts',
+        // [#45254] Joined the population deliberately: one of its boots is the
+        // production refusal of a stack whose only driver is an external
+        // service's, and `bin/run-dev.js` sets `NODE_ENV=development` before
+        // argv is parsed, where the storage step always declares a SQLite
+        // default. That boot hands its child `NODE_ENV: undefined`; the others
+        // stay on `bin/run-dev.js`.
+        'packages/cli/test/odata-only-stack-45254.integration.test.ts',
         // [#12271] Joined the population deliberately, and it is the one member
         // whose subject is the ENTRY rather than `serve`: it spawns `bin/run.js`
         // with an ambient `development` / `test` child to assert that the

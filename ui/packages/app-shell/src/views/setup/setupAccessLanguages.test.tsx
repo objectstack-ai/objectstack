@@ -9,7 +9,7 @@
  *     turns this red. The pages that have not moved yet are named in
  *     `NOT_MOVED`; a page that moves takes its row out, and none is added. Nor
  *     may a page that moved take its words from one of those tables.
- *  2. THE PAGES THAT MOVED (positions, upgrade notices), drawn for real in
+ *  2. THE PAGES THAT MOVED (positions, upgrade notices, the access overview), drawn for real in
  *     Japanese, Arabic and Russian: a skeleton while the words load, then no
  *     English and no raw key, counts in the form the language needs.
  *  3. WHERE NO FRAME STANDS (Studio, the pages of 1) the same dialogs keep to
@@ -28,7 +28,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -40,6 +40,28 @@ const POSITIONS = [
 ];
 const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
 const client = vi.hoisted(() => ({ list: null as unknown }));
+/** The doors of the access overview; with no adapter every other page stands as it did. */
+const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown }));
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => server.adapter,
+  useMetadata: () => ({ objects: [] }),
+}));
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  return { ...actual, usePermissions: () => (server.adapter ? { systemPermissions: ['studio.access'] } : actual.usePermissions()) };
+});
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null }),
+  createAuthenticatedFetch: () => async (url: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => (url.endsWith('/access-impact')
+      ? server.impact
+      : { objects: [{ object: 'o1', appDefault: 'private', effective: 'public_read', adjusted: true, adjustable: true }] }),
+  }),
+}));
 vi.mock('../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
 vi.mock('../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => true }));
 vi.mock('../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: [] }) }));
@@ -97,6 +119,8 @@ import { loadServedVocabulary } from './__tests__/accessVocabularyServed.js';
 import { AccessDirectoryPage } from './AccessDirectoryPage.js';
 import { SetupPositionsPage } from './positions/SetupPositionsPage.js';
 import { SetupAccessFrame } from './positions/setupAccessWords.js';
+import { AccessImpactPanel } from './accessOverview/AccessImpactPanel.js';
+import { AccessOverviewPage } from './accessOverview/AccessOverviewPage.js';
 import { UpgradeNoticesPage } from './upgradeNotices/UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner } from './upgradeNotices/UpgradeNoticeBanner.js';
 import { sentenceGap, usePositionsCopy, type PositionsCopyKey } from './positions/positionsCopy.js';
@@ -121,7 +145,6 @@ const READER = 'positions/setupAccessWords.tsx';
  * its row out. Never add one.
  */
 const NOT_MOVED = [
-  'accessOverview/accessOverviewCopy.ts',
   'permission-sets/permissionSetDeleteCopy.ts',
   'permission-sets/permissionSetsCopy.ts',
 ];
@@ -140,7 +163,13 @@ function takesFromNotMoved(path: string, text: string): string[] {
   });
 }
 
-const TWO_LANGUAGES = /\b(?:isZhLocale|useMetadataLocale)\b|metadata-admin\/(?:i18n|schema-field-label)(?:\.js)?['"]|startsWith\(['"]zh/;
+/**
+ * A file that asks whether the language is Chinese, by either helper, or by a
+ * test of its own: `startsWith('zh')`, `=== 'zh-CN'`, `/^zh/.test(locale)`.
+ */
+const TWO_LANGUAGES = /\b(?:isZhLocale|useMetadataLocale)\b|metadata-admin\/(?:i18n|schema-field-label)(?:\.js)?['"]|['"`]zh\b|\^\(?(?:\?:)?zh\b/i;
+/** What stands between two sentences is no word: `sentenceGap` asks for the scripts that write no space. */
+const NO_SPACE = "/^(zh|ja)\\b/i.test(locale) ? '' : ' '";
 
 function sources(dir = HERE): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -155,14 +184,20 @@ describe('a Setup page speaks every console language', () => {
 
   it('no page picks one of two languages, but for the named ones that have not moved', () => {
     expect(read.length).toBeGreaterThan(50);
-    const twoLanguages = read.filter(([, text]) => TWO_LANGUAGES.test(text)).map(([path]) => path);
+    expect(read.filter(([, text]) => text.includes(NO_SPACE)).map(([path]) => path)).toEqual(['positions/positionsCopy.ts']);
+    const twoLanguages = read.filter(([, text]) => TWO_LANGUAGES.test(text.replace(NO_SPACE, ''))).map(([path]) => path);
     expect(twoLanguages.filter((path) => path !== READER).sort()).toEqual(NOT_MOVED);
     expect(twoLanguages).toContain(READER);
+    // Its own test of the language is caught as the helper is.
+    for (const own of ["/^zh/.test(locale) ? A : B", "locale.startsWith('zh') ? A : B", "language === 'zh-CN' ? A : B", '/^(?:zh|ja)/i']) {
+      expect(TWO_LANGUAGES.test(own), own).toBe(true);
+    }
   });
 
   it('the pages that moved ask the reader, never the two-language view beside it', () => {
-    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|twoLanguageTable|twoLanguageSay)\(/.test(text));
+    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|accessOverviewCopy|accessOverviewFormatter|twoLanguageTable|twoLanguageSay)\(/.test(text));
     expect(callers.map(([path]) => path).sort()).toEqual([
+      'accessOverview/accessOverviewCopy.ts',
       'positions/members/membersCopy.ts',
       'positions/positionsCopy.ts',
       READER,
@@ -181,7 +216,7 @@ describe('a Setup page speaks every console language', () => {
     // And a word would be refused, however it is imported.
     const word = (text: string) => takesFromNotMoved('positions/PositionPage.tsx', text);
     expect(word("import { usePermissionSetsCopy as copy, type PermissionSetsC } from '../permission-sets/permissionSetsCopy.js';")).toEqual(['usePermissionSetsCopy', 'PermissionSetsC']);
-    expect(word("import * as copy from '../accessOverview/accessOverviewCopy.js';")).toEqual(['*']);
+    expect(word("import * as copy from '../permission-sets/permissionSetDeleteCopy.js';")).toEqual(['*']);
   });
 });
 
@@ -266,6 +301,106 @@ describe('the upgrade notices page in a language that is neither Chinese nor Eng
     const dialog = await screen.findByTestId('upgrade-notices-confirm');
     expect(dialog).toHaveTextContent(counted);
     expect(english(dialog).filter((text) => text !== 'Close')).toEqual([]);
+  });
+});
+
+/** What each person and notice of an access-impact answer can say, every name shorter than a word. */
+const IMPACT = (() => {
+  const given = { objects: [], fields: [], apps: [], systemPermissions: [] };
+  const none = { ...given, records: [] };
+  const cells = ['allowRead', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
+  const rules = (...objects: string[]) => objects.map((object) => ({ object, permissionSets: ['S1'] }));
+  const lost = { ...none, objects: [{ object: 'o1', cells }], fields: [{ field: 'o1.f1', cells: ['readable', 'editable'] }], apps: [{ app: 'A1', from: 'visible', to: null }], systemPermissions: ['c1', 'c2'], recordRules: rules('*', 'sys_a', 'sys_b') };
+  const gained = { ...none, objects: [{ object: 'o2', cells: ['allowCreate', 'allowEdit', 'allowDelete', 'allowExport'] }], fields: [{ field: 'o1.f2', cells: ['readable'], overriding: ['S2'] }], records: [{ object: 'o1', from: 'private', to: 'public' }], recordRules: rules('o3') };
+  const kept = (source: object) => ({ ...given, permissionSet: 'S1', source, objects: [{ object: 'o1', cells: ['allowRead'] }] });
+  const sources = [{ kind: 'position', position: 'P1' }, { kind: 'direct' }, { kind: 'baseline' }, { kind: 'derived' }];
+  const notice = (code: string, params: object) => ({ code, params: { package: 'x', permissionSets: ['S1'], ...params } });
+  return {
+    change: { kind: 'permission_set', target: 'S1' }, total: 1, counts: { holders: 3, unchanged: 2, unchangedStillAllowed: 1, changedStillAllowed: 1 },
+    people: [{ userId: 'u1', name: 'N1', changed: true, lost, gained, remaining: sources.map(kept) }, { userId: 'u2', name: 'N2', changed: false, lost: none, gained: none, remaining: [] }],
+    limit: 50, offset: 0, truncated: true, holdersComplete: false, rowLevelRules: { permissionSets: ['S1'] },
+    notices: [
+      notice('sharing_rule_without_read', { rule: 'R1', object: 'o1', position: 'P1', people: 2 }),
+      notice('app_still_shown', { app: 'A1', people: 2 }),
+      notice('delegated_admin_assignable', { scopes: [{ permissionSet: 'S2' }] }),
+      notice('external_member_holders', { positions: [{ position: 'P1', people: 2 }] }),
+      notice('external_member_holders', { people: 2 }),
+      notice('added_set_not_found', { permissionSet: 'S9' }),
+      notice('record_rule_limits_records', { object: 'o1', people: 2 }),
+      notice('record_rule_lifted', { object: 'o2', people: 2 }),
+      ...['*', 'sys_a', 'sys_b'].map((object) => notice('record_rules_changed', { object, people: 2 })),
+    ],
+  };
+})();
+
+describe('the access overview in a language that is neither Chinese nor English', () => {
+  /** A Latin word is English here: every name the answers give is shorter than one. */
+  const latin = (root: HTMLElement) => texts(root).flatMap((text) => text.match(/[A-Za-z]{3,}/g) ?? []);
+  afterEach(() => {
+    server.adapter = null;
+  });
+
+  it.each([
+    ['ja', '3 人', '通知 1 件'],
+    ['ar', '3 أشخاص', '1 إشعار ترقية'],
+    ['ru', '3 человека', '1 уведомление'],
+  ] as const)('%s: the page, its two dialogs and who a save affects, with no English', async (language, people, notices) => {
+    const words = builtInLocales[language].setupAccess.accessOverview;
+    const user = userEvent.setup();
+    const layer = (id: string, more: object) => ({ layer: id, verdict: 'grants', contributors: [], ...more });
+    const by = { kind: 'permission_set', name: 'set_a', source: { kind: 'position', position: 'sales_rep' } };
+    const explain = async ({ operation }: { operation: string }) => (operation === 'read'
+      ? { allowed: true, operation, principal: { positions: ['sales_rep'] }, layers: [layer('object_crud', { contributors: [by] }), layer('depth', { scope: 'own_and_reports' }), layer('sharing', { verdict: 'widens' })] }
+      : { allowed: false, operation, principal: { positions: ['sales_rep', 'own_one'] }, layers: [layer('object_crud', { verdict: 'denies' })] });
+    const objects = [
+      { object: 'o1', positions: ['sales_rep'], exceptionHolderCount: 2 },
+      { object: 'o2', positions: [], exceptionHolderCount: 0 },
+      { object: 'sys_a', positions: ['everyone'], exceptionHolderCount: 0 },
+    ];
+    server.impact = IMPACT;
+    server.adapter = {
+      find: async () => ({ data: [{ id: 'u1', name: 'N1' }] }),
+      getClient: () => ({ security: { explain, describeAccessOverview: async () => ({ positions: [{ position: 'sales_rep', holderCount: 3 }], objects }) } }),
+    };
+    const { container } = render(inLanguage(language, <MemoryRouter><AccessOverviewPage /></MemoryRouter>, await servedIn(language)));
+    expect(await screen.findByText(words.subtitle)).toBeInTheDocument();
+    await screen.findByTestId('access-overview-owd-restore');
+    await waitFor(() => expect(screen.getByTestId('upgrade-notice-link')).toHaveTextContent(notices));
+    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? '\u2068P1\u2069' : 'P1'} · ${people}`);
+    await user.click(screen.getByTestId('access-overview-system-toggle'));
+    expect(latin(container).filter((word) => word !== 'sys')).toEqual([]);
+
+    await user.click(screen.getByTestId('access-overview-explain'));
+    const dialog = await screen.findByTestId('explain-access-dialog');
+    await screen.findByRole('option', { name: 'N1' });
+    await user.selectOptions(screen.getByTestId('explain-access-object'), 'o1');
+    await waitFor(() => expect(screen.getByTestId('explain-access-answer')).toHaveAttribute('data-allowed', 'false'));
+    expect(dialog).toHaveTextContent('N1');
+    // In Arabic a list of names reads right to left, each name apart: Latin names would turn it round.
+    if (language === 'ar') expect(dialog).toHaveTextContent('(\u2067\u2068P1\u2069، \u2068P2\u2069\u2069)');
+    expect(latin(dialog).filter((word) => !['Close', 'sys'].includes(word))).toEqual([]);
+    await user.selectOptions(screen.getByTestId('explain-access-operation'), 'read');
+    await waitFor(() => expect(screen.getByTestId('explain-access-answer')).toHaveAttribute('data-allowed', 'true'));
+    expect(dialog).toHaveTextContent(words.explain.reach.own_and_reports);
+    expect(latin(dialog).filter((word) => !['Close', 'sys'].includes(word))).toEqual([]);
+    await user.click(screen.getByTestId('explain-access-close'));
+
+    await user.click(screen.getByTestId('access-overview-owd-edit'));
+    const owd = await screen.findByTestId('owd-dialog');
+    await user.click(screen.getAllByTestId('owd-choice')[0]!);
+    const panel = await screen.findByTestId('access-impact-people');
+    expect(panel).toHaveTextContent('N1');
+    if (language === 'ar') expect(panel).toHaveTextContent('\u2067«\u2068c1\u2069»، «\u2068c2\u2069»\u2069');
+    expect(within(owd).getByTestId('access-impact-total')).toHaveTextContent(people);
+    expect(screen.getAllByTestId('access-impact-notice')).toHaveLength(9);
+    await user.click(within(owd).getByText(words.impact.systemObjectNames));
+    expect(latin(owd).filter((word) => !['Close', 'sys'].includes(word))).toEqual([]);
+  });
+
+  it('where no frame stands, the panel answers a Japanese console in English', async () => {
+    server.impact = IMPACT;
+    render(inLanguage('ja', <AccessImpactPanel change={{ permissionSet: { name: 'S1' } } as never} />));
+    await waitFor(() => expect(screen.getByTestId('access-impact-total')).toHaveTextContent('It reaches 3 people and affects 1:'));
   });
 });
 

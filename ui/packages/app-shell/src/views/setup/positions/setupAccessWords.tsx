@@ -78,6 +78,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   members: flatGroup('members'),
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
+  accessOverview: flatGroup('accessOverview'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -100,12 +101,21 @@ const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
 /**
  * Each text value inside Unicode's own isolate marks. On a right-to-left page a
  * Latin name beside another, or a date after an Arabic word, is otherwise
- * reordered into its neighbours.
+ * reordered into its neighbours. A phrase that holds such marks itself (a list
+ * of quoted names) shows no letter to tell its direction by, so it is marked
+ * right to left, as its page is.
  */
+const isolate = (value: string): string => `${value.includes('\u2068') ? '\u2067' : '\u2068'}${value}\u2069`;
+
+/** Names in a row. On a right-to-left page, which its comma tells, each stands apart, so Latin names keep the list's order. */
+export function joinNames(names: readonly string[], separator: string): string {
+  return (separator.includes('،') ? names.map(isolate) : names).join(separator);
+}
+
 function isolated(values: WordValues | undefined): WordValues | undefined {
   if (!values) return values;
   return Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? `\u2068${value}\u2069` : value]),
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? isolate(value) : value]),
   );
 }
 
@@ -126,15 +136,16 @@ export function useSetupAccessWords<G extends SetupAccessGroup>(group: G): { loc
   const framed = React.useContext(FramedContext);
   const { t, language } = useObjectTranslation();
   const designerLocale = useMetadataLocale();
-  // Under a frame the namespace's probe key is there. With no i18next instance it reads as itself.
-  if (framed && t('setupAccess.positions.list.title') !== SETUP_ACCESS_NAMESPACE_PROBE_KEY) {
-    return {
-      locale: language,
-      say: (key, values) => {
-        const path = `setupAccess.${group}.${key}`;
-        return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
-      },
+  // One identity for as long as the words are the same: a page keys its memos on the formatter.
+  return React.useMemo(() => {
+    // Under a frame the namespace's probe key is there. With no i18next instance it reads as itself.
+    if (!framed || t('setupAccess.positions.list.title') === SETUP_ACCESS_NAMESPACE_PROBE_KEY) {
+      return { locale: designerLocale, say: twoLanguageSay(group, designerLocale) };
+    }
+    const say: SetupAccessSay<G> = (key, values) => {
+      const path = `setupAccess.${group}.${key}`;
+      return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
     };
-  }
-  return { locale: designerLocale, say: twoLanguageSay(group, designerLocale) };
+    return { locale: language, say };
+  }, [framed, t, language, designerLocale, group]);
 }

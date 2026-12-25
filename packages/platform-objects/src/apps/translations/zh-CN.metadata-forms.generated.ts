@@ -911,6 +911,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大文件大小",
         helpText: "允许的最大文件大小，单位为字节（正整数）。写入时在服务端按已记录的文件大小校验——没有记录大小的文件不会被它拦下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必须填写的部分：街道、城市、省 / 州、邮政编码、国家 / 地区。除非字段本身必填，否则整个地址仍可留空；只要填写了任一部分，或字段本身必填，这里选中的每一部分都必须填写。未设置：填写任一部分即可。"
+      },
       accept: {
         label: "允许的文件类型",
         helpText: "允许上传的类型，可写 MIME 类型、type/* 通配符或 .ext 后缀（例如 image/*、.pdf）。提供给文件选择器，并在写入时于服务器端对照已存储的文件再次检查。未设置：任何类型。"
@@ -3213,7 +3217,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基础信息",
-        description: "流程标识与启动方式"
+        description: "流程的名称和用途"
       },
       canvas: {
         label: "画布",
@@ -4355,6 +4359,237 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "记录变更时同步",
         helpText: "在记录创建、修改和删除时保持索引同步（默认开启）。关闭：由外部索引器维护索引，平台既不同步也不构建它。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "连接器叫什么，是否在用。"
+      },
+      connection: {
+        label: "连接",
+        description: "连接器怎样访问对方系统，怎样登录。"
+      },
+      actions: {
+        label: "操作",
+        description: "流程可以让连接器做什么。"
+      },
+      limits: {
+        label: "时限与重试",
+        description: "等待对方系统多久，什么情况下再试。"
+      },
+      notes: {
+        label: "备注"
+      }
+    },
+    fields: {
+      label: {
+        label: "显示名称",
+        helpText: "给人看的名称，例如“账单 API”。"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。流程用它调用连接器，连接器创建后不能修改。"
+      },
+      type: {
+        label: "系统类型",
+        helpText: "连接器连接的是哪一类系统。",
+        options: {
+          saas: "业务应用",
+          database: "数据库",
+          file_storage: "文件存储",
+          message_queue: "消息队列",
+          api: "Web 服务（API）",
+          custom: "其他"
+        }
+      },
+      icon: {
+        label: "图标",
+        helpText: "显示在名称旁边。"
+      },
+      description: {
+        label: "描述",
+        helpText: "连接器的用途。"
+      },
+      enabled: {
+        label: "已启用",
+        helpText: "关闭后保留连接器，但不再使用。"
+      },
+      provider: {
+        label: "提供方",
+        helpText: "由谁发出调用：rest、openapi、mcp，或插件添加的提供方。留空则只登记这个系统，不能调用。"
+      },
+      providerConfig: {
+        label: "提供方设置",
+        helpText: "提供方的设置，使用 JSON。rest 填写基础地址：{\"baseUrl\": \"https://api.example.com\"}。openapi 再加上 \"spec\"，填写 API 描述文件的地址。mcp 填写 \"transport\"。不要在这里填写密码或密钥。"
+      },
+      auth: {
+        label: "登录方式",
+        helpText: "连接器怎样登录。对方系统不需要登录时，选 none，或整个留空。"
+      },
+      "auth.type": {
+        label: "方式",
+        helpText: "none：不登录。bearer：令牌。api-key：放在请求头或地址中的密钥。basic：用户名和密码。oauth2：OAuth 2.0。app-credential：飞书、钉钉或企业微信应用。signed：用密钥给每个请求签名。"
+      },
+      "auth.grant": {
+        label: "OAuth 流程",
+        helpText: "由管理员登录一次，还是连接器以自己的身份登录。",
+        options: {
+          authorization_code: "由管理员登录",
+          client_credentials: "连接器以自己的身份登录"
+        }
+      },
+      "auth.vendor": {
+        label: "平台",
+        helpText: "应用所属的平台。",
+        options: {
+          feishu: "飞书应用",
+          dingtalk: "钉钉应用",
+          wecom: "企业微信应用"
+        }
+      },
+      "auth.scheme": {
+        label: "签名方案",
+        helpText: "aliyun-acs3-hmac-sha256：阿里云。tencentcloud-tc3-hmac-sha256：腾讯云。alipay-v3：支付宝。"
+      },
+      "auth.username": {
+        label: "用户名",
+        helpText: "登录时使用的用户名。"
+      },
+      "auth.appId": {
+        label: "应用 ID",
+        helpText: "飞书填写 App ID，钉钉填写 AppKey，企业微信填写企业 ID。"
+      },
+      "auth.keyId": {
+        label: "密钥 ID",
+        helpText: "阿里云填写 AccessKey ID，腾讯云填写 SecretId，支付宝填写应用 ID。"
+      },
+      "auth.clientSource": {
+        label: "客户端来源",
+        helpText: "如果每套部署由管理员自行注册 OAuth 客户端，并在连接上填写，请选择此项。选择后，这里不再要求填写客户端 ID 和密钥名称。",
+        options: {
+          installer: "由建立连接的管理员提供"
+        }
+      },
+      "auth.clientId": {
+        label: "客户端 ID",
+        helpText: "在对方系统注册的 OAuth 客户端的 ID。"
+      },
+      "auth.credentialRef": {
+        label: "密钥名称",
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "支付宝公钥名称",
+        helpText: "支付宝公钥保存时使用的名称，用来验证支付宝的应答。"
+      },
+      "auth.headerName": {
+        label: "请求头",
+        helpText: "携带密钥的 HTTP 请求头。留空则为 X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "地址参数",
+        helpText: "对方系统要求把密钥放在查询参数而不是请求头中时填写。"
+      },
+      "auth.authorizationUrl": {
+        label: "授权地址",
+        helpText: "管理员登录的页面。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.tokenUrl": {
+        label: "令牌地址",
+        helpText: "签发令牌的地址。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.scopes": {
+        label: "权限范围",
+        helpText: "要申请的权限，按对方系统的写法填写。"
+      },
+      "auth.resource": {
+        label: "资源",
+        helpText: "令牌所对应 API 的地址。只有对方系统要求 resource 或 audience 时才填写。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "每个操作一项。设置了提供方时，操作由提供方给出，不在这里列出。"
+      },
+      "actions.label": {
+        label: "显示名称",
+        helpText: "给人看的名称。"
+      },
+      "actions.key": {
+        label: "键",
+        helpText: "操作的标识，在本连接器内唯一。"
+      },
+      "actions.description": {
+        label: "描述",
+        helpText: "操作做什么。"
+      },
+      "actions.effect": {
+        label: "影响",
+        helpText: "操作是否会改动对方系统的数据。留空表示不清楚。",
+        options: {
+          read: "只读取",
+          write: "会改动"
+        }
+      },
+      "actions.inputSchema": {
+        label: "输入",
+        helpText: "操作接收什么，用 JSON Schema 描述。"
+      },
+      "actions.outputSchema": {
+        label: "输出",
+        helpText: "操作返回什么，用 JSON Schema 描述。"
+      },
+      requestTimeoutMs: {
+        label: "时限（毫秒）",
+        helpText: "等待应答多久，以毫秒计，1000 到 300000。"
+      },
+      retryConfig: {
+        label: "重试",
+        helpText: "请求失败后，什么情况下再试。"
+      },
+      "retryConfig.strategy": {
+        label: "策略",
+        helpText: "每次重试前的等待时间怎样变化。固定：每次都等待首次等待的时长。",
+        options: {
+          exponential_backoff: "逐次加长，按倍数",
+          linear_backoff: "逐次加长，每次加同样多",
+          fixed_delay: "固定",
+          no_retry: "不重试"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "尝试次数",
+        helpText: "请求一共最多发送几次，包括第一次，最多 10 次。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次尝试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。只用于按倍数加长的策略。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "要重试的状态码",
+        helpText: "出现哪些 HTTP 状态码时值得再试。留空则为 408、429、500、502、503 和 504；整个重试部分都没填时，则为 429 和 500 以上的全部。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "网络错误时重试",
+        helpText: "无法连接对方系统时，也再试。"
+      },
+      "retryConfig.jitter": {
+        label: "随机调整等待",
+        helpText: "每次等待都随机加一点时间，避免大量请求在同一时刻一起重试。"
+      },
+      metadata: {
+        label: "附加信息",
+        helpText: "您自己的备注，使用 JSON，不影响连接器的运行。"
       }
     }
   }

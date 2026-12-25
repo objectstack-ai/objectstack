@@ -22,7 +22,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef, ActionResult } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
-import { ActionProvider, SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
+import { ActionProvider, PreviewModeProvider, SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
 import { RowTableRowActionParamSchema, RowTableRowActionSchema, RowTableBlockSchema } from '@object-ui/types/zod';
 import '../productBlocks';
@@ -55,7 +55,13 @@ function renderTable(
   {
     confirm = true,
     answer = { success: true } as ActionResult,
-  }: { confirm?: boolean; answer?: ActionResult } = {},
+    designing = false,
+  }: {
+    confirm?: boolean;
+    answer?: ActionResult;
+    /** Draw on a design surface, where the error panel carries the developer's line. */
+    designing?: boolean;
+  } = {},
 ): Harness {
   const apiHandler = vi.fn(async (_action: ActionDef) => answer);
   const onConfirm = vi.fn(async () => confirm);
@@ -65,7 +71,9 @@ function renderTable(
       <MemoryRouter>
         <ActionProvider onConfirm={onConfirm} onToast={() => {}} handlers={{ api: apiHandler }}>
           <SchemaRendererContext.Provider value={{ dataSource: null }}>
-            <SchemaRenderer schema={schema} />
+            <PreviewModeProvider value={designing}>
+              <SchemaRenderer schema={schema} />
+            </PreviewModeProvider>
           </SchemaRendererContext.Provider>
         </ActionProvider>
       </MemoryRouter>
@@ -166,22 +174,22 @@ describe('row-table row actions (objectstack#40180)', () => {
     [{ ...UNINSTALL, bodyExtra: { owner: '${ctx.record.owner}' } }, 'row-table: rowActions[0].bodyExtra.owner holds a ${…} token'],
     [{ name: 'open', label: 'Open', type: 'url', target: '/x', bodyExtra: { a: 1 } }, 'row-table: rowActions[0].bodyExtra is read only by an action of type api.'],
   ])('refuses a malformed action with the read-error face naming the key (%#)', (action, sentence) => {
-    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [action] });
+    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [action] }, { designing: true });
     const panel = screen.getByTestId('row-table-datasource-error');
     expect(panel.textContent).toContain(sentence);
     expect(screen.queryByTestId('row-table-block')).toBeNull();
   });
 
   it('refuses an empty list, a repeated name and a fallback with no actions', () => {
-    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [] });
+    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [] }, { designing: true });
     expect(screen.getByTestId('row-table-datasource-error').textContent)
       .toContain('row-table: rowActions is not a list of at least one action.');
     cleanup();
-    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [UNINSTALL, UNINSTALL] });
+    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [UNINSTALL, UNINSTALL] }, { designing: true });
     expect(screen.getByTestId('row-table-datasource-error').textContent)
       .toContain('row-table: rowActions[1].name "uninstall" names an earlier action too.');
     cleanup();
-    renderTable({ rows: APPS, columns: COLUMNS, rowActionsFallback: 'x' });
+    renderTable({ rows: APPS, columns: COLUMNS, rowActionsFallback: 'x' }, { designing: true });
     expect(screen.getByTestId('row-table-datasource-error').textContent)
       .toContain('row-table: rowActionsFallback is read only beside rowActions.');
   });
@@ -382,7 +390,7 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     [input({ placeholder: 3 }), 'row-table: rowActions[0].params[0].placeholder is not a string or a translation map.'],
     [{ ...TURN_OFF, params: [TURN_OFF.params[0], TURN_OFF.params[0]] }, 'row-table: rowActions[0].params[1].name "reason" names an earlier input too.'],
   ])('refuses inputs it cannot draw with the read-error face naming the key (%#)', (action, sentence) => {
-    renderTable({ rows: ACTORS, columns: COLUMNS, rowActions: [action] });
+    renderTable({ rows: ACTORS, columns: COLUMNS, rowActions: [action] }, { designing: true });
     expect(screen.getByTestId('row-table-datasource-error').textContent).toContain(sentence);
     expect(screen.queryByTestId('row-table-block')).toBeNull();
   });
@@ -448,7 +456,7 @@ describe('row-table row action variant (objectstack#41480)', () => {
   });
 
   it.each(['primary', 'destructive', 42])('refuses a variant the menu does not draw with the read-error face (%#)', (variant) => {
-    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [{ ...UNINSTALL, variant }] });
+    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [{ ...UNINSTALL, variant }] }, { designing: true });
     expect(screen.getByTestId('row-table-datasource-error').textContent)
       .toContain(`row-table: rowActions[0].variant "${String(variant)}" is not danger`);
     expect(screen.queryByTestId('row-table-block')).toBeNull();

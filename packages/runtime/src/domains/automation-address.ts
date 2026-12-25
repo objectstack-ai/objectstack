@@ -16,7 +16,7 @@
  * {@link readAutomationAddress} reads the namespace position in the router's
  * documented order (`readNamespacePositionSegment`, `@objectstack/spec/kernel`):
  * the grammar's literals (`trigger`, `hooks`, `connectors`, `actions`,
- * `_status`, `_record-starts`, `_sync-purge`, `_sync-run`; `credential-refs` and `oauth` under `connectors`) first, then
+ * `_status`, `_record-starts`, `_source-trial`, `_sync-purge`, `_sync-run`; `credential-refs` and `oauth` under `connectors`) first, then
  * `_env`, then an installed namespace (the registry's `getNamespaceAddressOwners`:
  * the packages of the namespace, and a `packages[]` stack that declares it for
  * the items it holds itself, where none of those packages holds the name), else the bare grammar. An addressed path
@@ -406,6 +406,8 @@ export function automationRouteAllow(parts: readonly string[]): string[] {
             if (a === '_sync-purge') allow.add('POST');
             // [ADR-0153 D7] A pull job started now, another.
             if (a === '_sync-run') allow.add('POST');
+            // The test read of a connector source, another.
+            if (a === '_source-trial') allow.add('POST');
             break;
         case 2:
             if (a === 'trigger') allow.add('POST');

@@ -301,49 +301,6 @@
   "Application": 1,
   "Search…": 1
  },
- "packages/plugin-charts/src/AdvancedChartImpl.tsx": {
-  "&mdash; this chart plots by position, so": 1,
-  "&rdquo; is not a spec chart type — nothing was drawn.": 1,
-  "&rdquo; is tabular — render it with the data-table / pivot components; a chart block draws series charts.": 1,
-  ", its field": 1,
-  ", so this axis is drawn": 1,
-  ". Drawing only the first would hide the others, so none is drawn.": 1,
-  "Chart type &ldquo;": 2,
-  "It is drawn": 1,
-  "This chart cannot plot any series: no measure or group reached its": 1,
-  "This chart cannot plot any series: none was declared to draw against its": 1,
-  "This chart cannot plot its category axis: no row has a": 1,
-  "This chart cannot plot its series: no row has a": 1,
-  "This chart has no flow to draw: no row&apos;s": 2,
-  "This chart has no scale to draw on:": 1,
-  "This chart has nothing to place: no row carries a number for both": 1,
-  "This chart has nothing to size: no row&apos;s": 1,
-  "This chart names no chart type — nothing was drawn.": 1,
-  "When the chart declares neither": 1,
-  "above zero &mdash; this chart sizes by value, so": 1,
-  "already sits": 1,
-  "draws one series, and this chart carries": 1,
-  "is above zero.": 3,
-  "is not drawn &mdash; this chart draws at most two value axes,": 1,
-  "is not drawn &mdash; this chart draws one value axis": 1,
-  "is plotted against the axis": 1,
-  "its only row has no": 1,
-  "no number for both": 1,
-  "none of the ${} rows has a": 1,
-  "not drawn to scale.": 1,
-  "not drawn.": 1,
-  "numeric value for": 1,
-  "that point is": 1,
-  "that row is": 1,
-  "this chart&apos;s categories run down its side, so its x axis sits on the left or the right. It is drawn on the left.": 1,
-  "this chart&apos;s x axis runs across it, so it sits at the top or the bottom. It is drawn at the bottom.": 1,
-  "those points are": 1,
-  "those rows are": 1
- },
- "packages/plugin-charts/src/ObjectChart.tsx": {
-  "Loading chart data…": 1,
-  "No data source available for &ldquo;": 1
- },
  "packages/plugin-chatbot/src/ChatbotEnhanced.tsx": {
   "Shift+": 1,
   "Type your message...": 1
@@ -593,10 +550,8 @@
   "Total Submissions": 1
  },
  "packages/plugin-gantt/src/ObjectGantt.tsx": {
-  "Error:": 1,
   "Gantt configuration required. Please specify startDateField, endDateField, and titleField in the view's gantt block.": 1,
-  "Invalid gantt configuration — the `gantt` block does not match the spec, so the chart is not drawn. Fix:": 1,
-  "Loading Gantt chart...": 1
+  "Invalid gantt configuration — the `gantt` block does not match the spec, so the chart is not drawn. Fix:": 1
  },
  "packages/plugin-grid/src/ImportWizard.tsx": {
   "${} for row ${}": 1
@@ -644,24 +599,6 @@
  },
  "packages/plugin-map/src/ObjectMap.tsx": {
   "Map configuration required — declare": 1
- },
- "packages/plugin-report/src/DatasetReportRenderer.tsx": {
-  "&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.": 1,
-  "Chart type &ldquo;": 1,
-  "Loading chart…": 1,
-  "Running report…": 1,
-  "The dataset returned no rows for this report’s scope.": 1,
-  "This report binds the “": 1,
-  "” dataset — choose at least one measure (values) to render.": 1
- },
- "packages/plugin-report/src/LegacyReportRenderer.tsx": {
-  "Unknown component type:": 1
- },
- "packages/plugin-report/src/ReportViewer.tsx": {
-  "No report to display": 1,
-  "Print": 1,
-  "Print: ${}": 1,
-  "Refresh": 1
  },
  "packages/plugin-view/src/FilterUI.tsx": {
   "Apply": 1,

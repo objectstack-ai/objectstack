@@ -193,6 +193,7 @@ const es = {
     completedNamed: 'Acción completada: {{action}}',
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
+    serverFault: 'La acción no se completó por un error en el servidor. Vuelva a intentarlo. Si sigue fallando, póngase en contacto con su administrador.',
     recordStillLoading: 'Este registro todavía se está cargando. Vuelva a intentarlo en un momento.',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este sistema. Contacte con su administrador.',
     printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',
@@ -211,6 +212,7 @@ const es = {
     // template supplies its own masculine head ("el campo") and the adjective
     // agrees with THAT for every label.
     required: "El campo {{field}} es obligatorio",
+    requiredParts: "El campo {{field}} debe incluir {{parts}}",
     minLength: "{{field}} debe tener al menos {{min}} caracteres",
     maxLength: "{{field}} debe tener como máximo {{max}} caracteres",
     min: "{{field}} debe ser al menos {{min}}",
@@ -230,6 +232,21 @@ const es = {
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
     environmentStarting: "El sistema se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
     environmentStartingNoButton: "El sistema se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
+    saveOutcome: {
+      confirming: "Comprobando si se guardó",
+      checkAgain: "Comprobar de nuevo",
+      openSaved: "Abrir la versión guardada",
+      closeTitle: "¿Cerrar sin saber si se guardó?",
+      closeMessage: "Es posible que esto ya se haya guardado. Consulta la lista antes de volver a introducirlo.",
+      closeAnyway: "Cerrar de todos modos",
+      unconfirmed: "Se perdió la conexión y aún no se sabe si esto se guardó. Todo lo que escribiste sigue aquí. Haz clic en «{{button}}»: si no se guardó, se guardará ahora. No se guardará dos veces.",
+      unconfirmedList: "Se perdió la conexión y no se sabe si esto se guardó. Revisa la lista antes de volver a intentarlo.",
+      alreadySaved: "Esto ya se guardó, pero sin tus últimos cambios. Anótalos, abre la versión guardada y vuelve a introducirlos allí.",
+      busy: "Otras personas están guardando, por lo que esto no se guardó. Inténtalo de nuevo en un momento.",
+      interrupted: "El guardado se interrumpió, por lo que esto no se guardó. Inténtalo de nuevo.",
+      tooLarge: "Es demasiado grande para guardarse de una vez, por lo que esto no se guardó. Guárdalo con menos líneas y añade después el resto.",
+      earlierAttempt: "Es posible que un intento anterior ya se haya guardado.",
+    },
     saveTooLarge: "Este guardado contiene {{changes}} cambios y solo se pueden guardar {{max}} a la vez. No se guardó nada y todo lo que escribiste sigue aquí. Deshaz al menos {{over}} de los cambios, guarda y vuelve a hacerlos después.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
@@ -1205,6 +1222,7 @@ const es = {
     itemTitle: "Elemento de la línea de tiempo",
   },
   gantt: {
+    loading: "Cargando diagrama de Gantt…",
     viewMode: {
       day: "Día",
       week: "Semana",
@@ -4670,6 +4688,10 @@ const es = {
     totals: "Totales",
     subtotal: "Subtotal",
     loading: "Cargando…",
+    noMeasures: "Este informe aún no tiene medidas. Elige al menos una medida para mostrarlo.",
+    chartTypeUnsupported: "Este informe no puede dibujar el tipo de gráfico «{{type}}». Los números están en su tabla.",
+    sourceUnsupported: "Este origen de datos no admite informes.",
+    nothingToDisplay: "No hay ningún informe que mostrar",
     forbiddenMessage: "No tienes permiso para ver los datos de este informe.",
     dateRange: {
       from: "Desde",
@@ -4677,6 +4699,7 @@ const es = {
       comparePrevious: "Comparar con el período anterior",
       datasetUnreadable: "El periodo de este informe no indica ninguna dimensión y no se pudo leer el conjunto de datos «{{dataset}}» para encontrar su dimensión de fecha ({{reason}}).",
       noSingleDateDimension: "El periodo de este informe no indica ninguna dimensión y el conjunto de datos «{{dataset}}» declara {{total}} dimensiones de fecha ({{found}}) cuando necesita exactamente una. Indique la dimensión de fecha en dateRange.dimension del informe.",
+      dimensionWithoutField: "El conjunto de datos «{{dataset}}» no indica ningún campo para su dimensión de fecha «{{dimension}}», por lo que el informe no se puede limitar a este periodo.",
     },
     aggregate: {
       count: "Contar",
@@ -6240,6 +6263,7 @@ const es = {
     saveAndContinue: 'Guardar y continuar',
     nextStep: 'Guardado — paso siguiente',
     completed: 'Flujo «{{flow}}» completado',
+    waiting: 'El flujo «{{flow}}» aún no ha terminado. Está en espera y continuará cuando termine la espera.',
     alreadySubmitted: 'Su envío anterior se completó. El flujo ha avanzado a este paso.',
     noLongerWaiting: 'Es posible que este paso ya se haya procesado. Cierre este cuadro de diálogo y revise el registro antes de volver a intentarlo.',
     savedRecordHidden: 'Su registro se guardó, pero no tiene acceso a él, por lo que el flujo no puede continuar. Contacte con su administrador.',

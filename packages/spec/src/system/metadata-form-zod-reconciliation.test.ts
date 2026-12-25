@@ -897,6 +897,13 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
   })),
   {
     kind: 'omit',
+    type: 'connector',
+    path: ROOT_PATH,
+    key: 'authentication',
+    why: "refused on an authored connector unless it is `none`, which is its default: this is the runtime shape that carries secrets inline, supplied by the plugin that registers the connector, and a saved connector is stored whole. The form offers `auth`, which names each secret by its reference",
+  },
+  {
+    kind: 'omit',
     type: 'job',
     path: 'body',
     key: 'timeoutMs',
@@ -1951,7 +1958,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['book', 'doc', 'job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });
