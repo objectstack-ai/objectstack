@@ -24,12 +24,9 @@ export const entry: SemanticMigration = {
     'Keep one container per object: move the listViews entries into the container that already belongs to the object. '
     + 'FROM views: [{ object: \'task\', list }, { listViews: { mine } }] TO views: [{ object: \'task\', list, '
     + 'listViews: { mine } }]. Correct a viewName to one of the object\'s list views, or remove it to open the default '
-    + 'list. Write the object\'s full name, with its namespace prefix, in each listViews entry. In a stack with '
-    + 'packages[] the reported name may be right, because each package body is also checked by itself; then do not '
-    + 'change the name: for a viewName on a list that a sibling package gives the object, add requiresObject: '
-    + '\'OBJECT\' to the menu entry or move the entry into an app of the package that declares the list, and for an '
-    + 'object that only the top level declares, move it into an entry of packages[] or move the container to the '
-    + 'top-level views.',
+    + 'list. Write the object\'s full name, with its namespace prefix, in each listViews entry. A viewName '
+    + 'that is a view a user saved in the running app is reported too, because the check reads what the app declares: '
+    + 'declare that view in the container, or remove the viewName.',
   reason:
     'The boot could not name an object for such a container, so it dropped every view in it with a line in the server '
     + 'log, and a menu entry that opened one showed the whole unfiltered object, while validation passed. Its views '
@@ -40,7 +37,6 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate and os build report no "View container \'NAME\' is declared twice" finding, no '
     + 'view-ref-nav-view-missing and no object-reference-unknown at a views[] path, and no view-container-unbound '
-    + 'warning; each listViews entry of the container is offered in its object\'s view switcher; and a menu entry '
-    + 'whose viewName was right still carries it and opens that list.',
+    + 'warning; each listViews entry of the container is offered in its object\'s view switcher.',
   relevantWhen: { kind: 'stack-declares', keys: ['views'] },
 };
