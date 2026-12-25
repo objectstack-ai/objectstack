@@ -49,6 +49,8 @@ import {
   canBeKey,
   canBeSteady,
   canSync,
+  deletedChoices,
+  deletedColumnOf,
   draftColumns,
   proposeSource,
   stepOfRefusal,
@@ -75,6 +77,8 @@ const serviceId = (s: Pick<Service, 'name' | 'packageId'>) => `web:${s.packageId
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
 /** The change picker's own entry: no column says when a record changed. */
 const READ_ALL = ' full';
+/** The deletion picker's own entry: no column says that a record was deleted. */
+const NO_FLAG = ' none';
 const CADENCES = { quarter: 'engine.studio.sync.quarter', hour: 'engine.studio.sync.hour', day: 'engine.studio.sync.day' } as const;
 
 export interface SyncWizardProps {
@@ -211,16 +215,20 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const possible = !!proposal && (service ? !!paging && !!proposal.keyColumn : canSync(proposal));
   // What a service's test says is not known until it is over, and nothing is saved from one that shows no way to every page.
   const tested = !service || (!test.testing && !!paging);
+  const flag = proposal && deletedColumnOf(proposal);
+  // A web service's changes and its whole are two different requests, so the choice of step 2 stands.
+  const readsAll = !!proposal?.full || (!service && deleted === 'mark' && !flag);
+  const flags = proposal ? deletedChoices(proposal) : [];
+  // Only a flag shows a delete among a service's changes: without a column that could be one, there is nothing to choose.
+  const blind = !!service && !readsAll && flags.length === 0;
+  const marks = deleted === 'mark' && !blind;
   const ready = tested && [
     possible && supported && otherDrafts === 0,
     !!proposal?.keyColumn && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
-    !!label.trim() && IDENTIFIER.test(name),
+    !!label.trim() && IDENTIFIER.test(name) && (!marks || readsAll || !!flag),
   ][step];
   const columnsThat = (fits: (c: SourceProposal['fields'][number]) => boolean) =>
     (proposal?.fields ?? []).filter(fits).map((f) => ({ value: f.column, label: f.label }));
-  // A web service's changes and its whole are two different requests, so the choice of step 2 stands.
-  const readsAll = !!proposal?.full || (!service && deleted === 'mark' && !proposal?.deletedColumn);
-  const blind = !!service && !readsAll && !proposal?.deletedColumn;
 
   const refused = (refusal: CreateSyncRefusal) => {
     if (refusal.kind === 'drafts') { setOtherDrafts(refusal.count); return setStep(0); }
@@ -237,7 +245,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       const into = await target();
       const stored = prefixObjectName(name, into.namespace);
       const chosen = {
-        fields: proposal.fields, keyColumn: proposal.keyColumn, deletedColumn: proposal.deletedColumn, label: label.trim(), name: stored,
+        fields: proposal.fields, keyColumn: proposal.keyColumn, deletedColumn: flag, label: label.trim(), name: stored,
         cadence, timezone: Intl.DateTimeFormat(locale).resolvedOptions().timeZone, sharingModel: sharing,
       };
       const items = service && test.read && paging && test.report?.recordsPath
@@ -403,7 +411,16 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   : namespace && <p className="truncate text-xs text-muted-foreground">{tFormat('engine.studio.sync.storedAs', locale, { name: prefixObjectName(name, namespace) })}</p>}</div>
                 <div className="space-y-1.5"><Label htmlFor="sync-cadence">{t('engine.studio.sync.cadence', locale)}</Label><StudioPicker id="sync-cadence" value={cadence} options={(['quarter', 'hour', 'day'] as const).map((value) => ({ value, label: t(CADENCES[value], locale) }))} onPick={(v) => setCadence(v as Cadence)} className={PICKER} /></div>
                 <div className="space-y-1.5"><Label htmlFor="sync-who">{t('engine.studio.sync.who', locale)}</Label><StudioPicker id="sync-who" value={sharing} options={[{ value: 'public_read', label: t('engine.studio.sync.whoAll', locale) }, { value: 'private', label: t('engine.studio.sync.whoPrivate', locale) }]} onPick={setSharing} className={PICKER} /></div>
-                <div className="space-y-1.5"><Label htmlFor="sync-deleted">{t('engine.studio.sync.deleted', locale)}</Label><StudioPicker id="sync-deleted" value={blind ? 'keep' : deleted} options={[{ value: 'keep', label: t('engine.studio.sync.keep', locale) }, ...(blind ? [] : [{ value: 'mark', label: t('engine.studio.sync.mark', locale) }])]} onPick={(v) => setDeleted(v as 'keep' | 'mark')} className={PICKER} />{blind && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.blindHint', locale)}</p>}{readsAll && !proposal.full && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.markFullHint', locale)}</p>}</div>
+                <div className="space-y-1.5"><Label htmlFor="sync-deleted">{t('engine.studio.sync.deleted', locale)}</Label><StudioPicker id="sync-deleted" value={blind ? 'keep' : deleted} options={[{ value: 'keep', label: t('engine.studio.sync.keep', locale) }, ...(blind ? [] : [{ value: 'mark', label: t('engine.studio.sync.mark', locale) }])]} onPick={(v) => setDeleted(v as 'keep' | 'mark')} className={PICKER} />{blind && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.blindHint', locale)}</p>}</div>
+                {marks && (
+                  <ColumnPicker
+                    id="sync-flag" title={t('engine.studio.sync.flag', locale)} choose={t('engine.studio.sync.choose', locale)}
+                    hint={t(readsAll && !flag ? 'engine.studio.sync.markFullHint' : 'engine.studio.sync.flagHint', locale)}
+                    value={flag ?? (readsAll ? NO_FLAG : null)}
+                    options={[...flags.map((f) => ({ value: f.column, label: f.label })), ...(service && !readsAll ? [] : [{ value: NO_FLAG, label: t('engine.studio.sync.flagNone', locale) }])]}
+                    onPick={(v) => setProposal({ ...proposal, deletedColumn: v === NO_FLAG ? null : v })}
+                  />
+                )}
               </div>
               <p className="rounded-md bg-muted/60 p-3 text-sm leading-relaxed">
                 {service && test.read
