@@ -544,7 +544,21 @@ export const jaJP: PlatformTranslationData = {
         cloudflare_models: { label: 'その他のモデル', help: 'このプロバイダーの追加のモデル ID を 1 行に 1 つずつ入力します。上のモデルが先頭になります。' },
         siliconflow_models: { label: 'その他のモデル', help: 'このプロバイダーの追加のモデル ID を 1 行に 1 つずつ入力します。上のモデルが先頭になります。' },
         openrouter_models: { label: 'その他のモデル', help: 'このプロバイダーの追加のモデル ID を 1 行に 1 つずつ入力します。上のモデルが先頭になります。' },
-        structured_output_provider: { label: 'プロバイダー', help: 'オンになっているプロバイダー。空欄の場合は既定のプロバイダーを使います。' },
+        structured_output_provider: {
+          label: 'プロバイダー',
+          help: 'オンになっているプロバイダー。空欄の場合は既定のプロバイダーを使います。',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek（OpenAI 互換）',
+            dashscope: 'Alibaba Cloud DashScope（OpenAI 互換）',
+            cloudflare: 'Cloudflare AI Gateway（OpenAI 互換）',
+            siliconflow: 'SiliconFlow（OpenAI 互換）',
+            openrouter: 'OpenRouter（OpenAI 互換）',
+          },
+        },
         structured_output_model: { label: 'モデル', help: 'そのプロバイダーのモデルのいずれか。空欄の場合はその最初のモデルを使います。' },
         embedder_provider: {
           label: 'プロバイダー',

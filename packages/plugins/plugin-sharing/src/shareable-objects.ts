@@ -18,21 +18,33 @@
  * `SHARING_NOT_ENABLED`, and an object it lists is one a save admits. The
  * predicate is handed in, never re-derived here.
  *
+ * ## The label
+ *
+ * Each object is named as the rest of the interface names it to this caller:
+ * its label in the request's locale, read by `sharedObjectLabel`
+ * (`@objectstack/types`), the reading the share-link resolve answer uses and
+ * `GET /meta/object/NAME` agrees with. A renamed object keeps its rename. With
+ * no i18n service, or no translation for that locale, the declared label
+ * stands; an object that declares none is listed under its machine name.
+ *
  * ## Order
  *
  * Business objects first, then platform (system) objects; inside each group
- * by label, then by machine name. A platform object is the one test
- * `effectiveSharingModel` already asks (`isPlatformObjectSchema`): the registry
- * marks it `isSystem`, or its name carries the platform's `sys_` prefix.
+ * by the label listed, in the request's language, then by machine name. A
+ * platform object is the one test `effectiveSharingModel` already asks
+ * (`isPlatformObjectSchema`): the registry marks it `isSystem`, or its name
+ * carries the platform's `sys_` prefix.
  */
 
+import { preferredLocaleFromHeader } from '@objectstack/spec/system';
+import { sharedObjectLabel, type ShareLinkAnswerLocale } from '@objectstack/types';
 import { isPlatformObjectSchema } from './sharing-service.js';
 
 /** One object a sharing rule can take effect on. */
 export interface ShareableObject {
   /** The object's machine name — the value `sys_sharing_rule.object_name` stores. */
   name: string;
-  /** The object's declared label, or its name when it declares none. */
+  /** The object's label in the request's locale, else its declared label, or its name when it declares none. */
   label: string;
   /** `true` for a platform object (`isSystem`, or a `sys_` name); business objects are `false`. */
   system: boolean;
@@ -73,30 +85,53 @@ interface ObjectConfigShape {
   label?: unknown;
 }
 
-function labelOf(name: string, config: ObjectConfigShape): string {
-  return typeof config.label === 'string' && config.label.trim().length > 0 ? config.label : name;
+function labelOf(name: string, config: ObjectConfigShape, request: ShareLinkAnswerLocale | undefined): string {
+  if (typeof config.label !== 'string' || config.label.trim().length === 0) return name;
+  return sharedObjectLabel({ ...config, name }, request) ?? config.label;
+}
+
+/**
+ * The language the labels are ordered in: the one they are read in
+ * (`sharedObjectLabel`: the request's top tag, else the deployment's default
+ * locale). `en` when nothing is translated, or when the runtime has no
+ * collation for that tag.
+ */
+function orderLanguageOf(request: ShareLinkAnswerLocale | undefined): string {
+  if (!request?.i18n) return 'en';
+  try {
+    const tag = preferredLocaleFromHeader(request.acceptLanguage) ?? request.i18n.getDefaultLocale?.();
+    return (tag && Intl.Collator.supportedLocalesOf(tag)[0]) || 'en';
+  } catch {
+    // A tag that is no language tag at all, or a misbehaving i18n service.
+    return 'en';
+  }
 }
 
 function isPlatformObject(name: string, config: ObjectConfigShape): boolean {
   return isPlatformObjectSchema(config) || name.startsWith('sys_');
 }
 
-function byGroupThenLabel(a: ShareableObject, b: ShareableObject): number {
-  if (a.system !== b.system) return a.system ? 1 : -1;
-  const byLabel = a.label.localeCompare(b.label, 'en', { sensitivity: 'base' });
-  if (byLabel !== 0) return byLabel;
-  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+function byGroupThenLabel(language: string): (a: ShareableObject, b: ShareableObject) => number {
+  const collator = new Intl.Collator(language, { sensitivity: 'base' });
+  return (a, b) => {
+    if (a.system !== b.system) return a.system ? 1 : -1;
+    const byLabel = collator.compare(a.label, b.label);
+    if (byLabel !== 0) return byLabel;
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  };
 }
 
 /**
  * Every registered object a sharing rule can take effect on, ordered business
  * first. `refusal` is the save doors' own verdict
  * (`SharingService.sharingRuleObjectRefusal`): an object is listed when it
- * answers `null`.
+ * answers `null`. `request` is what the labels are read and ordered in (see
+ * "The label"); with none, the declared labels are listed.
  */
 export function listShareableObjects(
   engine: ShareableObjectsEngine,
   refusal: (object: string) => string | null,
+  request?: ShareLinkAnswerLocale,
 ): ShareableObject[] {
   if (typeof engine.getConfigs !== 'function') throw new ShareableObjectsUnavailableError();
   const configs = engine.getConfigs();
@@ -106,7 +141,7 @@ export function listShareableObjects(
     const config: ObjectConfigShape = raw && typeof raw === 'object' ? (raw as ObjectConfigShape) : {};
     const name = typeof config.name === 'string' && config.name.length > 0 ? config.name : key;
     if (refusal(name) !== null) continue;
-    listed.push({ name, label: labelOf(name, config), system: isPlatformObject(name, config) });
+    listed.push({ name, label: labelOf(name, config, request), system: isPlatformObject(name, config) });
   }
-  return listed.sort(byGroupThenLabel);
+  return listed.sort(byGroupThenLabel(orderLanguageOf(request)));
 }

@@ -127,6 +127,9 @@ form (read-only, and beside the edited box). A record-mode quantity, for example
   applies. Only the display rounds: the stored value, totals, exports and the API keep the exact value.
 - **The bare code.** A retired organization unit, or one whose row the reader may not read, shows its code
   with no label.
+- **A shared record.** A record opened through a share link shows the same names. The server sends them with
+  the record, and names an organization's own unit only when the person who made the link may read it. A
+  quantity whose unit field the link does not share shows the number alone.
 
 The unit rows are read through the data source of the surrounding `SchemaRendererProvider`, once per
 session.

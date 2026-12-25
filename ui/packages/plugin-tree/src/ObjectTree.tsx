@@ -123,6 +123,9 @@ const TREE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // contract declares no empty-text key, so nothing authored overrides them.
   'common.loading': 'Loading…',
   'common.noData': 'No data',
+  // The row chevron's accessible name.
+  'common.expand': 'Expand',
+  'common.collapse': 'Collapse',
   // The load-failure title, borrowed from the list's own failure panel: a
   // tree is a list layout (`ListView` mounts it for a `tree` view), and a
   // failed read here is the same "Couldn't load records" a reader sees on the
@@ -1449,7 +1452,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                     {hasChildren ? (
                       <button
                         type="button"
-                        aria-label={isOpen ? 'Collapse' : 'Expand'}
+                        aria-label={isOpen ? t('common.collapse') : t('common.expand')}
                         className="flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted"
                         onClick={(e) => {
                           e.stopPropagation();

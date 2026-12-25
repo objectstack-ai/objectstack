@@ -12,6 +12,7 @@ import { Activity, Edit, PlusCircle, Trash2, MessageSquare, ArrowRightLeft } fro
 import type { ActivityEntry } from '@object-ui/types';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
+import { formatCommentTime } from './comments/commentTime';
 
 export type ActivityFilterType = ActivityEntry['type'] | 'all';
 
@@ -48,30 +49,6 @@ const ACTIVITY_COLORS: Record<ActivityEntry['type'], string> = {
  * `RecordActivityTimeline`, which has always done this correctly.
  */
 type ActivityTranslate = (key: string, options?: Record<string, unknown>) => string;
-
-function formatTimestamp(timestamp: string, t: ActivityTranslate, locale: string): string {
-  try {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-
-    if (diffMins < 1) return t('detail.justNow');
-    if (diffMins < 60) return t('detail.minutesAgo', { count: diffMins });
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return t('detail.hoursAgo', { count: diffHours });
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return t('detail.daysAgo', { count: diffDays });
-    // Past a week this is a DATE, not a relative phrase: `toLocaleDateString`
-    // already localizes it, so there is no literal here to key. Byte-identical
-    // to the sibling's own tail for the same reason. The tag is DECLARED
-    // (objectui#9786): a bare call means the machine's locale, which is
-    // neither the tenant's nor the user's channel.
-    return date.toLocaleDateString(locale);
-  } catch {
-    return timestamp;
-  }
-}
 
 function formatFieldChange(entry: ActivityEntry, t: ActivityTranslate): string {
   if (entry.description) return entry.description;
@@ -149,7 +126,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
 }) => {
   const { t } = useDetailTranslation();
   // The BCP-47 tag the absolute-date tail formats with. Read here because
-  // `formatTimestamp` is a plain function called from inside the `.map()`
+  // `formatCommentTime` is a plain function called from inside the `.map()`
   // below and a hook cannot be called from there — the same shape and the same
   // reason as `t` above (objectui#9786).
   const displayLocale = useDisplayLocale();
@@ -228,7 +205,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
                         </span>
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        {formatTimestamp(entry.timestamp, t, displayLocale)}
+                        {formatCommentTime(entry.timestamp, t, displayLocale)}
                       </p>
                     </div>
                   </div>
