@@ -51,7 +51,7 @@ export function PackageRemovalSummary({
             >
               <span className="min-w-0 break-words">
                 {o.label}
-                {o.label !== o.name && <span className="ml-1 font-mono text-muted-foreground">{o.name}</span>}
+                {o.label !== o.name && <span className="ms-1 [unicode-bidi:isolate] font-mono text-muted-foreground">{o.name}</span>}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground">
                 {recordCountText(state.counts[o.name], locale)}

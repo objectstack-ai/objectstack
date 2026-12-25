@@ -25,6 +25,18 @@
  * address or not at all), which the bar's × goes back to. The page that draws
  * the item takes the selection: the shell knows no kind of item.
  *
+ * Clearing and entering are two effects, because each has an order to keep
+ * with the page below the shell:
+ *
+ * - the entry is cleared in a LAYOUT effect, before that page redirects. A
+ *   `<Navigate>` redirects from a passive effect, and a child's runs before
+ *   its parent's: cleared in a passive effect, the replace came after the app
+ *   root's redirect to its landing and put the address back on the root, which
+ *   asks its redirect once, so its skeleton stood there for good
+ *   (objectstack#45397);
+ * - the mode is asked to enter in a PASSIVE effect, after an editor that opens
+ *   in the same commit has said it holds the mode out.
+ *
  * @module
  */
 
@@ -35,32 +47,32 @@ import { readDesignModeAddDashboardArrival, withoutDesignModeAddDashboardArrival
 import { readDesignModeSelectArrival, withoutDesignModeSelectArrival } from './designModeSelectArrival.js';
 import { readStudioReturn } from '../views/studio-design/studioAddress.js';
 
-export function useDesignModeArrival(mode: DesignModeValue, enabled: boolean): void {
+/** Read `arrival` once per history entry: clear it (`cleared` is the state left), then `enter`. */
+function useArrivalOnce<T>(arrival: T | null, cleared: Record<string, unknown> | null, enter: (arrival: T) => void): void {
   const location = useLocation();
   const navigate = useNavigate();
-  const arrival = readDesignModeAddDashboardArrival(location.state);
-  const readRef = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!arrival || readRef.current === location.key) return;
-    readRef.current = location.key;
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
-      replace: true,
-      state: withoutDesignModeAddDashboardArrival(location.state),
-    });
-    if (enabled) mode.enterOpening({ column: 'dashboard', studioReturn: arrival.studioReturn });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per history entry; `arrival` is a fresh object each render
+  const clearedRef = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    if (!arrival || clearedRef.current === location.key) return;
+    clearedRef.current = location.key;
+    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: cleared });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per history entry; `arrival` is a fresh object each render
   }, [location.key, !!arrival]);
-
-  const selects = readDesignModeSelectArrival(location.state);
-  const selectReadRef = React.useRef<string | null>(null);
+  const enteredRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!selects || selectReadRef.current === location.key) return;
-    selectReadRef.current = location.key;
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
-      replace: true,
-      state: withoutDesignModeSelectArrival(location.state),
-    });
-    if (enabled) mode.enterOpening({ select: selects, studioReturn: readStudioReturn(location.search) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per history entry; `selects` is a fresh object each render
-  }, [location.key, !!selects]);
+    if (!arrival || enteredRef.current === location.key) return;
+    enteredRef.current = location.key;
+    enter(arrival);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per history entry; `arrival` is a fresh object each render
+  }, [location.key, !!arrival]);
+}
+
+export function useDesignModeArrival(mode: DesignModeValue, enabled: boolean): void {
+  const { state, search } = useLocation();
+  useArrivalOnce(readDesignModeAddDashboardArrival(state), withoutDesignModeAddDashboardArrival(state), ({ studioReturn }) => {
+    if (enabled) mode.enterOpening({ column: 'dashboard', studioReturn });
+  });
+  useArrivalOnce(readDesignModeSelectArrival(state), withoutDesignModeSelectArrival(state), (select) => {
+    if (enabled) mode.enterOpening({ select, studioReturn: readStudioReturn(search) });
+  });
 }

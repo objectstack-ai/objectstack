@@ -24,7 +24,13 @@ import {
 import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } from './permission-evaluator.js';
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
-import { pendingApproverReadAdmission, type PendingApproverReadAdmission } from './pending-approver-read-admission.js';
+import {
+  askedByAWrite,
+  controlledByParentReadFilter,
+  pendingApproverReadAdmission,
+  type ControlledByParentReadHost,
+  type PendingApproverReadAdmission,
+} from './pending-approver-read-admission.js';
 import {
   INVITATION_PLACEMENT_SERVICE,
   createInvitationPlacementService,
@@ -125,6 +131,8 @@ import {
   writeWallVerdict,
   type WriteTenantWallHost,
 } from './security-plugin-write-tenant-wall.js';
+// [#44848] The field-write check's verdict for the write preview, handed over with the wall's.
+import { fieldWriteVerdict } from './security-plugin-field-write-verdict.js';
 // [#25223 cut 6] The context prologue of the engine middleware (ADR-0096 D5,
 // ADR-0090 D10) and its guest organization refusal (ADR-0138 D4); the methods
 // of the same names below hand each body the members it reads
@@ -491,7 +499,7 @@ type WriteWallRowVerdict =
   | { readonly admitted: true; readonly judgesOrganization: boolean }
   | {
       readonly admitted: false;
-      readonly field: 'organization_id' | '_record';
+      readonly field: string;
       readonly code: string;
       readonly message: string;
     };
@@ -2148,14 +2156,24 @@ export class SecurityPlugin implements Plugin {
     // and a value it refuses is answered `PERMISSION_DENIED`, not valid. The
     // probe above answers a caller class and is not this question; see
     // {@link writeWallVerdict}, which answers from the method step 3.7 calls.
+    //
+    // [#44848] The same seam carries the field-write check's verdict on the
+    // rows as the caller sent them ({@link fieldWriteVerdict}), first, as step
+    // 2.5 runs before step 3.7: a row that names a field its writer may not
+    // write is refused in the preview as the write refuses it.
     if (typeof (ql as any).registerWriteWallVerdict === 'function') {
       (ql as any).registerWriteWallVerdict(
-        (
+        async (
           object: string,
           operation: 'insert' | 'update',
           context: any,
           rows: readonly Record<string, unknown>[],
-        ): Promise<WriteWallRowVerdict[] | null> => this.writeWallVerdict(object, operation, context, rows),
+          submitted?: readonly Record<string, unknown>[],
+        ): Promise<WriteWallRowVerdict[] | null> => {
+          const fields = submitted ? await this.fieldWriteVerdict(ctx, ql, object, operation, context, submitted) : null;
+          const wall = await this.writeWallVerdict(object, operation, context, rows);
+          return fields ? rows.map((_, i) => fields[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false }) : wall;
+        },
       );
     } else {
       // Absence must be loud, for the probe's reason: the write is walled
@@ -2468,7 +2486,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2483,6 +2501,7 @@ export class SecurityPlugin implements Plugin {
         computeQueryGuardFieldPerms: (...a) => this.computeQueryGuardFieldPerms(...a),
         computeRlsFilter: (...a) => this.computeRlsFilter(...a),
         computeWriteCheckFilter: (...a) => this.computeWriteCheckFilter(...a),
+        controlledByParentReadFilter: (...a) => this.controlledByParentReadFilter(...a),
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         delegatorOwnWriteFloorOptions: (...a) => this.delegatorOwnWriteFloorOptions(...a),
         engineOperationScope: this.engineOperationScope,
@@ -3291,10 +3310,10 @@ export class SecurityPlugin implements Plugin {
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
-      computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
+    const host: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
       computeDelegatedReadFilter: (...a) => this.computeDelegatedReadFilter(...a),
       computeRlsFilter: (...a) => this.computeRlsFilter(...a),
+      controlledByParentReadFilter: (...a) => this.controlledByParentReadFilter(...a),
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
@@ -3868,7 +3887,8 @@ export class SecurityPlugin implements Plugin {
    * where every condition is), asked of the `approvals` service this plugin
    * resolves late, as it resolves `sharing`. The read door, {@link canReadObject},
    * {@link getReadFilter} and `security/explain` all ask it, so they agree.
-   * Null admits nothing; asked only for an operation no set grants.
+   * Null admits nothing. Asked for an operation no set grants, and by
+   * {@link controlledByParentReadFilter} whatever they grant.
    */
   private pendingApproverReadAdmission(
     object: string,
@@ -3877,6 +3897,33 @@ export class SecurityPlugin implements Plugin {
     delegatorSets: PermissionSet[] | null,
   ): Promise<PendingApproverReadAdmission | null> {
     return pendingApproverReadAdmission(this.resolveKernelService, object, operation, context, delegatorSets);
+  }
+
+  /**
+   * [#44501] The controlled-by-parent layer of a READ, as every read door
+   * composes it: {@link computeControlledByParentFilter}, OR-ed with the
+   * records a pending approval step waits on the caller for, whatever sets the
+   * caller holds. For any other object, a write verb, a caller no step waits on
+   * and a delegated read it is {@link computeControlledByParentFilter}'s answer
+   * unchanged. The rule and its bounds are in `pending-approver-read-admission.ts`.
+   */
+  private controlledByParentReadFilter(
+    object: string,
+    operation: string,
+    context: any,
+    permissionSets: PermissionSet[],
+    delegatorSets: PermissionSet[] | null,
+  ): Promise<Record<string, unknown> | null> {
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const host: ControlledByParentReadHost = {
+      canReadObject: (...a) => this.canReadObject(...a),
+      computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
+      getReadFilter: (...a) => this.getReadFilter(...a),
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+    };
+    return controlledByParentReadFilter.call(host, object, operation, context, permissionSets, delegatorSets);
   }
 
   private objectReadAdmission(
@@ -5340,6 +5387,27 @@ export class SecurityPlugin implements Plugin {
     return writeWallVerdict.call(host, object, operation, context, rows);
   }
 
+  /** [#44848] The field-write check's verdict on each row of a write preview (`security-plugin-field-write-verdict.ts`). */
+  private fieldWriteVerdict(
+    ctx: PluginContext,
+    ql: any,
+    object: string,
+    operation: 'insert' | 'update',
+    context: any,
+    rows: readonly Record<string, unknown>[],
+  ): ReturnType<typeof fieldWriteVerdict> {
+    const host: ThisParameterType<typeof fieldWriteVerdict> = {
+      computeForbiddenFieldWrites: (...a) => this.computeForbiddenFieldWrites(...a),
+      computeQueryGuardFieldPerms: (...a) => this.computeQueryGuardFieldPerms(...a),
+      extractSingleId: (...a) => this.extractSingleId(...a),
+      getCallerPreImage: (...a) => this.getCallerPreImage(...a),
+      resolveCallerPosture: (...a) => this.resolveCallerPosture(...a),
+      resolveHopWithheldFields: (...a) => this.resolveHopWithheldFields(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
+    return fieldWriteVerdict.call(host, ctx, ql, object, operation, context, rows);
+  }
+
   /**
    * Resolve a controlled_by_parent object's master-detail relation (the FK field
    * key + the master object name), or null. Cached.
@@ -6072,7 +6140,8 @@ export class SecurityPlugin implements Plugin {
       readRowById: (...a) => this.readRowById(...a),
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
     };
-    return assertControlledByParentWrite.call(host, permissionSets, object, operation, opCtx, context);
+    // [#44501] The gate judges a write: what the caller reads only as a pending approver admits none.
+    return askedByAWrite(() => assertControlledByParentWrite.call(host, permissionSets, object, operation, opCtx, context));
   }
 
   /**

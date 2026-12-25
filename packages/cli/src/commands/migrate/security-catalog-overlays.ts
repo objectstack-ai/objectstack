@@ -18,6 +18,11 @@ import {
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeSecurityPluginComposition, describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -251,6 +256,8 @@ export default class MigrateSecurityCatalogOverlays extends Command {
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
         composeAuthGatedSecurity: true,
+        // [#44990] The served boot refuses a row over a name an INSTALLED package holds too.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         hydrateMetadata: false,
         ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
@@ -317,6 +324,7 @@ export default class MigrateSecurityCatalogOverlays extends Command {
         hostConfig: composition.hostConfigPath,
         serveFlags,
         securityPlugin: composition.securityPlugin ?? null,
+        installedPackages: installedPackagesOf(composition),
         listed: rows.length,
         deleted,
         failed,
@@ -333,8 +341,14 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     // What decided whether the platform security plugin's sets are held — the
     // one composition fact that moves this list with the boot environment.
     if (composition.securityPlugin) printInfo(describeSecurityPluginComposition(composition.securityPlugin));
+    printInstalledPackages(composition, 'A row stored over a permission set, position or capability it ships is not listed here.');
     console.log('');
     if (rows.length === 0) {
+      const incomplete = incompleteAnswer(composition, 'No row the cold boot refuses was found');
+      if (incomplete !== null) {
+        printWarning(incomplete);
+        return exitCode;
+      }
       printSuccess(
         'No environment-wide permission-set, position or capability row is stored over a package-held name — '
         + `nothing here refuses the cold boot ${chalk.dim(`(${timer.display()})`)}`,

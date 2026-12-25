@@ -44,7 +44,6 @@ import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import type * as WriteBackLabelsModule from './write-back-labels';
 import type * as UseMetadataModule from '../useMetadata';
-import { useAgentNameShared } from './useAgentNameShared';
 
 // The label read is settled, and found no label, for every suite but #43142's: those suites pin the panel's
 // states, each on its first render. #43142 turns the real read on.
@@ -60,24 +59,17 @@ vi.mock('./write-back-labels.js', async (importOriginal) => {
   };
 });
 
-/** One package holds the agent: the list every suite but #43422's is served. */
-const ONE_HOLDER = [{ name: 'ticket_summarizer', _packageId: 'app.support' }];
-// The agent list the shared-name read asks for; `list: null` sends the real client's request.
-const agentList = vi.hoisted(() => ({ list: null as null | (() => Promise<unknown[]>) }));
+/** The environment's agents, for a panel that asks: two packages hold the name, as after a copy of an app (#44788). */
 vi.mock('../useMetadata.js', async (importOriginal) => {
   const actual = await importOriginal<typeof UseMetadataModule>();
   return {
     ...actual,
     useMetadataClient: (...args: Parameters<typeof actual.useMetadataClient>) => {
       const client = actual.useMetadataClient(...args);
-      const { list } = agentList;
-      if (list) client.list = (() => list()) as typeof client.list;
+      client.list = (async () => ['app.support', 'app.sales'].map((_packageId) => ({ name: 'ticket_summarizer', _packageId }))) as typeof client.list;
       return client;
     },
   };
-});
-beforeEach(() => {
-  agentList.list = async () => ONE_HOLDER;
 });
 
 // The zh catalogue loads lazily; a sentence asserted in zh-CN needs it in hand before the first render.
@@ -1110,132 +1102,49 @@ describe('#43142 AgentBackgroundPanel — the object and fields are named by the
   });
 });
 
-// #43422 — the host keeps one account and one switch for the agent's NAME (cloud's answer on the card), so with
-// two packages holding it, a change on one agent's tab changes the other. The tab says so.
-describe('#43422 AgentBackgroundPanel — a name two packages hold', () => {
-  const TWO_HOLDERS = [...ONE_HOLDER, { name: 'ticket_summarizer', _packageId: 'app.sales' }];
-  const NOTICE = {
-    en: 'Another package also has an agent named “ticket_summarizer”. Both use the account and the switch on this tab, so a change here applies to both.',
-    'zh-CN': '另一个应用包里也有叫「ticket_summarizer」的 AI 员工。两边共用「后台运行」里的账号和开关，在这里改动，两边都会变。',
-  } as const;
-  const notice = () => screen.queryByTestId('agent-background-name-shared');
-  /** Let the agent list answer, and the panel draw what it says. */
-  const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+// #44788 — an agent's account and switch belong to its own package (the maintainer's ruling 「每个应用各管各的」), so a
+// second package holding the name changes nothing on this tab and is not mentioned.
+describe('#44788 AgentBackgroundPanel — a name two packages hold', () => {
+  const ACCOUNTS: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', permissionSetCount: 1, suspended: false }];
+  /** Any sentence about another package, the kind of box that said one, and the name itself, which only that one named. */
+  const ABOUT_ANOTHER = /another package|applies to both|另一个应用包|两边|ticket_summarizer/;
 
+  /** The tab of one of the two, once whatever it reads has answered. */
+  async function open(over: Partial<AiAgentBackground>, locale: string) {
+    renderPanel(ready(background(over)), { packageId: 'app.sales', listAccounts: async () => ACCOUNTS, locale });
+    await act(async () => {});
+  }
+
+  const UNBOUND = { account: null, switch: { enabled: false }, notRunningReason: 'no_account' } as const;
   const STATES: Array<[string, Partial<AiAgentBackground>]> = [
     ['bound, switch on', {}],
     ['bound, switch off', { switch: { enabled: false }, notRunningReason: 'paused' }],
-    ['not bound', { account: null, switch: { enabled: false }, notRunningReason: 'no_account' }],
-    ['read-only viewer', { canChange: false }],
-    ['read-only viewer, not bound', { canChange: false, account: null, switch: { enabled: false }, notRunningReason: 'no_account' }],
+    ['not bound, as a copied app starts', UNBOUND],
+    ['read-only viewer, not bound', { ...UNBOUND, canChange: false }],
   ];
 
   it.each(STATES.flatMap(([what, over]) => (['en', 'zh-CN'] as const).map((locale) => [what, locale, over] as const)))(
-    '%s, %s: says the account and the switch are shared, above both and above the strip that changes them',
+    '%s, %s: says nothing of the other package',
     async (_what, locale, over) => {
-      agentList.list = async () => TWO_HOLDERS;
-      renderPanel(ready(background(over)), { locale });
-      const shown = await screen.findByTestId('agent-background-name-shared');
-      expect(shown.textContent).toBe(NOTICE[locale]);
-      expect(before(shown, screen.getAllByRole('status')[0]!)).toBe(true);
-      expect(before(shown, screen.getByTestId(over.account === null ? 'agent-background-unbound' : 'agent-background-account'))).toBe(true);
-      expect(before(shown, screen.getByTestId('agent-background-switch'))).toBe(true);
+      await open(over, locale);
+      const panel = screen.getByTestId('agent-background-panel');
+      expect(within(panel).queryByRole('note')).toBeNull();
+      expect(panel.textContent).not.toMatch(ABOUT_ANOTHER);
     },
   );
 
-  it('stays when the write lands: the panel re-rendered with the answer still says it', async () => {
-    agentList.list = async () => TWO_HOLDERS;
-    stubPut(200, ok(background({ switch: { enabled: false }, notRunningReason: 'paused' })));
-    const { onChanged } = renderPanel(ready(background()));
-    await screen.findByTestId('agent-background-name-shared');
-    fireEvent.click(switchEl());
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(notice()).not.toBeNull();
-  });
-
   it.each([
-    ['one package holds the name', async () => ONE_HOLDER],
-    ['the list has not answered', () => new Promise<never>(() => undefined)],
-    ['the list cannot be read', () => Promise.reject(new Error('503'))],
-  ] as Array<[string, () => Promise<unknown[]>]>)('says nothing when %s', async (_what, list) => {
-    agentList.list = list;
-    renderPanel(ready(background()));
-    await settled();
-    expect(screen.getByTestId('agent-background-account')).toBeTruthy();
-    expect(notice()).toBeNull();
-  });
-
-  it.each([
-    ['not configured', { status: 'not_configured' }],
-    ['unreachable', { status: 'offline' }],
-    ['refused', { status: 'refused', httpStatus: 403, message: 'Forbidden' }],
-  ] as Array<[string, AgentBackgroundState]>)('says nothing where the tab shows no account and no switch: %s', async (_what, state) => {
-    agentList.list = async () => TWO_HOLDERS;
-    renderPanel(state);
-    await settled();
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(notice()).toBeNull();
-  });
-
-  // #43845 — the bind dialog covers the tab's notice and hides it from a screen reader, so it says it itself.
-  describe('the bind dialog', () => {
-    const ACCOUNTS: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', permissionSetCount: 1, suspended: false }];
-    const inDialog = () => screen.queryByTestId('agent-background-bind-name-shared');
-
-    /** Open the dialog from the unbound tab, and wait for its account list. */
-    async function openDialog(locale?: string) {
-      renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })), {
-        listAccounts: async () => ACCOUNTS,
-        locale,
-      });
-      await settled();
-      fireEvent.click(screen.getByTestId('agent-background-bind'));
-      const dialog = await screen.findByTestId('agent-background-bind-dialog');
-      await within(dialog).findAllByRole('radio');
-      return dialog;
-    }
-
-    /** What a screen reader reads as the dialog's description: each id must name an element. */
-    const descriptionOf = (dialog: Element) =>
-      (dialog.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)!.textContent);
-
-    const DESCRIPTION = {
-      en: /^In the background, Ticket Summarizer reads/,
-      'zh-CN': /^后台运行时，Ticket Summarizer/,
-    } as const;
-
-    it.each(['en', 'zh-CN'] as const)('%s: says it above the Bind button, and in the dialog’s description', async (locale) => {
-      agentList.list = async () => TWO_HOLDERS;
-      const dialog = await openDialog(locale);
-      const shown = within(dialog).getByTestId('agent-background-bind-name-shared');
-      expect(shown.textContent).toBe(NOTICE[locale]);
-      expect(before(shown, within(dialog).getByTestId('agent-background-bind-confirm'))).toBe(true);
-      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION[locale]), NOTICE[locale]]);
-    });
-
-    it.each([
-      ['one package holds the name', async () => ONE_HOLDER],
-      ['the list has not answered', () => new Promise<never>(() => undefined)],
-      ['the list cannot be read', () => Promise.reject(new Error('503'))],
-    ] as Array<[string, () => Promise<unknown[]>]>)('says nothing when %s, and keeps its own description', async (_what, list) => {
-      agentList.list = list;
-      const dialog = await openDialog();
-      expect(inDialog()).toBeNull();
-      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION.en)]);
-    });
-
-    it('stays, above the refusal, when the bind is refused', async () => {
-      agentList.list = async () => TWO_HOLDERS;
-      stubPut(422, refusal({ code: 'VALIDATION_ERROR', message: 'suspended', details: { reason: 'account_suspended' } }));
-      const dialog = await openDialog();
-      fireEvent.click(within(dialog).getAllByRole('radio')[0]!);
-      fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
-      const alert = await within(dialog).findByRole('alert');
-      expect(inDialog()?.textContent).toBe(NOTICE.en);
-      expect(before(inDialog()!, alert)).toBe(true);
-      expect(descriptionOf(dialog)).toContain(NOTICE.en);
-    });
+    ['en', /^In the background, Ticket Summarizer reads/],
+    ['zh-CN', /^后台运行时，Ticket Summarizer/],
+  ] as const)('%s: neither does the bind dialog, on screen or in its description', async (locale, description) => {
+    await open(UNBOUND, locale);
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    await within(dialog).findAllByRole('radio');
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    expect(dialog.textContent).not.toMatch(ABOUT_ANOTHER);
+    // What a screen reader reads as the dialog's description: one element, its own sentence.
+    expect(document.getElementById(dialog.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(description);
   });
 });
 
@@ -1316,39 +1225,5 @@ describe('#44632 the background calls name the package holding the agent', () =>
     expect(result.current.state).toEqual({ status: 'loading' });
     act(() => replaceSupport(background({ runsLast24Hours: 5 })));
     await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 0 } }));
-  });
-});
-
-describe('#43422 useAgentNameShared', () => {
-  const read = async (list: () => Promise<unknown[]>) => {
-    agentList.list = list;
-    const { result } = renderHook(() => useAgentNameShared('ticket_summarizer'));
-    expect(result.current).toBeUndefined();
-    await waitFor(() => expect(result.current).toBeDefined());
-    return result.current;
-  };
-
-  it('counts packages: a customization row that no package holds is not a second holder', async () => {
-    expect(await read(async () => [...ONE_HOLDER, { name: 'ticket_summarizer', _packageId: 'app.sales' }])).toBe(true);
-    expect(await read(async () => [...ONE_HOLDER, { name: 'ticket_summarizer' }])).toBe(false);
-    expect(await read(async () => [...ONE_HOLDER, { name: 'ticket_summarizer', _packageId: 'sys_metadata' }])).toBe(false);
-    expect(await read(async () => [...ONE_HOLDER, { name: 'other', _packageId: 'app.sales' }])).toBe(false);
-    expect(await read(() => Promise.reject(new Error('503')))).toBe(false);
-  });
-
-  it('asked by the two panels of one tab, sends one request', async () => {
-    agentList.list = null;
-    const fetched = vi.fn(async (_input: unknown) =>
-      new Response(JSON.stringify([...ONE_HOLDER, { name: 'ticket_summarizer', _packageId: 'app.sales' }]), { status: 200 }),
-    );
-    vi.stubGlobal('fetch', fetched);
-    const seen: Array<boolean | undefined> = [];
-    function Reader({ at }: { at: number }) {
-      seen[at] = useAgentNameShared('ticket_summarizer');
-      return null;
-    }
-    render(<><Reader at={0} /><Reader at={1} /></>);
-    await waitFor(() => expect(seen).toEqual([true, true]));
-    expect(fetched).toHaveBeenCalledTimes(1);
   });
 });

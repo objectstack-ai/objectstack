@@ -127,6 +127,33 @@ export async function syncSchemas(
   // The storage layer's objects: a disabled package's extensions folded in,
   // so the DDL keeps their columns (`SchemaRegistry.getStorageObject`).
   const allObjects = this._registry.getAllStorageObjects();
+  const syncOne = async (driver: any, obj: { name: string }, tableName: string): Promise<void> => {
+    try {
+      await driver.syncSchema(tableName, obj);
+    } catch (e: unknown) {
+      // #4632 — this catch used to be empty, with the comment "log
+      // suppressed to avoid noise on already-synced tables". Suppressing an
+      // already-synced no-op is not what it did: `syncSchema` is required to
+      // be idempotent (see this method's doc comment), so a driver that
+      // reaches this catch did NOT sync. The only callers are runtime
+      // installs — marketplace plugin install, template seeding — which go
+      // on to INSERT into a table this failure means does not exist, and
+      // then report the install as successful. Nothing that claims to be
+      // persisted afterwards is.
+      this.logger.error(
+        `Schema sync FAILED for object '${obj.name}' — its table/collection was NOT created or altered, yet the object is ` +
+          `registered and will be written to: those writes will fail, or drop the columns that were never created. ` +
+          `Any seeding or install step that continues past this point is not durable. ` +
+          `Fix the driver error below, then re-run the install/sync.`,
+        e as Error,
+        { object: obj.name, tableName, driver: driver?.name },
+      );
+    }
+  };
+  // [#44313] Per driver that syncs a list of objects in one go, as the boot
+  // sync groups them: one object at a time was several round trips for every
+  // object of the deployment, on every install.
+  const batches = new Map<any, Array<{ obj: { name: string }; tableName: string }>>();
   for (const obj of allObjects) {
     const driver = this.getDriverForObject(obj.name);
     if (!driver) continue;
@@ -162,31 +189,26 @@ export async function syncSchemas(
       continue;
     }
     const tableName = StorageNameMapping.resolveTableName(obj);
-    if (typeof (driver as any).syncSchemasBatch === 'function' && (driver as any).supports?.batchSchemaSync) {
-      // Already handled per-driver below; skip individual call
+    if (typeof (driver as any).syncSchema !== 'function') continue;
+    if ((driver as any).supports?.batchSchemaSync && typeof (driver as any).syncSchemasBatch === 'function') {
+      const batch = batches.get(driver) ?? [];
+      batch.push({ obj, tableName });
+      batches.set(driver, batch);
+      continue;
     }
-    if (typeof (driver as any).syncSchema === 'function') {
-      try {
-        await (driver as any).syncSchema(tableName, obj);
-      } catch (e: unknown) {
-        // #4632 — this catch used to be empty, with the comment "log
-        // suppressed to avoid noise on already-synced tables". Suppressing an
-        // already-synced no-op is not what it did: `syncSchema` is required to
-        // be idempotent (see this method's doc comment), so a driver that
-        // reaches this catch did NOT sync. The only callers are runtime
-        // installs — marketplace plugin install, template seeding — which go
-        // on to INSERT into a table this failure means does not exist, and
-        // then report the install as successful. Nothing that claims to be
-        // persisted afterwards is.
-        this.logger.error(
-          `Schema sync FAILED for object '${obj.name}' — its table/collection was NOT created or altered, yet the object is ` +
-            `registered and will be written to: those writes will fail, or drop the columns that were never created. ` +
-            `Any seeding or install step that continues past this point is not durable. ` +
-            `Fix the driver error below, then re-run the install/sync.`,
-          e as Error,
-          { object: obj.name, tableName, driver: (driver as any)?.name },
-        );
-      }
+    await syncOne(driver, obj, tableName);
+  }
+  for (const [driver, batch] of batches) {
+    try {
+      await driver.syncSchemasBatch(batch.map(({ obj, tableName }) => ({ object: tableName, schema: obj })));
+    } catch (e: unknown) {
+      // `warn`, as at boot: the objects are synced one by one below, so nothing
+      // is lost yet, and an object that is refused there is named by its error.
+      this.logger.warn('Batch schema sync failed, falling back to sequential', {
+        driver: driver.name,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      for (const { obj, tableName } of batch) await syncOne(driver, obj, tableName);
     }
   }
   // [#34096] Every runtime caller of this sync is an install door, after its

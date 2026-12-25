@@ -601,6 +601,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/plugin-gantt/src/ObjectGantt.tsx': { writes: 1, why: 'reader' },
   'packages/plugin-grid/src/ObjectGrid.tsx': { writes: 2, why: 'reader' },
   'packages/plugin-grid/src/RecordPointerCell.tsx': { writes: 1, why: 'reader' },
+  'packages/plugin-grid/src/hooks/bulkUndo.ts': { writes: 1, why: 'the fields a bulk update writes, on the record itself, read before it runs' },
   'packages/plugin-grid/src/objectGridRowLoad.ts': { writes: 2, why: 'reader' },
   'packages/plugin-kanban/src/ObjectKanban.tsx': { writes: 4, why: 'reader' },
   'packages/plugin-list/src/ListView.tsx': { writes: 3, why: 'reader' },

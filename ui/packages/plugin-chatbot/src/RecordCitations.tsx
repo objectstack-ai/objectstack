@@ -70,7 +70,7 @@ function quoteText(quote: string): string {
 }
 
 const CHIP_CLASS =
-  'inline-flex max-w-full items-start gap-1 rounded-md border bg-muted/30 px-2 py-1 text-left text-foreground';
+  'inline-flex max-w-full items-start gap-1 rounded-md border bg-muted/30 px-2 py-1 text-start text-foreground';
 
 /** The answer's cited records; draws nothing for an answer with no citation. */
 export function RecordCitations({ citations, allCitations, onOpenRecord, className }: RecordCitationsProps) {

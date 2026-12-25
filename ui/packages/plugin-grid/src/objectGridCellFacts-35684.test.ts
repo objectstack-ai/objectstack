@@ -14,7 +14,7 @@
  * Backspace, and which committed values the field's rules refuse.
  */
 import { describe, it, expect } from 'vitest';
-import { cellReadOnlyKind, inlineTyping, choiceFromText, inlineEditorPlacement, clearRefusalText, cellValueRefusal, type CellReadOnlyInputs } from './objectGridCellFacts';
+import { cellReadOnlyKind, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal, type CellReadOnlyInputs } from './objectGridCellFacts';
 import { fieldInlineReadOnlyKind, isFieldInlineEditable } from './inline-edit-options';
 import { RICH_TEXT_FIELD_TYPES, hasInCellPanelEditWidget } from '@object-ui/fields';
 
@@ -82,29 +82,6 @@ describe('inlineTyping — what a typed key does (objectstack#35687)', () => {
       expect(inlineTyping(type)).toBe('open');
     }
     expect(inlineTyping(undefined)).toBeUndefined();
-  });
-});
-
-describe('choiceFromText — pasted text in a choice field (objectstack#35687)', () => {
-  const options = [{ label: 'High', value: 'high' }, { label: 'Low', value: 'low' }];
-
-  it('a single choice takes the option the text names, by value or label', () => {
-    const read = choiceFromText({ type: 'select', options })!;
-    expect(read('High')).toBe('high');
-    expect(read(' low\n')).toBe('low');
-    expect(read('Medium')).toBeUndefined();
-  });
-
-  it('a multiple choice takes every option of a list, or nothing', () => {
-    const read = choiceFromText({ type: 'multiselect', options })!;
-    expect(read('high, Low')).toEqual(['high', 'low']);
-    expect(read('high, medium')).toBeUndefined();
-  });
-
-  it('a record reference takes nothing, and any other type is left to the table', () => {
-    expect(choiceFromText({ type: 'lookup' })!('Acme')).toBeUndefined();
-    expect(choiceFromText({ type: 'text' })).toBeNull();
-    expect(choiceFromText(undefined)).toBeNull();
   });
 });
 

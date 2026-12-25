@@ -704,7 +704,7 @@ export function FilterPanel({
         <button
           type="button"
           onClick={() => setStep({ kind: 'advanced' })}
-          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
+          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
           data-testid={`${testId}-open-advanced`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -790,7 +790,7 @@ export function SortPanel({
               <button
                 type="button"
                 onClick={() => setAdvanced(true)}
-                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
+                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
                 data-testid={`${testId}-open-advanced`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
