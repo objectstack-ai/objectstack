@@ -269,6 +269,7 @@ for (const cell of CELLS) {
       const dry = await load(file, { dryRun: true });
       expect(dry.status, dry.text).toBe(200);
       expect(dry.answer).toMatchObject({ dryRun: true, created: 2, updated: 1, errors: 2, documents: { total: 4, created: 1, updated: 1, failed: 2 }, lines: { created: 3, deleted: 2 } });
+      // adr0112-ok: D6 — the code of a dry run's warning on a field, not the error catalog
       expect(dry.answer.results[1].warnings).toEqual([expect.objectContaining({ code: 'judged_on_import', message: expect.stringContaining('Sales Order') })]);
       expect([await rowsIn(ORDER), await rowsIn(LINE)]).toEqual([orders, lines]);
 

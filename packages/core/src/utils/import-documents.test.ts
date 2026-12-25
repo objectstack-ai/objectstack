@@ -258,6 +258,7 @@ describe('the dry run', () => {
     const done = await load([['A', '', '', 'p1', 1], ['B', '', '', '', 1]], { dryRun: true, p });
     expect(codes(done)).toEqual(['created', 'required']);
     expect(done.results[1]!.error).toBe('Product is required');
+    // adr0112-ok: D6 — the code of a dry run's warning on a field, not the error catalog
     expect(done.results[0]!.warnings).toEqual([expect.objectContaining({ code: 'judged_on_import' })]);
     expect([store.opened, store.calls]).toEqual([0, []]);
   });

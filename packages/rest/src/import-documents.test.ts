@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import '@objectstack/objectql'; // paid at collection, not in the first case that reaches it
 import { admitDocumentImport, type DocumentImportHost } from './import-documents.js';
 
 const answer = () => {
