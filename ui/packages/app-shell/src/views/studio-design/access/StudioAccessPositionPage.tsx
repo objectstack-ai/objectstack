@@ -93,6 +93,7 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
+import { StudioAccessEnvironmentTools } from './StudioAccessEnvironmentTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -391,6 +392,7 @@ export function StudioAccessPositionPage({
             reloadKey={`${publishNonce}:${listedKey}`}
           />
         )}
+        {!tools.open && <StudioAccessEnvironmentTools type="position" name={name} packageId={packageId} label={label} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-position-save-bar" role="region">

@@ -6,20 +6,11 @@
  *   • an accepted member-access suggestion reads as one sentence, and its
  *     action reads 「取消默认授予」 while it makes the same call 撤销 made
  *     (the dismiss door on the accepted row, ADR-0090 D5/D9 unchanged);
- *   • the open set's title is the set's label alone (objectstack#35018: the
- *     app's name is the top bar's, not repeated); the set's machine name is
- *     the title's tooltip, not page text (since objectstack#36905 on the
- *     set's full-screen page, `StudioPermissionSetPage`, the rail gone);
- *   • every object row draws 「全选 · 只读 · 清空」 (and the CRUD arm as a
- *     fourth) without a hover, and each writes what All / R / None / CRUD
- *     wrote before;
- *   • an object row shows its label; its machine name is the tooltip;
- *   • the page text carries no internal set name, no 「Everyone 岗位」, no
- *     「OWD」 and no 「CRUD」.
+ *   • the page text carries no 「Everyone 岗位」, no 「OWD」 and no 「CRUD」.
  *
- * Harness: `StudioDesignSurface.accessSuggestionsReadOnly-33158`'s — the
+ * Harness: `studioAccessSuggestions-33158`'s — the
  * metadata client doubled, the suggested-bindings API doubled at its module,
- * the real `SuggestedBindingsPanel` and the real matrix — mounted in zh the
+ * the real `SuggestedBindingsPanel` and the real page — mounted in zh the
  * way `AutomationsPillar.newSimilar-28567` mounts its zh pins.
  */
 
@@ -29,7 +20,6 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 // The zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
@@ -45,7 +35,7 @@ const api = vi.hoisted(() => ({
   reopen: vi.fn(),
 }));
 
-vi.mock('../../services/suggestedBindingsApi', () => ({
+vi.mock('../../../services/suggestedBindingsApi', () => ({
   listSuggestedBindings: api.list,
   confirmSuggestedBinding: api.confirm,
   dismissSuggestedBinding: api.dismiss,
@@ -79,7 +69,7 @@ const client = {
   reset: vi.fn(),
 };
 
-vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
+vi.mock('../../metadata-admin/useMetadata', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -92,10 +82,16 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   };
 });
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
+vi.mock('../../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
 
-import { t } from '../metadata-admin/i18n';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage';
+import { t } from '../../metadata-admin/i18n';
+import { AccessSetAt } from '../__tests__/accessSetsMount';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -107,6 +103,9 @@ window.matchMedia = ((query: string) => ({
   removeListener: () => {},
   dispatchEvent: () => false,
 })) as unknown as typeof window.matchMedia;
+
+// The page reads the package list; one double for the whole file, so no late read finds the network.
+vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ packages: [] }), { status: 200 })));
 
 const zh = (key: string) => t(key, 'zh-CN');
 
@@ -124,17 +123,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function mountZh(withSuggestion = true) {
+async function mountZh() {
   const i18n = createI18n({ defaultLanguage: 'zh', detectBrowserLanguage: false, resources: { zh: {} } });
   render(
     <I18nProvider instance={i18n}>
-      <MemoryRouter>
-        <StudioPermissionSetPage packageId={PKG} name={SET} />
-      </MemoryRouter>
+      <AccessSetAt packageId={PKG} name={SET} />
     </I18nProvider>,
   );
-  await screen.findByTestId('perm-row-ti8v_meeting');
-  if (withSuggestion) await screen.findByTestId(`suggested-binding-${SET}`);
+  await screen.findByTestId(`suggested-binding-${SET}`);
 }
 
 describe('objectstack#34795 — the accepted suggestion reads as one business sentence', () => {
@@ -170,128 +166,17 @@ describe('objectstack#34795 — the accepted suggestion reads as one business se
   });
 });
 
-describe('objectstack#34795 — the open set: title, tooltip, terms', () => {
-  it('the title reads the set label alone — no app name; the machine name is its tooltip', async () => {
+describe('objectstack#34795 — the open set in business terms', () => {
+  it('the page text carries no Everyone 岗位, no OWD and no CRUD', async () => {
     api.list.mockResolvedValue([ACCEPTED]);
     await mountZh();
-    const title = within(screen.getByTestId('permission-detail-header')).getByTestId('perm-studio-title');
-    // objectstack#35018 — the app's name is the top bar's; the title is the set's label, whole.
-    expect(title.textContent).toBe('组织成员');
-    expect(screen.getByTestId('permission-detail-header').textContent).not.toContain('会议纪要');
-    // CONTROL: the machine name stays reachable — on the title's tooltip.
-    expect(title).toHaveAttribute('title', SET);
-    // The three labels are the line under the title.
-    const note = screen.getByTestId('perm-studio-title-note');
-    expect(note).toHaveTextContent(zh('engine.studio.access.origin.app'));
-    expect(note).toHaveTextContent(zh('perm.badge.default'));
-  });
-
-  it('objectstack#35018 — the note and the tab row say it in the builder words: no 包内置, no 本包', async () => {
-    api.list.mockResolvedValue([ACCEPTED]);
-    await mountZh();
-    const header = screen.getByTestId('permission-detail-header');
-    expect(within(header).getByTestId('perm-studio-title-note')).toHaveTextContent(
-      `${zh('engine.studio.access.origin.app')}·${zh('perm.badge.default')}`,
-    );
-    expect(header.textContent).not.toContain('包内置');
-    expect(header.textContent).not.toContain('本包');
-  });
-
-  it('the tabs read in the card words', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    expect(screen.getByTestId('perm-tab-objects')).toHaveTextContent('对象权限');
-    expect(screen.getByTestId('perm-tab-capabilities')).toHaveTextContent('系统功能');
-    expect(screen.getByTestId('perm-tab-rls')).toHaveTextContent('数据范围规则');
-    expect(screen.getByTestId('perm-tab-tabs')).toHaveTextContent('菜单可见');
-  });
-
-  it('the page text carries no machine set name, no Everyone 岗位, no OWD and no CRUD', async () => {
-    api.list.mockResolvedValue([ACCEPTED]);
-    await mountZh();
-    // The text a reader sees: closed tab panels (`hidden`) are left out.
-    const parts: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) => (node.parentElement?.closest('[hidden]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? '');
-    const text = parts.join('');
-    expect(text).not.toContain(SET);
+    const text = document.body.textContent ?? '';
     expect(text).not.toContain('Everyone');
     expect(text).not.toContain('OWD');
     expect(text).not.toContain('CRUD');
     // CONTROL: the scan reads the rendered page — the sentence and the title are in it.
     expect(text).toContain('所有成员默认拥有这个权限集');
-    expect(text).toContain('组织成员');
-    expect(text).toContain('谁能看到哪些记录');
-  });
-});
-
-describe('objectstack#34795 — object rows: the label alone, the bulk strip always drawn', () => {
-  it('an object row shows its label; its machine name is the tooltip, not text', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    const name = screen.getByTestId('perm-object-name-ti8v_meeting');
-    expect(name).toHaveTextContent('会议');
-    expect(name.textContent).not.toContain('ti8v_meeting');
-    expect(name).toHaveAttribute('title', 'ti8v_meeting');
-  });
-
-  it('every row draws 全选 · 只读 · 清空 (then the CRUD arm) with no hover or focus', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    for (const obj of ['ti8v_meeting', 'ti8v_todo']) {
-      const strip = screen.getByTestId(`perm-bulk-${obj}`);
-      expect(within(strip).getAllByRole('button').map((b) => b.textContent)).toEqual([
-        '全选',
-        '只读',
-        '清空',
-        zh('perm.bulk.crud'),
-      ]);
-    }
-    expect(screen.getByTestId('perm-row-ti8v_meeting')).not.toHaveAttribute('data-active');
-  });
-
-  const ACTIONS = ['create', 'read', 'edit', 'delete', 'export', 'transfer', 'viewAll', 'modifyAll'] as const;
-  const checkedOf = (row: HTMLElement) =>
-    ACTIONS.filter((a) => (within(row).getByRole('checkbox', { name: `ti8v_todo ${zh(`perm.action.${a}`)}` }) as HTMLElement).getAttribute('data-state') === 'checked');
-
-  it('全选 writes what All wrote: every column but Export', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    const row = screen.getByTestId('perm-row-ti8v_todo');
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: '全选' }));
-    await waitFor(() =>
-      expect(checkedOf(row)).toEqual(['create', 'read', 'edit', 'delete', 'transfer', 'viewAll', 'modifyAll']),
-    );
-  });
-
-  it('只读 writes what R wrote: Read alone', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    const row = screen.getByTestId('perm-row-ti8v_todo');
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: '全选' }));
-    await waitFor(() => expect(checkedOf(row)).toContain('modifyAll'));
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: '只读' }));
-    await waitFor(() => expect(checkedOf(row)).toEqual(['read']));
-  });
-
-  it('清空 writes what None wrote: nothing', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    const row = screen.getByTestId('perm-row-ti8v_todo');
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: '全选' }));
-    await waitFor(() => expect(checkedOf(row)).toContain('create'));
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: '清空' }));
-    await waitFor(() => expect(checkedOf(row)).toEqual([]));
-  });
-
-  it('the fourth button writes what CRUD wrote: the four CRUD columns', async () => {
-    api.list.mockResolvedValue([]);
-    await mountZh(false);
-    const row = screen.getByTestId('perm-row-ti8v_todo');
-    fireEvent.click(within(screen.getByTestId('perm-bulk-ti8v_todo')).getByRole('button', { name: zh('perm.bulk.crud') }));
-    await waitFor(() => expect(checkedOf(row)).toEqual(['create', 'read', 'edit', 'delete']));
+    expect(screen.getByTestId('studio-access-set-title')).toHaveTextContent('组织成员');
   });
 });
 

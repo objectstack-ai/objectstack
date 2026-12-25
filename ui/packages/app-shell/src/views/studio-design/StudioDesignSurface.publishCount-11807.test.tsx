@@ -358,7 +358,7 @@ describe('a publish that put an app or object live points the author to Access (
     options.action!.onClick();
     // objectstack#36909 — the package's permission sets, in one hop: not the retired Access pillar's address.
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent(`/studio/${PACKAGE_ID}/metadata/permission?package=${PACKAGE_ID}`),
+      expect(screen.getByTestId('location')).toHaveTextContent(`/studio/${PACKAGE_ID}/access-sets`),
     );
   });
 

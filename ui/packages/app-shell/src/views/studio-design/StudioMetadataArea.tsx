@@ -18,9 +18,8 @@
  *                              form editor of an email template or a
  *                              translation (`StudioBundleItemEditor`, #28569),
  *                              and of a read-only package's dataset (#30064),
- *                              or a designer full-screen: a permission set's
- *                              matrix (`StudioPermissionSetPage`, #36905), an
- *                              object's designer (`DataPillar`, #36904)
+ *                              or an object's designer full-screen
+ *                              (`DataPillar`, #36904)
  *   <root>/:type/:name/history the item's history: its History tab
  *                              (`?tab=history`), the old address redirected;
  *                              the history page for a type with an editor of
@@ -31,6 +30,11 @@
  * {@link MetadataAreaHostContext}: the package, its read-only state and the
  * root. "No new write path": a writable package's pages save exactly as Setup's
  * do with `?package=`, through the same components and doors.
+ *
+ * A permission set and a position of a package have no page here: their item,
+ * create and history addresses open the Access group's pages, where a save is
+ * a draft (`studioAccessAreaAddress`, #45242). On the cross-package leg the
+ * item's holder decides (`StudioAccessAreaItem`).
  *
  * Assignments are Setup's (D7): the pages read the host and link the Setup
  * assignment pages instead of drawing them. The datasource is Setup's runtime
@@ -65,9 +69,10 @@ import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
 import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
 import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
 import { isPlatformObjectOfPackage } from './platformObjects.js';
+import { StudioAccessAreaItem, StudioAccessNoPackageLine } from './access/StudioAccessAreaItem.js';
+import { isStudioAccessItemType, studioAccessAreaAddress } from './access/studioAccessAddress.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
@@ -169,10 +174,10 @@ interface AreaEditorProps {
 }
 
 /**
- * `<root>/:type/:name`: an object, a flow or a permission set opens its
- * designer full-screen (`areaItemOpensDesignerPage`), an email template or a
- * translation the form editor (`areaItemOpensFormEditor`), every other type
- * the generic item page.
+ * `<root>/:type/:name`: an object or a flow opens its designer full-screen
+ * (`areaItemOpensDesignerPage`), an email template or a translation the form
+ * editor (`areaItemOpensFormEditor`), a permission set or a position its
+ * Access page, every other type the generic item page.
  *
  * Decided once per item, when it opens (the item is the key below): the item
  * page itself rewrites the query it opened with (it drops `?review=1` once the
@@ -182,6 +187,16 @@ interface AreaEditorProps {
 function AreaItem({ editor }: { editor: AreaEditorProps }): React.ReactElement {
   const { type = '', name = '' } = useParams<{ type: string; name: string }>();
   const [search] = useSearchParams();
+  const { state } = useLocation();
+  const host = useMetadataAreaHost();
+  if (isStudioAccessItemType(type)) {
+    if (host?.packageId) return <Navigate to={studioAccessAreaAddress(host.packageId, type, name, search)} replace state={state} />;
+    return (
+      <StudioAccessAreaItem key={`${type}/${name}`} type={type} name={name}>
+        <MetadataResourceEditPage />
+      </StudioAccessAreaItem>
+    );
+  }
   // One editor buffer per member: two locales of one template are two items.
   const member = search.get(BUNDLE_MEMBER_PARAM) ?? '';
   // A type never holds a `/`, so this names one item. objectstack#36906 — a
@@ -244,11 +259,8 @@ function AreaItemOpen({
     const at = { packageId: host?.packageId ?? null, type, search };
     // A review link (or the environment scope) asks the generic page, whose
     // draft review it opens (objectstack#36904: the object's, as a pillar's
-    // did). A type whose item page is its own editor (`registerMetadataResource`'s
-    // `EditPage`: the permission set's matrix, objectstack#36905) has no such
-    // review there, so it keeps its designer page on any query.
-    const genericPage = areaItemAsksGenericPage(search) && !getMetadataResource(type)?.EditPage;
-    const designer = areaItemOpensDesignerPage(at) && !genericPage;
+    // did).
+    const designer = areaItemOpensDesignerPage(at) && !areaItemAsksGenericPage(search);
     if (designer) return { designer: true, formEditor: false };
     if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true };
     return { designer: false, formEditor: false };
@@ -300,18 +312,6 @@ function AreaItemOpen({
       </div>
     );
   }
-  // objectstack#36905 — a permission set opens its matrix full-screen here.
-  if (opens.designer && host?.packageId) {
-    return (
-      <StudioPermissionSetPage
-        packageId={host.packageId}
-        name={name}
-        readOnly={host.readOnly}
-        publishNonce={editor.publishNonce}
-        onDraftSaved={editor.onDraftSaved ? () => editor.onDraftSaved?.({ type, name }) : undefined}
-      />
-    );
-  }
   if (opens.formEditor && host?.packageId) {
     return (
       <StudioBundleItemEditor
@@ -354,17 +354,19 @@ function AreaItemOpen({
  * `EditPage`: the permission set's matrix) has no tabs on the cross-package
  * leg, and its History button opens this address there: it keeps the
  * standalone history page. On a package's leg every designer page has the
- * tabs: the permission set's (objectstack#36905), the object's
- * (objectstack#36904) and the flow's (objectstack#36903), so their
- * `/history` opens that tab like every item's. No pillar designs an item any
- * more, so the exemption that kept a pillar item's history on the standalone
- * page is gone with the last of them (objectstack#36903).
+ * tabs: the object's (objectstack#36904) and the flow's (objectstack#36903),
+ * and so has a permission set's or a position's Access page, so their
+ * `/history` opens that tab like every item's.
  */
 function AreaHistoryRedirect(): React.ReactElement {
-  const { type = '' } = useParams<{ type: string }>();
+  const { type = '', name = '' } = useParams<{ type: string; name: string }>();
   const { pathname, search } = useLocation();
   const host = useMetadataAreaHost();
   const params = new URLSearchParams(search);
+  if (host?.packageId && isStudioAccessItemType(type)) {
+    params.set(ITEM_TOOL_TAB_PARAM, 'history');
+    return <Navigate to={studioAccessAreaAddress(host.packageId, type, name, params)} replace />;
+  }
   const designerPage = areaItemOpensDesignerPage({ packageId: host?.packageId ?? null, type });
   const ownEditor = !designerPage && !!getMetadataResource(type)?.EditPage;
   if (ownEditor) return <MetadataResourceHistoryPage />;
@@ -417,6 +419,20 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
       return <AreaPairedCreate type={type} search={search} customization={customization} />;
     }
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;
+  }
+  // objectstack#45242 — a permission set or a position is made in the Access
+  // group's create dialog, which saves a draft. With no package there is
+  // nothing to publish, so the area's own create says what its save does.
+  if (isStudioAccessItemType(type)) {
+    if (host?.packageId) return <Navigate to={studioAccessAreaAddress(host.packageId, type, null, search)} replace />;
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <StudioAccessNoPackageLine type={type} />
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <MetadataResourceEditPage key={type} createMode />
+        </div>
+      </div>
+    );
   }
   // Keyed by type: the create page holds its draft for its own life, and one
   // type's half-filled create must never open as another's (objectstack#43258).

@@ -46,9 +46,11 @@ const served = vi.hoisted(() => ({
       name: 'crm_account',
       label: '客户',
       _packageId: 'com.acme.crm',
+      sharingModel: 'public_read',
       fields: { name: { type: 'text', label: '名称' }, phone: { type: 'text', label: '电话' } },
     },
     { name: 'crm_contact', label: '联系人', _packageId: 'com.acme.crm' },
+    { name: 'hr_leave', label: '请假', _packageId: 'com.acme.hr' },
   ],
   none: [] as unknown[],
 }));
@@ -386,6 +388,16 @@ describe('[objectstack#45242] the set page', () => {
     expect((await savedBody()).fields).toEqual({ 'crm_account.phone': { readable: true, editable: false, when: 'name == "a"' } });
   });
 
+  it('names each object’s default sharing, with the way to change it for the package’s own', async () => {
+    const objects = { crm_account: { allowRead: true }, hr_leave: { allowRead: true } };
+    writes.readSetForDraft.mockResolvedValue(read('set', { body: { ...REP, objects } }));
+    open('set');
+    const notes = await screen.findAllByTestId('studio-access-object-sharing');
+    expect(notes.map((note) => note.textContent)).toEqual(['默认共享：所有人能看', '默认共享：只有负责人能看']);
+    expect(notes[0]).toHaveAttribute('href', `/studio/${PKG}/owd?object=crm_account`);
+    expect(notes[1]).not.toHaveAttribute('href');
+  });
+
   it('filters the objects by label or name', async () => {
     writes.readSetForDraft.mockResolvedValue(
       read('set', { body: { ...REP, objects: { crm_account: { allowRead: true }, crm_contact: { allowRead: true } } } }),
@@ -512,6 +524,7 @@ it('[objectstack#45242] the object table Setup draws has none of the Studio tool
   );
   fireEvent.click(screen.getByTestId('permission-set-fields-toggle'));
   expect(screen.getByTestId('permission-set-field-rows')).toBeInTheDocument();
+  expect(screen.queryByTestId('studio-access-object-sharing')).toBeNull();
   for (const id of ['object-filter', 'object-bulk', 'field-bulk-writable', 'field-condition']) {
     expect(screen.queryByTestId(`permission-set-${id}`)).toBeNull();
   }

@@ -3,7 +3,7 @@
 /**
  * objectstack#26846 — the field sub-table under an expanded object stays
  * readable when the matrix scrolls sideways (its floor is wider than the
- * Studio content column at 1440 px):
+ * content column at 1440 px):
  *
  *  - the "visible / total" count sits beside the filter it counts, not at the
  *    far end of the row, where it fell past the visible edge;
@@ -45,6 +45,7 @@ import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -67,7 +68,7 @@ function makeClient(): FakeClient {
   };
 }
 
-async function renderExpanded(studio = false) {
+async function renderExpanded() {
   clientImpl = makeClient();
   render(
     <MemoryRouter>
@@ -75,7 +76,6 @@ async function renderExpanded(studio = false) {
         type="permission"
         name="project_editor"
         packageId="app.a"
-        studio={studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
       />
     </MemoryRouter>,
   );
@@ -93,30 +93,26 @@ describe('the field sub-table when the matrix scrolls sideways (objectstack#2684
     expect(count).toHaveClass('shrink-0', 'whitespace-nowrap');
   });
 
-  // objectstack#29677 — both renderings: the metadata admin's table and Studio Access's.
-  for (const studio of [false, true]) {
-    it(`the whole field panel is pinned at the cell inset, so the name column needs no pin of its own (objectstack#29677, ${studio ? 'Studio' : 'metadata admin'})`, async () => {
-      await renderExpanded(studio);
-      if (studio) expect(screen.getByTestId('perm-studio-matrix')).toBeInTheDocument();
-      const panel = screen.getByTestId('perm-field-panel-a_project');
-      // Pinned at the expanded cell's own left inset (ps-12 / px-12), as wide as
-      // the pane shows less both insets: the pane is the size container.
-      expect(panel).toHaveClass('sticky', 'left-12', 'max-w-[calc(100cqi-6rem)]');
-      expect(panel.closest('td')?.className).toMatch(/(^|\s)(px|ps)-12(\s|$)/);
-      expect(screen.getByTestId('perm-matrix-pane').parentElement).toHaveClass('@container');
-      // The toolbar, the header and every row with its boxes sit inside it.
-      expect(panel).toContainElement(screen.getByTestId('perm-field-count-a_project'));
-      expect(panel).toContainElement(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') }));
-      for (const f of FIELDS) {
-        const name = screen.getByTestId(`perm-field-name-a_project-${f}`);
-        expect(panel).toContainElement(name);
-        // The name cell is no longer a pinned column of its own: pinned, it was
-        // the table's flexible column and covered the boxes once scrolled.
-        expect(name).not.toHaveClass('sticky');
-        expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} readable`));
-        expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} editable`));
-      }
-      expect(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') })).not.toHaveClass('left-0');
-    });
-  }
+  it('the whole field panel is pinned at the cell inset, so the name column needs no pin of its own (objectstack#29677)', async () => {
+    await renderExpanded();
+    const panel = screen.getByTestId('perm-field-panel-a_project');
+    // Pinned at the expanded cell's own left inset (ps-12 / px-12), as wide as
+    // the pane shows less both insets: the pane is the size container.
+    expect(panel).toHaveClass('sticky', 'left-12', 'max-w-[calc(100cqi-6rem)]');
+    expect(panel.closest('td')?.className).toMatch(/(^|\s)(px|ps)-12(\s|$)/);
+    expect(screen.getByTestId('perm-matrix-pane').parentElement).toHaveClass('@container');
+    // The toolbar, the header and every row with its boxes sit inside it.
+    expect(panel).toContainElement(screen.getByTestId('perm-field-count-a_project'));
+    expect(panel).toContainElement(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') }));
+    for (const f of FIELDS) {
+      const name = screen.getByTestId(`perm-field-name-a_project-${f}`);
+      expect(panel).toContainElement(name);
+      // The name cell is no longer a pinned column of its own: pinned, it was
+      // the table's flexible column and covered the boxes once scrolled.
+      expect(name).not.toHaveClass('sticky');
+      expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} readable`));
+      expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} editable`));
+    }
+    expect(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') })).not.toHaveClass('left-0');
+  });
 });

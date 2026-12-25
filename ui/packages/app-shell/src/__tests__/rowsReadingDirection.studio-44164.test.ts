@@ -44,7 +44,6 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     'views/studio-design/PackageOwdOverviewPanel.tsx',
     'views/studio-design/StudioItemHeader.tsx',
     'views/studio-design/StudioPaletteGroups.tsx',
-    'views/studio-design/StudioPermissionSetPage.tsx',
   ])('%s', (file) => {
     const src = code(file);
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
@@ -71,7 +70,7 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
   it('views/metadata-admin/PermissionMatrixEditor.tsx: every side but the pinned columns', () => {
     const src = code('views/metadata-admin/PermissionMatrixEditor.tsx');
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
-    expect(src.match(/sticky (?:left|right)-\d+/g)).toEqual(['sticky left-0', 'sticky right-0', 'sticky left-12']);
+    expect(src.match(/sticky (?:left|right)-\d+/g)).toEqual(['sticky left-0', 'sticky left-12']);
   });
 
   // Two left-to-right texts side by side in one line, a record's number and its

@@ -509,6 +509,7 @@ export function ObjectPermissionsTab({
                         {tools && onChange && (
                           <tools.RowMenu definition={definition} object={object} label={label(object)} onChange={onChange} />
                         )}
+                        {tools?.rowNote(object)}
                         {adjust && (
                           <RowMarkLine
                             mark={rowMarkOf(adjust.marks, 'object', object)}

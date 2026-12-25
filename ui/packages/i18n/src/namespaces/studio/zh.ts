@@ -48,8 +48,6 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.bulk.all': '全选',
   'perm.bulk.none': '清空',
   'perm.bulk.allTip': '授予除导出外的所有列;导出只能单独勾选',
-  'perm.more.col': '更多权限',
-  'perm.more.count': '已开 {count} 项',
   // objectstack#26187 — 记录范围选择器（ADR-0057 D1 访问深度）。
   'perm.scope.unset': '未设置',
   'perm.scope.value.own': '本人',
@@ -1090,7 +1088,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.rule': '规则「{rule}」',
   'engine.studio.refusal.policy': '策略「{policy}」',
   'engine.studio.refusal.policyClause': '策略「{policy}」的「{clause}」',
-  'engine.studio.held.celInvalidSet': '此权限集的表达式有错误需要修正',
   // objectstack#26730 — the Interfaces pillar's refusal strip, a refused publish
   // kept on its Pending changes entry, and the toast that announces it.
   'engine.studio.refusal.widget': '组件「{widget}」',
@@ -2935,15 +2932,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.created': '权限集「{label}」已创建',
   'engine.studio.access.title': '权限矩阵',
   'engine.studio.access.subtitle': '对象权限 · 字段级读写',
-  'engine.studio.access.bannerTitle':
-    '这里只列出本应用的对象，保存时只改本应用的授权，其他应用给出的授权保持不变。改动在点击页头「保存」后立即生效（与数据、界面一致）。',
-  'engine.studio.access.banner': '本应用对象 · 保存后生效',
-  // objectstack#29674 — the note on an open set the base's pair adds: its matrix lists the base's objects too.
-  'engine.studio.access.bannerPair': '本应用及 {package} 对象 · 保存后生效',
-  // objectstack#35018 — the open set's origin in the builder's words (the Studio title note).
-  'engine.studio.access.origin.app': '随应用提供',
-  'engine.studio.access.bannerTitlePair':
-    '这个权限集属于 {package} 的定制，所以除本应用的对象外也列出 {package} 的对象；保存时只改这部分授权，其他应用给出的授权保持不变。改动在点击页头「保存」后立即生效。',
   'engine.studio.access.bannerTitleReadOnly':
     '这里只列出本应用的对象。这个应用是只读的：可以查看它的权限集，但不能修改。',
   // ADR-0090 D5/D9 — 待确认的受众绑定建议(isDefault 权限集,管理员确认后生效,服务端绝不自动绑定)
@@ -2977,20 +2965,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.new': '新建权限集',
   'engine.studio.access.emptyMain': '这个软件包还没有权限集。',
   'engine.studio.access.tab.objects': '对象权限',
-  'engine.studio.access.tab.capabilities': '系统功能',
-  'engine.studio.access.tab.rls': '数据范围规则',
-  'engine.studio.access.tab.tabs': '菜单可见',
-  'engine.studio.access.tab.admin': '委派管理',
-  // zh has one plural form, so each `…One` / `…Other` pair carries the same row.
-  'engine.studio.access.grantedOne': '已授权 {count} 个对象',
-  'engine.studio.access.grantedOther': '已授权 {count} 个对象',
-  'engine.studio.access.overridesOne': '{count} 个字段覆盖',
-  'engine.studio.access.overridesOther': '{count} 个字段覆盖',
-  'engine.studio.access.objectCountOne': '{count} 个对象',
-  'engine.studio.access.objectCountOther': '{count} 个对象',
-  'engine.studio.access.objectCountFiltered': '{count} 个对象中的 {shown} 个',
-  'engine.studio.access.more': '更多操作',
-  'engine.studio.access.colOwd': '谁能看到哪些记录',
   'engine.studio.access.legend.create': '创建',
   'engine.studio.access.legend.read': '读取',
   'engine.studio.access.legend.edit': '编辑',
@@ -3093,9 +3067,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.createTakenNoLabel': '此软件包已有标识为「{name}」的权限集。请打开它，或换一个标识。',
   'engine.studio.access.createTakenElsewhere': '此软件包之外已有标识为「{name}」的权限集：{label}。请换一个标识。',
   'engine.studio.access.createDraftTaken': '已有标识为「{name}」的权限集草稿。请换一个标识。',
-  'engine.studio.access.discardConfirm': '放弃「{item}」的待发布草稿吗？已发布的权限集保持不变，只移除未发布的修改。',
-  'engine.studio.access.discardConfirmUnpublished': '放弃「{item}」吗？它从未发布过，放弃草稿会移除这个权限集。',
-  'engine.studio.access.discardFailed': '无法放弃草稿',
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': '打开「{label}」',

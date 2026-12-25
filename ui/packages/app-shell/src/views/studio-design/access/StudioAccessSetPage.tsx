@@ -35,7 +35,8 @@
  *    (`StudioAccessItemTools.tsx`), and a set's own: Explain access, "New
  *    similar", the suggested audiences, the rules as expressions and the
  *    fields' row conditions
- *    (`StudioAccessSetTools.tsx`). Every one that edits edits the page's one
+ *    (`StudioAccessSetTools.tsx`). The assistant is told which set is open.
+ *    Every one that edits edits the page's one
  *    buffer, so its save is a draft too; an unfinished record rule holds the
  *    save and says why.
  */
@@ -62,8 +63,10 @@ import {
   TableRow,
 } from '@object-ui/components';
 import { toast } from 'sonner';
+import { useRegisterAssistantEditor } from '../../../assistant/assistantBus.js';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { t } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import type { ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
@@ -94,6 +97,7 @@ import {
   type StudioAccessSetTab,
   type StudioAccessToolAddress,
 } from './studioAccessAddress.js';
+import { sharingModelOf, type StudioOverviewSharingModel } from './studioAccessOverviewModel.js';
 import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
   accessDescriptionOf,
@@ -120,7 +124,8 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
-import { STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
+import { StudioAccessEnvironmentTools } from './StudioAccessEnvironmentTools.js';
+import { ObjectSharingNote, STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
 import {
   AccessFieldCondition,
   AccessRuleExpressions,
@@ -151,7 +156,7 @@ type Loaded =
   | { kind: 'failed'; reason: string };
 
 /** An object row as the closure reads it: its name, `isSystem` and `_packageId` as served. */
-type ServedObject = { name: string; isSystem: boolean; packageId?: string };
+type ServedObject = { name: string; isSystem: boolean; packageId?: string; sharingModel: StudioOverviewSharingModel };
 
 function servedObjectsOf(items: unknown): ServedObject[] {
   const out: ServedObject[] = [];
@@ -160,6 +165,7 @@ function servedObjectsOf(items: unknown): ServedObject[] {
     out.push({
       name: o.name,
       isSystem: o.isSystem === true,
+      sharingModel: sharingModelOf(o),
       ...(typeof o._packageId === 'string' && o._packageId ? { packageId: o._packageId } : {}),
     });
   }
@@ -307,6 +313,9 @@ export function StudioAccessSetPage({
   }, [loaded]);
 
   const canWrite = readOnlyReason === null;
+
+  const openLabel = typeof current?.label === 'string' ? current.label : undefined;
+  useRegisterAssistantEditor(current ? { type: 'permission', name, label: openLabel } : null);
 
   // Leaving the set drops the edit; its own tabs keep it.
   React.useEffect(() => {
@@ -538,6 +547,9 @@ export function StudioAccessSetPage({
               addObjectHint={closure ? c('obj.addHint') : undefined}
               tools={{
                 ...STUDIO_OBJECT_TOOLS,
+                rowNote: (object) => (
+                  <ObjectSharingNote packageId={packageId} object={object} served={servedObjects.find((o) => o.name === object)} />
+                ),
                 conditionEditor: (target) => (
                   <AccessFieldCondition
                     key={`${target.object}.${target.field}`}
@@ -575,6 +587,7 @@ export function StudioAccessSetPage({
           />
         )}
         {!tools.open && tab === 'usage' && <UsageTab packageId={packageId} used={used} />}
+        {!tools.open && <StudioAccessEnvironmentTools type="permission" name={name} packageId={packageId} label={label} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-set-save-bar" role="region">
@@ -693,7 +706,7 @@ function DelegatedAdminTab({
   onEdit: () => void;
   onRemove: () => void;
 }): React.ReactElement {
-  const { c } = useStudioAccessCopy();
+  const { c, locale } = useStudioAccessCopy();
   if (!scope) {
     return (
       <div className="space-y-2" data-testid="studio-access-admin">
@@ -719,6 +732,10 @@ function DelegatedAdminTab({
           : c('admin.assign', { sets: scope.assignablePermissionSets.map(setLabel).join('、') })}
       </p>
       <p className="text-xs text-muted-foreground">{c('admin.hint')}</p>
+      <div className="max-w-2xl rounded-md border p-3" data-testid="studio-access-admin-also-needs">
+        <p className="text-xs font-medium">{t('perm.admin.companions.title', locale)}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t('perm.admin.companions.help', locale)}</p>
+      </div>
       {canWrite && (
         <div className="flex gap-2 pt-1">
           <Button size="sm" variant="outline" onClick={onEdit} data-testid="studio-access-admin-change">

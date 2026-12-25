@@ -58,10 +58,6 @@ const STUDIO_EN: Record<string, string> = {
   'perm.bulk.all': 'All',
   'perm.bulk.none': 'None',
   'perm.bulk.allTip': 'Grant every column except Export, which is granted only by its own checkbox',
-  // objectstack#35061 — the folded matrix (content column under 1000 px): the
-  // six non-CRUD permissions sit behind each row's "More permissions".
-  'perm.more.col': 'More permissions',
-  'perm.more.count': '{count} on',
   // objectstack#26187 — the record-scope pickers (ADR-0057 D1 access depth).
   'perm.scope.unset': 'Not set',
   'perm.scope.value.own': 'Own',
@@ -1245,7 +1241,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.rule': 'the rule “{rule}”',
   'engine.studio.refusal.policy': 'the policy “{policy}”',
   'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
-  'engine.studio.held.celInvalidSet': 'an expression in this permission set has an error to fix',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.
@@ -3273,15 +3268,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.created': 'Permission set “{label}” created',
   'engine.studio.access.title': 'Permission matrix',
   'engine.studio.access.subtitle': 'Object permissions · field-level read/write',
-  'engine.studio.access.bannerTitle':
-    'Only this app’s objects are listed here, and saving changes only this app’s grants — grants from other apps stay as they are. Changes go live when you press Save in the page header, as in Data and Interfaces.',
-  'engine.studio.access.banner': 'This app’s objects · live on save',
-  // objectstack#29674 — the note on an open set the base's pair adds: its matrix lists the base's objects too.
-  'engine.studio.access.bannerPair': 'This app’s and {package}’s objects · live on save',
-  // objectstack#35018 — the open set's origin in the builder's words (the Studio title note).
-  'engine.studio.access.origin.app': 'Included with the app',
-  'engine.studio.access.bannerTitlePair':
-    'This permission set is part of the customization of {package}, so {package}’s objects are listed as well as this app’s, and saving changes only these grants — grants from other apps stay as they are. Changes go live when you press Save in the page header.',
   // objectui#11781 — a read-only package saves no draft; objectui#12453 makes this the header link's title.
   'engine.studio.access.bannerTitleReadOnly':
     'Only this app’s objects are listed here. This app is read-only: you can view its permission sets but not change them.',
@@ -3322,19 +3308,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.emptyMain': 'No permission sets in this package yet.',
   // objectui#12456 — the open set's item header and its five tabs.
   'engine.studio.access.tab.objects': 'Object permissions',
-  'engine.studio.access.tab.capabilities': 'System features',
-  'engine.studio.access.tab.rls': 'Record scope rules',
-  'engine.studio.access.tab.tabs': 'Menu visibility',
-  'engine.studio.access.tab.admin': 'Delegated admin',
-  'engine.studio.access.grantedOne': '{count} object granted',
-  'engine.studio.access.grantedOther': '{count} objects granted',
-  'engine.studio.access.overridesOne': '{count} field override',
-  'engine.studio.access.overridesOther': '{count} field overrides',
-  'engine.studio.access.objectCountOne': '{count} object',
-  'engine.studio.access.objectCountOther': '{count} objects',
-  'engine.studio.access.objectCountFiltered': '{shown} of {count} objects',
-  'engine.studio.access.more': 'More actions',
-  'engine.studio.access.colOwd': 'Who can see which records',
   'engine.studio.access.legend.create': 'Create',
   'engine.studio.access.legend.read': 'Read',
   'engine.studio.access.legend.edit': 'Edit',
@@ -3439,9 +3412,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.createTakenNoLabel': 'This package already has a permission set with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.access.createTakenElsewhere': 'A permission set with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.access.createDraftTaken': 'A draft permission set with the identifier “{name}” already exists. Choose another identifier.',
-  'engine.studio.access.discardConfirm': 'Discard the pending draft of “{item}”? The published set stays as it is; only its unpublished changes are removed.',
-  'engine.studio.access.discardConfirmUnpublished': 'Discard “{item}”? It has never been published, so discarding its draft removes the set.',
-  'engine.studio.access.discardFailed': 'Could not discard the draft',
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
