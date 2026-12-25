@@ -25,6 +25,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import type { BaseSchema, DataSource } from '@object-ui/types';
 import type { ElementApiDataSource } from '@objectstack/spec/ui';
 import { SchemaRenderer } from '../../SchemaRenderer';
+import { PreviewModeProvider } from '../../context/PreviewModeContext';
 import { SchemaRendererContext, type ApiFetch } from '../../context/SchemaRendererContext';
 import { useConfigBagEvaluator } from '../../hooks/useConfigBagEvaluator';
 import { selectElementApiPath } from '../useElementApiDataSource';
@@ -160,11 +161,12 @@ describe('the API binding of a page element (objectui#12197)', () => {
       apiFetch,
     );
     const panel = await screen.findByTestId('api-probe-datasource-error');
-    expect(panel.textContent).toContain('503');
+    expect(panel.textContent).toContain('can’t be reached right now');
     expect(screen.queryByTestId('api-probe')).toBeNull();
   });
 
-  it('reports a `path` that selects nothing, naming the missing segment', async () => {
+  it('reports a `path` that selects nothing, naming the missing segment in the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse(HOME));
     renderWithFetch(
       {
@@ -174,7 +176,10 @@ describe('the API binding of a page element (objectui#12197)', () => {
       apiFetch,
     );
     const panel = await screen.findByTestId('api-probe-datasource-error');
-    expect(panel.textContent).toContain('"storage"');
+    // The title alone: nothing about a path helps the person who uses the page.
+    expect(panel.textContent).toBe('This component’s API data source could not be read');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"storage"'));
+    warn.mockRestore();
   });
 
   it('leaves a node without an API binding untouched: no request, no `data` root', () => {
@@ -279,8 +284,8 @@ describe('the API binding\'s quiet face: `face: \'quiet\'` (objectstack#41762)',
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('api-probe-datasource-error')).toBeNull();
     // Discoverable, quietly: the hover title and the screen-reader text name the failure.
-    expect(face.getAttribute('title')).toContain('503');
-    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(face.getAttribute('title')).toContain('can’t be reached right now');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('can’t be reached right now');
     expect(screen.queryByTestId('api-probe')).toBeNull();
   });
 
@@ -337,6 +342,90 @@ describe('the API binding\'s quiet face: `face: \'quiet\'` (objectstack#41762)',
     expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull();
     expect(await screen.findByTestId('api-probe-datasource-error')).toHaveAttribute('role', 'alert');
   });
+});
+
+describe('what a failed read tells the person, and what it tells the developer (objectstack#45350)', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    ComponentRegistry.register('api-probe', ApiProbe);
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('api-probe');
+    warn.mockRestore();
+  });
+
+  let urlSeq = 0;
+  /** What the person reads: the text of the panel, or the title of the quiet dash. */
+  const said = async (
+    apiFetch: ApiFetch,
+    { language = 'en', face = 'panel', designing = false }: { language?: string; face?: 'panel' | 'quiet'; designing?: boolean } = {},
+  ) => {
+    urlSeq += 1;
+    const url = `/api/v1/refused-read/${urlSeq}`;
+    const { unmount } = render(
+      <I18nProvider persistLanguage={false} config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <PreviewModeProvider value={designing}>
+          <SchemaRendererContext.Provider value={{ dataSource: null as DataSource | null, apiFetch }}>
+            <SchemaRenderer schema={{ type: 'api-probe', dataSource: { provider: 'api', read: { url }, face } }} />
+          </SchemaRendererContext.Provider>
+        </PreviewModeProvider>
+      </I18nProvider>,
+    );
+    let text: string | null;
+    if (face === 'panel') {
+      text = (await screen.findByTestId('api-probe-datasource-error')).textContent;
+    } else {
+      await waitFor(() => expect(screen.getByTestId('api-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+      const dash = screen.getByTestId('api-probe-datasource-quiet');
+      text = dash.getAttribute('title');
+      expect(dash.querySelector('.sr-only')?.textContent).toBe(text);
+    }
+    unmount();
+    return { text, url };
+  };
+  const answering = (status: number, body: unknown = {}): ApiFetch => async () => jsonResponse(body, status);
+  const REFUSED = { success: false, error: { code: 'X', message: 'diag', userMessage: '只有所有者可以查看用量。' } };
+
+  for (const face of ['panel', 'quiet'] as const) {
+    it(`${face}: shows the server's sentence for the person word for word, in place of the developer's line`, async () => {
+      // The page is in English: the server's sentence is not translated or replaced.
+      const { text, url } = await said(answering(403, REFUSED), { face });
+      expect(text).toContain('只有所有者可以查看用量。');
+      expect(text).not.toContain('You don’t have permission');
+      expect(text).not.toContain(url);
+      expect(text).not.toContain('403');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`GET ${url} answered 403.`));
+    });
+
+    it(`${face}: without one, says why by status in the page's language, and never the address`, async () => {
+      const sentences: Array<[ApiFetch, string]> = [
+        [answering(401), '请重新登录后查看这些数据。'],
+        [answering(403, { error: { message: 'diag' } }), '你没有查看这些数据的权限。'],
+        [answering(404), '这些数据不存在，或者你没有权限查看。'],
+        [answering(429), '暂时无法获取这些数据。'],
+        [answering(500), '暂时无法获取这些数据。'],
+        [async () => { throw new TypeError('Failed to fetch'); }, '暂时无法获取这些数据。'],
+      ];
+      for (const [apiFetch, sentence] of sentences) {
+        const { text } = await said(apiFetch, { language: 'zh-CN', face });
+        expect(text).toContain(sentence);
+        expect(text).not.toMatch(/GET|answered|diag|Failed to fetch/);
+      }
+    });
+
+    it(`${face}: an answer that cannot be used says the title alone`, async () => {
+      for (const apiFetch of [answering(400), async () => new Response('<html>', { status: 200 })]) {
+        const { text } = await said(apiFetch, { language: 'zh-CN', face });
+        expect(text).toBe('无法读取此组件的 API 数据源');
+      }
+    });
+
+    it(`${face}: on a design or preview surface, the developer's line stands after the sentence`, async () => {
+      const { text, url } = await said(answering(403, REFUSED), { face, designing: true });
+      expect(text).toContain(`只有所有者可以查看用量。 GET ${url} answered 403.`);
+    });
+  }
 });
 
 /**
@@ -404,7 +493,7 @@ describe('a block that draws the quiet face itself (objectstack#41762)', () => {
     await waitFor(() => expect(screen.getByTestId('own-face-probe-state').textContent).toBe('error'));
     expect(screen.getByTestId('own-face-probe-message').textContent).toContain('503');
     const face = screen.getByTestId('own-face-probe-datasource-quiet');
-    expect(face.getAttribute('title')).toContain('503');
+    expect(face.getAttribute('title')).toContain('can’t be reached right now');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
