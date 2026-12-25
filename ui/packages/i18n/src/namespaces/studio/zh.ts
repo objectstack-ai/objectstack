@@ -4842,6 +4842,21 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celLint.invalidCel': '这个表达式无法按原样计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。下方的 ^ 标记指出了出问题的位置。',
   'engine.celLint.notTheRow':
     '“{identifier}” 在此处不是记录行：行条件只把记录绑定为 “{canonical}”，别无其他。CEL 作用域词汇仍接受 “{identifier}”，所以这里不会阻止保存，但运行时表达式会以 “Unknown variable: {identifier}” 报错，规则永远不会触发。请改为以 “{canonical}” 为根引用。',
+  // The `engine.celRefusal.*` rows are zh-only on purpose: they say an
+  // expression refusal of `@objectstack/formula` by its code, and the en text
+  // is the engine's own message (app-shell's `celRefusalWords.ts`).
+  'engine.celRefusal.unknownField': '没有字段“{field}”。',
+  'engine.celRefusal.unknownFieldOnObject': '对象“{objectName}”没有字段“{field}”。',
+  'engine.celRefusal.didYouMean': '是否想用“{suggestion}”？',
+  'engine.celRefusal.flowVariable': '如果“{name}”是流程变量，可以忽略这条提示。',
+  'engine.celRefusal.bareReference': '不能直接写“{name}”：这里要通过 record 读取记录的字段，请写成 record.{name}。',
+  'engine.celRefusal.unknownFunction': '这里没有“{name}”这个函数。',
+  'engine.celRefusal.unknownFunctionRemedy': '请换用平台提供的函数，或先把结果存到一个字段里，再引用该字段。',
+  'engine.celRefusal.methodCallOn': '“{name}”不能写在点号后面调用，请写成 {name}({receiver})。',
+  'engine.celRefusal.methodCall': '“{name}”不能写在点号后面调用，请把点号前面的内容放进括号，写成 {name}(…)。',
+  'engine.celRefusal.templateBrace': '表达式里不能用花括号引用字段，请去掉花括号，直接写 {ref}。',
+  'engine.celRefusal.listEquality': '“{reference}”是多值字段，用 {operator} 与单个值比较，结果永远是 {answer}。请写成 {rewrite}。',
+  'engine.celRefusal.invalidCel': '这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{detail}',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',
   'engine.pageBlockCanvas.body': '主体',
