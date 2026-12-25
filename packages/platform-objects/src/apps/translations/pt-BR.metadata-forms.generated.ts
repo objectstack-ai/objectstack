@@ -915,6 +915,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tamanho máximo",
         helpText: "Tamanho máximo permitido do arquivo em BYTES (inteiro positivo). Aplicado no servidor na gravação contra o tamanho do arquivo armazenado — um arquivo sem tamanho registrado não pode falhar nesta verificação."
       },
+      requiredParts: {
+        label: "Partes obrigatórias",
+        helpText: "Partes do endereço que devem ser preenchidas: rua, cidade, estado / província, CEP / código postal, país. Um endereço sem nenhuma parte preenchida continua permitido, a menos que o campo seja obrigatório; assim que uma parte é preenchida, ou se o campo é obrigatório, todas as partes escolhidas aqui devem ser preenchidas. Não definido: qualquer parte basta."
+      },
       accept: {
         label: "Aceitar",
         helpText: "Tipos de envio permitidos, como tipos MIME, curingas tipo/* ou sufixos .ext (por exemplo image/*, .pdf). Oferecidos ao seletor de arquivos e verificados de novo no servidor na gravação contra o arquivo armazenado. Não definido: qualquer tipo."
@@ -3217,7 +3221,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Informações básicas",
-        description: "Identidade do fluxo e como ele começa."
+        description: "Como o fluxo se chama e para que serve."
       },
       canvas: {
         label: "Tela",
@@ -3407,6 +3411,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ativado",
         helpText: "Desative para manter a tarefa sem executá-la."
       },
+      organization: {
+        label: "Organização",
+        helpText: "ID da organização para a qual a tarefa é executada. Obrigatório para uma importação quando a implantação atende mais de uma organização; caso contrário, deixe em branco."
+      },
       schedule: {
         label: "Agendamento",
         helpText: "Escolha como a tarefa se repete e preencha os campos que aparecerem."
@@ -3443,10 +3451,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "Mapeamento de importação",
         helpText: "Nome do mapeamento de importação, em snake_case. Ele precisa ler de um conector ou de uma fonte de dados e define em qual objeto as linhas são gravadas e como."
-      },
-      organization: {
-        label: "Organização",
-        helpText: "ID da organização para a qual a tarefa é executada. Obrigatório para uma importação quando a implantação atende mais de uma organização; caso contrário, deixe em branco."
       },
       timeoutMs: {
         label: "Limite de tempo (ms)",
@@ -3501,7 +3505,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "Função do pacote",
-        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado."
+        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado. Limpe este campo para transformar a tarefa em uma importação; uma tarefa com código não pode ser salva aqui."
       }
     }
   },
@@ -3625,42 +3629,136 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "Documentação",
     description: "Uma página de ajuda escrita em Markdown que um pacote fornece ou que você mesmo escreve",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como a página se chama e como os leitores a encontram."
+      },
+      page: {
+        label: "Página",
+        description: "O texto da página, suas traduções e seu lugar em um livro."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O título que os leitores veem. Em branco: o nome da página."
       },
-      group: {
-        label: "Grupo"
-      },
-      tags: {
-        label: "Marcadores"
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case, que também é o endereço da página. Não pode ser alterado depois que a página é criada."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma linha sobre o conteúdo da página, exibida nas listas de páginas."
+      },
+      order: {
+        label: "Ordem",
+        helpText: "Posição da página no grupo: números menores primeiro, depois por título."
+      },
+      tags: {
+        label: "Marcadores",
+        helpText: "Um grupo do livro pode reunir suas páginas por marcador: ele mostra todas as que têm o marcador."
+      },
+      group: {
+        label: "Grupo",
+        helpText: "Chave do grupo do livro a que esta página pertence. Deixe em branco se o grupo já reúne a página por nome ou marcador."
+      },
+      content: {
+        label: "Conteúdo",
+        helpText: "O texto da página, em Markdown."
+      },
+      translations: {
+        label: "Traduções",
+        helpText: "A página em outros idiomas, uma entrada por idioma, por exemplo zh-CN. Se faltar o idioma do leitor, ele vê o texto acima."
+      },
+      "translations.label": {
+        label: "Rótulo",
+        helpText: "O título neste idioma."
+      },
+      "translations.description": {
+        label: "Descrição",
+        helpText: "A descrição de uma linha neste idioma."
+      },
+      "translations.content": {
+        label: "Conteúdo",
+        helpText: "O texto da página neste idioma, em Markdown."
       }
     }
   },
   book: {
     label: "Livro de documentação",
     description: "Um sumário que agrupa páginas de ajuda em seções ordenadas",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como o livro se chama e quem pode lê-lo."
+      },
+      contents: {
+        label: "Sumário",
+        description: "Os grupos que os leitores veem. Cada grupo reúne suas páginas por nome ou marcador, ou as recebe de uma lista que você informa."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O título que os leitores veem. Em branco: o nome do livro."
       },
-      audience: {
-        label: "Público"
-      },
-      groups: {
-        label: "Grupos"
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case. Não pode ser alterado depois que o livro é criado."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Do que o livro trata."
+      },
+      audience: {
+        label: "Público",
+        helpText: "Quem pode ler o livro. Em branco: todas as pessoas conectadas. Para limitar a um conjunto de permissões ou a uma capacidade, defina isso no código-fonte do livro.",
+        options: {
+          org: "Todas as pessoas conectadas",
+          public: "Qualquer pessoa, sem entrar"
+        }
+      },
+      slug: {
+        label: "Endereço",
+        helpText: "Última parte do endereço web do livro. Em branco: criada a partir do nome."
+      },
+      icon: {
+        label: "Ícone",
+        helpText: "Exibido ao lado do título."
+      },
+      order: {
+        label: "Ordem",
+        helpText: "Posição do livro na lista de livros: números menores primeiro."
+      },
+      groups: {
+        label: "Grupos",
+        helpText: "Uma entrada por grupo, na ordem de leitura."
+      },
+      "groups.label": {
+        label: "Rótulo",
+        helpText: "Título do grupo."
+      },
+      "groups.key": {
+        label: "Chave",
+        helpText: "Identificador curto em snake_case, único neste livro. Uma página pode informá-lo para entrar no grupo."
+      },
+      "groups.include": {
+        label: "Páginas a reunir",
+        helpText: "Nomes das páginas a reunir; * vale por qualquer texto. Por exemplo, crm_guide_* reúne todas as páginas cujo nome começa com crm_guide_. Para reunir por marcador, defina isso no código-fonte do livro."
+      },
+      "groups.pages": {
+        label: "Páginas nesta ordem",
+        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados."
+      },
+      "groups.order": {
+        label: "Ordem",
+        helpText: "Posição do grupo no livro: números menores primeiro. Em branco: a ordem desta lista."
+      },
+      "groups.package": {
+        label: "Pacote",
+        helpText: "ID do pacote de onde reunir as páginas. Em branco: o pacote do próprio livro."
       }
     }
   },
@@ -3851,8 +3949,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Habilidades e fontes de conhecimento que o agente pode usar."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Gravação de resultado",
+        description: "Onde uma execução grava sua resposta no registro em que foi executada: um objeto e até cinco de seus campos."
       },
       trigger: {
         label: "Gatilho em segundo plano",
@@ -3914,16 +4012,16 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Nomes das habilidades (arquitetura Agente→Habilidade→Ferramenta)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Pesquisa na web",
+        helpText: "Permite que uma execução pesquise na web com a ferramenta de pesquisa do próprio provedor do modelo. Desativada por padrão. O modelo escreve as consultas a partir do que a execução lê, o registro e tudo o que suas habilidades leem, e o provedor as executa como pesquisas na web; portanto, esse texto sai da chamada ao modelo. Os resultados são textos da web pública: entram na execução e podem mudar a resposta. Ainda sem efeito: até que o ambiente de execução hospedado que lê esta configuração seja lançado, uma execução não pesquisa nem é recusada. Depois disso, uma execução é recusada quando as configurações de IA deste ambiente ou o provedor do modelo não permitem pesquisa na web."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Destino de gravação",
+        helpText: "O objeto e seus campos (1 a 5) em que uma execução grava um valor cada: texto, área de texto, markdown, número, booleano ou seleção de valor único. A publicação recusa um objeto ou campo que não existe, um campo de outro tipo ou citado duas vezes, uma seleção de vários valores, uma seleção sem opções próprias e um número sem mínimo e máximo ao mesmo tempo."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Objeto",
+        helpText: "O objeto em cujos registros uma execução grava."
       },
       "writeBack.fields": {
         label: "Campos",
@@ -3938,8 +4036,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Somente campos de seleção: os valores de opção que uma execução pode gravar, pelo valor armazenado. Deixe vazio para permitir todas as opções."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Campo (forma antiga de campo único)",
+        helpText: "Este agente indica seu único campo de gravação da forma antiga, que continua funcionando. Para gravar mais campos, limpe este e liste todos em Campos: um destino não pode usar as duas formas."
       },
       trigger: {
         label: "Gatilho",
@@ -3956,7 +4054,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "Condição",
-        helpText: "Opcional. Uma expressão CEL que precisa ser verdadeira para iniciar uma execução: record é o registro como foi salvo, previous é o registro antes da alteração (ex.: record.status == 'open'). Deixe em branco para executar a cada alteração desse tipo."
+        helpText: "Opcional. Uma expressão CEL que precisa ser verdadeira para iniciar uma execução: record é o registro como foi salvo, previous é o registro antes da alteração (ex.: record.status == 'open'). Um registro novo não tem previous: uma condição que lê um de seus campos não inicia nenhuma execução para ele. Deixe em branco para executar a cada alteração desse tipo."
       },
       guardrails: {
         label: "Salvaguardas",

@@ -970,6 +970,9 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // correspondent address for inbound-mail matching (#22870) and names no
     // field.
     mailAssociation: keep,
+    // The parts of this address that must be filled in: parts of the value,
+    // never fields.
+    requiredParts: keep,
     // A boolean facet of this lookup: it declares the target's name readable
     // by every reader of this record (#29171) and names no field.
     referenceNameVisible: keep,

@@ -37,6 +37,7 @@ import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields, registerFieldRenderer } from '@object-ui/fields';
+import { I18nProvider } from '@object-ui/i18n';
 import { ActionProvider, RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
 
 registerAllFields();
@@ -278,5 +279,104 @@ describe('a phone card titled by a pointer field names the record, not the store
     renderPointerGrid('subject', [{ field: 'assignee' }, { field: 'subject' }]);
     const titles = await titleTexts(['Plant A check', 'Plant B check']);
     for (const title of titles) expect(title.children).toHaveLength(0);
+  });
+});
+
+/**
+ * objectstack#45437 — a card titled by a name field that stores a CHOICE reads
+ * the option's label in the reader's language, as the table's cell does, never
+ * the stored code.
+ *
+ * Measured at 390 px: an object with `nameField: 'key'`, a `select` whose
+ * option is `{ value: 'plan', label: 'The Plan' }`, titled its card `plan`
+ * where the table's cell read "The Plan".
+ *
+ * Controls: a plain text name field keeps its stored text (the block above),
+ * and a text field whose `format` draws a link of its own keeps it too, so the
+ * title holds no second tap target.
+ */
+describe('a phone card titled by a choice field reads the option label, not the stored code (objectstack#45437)', () => {
+  const OPTIONS = [
+    { value: 'plan', label: 'The Plan' },
+    { value: 'actuals', label: 'The Actuals' },
+  ];
+  const CHOICE_FIELDS = {
+    id: { type: 'text' },
+    key: { type: 'select', label: 'Key', options: OPTIONS },
+    kind: { type: 'radio', label: 'Kind', options: OPTIONS },
+    keys: { type: 'multiselect', label: 'Keys', options: OPTIONS },
+    code: { type: 'text', label: 'Code', options: OPTIONS },
+    contact: { type: 'text', label: 'Contact', format: 'email', options: OPTIONS },
+    notes: { type: 'text', label: 'Notes' },
+  };
+  const CHOICE_ROWS = [
+    { id: 'p1', key: 'plan', kind: 'plan', keys: ['plan', 'actuals'], code: 'plan', contact: 'plan@example.com', notes: 'first' },
+    { id: 'p2', key: 'actuals', kind: 'actuals', keys: ['actuals'], code: 'actuals', contact: 'actuals@example.com', notes: 'second' },
+  ];
+
+  function renderChoiceGrid(nameField: string, columns: unknown[], opts: { rows?: unknown[]; language?: string } = {}) {
+    const rows = opts.rows ?? CHOICE_ROWS;
+    const dataSource = {
+      find: vi.fn(async () => ({ data: rows, total: rows.length, hasMore: false, pageSize: 50 })),
+      getObjectSchema: async (name: string) => ({ name, nameField, fields: CHOICE_FIELDS }),
+    } as any;
+    const schema: any = { type: 'object-grid', objectName: 'erp_plan', columns, pagination: { pageSize: 50 } };
+    setMobileWidth();
+    const grid = (
+      <ActionProvider>
+        <SchemaRendererProvider dataSource={dataSource}>
+          <ObjectGrid schema={schema} dataSource={dataSource} />
+        </SchemaRendererProvider>
+      </ActionProvider>
+    );
+    render(opts.language === undefined ? grid : (
+      <I18nProvider config={{ defaultLanguage: opts.language, detectBrowserLanguage: false, resources: APP_TRANSLATIONS }}>{grid}</I18nProvider>
+    ));
+  }
+
+  /** The app's own bundle, under the keys `useObjectLabel` reads an option's label by. */
+  const APP_TRANSLATIONS = {
+    zh: { erp: { objects: {}, fieldOptions: { erp_plan: { key: { plan: '计划', actuals: '实际' } } } } },
+  };
+
+  const titlesRead = async (expected: string[]) => {
+    await waitFor(() => {
+      expect(screen.getAllByTestId('grid-card-title').map((t) => t.textContent)).toEqual(expected);
+    });
+  };
+
+  it('the measured shape: a shown select name field titles the card with its option label', async () => {
+    renderChoiceGrid('key', [{ field: 'key' }, { field: 'notes' }]);
+    await titlesRead(['The Plan', 'The Actuals']);
+  });
+
+  it('a select name field no column shows titles the card with its option label', async () => {
+    renderChoiceGrid('key', [{ field: 'notes' }]);
+    await titlesRead(['The Plan', 'The Actuals']);
+  });
+
+  it('the label is the one of the reader\'s language', async () => {
+    renderChoiceGrid('key', [{ field: 'key' }, { field: 'notes' }], { language: 'zh' });
+    await titlesRead(['计划', '实际']);
+  });
+
+  it.each([
+    ['radio', 'kind', ['The Plan', 'The Actuals']],
+    ['multiselect', 'keys', ['The PlanThe Actuals', 'The Actuals']],
+    ['text with an options list', 'code', ['The Plan', 'The Actuals']],
+  ])('a %s name field reads its labels too', async (_kind, field, expected) => {
+    renderChoiceGrid(field, [{ field: 'notes' }]);
+    await titlesRead(expected);
+  });
+
+  it('a row with no choice draws the empty title', async () => {
+    renderChoiceGrid('key', [{ field: 'notes' }], { rows: [{ id: 'p1', key: null, notes: 'first' }] });
+    await titlesRead(['—']);
+  });
+
+  it('CONTROL: a text name field whose format draws a link keeps its stored text', async () => {
+    renderChoiceGrid('contact', [{ field: 'notes' }]);
+    await titlesRead(['plan@example.com', 'actuals@example.com']);
+    for (const title of screen.getAllByTestId('grid-card-title')) expect(title.children).toHaveLength(0);
   });
 });

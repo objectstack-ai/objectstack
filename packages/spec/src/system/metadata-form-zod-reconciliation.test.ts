@@ -887,6 +887,14 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
   },
+  // The two documentation types carry the same declaration.
+  ...(['doc', 'book'] as const).map((type): OmitEntry => ({
+    kind: 'omit',
+    type,
+    path: ROOT_PATH,
+    key: 'overrides',
+    why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
+  })),
   {
     kind: 'omit',
     type: 'job',
@@ -1943,7 +1951,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'doc', 'job'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

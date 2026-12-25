@@ -200,6 +200,7 @@ const zhHant = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失敗',
     parallelFailed: '一個或多個並行操作失敗',
+    serverFault: '伺服器出錯，操作沒有完成。請重試；如果仍然失敗，請聯絡管理員。',
     recordStillLoading: '此記錄仍在載入，請稍後重試。',
     serviceUnavailable: '此操作所需的服務在本系統未啟用，請聯絡管理員。',
     printInBrowser: '此處未配置列印為檔案，已為你開啟列印頁，請用瀏覽器列印此頁面。',
@@ -213,6 +214,7 @@ const zhHant = {
   },
   validation: {
     required: '{{field}}不能為空',
+    requiredParts: '{{field}}必須填寫{{parts}}',
     minLength: '{{field}}至少需要{{min}}個字元',
     maxLength: '{{field}}最多{{max}}個字元',
     min: '{{field}}不能小於{{min}}',
@@ -950,6 +952,9 @@ const zhHant = {
     groupBy: '分組依據',
     export: '匯出',
     exportAs: '匯出為 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '匯出需要單獨授權，可在權限集裡開啟。',
+    openPermissionSets: '開啟權限集',
     color: '顏色',
     rowColor: '行顏色',
     colorByField: '按欄位著色',
@@ -1889,6 +1894,10 @@ const zhHant = {
     totals: '彙總',
     subtotal: '小計',
     loading: '載入中…',
+    noMeasures: '這張報表還沒有指標，請至少選擇一個指標。',
+    chartTypeUnsupported: '無法繪製“{{type}}”型別的圖表，資料請看報表裡的表格。',
+    sourceUnsupported: '這個資料來源不支援報表。',
+    nothingToDisplay: '沒有可顯示的報表',
     forbiddenMessage: '你沒有檢視該報表資料的權限。',
     dateRange: {
       from: '開始',
@@ -1896,6 +1905,7 @@ const zhHant = {
       comparePrevious: '和上一期對比',
       datasetUnreadable: '該報表的時間範圍未指定維度，且無法讀取資料集“{{dataset}}”以確定其日期維度（{{reason}}）。',
       noSingleDateDimension: '該報表的時間範圍未指定維度，而資料集“{{dataset}}”聲明瞭 {{total}} 個日期維度（{{found}}），這裡需要恰好一個。請在報表的 dateRange.dimension 中指定日期維度。',
+      dimensionWithoutField: '資料集“{{dataset}}”的日期維度“{{dimension}}”沒有對應的欄位，報表無法按這段時間篩選。',
     },
     aggregate: {
       count: '計數',
@@ -6114,6 +6124,7 @@ const zhHant = {
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',

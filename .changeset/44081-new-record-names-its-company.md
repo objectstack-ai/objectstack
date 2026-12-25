@@ -24,7 +24,7 @@
 
 One-line fix: rename the field. Where it said which company a record belongs to, delete it and let the platform write it. An object with `ownership: 'business_unit'`, `'org'` or `'none'` may keep its field.
 
-**BREAKING, FROM → TO, the stored value.** A system write (a seed, a flow, a plugin) could store any business unit in the column of a record that has a user owner. A department, a division, the top unit of a group with companies below it, or a unit of another organization is now refused when the write runs, with the `400` above. `os build` and `os validate` do not find it, because a unit's kind is data. A seed that sends the value its record already holds passes, so it may fail only on an empty database.
+**BREAKING, FROM → TO, the stored value.** A system write (a seed, a flow, a plugin) could store any business unit in the column of a record that has a user owner. A department, a division, the top unit of a group with companies below it, or a unit of another organization is now refused when the write runs, with the `400` above. `os build` and `os validate` do not find it, because a unit's kind is data. A seed that sends the value its record already holds passes; the same seed is refused where that record does not exist yet, for example in an empty database.
 
 - FROM `{ name: 'Order 1', owning_business_unit_id: 'east_sales' }`, where East sales is a department
 - TO `{ name: 'Order 1', owning_business_unit_id: 'east' }`, the company it belongs to

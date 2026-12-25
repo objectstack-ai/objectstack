@@ -193,6 +193,7 @@ const es = {
     completedNamed: 'Acción completada: {{action}}',
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
+    serverFault: 'La acción no se completó por un error en el servidor. Vuelva a intentarlo. Si sigue fallando, póngase en contacto con su administrador.',
     recordStillLoading: 'Este registro todavía se está cargando. Vuelva a intentarlo en un momento.',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este sistema. Contacte con su administrador.',
     printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',
@@ -211,6 +212,7 @@ const es = {
     // template supplies its own masculine head ("el campo") and the adjective
     // agrees with THAT for every label.
     required: "El campo {{field}} es obligatorio",
+    requiredParts: "El campo {{field}} debe incluir {{parts}}",
     minLength: "{{field}} debe tener al menos {{min}} caracteres",
     maxLength: "{{field}} debe tener como máximo {{max}} caracteres",
     min: "{{field}} debe ser al menos {{min}}",
@@ -1014,6 +1016,9 @@ const es = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "La exportación necesita su propio permiso. Puede activarlo en un conjunto de permisos.",
+    openPermissionSets: "Abrir conjuntos de permisos",
     color: "Color",
     rowColor: "Color de fila",
     colorByField: "Colorear por campo",
@@ -4667,6 +4672,10 @@ const es = {
     totals: "Totales",
     subtotal: "Subtotal",
     loading: "Cargando…",
+    noMeasures: "Este informe aún no tiene medidas. Elige al menos una medida para mostrarlo.",
+    chartTypeUnsupported: "Este informe no puede dibujar el tipo de gráfico «{{type}}». Los números están en su tabla.",
+    sourceUnsupported: "Este origen de datos no admite informes.",
+    nothingToDisplay: "No hay ningún informe que mostrar",
     forbiddenMessage: "No tienes permiso para ver los datos de este informe.",
     dateRange: {
       from: "Desde",
@@ -4674,6 +4683,7 @@ const es = {
       comparePrevious: "Comparar con el período anterior",
       datasetUnreadable: "El periodo de este informe no indica ninguna dimensión y no se pudo leer el conjunto de datos «{{dataset}}» para encontrar su dimensión de fecha ({{reason}}).",
       noSingleDateDimension: "El periodo de este informe no indica ninguna dimensión y el conjunto de datos «{{dataset}}» declara {{total}} dimensiones de fecha ({{found}}) cuando necesita exactamente una. Indique la dimensión de fecha en dateRange.dimension del informe.",
+      dimensionWithoutField: "El conjunto de datos «{{dataset}}» no indica ningún campo para su dimensión de fecha «{{dimension}}», por lo que el informe no se puede limitar a este periodo.",
     },
     aggregate: {
       count: "Contar",
@@ -6237,6 +6247,7 @@ const es = {
     saveAndContinue: 'Guardar y continuar',
     nextStep: 'Guardado — paso siguiente',
     completed: 'Flujo «{{flow}}» completado',
+    waiting: 'El flujo «{{flow}}» aún no ha terminado. Está en espera y continuará cuando termine la espera.',
     alreadySubmitted: 'Su envío anterior se completó. El flujo ha avanzado a este paso.',
     noLongerWaiting: 'Es posible que este paso ya se haya procesado. Cierre este cuadro de diálogo y revise el registro antes de volver a intentarlo.',
     savedRecordHidden: 'Su registro se guardó, pero no tiene acceso a él, por lo que el flujo no puede continuar. Contacte con su administrador.',
