@@ -654,9 +654,17 @@ function keepsFieldType(param: RawActionParam, field: RuntimeField): boolean {
  * a lookup param over a text field takes no `maxLength` from it, or no record
  * id would fit. One number type drawn as another keeps the number limits: a
  * percent param over a number field with `max: 100` stores 13 for 13%.
+ *
+ * An amount's `homeAmount` stays with the record: it says what saving the
+ * record will store, and a dialog saves no record of its own.
  */
 function inheritedSettings(param: RawActionParam, field: RuntimeField): BorrowedFieldSettings {
-  if (keepsFieldType(param, field)) return borrowedFieldSettings(field);
+  if (keepsFieldType(param, field)) {
+    const currencyConfig = field.currencyConfig as Record<string, unknown> | undefined;
+    if (!currencyConfig?.homeAmount) return borrowedFieldSettings(field);
+    const { homeAmount: _homeAmount, ...ownConfig } = currencyConfig;
+    return borrowedFieldSettings({ ...field, currencyConfig: ownConfig });
+  }
   if (!NUMERIC_VALUE_TYPES.has(param.type ?? '') || !NUMERIC_VALUE_TYPES.has(field.type ?? '')) return {};
   const { min, max, scale, step } = field;
   return borrowedFieldSettings({ min, max, scale, step });

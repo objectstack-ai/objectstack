@@ -263,7 +263,8 @@ amount declares `precision: 18` — and is never compared with the currency.
 grid cell, the input's `step` and the rounding applied when the input loses focus all use the
 currency's CLDR fraction digits, so a JPY amount shows no decimals and a KWD amount shows three. With no
 currency resolved at all, an amount shows two decimals. A `record`-mode amount resolves only
-its own record's code, never the tenant default. A field-level `currency` key is
+its own record's code, never the tenant default; while the record names no code, the input
+does not round what is typed. A field-level `currency` key is
 refused: the currency is `currencyConfig`. The input is a native number box; see
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 

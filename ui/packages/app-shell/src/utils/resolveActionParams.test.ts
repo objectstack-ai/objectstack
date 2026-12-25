@@ -711,6 +711,15 @@ describe('resolveActionParams — the borrowed settings follow the type (objects
       ref_code: { type: 'text', label: 'Ref', minLength: 2, maxLength: 12 },
       notes: { type: 'textarea', label: 'Notes', rows: 5, maxLength: 200 },
       rate: { type: 'number', label: 'Rate', min: 0, max: 100, scale: 1 },
+      price: {
+        type: 'currency',
+        label: 'Price',
+        currencyConfig: {
+          currencyMode: 'record',
+          currencyField: 'price_code',
+          homeAmount: { field: 'price_home', rateDate: 'price_date', rateField: 'price_rate' },
+        },
+      },
     },
   }];
   const resolve = (param: RawActionParam) =>
@@ -729,6 +738,11 @@ describe('resolveActionParams — the borrowed settings follow the type (objects
 
   it('a percent over a number field keeps the number limits', () => {
     expect(resolve({ field: 'rate', type: 'percent' } as RawActionParam)).toMatchObject({ type: 'percent', min: 0, max: 100, scale: 1 });
+  });
+
+  it('an amount keeps its currency, not the home amount the record stores', () => {
+    const { currencyConfig } = resolve({ field: 'price' } as RawActionParam);
+    expect(currencyConfig).toEqual({ currencyMode: 'record', currencyField: 'price_code' });
   });
 
   it('CONTROL: a param that restates the type takes them all', () => {
