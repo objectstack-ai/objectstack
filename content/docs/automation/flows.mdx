@@ -1517,6 +1517,8 @@ resolve, or is a run the caller's memberships or read access do not reach, only
 an admitted caller (a system context or a `sys_automation_run` reader) gets the
 engine's `404`. Everyone else gets the `403`, because a run
 that is still paused can read as "not found" while the run store is degraded.
+While the store cannot be read at all, the answer is **503**
+`STORE_UNAVAILABLE` in place of either.
 The MCP `resume_run` tool is stricter: only the user who started the run, with
 no operator override (see [actions as tools](/docs/ai/actions-as-tools)).
 An OAuth-delegated agent (an MCP client acting for a user) is admitted only to
@@ -1656,9 +1658,9 @@ through `defaultValue` is read too; to carry a record the person may not see,
 keep it in a flow variable instead of a field. The system principal is not read.
 
 While the store that holds the paused run cannot be read, no answer is taken and
-the run stays parked. A caller the checks above admit is answered `503`
-`STORE_UNAVAILABLE`. One they cannot admit without reading that store gets their
-refusal instead.
+the run stays parked. The resume route, the screen route and `resume_run` then
+answer every caller `503` `STORE_UNAVAILABLE`, for every run id: send the same
+request again once the store is back.
 
 An object form saves its record **before** the run resumes. When the person who
 fills it in cannot read the record it just saved (it is routed to another owner
@@ -2283,8 +2285,9 @@ wherever records are read: the data API, a search, an export or a report.
 
 The screen re-fetch is deliberately **not** gated on that grant alone: it serves
 the end user the flow paused for, so the user who started the run needs no grant.
-The membership is asked there too. Its `resume` counterpart admits the same
-callers, and then asks the pause's own `resumeAuthority`: see
+The membership is asked there too. While the store that holds paused runs cannot
+be read, it answers `503` `STORE_UNAVAILABLE`, not `404`.
+Its `resume` counterpart admits the same callers, and then asks the pause's own `resumeAuthority`: see
 [Who may resume](#who-may-resume--the-caller-then-the-suspended-node).
 </Callout>
 

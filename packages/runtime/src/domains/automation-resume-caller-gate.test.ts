@@ -49,7 +49,7 @@ import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
-import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { pausedRunMembership } from '../paused-run-organization-admission.js';
 import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
 
@@ -559,10 +559,10 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         warn.mockRestore();
     });
 
-    it.each(['refusing', 'granting'] as const)('a run whose organization cannot be read, the run-state grant %s: both doors refuse 403, and nothing is resumed', async (security) => {
+    it.each(['refusing', 'granting'] as const)('a run whose organization cannot be read, the run-state grant %s: both doors answer 503, and nothing is resumed', async (security) => {
         const { screen, resumed } = await answers(security, new Error('store down'), () => starter(['org_a']));
-        expect([codeOf(screen), statusOf(screen)]).toEqual(['PERMISSION_DENIED', 403]);
-        expect([codeOf(resumed), statusOf(resumed)]).toEqual(['PERMISSION_DENIED', 403]);
+        expect([codeOf(screen), statusOf(screen)]).toEqual(['STORE_UNAVAILABLE', 503]);
+        expect([codeOf(resumed), statusOf(resumed)]).toEqual(['STORE_UNAVAILABLE', 503]);
     });
 
     it('CONTROL — a member of the run\'s organization who did not start it is still refused 403 at both doors', async () => {
@@ -641,7 +641,7 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         for (let i = 0; i < 2; i++) {
             const view = flowSlotView(service, 'com.example.a', 'ask');
             expect(view).toBeDefined();
-            expect(await admitsPausedRunOrganization(view, 'run_1', starter(['org_a']).executionContext)).toBe(false);
+            expect(await pausedRunMembership(view, 'run_1', starter(['org_a']).executionContext)).toBe('unreadable');
         }
         expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();
