@@ -140,7 +140,8 @@ const takesRowWrites = new WeakSet<object>();
  * A connection on which no level is asked for is never asked, nor refused.
  *
  * `SHOW VARIABLES` and not `@@…`, because a server that has no such variable
- * then answers no row instead of an error.
+ * then answers no row instead of an error. TiDB is one: it answers `STATEMENT`
+ * and no `log_bin`, keeps no such log and takes the write.
  */
 async function refuseStatementBinlog(trx: Knex.Transaction, level: Knex.IsolationLevels | undefined): Promise<void> {
   if (trx.client.dialect !== 'mysql' || (level !== 'read committed' && level !== 'read uncommitted')) return;
@@ -154,7 +155,7 @@ async function refuseStatementBinlog(trx: Knex.Transaction, level: Knex.Isolatio
     throw error;
   }
   const is = (name: string, value: string) => rows.some((row) => row.Variable_name === name && row.Value.toUpperCase() === value);
-  if (!is('binlog_format', 'STATEMENT') || is('log_bin', 'OFF') || is('sql_log_bin', 'OFF')) {
+  if (!is('binlog_format', 'STATEMENT') || !is('log_bin', 'ON') || is('sql_log_bin', 'OFF')) {
     takesRowWrites.add(connection);
     return;
   }

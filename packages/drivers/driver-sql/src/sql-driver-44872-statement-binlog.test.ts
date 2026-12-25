@@ -19,14 +19,17 @@ declareDialectCell(MYSQL_CELL, 'the statement binary log (#44872)', (c: DialectC
   let admin: SqlDriver;
   let driver: SqlDriver | undefined;
 
+  interface Session { query(...args: unknown[]): unknown }
+
   /** A driver on one connection, whose session first runs `setup`. */
-  const withSession = async (...setup: string[]) => {
+  const withSession = async (...setup: Array<string | ((connection: Session) => void)>) => {
     const config = c.config();
-    const afterCreate = (connection: { query(sql: string, done: (error: unknown) => void): void }, done: (error: unknown, connection: unknown) => void) => {
+    const afterCreate = (connection: Session, done: (error: unknown, connection: unknown) => void) => {
       const next = (error?: unknown): void => {
-        const sql = setup.shift();
-        if (error || sql === undefined) done(error ?? null, connection);
-        else connection.query(sql, next);
+        const step = setup.shift();
+        if (error || step === undefined) done(error ?? null, connection);
+        else if (typeof step === 'string') connection.query(step, next);
+        else { step(connection); next(); }
       };
       next();
     };
@@ -80,6 +83,24 @@ declareDialectCell(MYSQL_CELL, 'the statement binary log (#44872)', (c: DialectC
     const on = await withSession(...setup);
     await save(on, name, 'read_committed');
     expect(await admin.findOne(T, { where: { id: name } })).toMatchObject({ status: 'new' });
+  });
+
+  it('a server that answers STATEMENT and has no `log_bin` (TiDB) takes the write', async () => {
+    let asked = 0;
+    // What TiDB v8.5.0 answers, put on a MySQL session that takes the write.
+    const on = await withSession(`set session binlog_format = 'STATEMENT'`, 'set session sql_log_bin = 0', (connection) => {
+      const query = connection.query.bind(connection) as (...args: unknown[]) => unknown;
+      connection.query = (...args: unknown[]) => {
+        const done = args[args.length - 1] as (error: unknown, rows: unknown, ...rest: unknown[]) => void;
+        if (!/^show session variables/.test((args[0] as { sql?: string }).sql ?? '')) return query(...args);
+        asked++;
+        return query(...args.slice(0, -1), (error: unknown, _rows: unknown, ...rest: unknown[]) =>
+          done(error, [{ Variable_name: 'binlog_format', Value: 'STATEMENT' }], ...rest));
+      };
+    });
+    await save(on, 'no-log-bin', 'read_committed');
+    expect(asked).toBe(1);
+    expect(await admin.findOne(T, { where: { id: 'no-log-bin' } })).toMatchObject({ status: 'new' });
   });
 
   it('a connection is asked once', async () => {

@@ -52,7 +52,7 @@ function scene(count: number, taken: string[], supports: Record<string, unknown>
     driver: driver as never, object: 'stock', schema: { name: 'stock', fields: {} }, ast: OPEN,
     driverOptions: undefined, matched, idLimit: 500, write, ...over,
   });
-  return { run, log, statements, matched, store };
+  return { run, log, statements, matched, store, driver };
 }
 const LOCKS = { lockRows: true };
 
@@ -114,6 +114,24 @@ describe('[#44389] the rows a predicate write wrote', () => {
     expect(ids(out.written)).toEqual(['r0', 'r2', 'r3', 'r4']);
     expect(s.statements).toHaveLength(1);
     expect(s.statements[0]!.where).toEqual({ is_low: false });
+  });
+
+  it('in slices (a delete): the locked rows are written by id, so a row that came to match since is left alone', async () => {
+    const s = scene(5, ['r1'], LOCKS, { idLimit: 2, inSlices: true });
+    const { find } = s.driver;
+    s.driver.find = async (...args) => {
+      const held = await find(...args);
+      s.store.set('late', { id: 'late', is_low: false });
+      return held;
+    };
+    const out = await s.run();
+    expect(out.result).toBe(4);
+    expect(ids(out.written)).toEqual(['r0', 'r2', 'r3', 'r4']);
+    expect(s.statements.map((ast) => ast.where)).toEqual([
+      { $and: [{ is_low: false }, { id: { $in: ['r0', 'r2'] } }] },
+      { $and: [{ is_low: false }, { id: { $in: ['r3', 'r4'] } }] },
+    ]);
+    expect(s.store.get('late')).toEqual({ id: 'late', is_low: false });
   });
 
   it('a refused write rolls its transaction back and keeps its own error, even when the rollback fails', async () => {
