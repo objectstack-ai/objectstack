@@ -56,7 +56,7 @@ const BY_CURSOR = { style: 'cursor', param: 'after', nextPath: 'body.next' };
 
 /**
  * The limit of the cases that write the most rows, up to 600 over three pulls.
- * They take 1 to 2 s on an idle machine and up to 5.7 s on a loaded CI runner,
+ * They take under 2 s on an idle machine and up to 5.7 s on a loaded CI runner,
  * past vitest's default of 5 s. What takes the time is the writes, not a wait.
  */
 const MANY_ROWS_LIMIT = 30_000;
