@@ -294,9 +294,9 @@ field shows after the last group, an unnamed tab after the listed ones, and
 `{ list: 'crm_note', hidden: true }` hides a tab. Outside a `.custom` package they are
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** writes an `object_extension`.
-Of kernel objects only `sys_user` and `sys_organization` are extended: in code, or at runtime
-from `com.objectstack.organization-customization` like a pair. Stopping sign-up is refused:
-`required` needs a default. Users edit their own value unless permissions lock it.
+At runtime only two kernel objects are extended, `sys_user` and `sys_organization`, from
+`com.objectstack.organization-customization` with `__c` names. Stopping sign-up is refused:
+`required` needs a default. Each user edits their own value unless permissions lock it.
 
 <!-- os:check -->
 ```ts

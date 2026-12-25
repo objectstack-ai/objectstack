@@ -135,7 +135,7 @@ describe('organization customization package — the types it takes (merge quest
     expect(isCustomerLayerPackage(id)).toBe(expected);
   });
 
-  it('[#44453] the upgrade entry names this package and every object it extends: an entry is bundled without its imports, so it spells them out', () => {
+  it('[#44453] the upgrade entry, which spells the names out, names this package and every object it extends', () => {
     const names = EXTENSIBLE_IDENTITY_OBJECTS.map((name) => `\`${name}\``).join(' and ');
     expect(kernelObjectEntry.replacement).toContain(`For ${names}, save the extension into the organization customization package`);
     expect(kernelObjectEntry.replacement).toContain(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
