@@ -722,6 +722,15 @@ export function branchesNotNaming(flow: FlowParsed, node: FlowNodeParsed, branch
     return labels.length > 0 && edgesClaimingBranch(outEdges, branchLabel).length === 0 ? labels : undefined;
 }
 
+/**
+ * Whether the conditions on `node`'s out-edges decide its branch: any one
+ * out-edge carries a condition, whichever edge a resume names. `fault` edges
+ * route failures, not branches, and are not counted.
+ */
+export function conditionsDecideBranch(flow: FlowParsed, node: FlowNodeParsed): boolean {
+    return flow.edges.some(e => e.source === node.id && e.type !== 'fault' && !!e.condition);
+}
+
 /** The body of `RunModule#traverseNext`, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
     this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,

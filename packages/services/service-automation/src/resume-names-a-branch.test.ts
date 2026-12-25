@@ -5,11 +5,14 @@
  * carries it. A branch the node does not have is refused `INVALID_SIGNAL`
  * before any node runs, and the run stays parked for a resume that names one it
  * has. A node whose out-edges carry no label declares no branches, so a named
- * one selects nothing there and the run goes on.
+ * one selects nothing there and the run goes on. A node any of whose out-edges
+ * carries a condition has its branch decided by those conditions, so a caller
+ * names none there.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
@@ -38,7 +41,7 @@ describe('a resume names a branch the parked node has', () => {
   });
 
   /** A flow parked at `hold`, with `out` as the hold's out-edges. */
-  const park = async (out: ReadonlyArray<{ target: string; label?: string; isDefault?: boolean; type?: 'fault' }>, name = 'held'): Promise<string> => {
+  const park = async (out: ReadonlyArray<{ target: string; label?: string; isDefault?: boolean; type?: 'fault'; condition?: string }>, name = 'held'): Promise<string> => {
     engine.registerFlow(name, {
       name, label: name, type: 'autolaunched',
       nodes: [
@@ -140,6 +143,42 @@ describe('a resume names a branch the parked node has', () => {
 
     expect((await engine.resume(paused.runId!, { branchLabel: 'approve' })).success).toBe(true);
     expect(ran).toEqual(['after']);
+  });
+
+  describe('the conditions on the out-edges decide the branch', () => {
+    const URGENT = "hold.level == 'urgent'";
+    const routes: ReadonlyArray<[string, Parameters<typeof park>[0], string]> = [
+      ['the label of an edge with a condition', [{ target: 'fast', label: 'urgent', condition: URGENT }, { target: 'slow', isDefault: true }], 'urgent'],
+      ['the label of an edge without one, beside an edge with one', [{ target: 'fast', condition: URGENT }, { target: 'slow', label: 'normal' }], 'normal'],
+      ['the default branch', [{ target: 'fast', condition: URGENT }, { target: 'slow', isDefault: true }], 'default'],
+    ];
+
+    it.each(routes)('a resume may not name %s: refused, no node runs, and the run stays parked', async (_which, out, branchLabel) => {
+      const runId = await park(out);
+
+      const refused = await engine.resume(runId, { branchLabel, output: { level: 'urgent' } });
+      expect(refused).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+      expect(refused.error).toContain(`'${branchLabel}'`);
+      expect(refused.error).toContain('`output`');
+      expect(ran).toEqual([]);
+      expect(await engine.hasSuspendedRun(runId)).toBe(true);
+
+      // The data the condition reads, and no label: the condition decides.
+      expect((await engine.resume(runId, { output: { level: 'urgent' } })).success).toBe(true);
+      expect(ran).toContain('fast');
+    });
+
+    it("the owning service's signal names its own branch there", async () => {
+      const runId = await park([{ target: 'fast', label: 'urgent', condition: 'false' }, { target: 'slow', label: 'normal' }]);
+      expect((await engine.resume(runId, { branchLabel: 'normal', [RESUME_AUTHORITY_SERVICE]: true })).success).toBe(true);
+      expect(ran).toEqual(['slow']);
+    });
+
+    it('CONTROL: a condition on a `fault` edge decides no branch', async () => {
+      const runId = await park([...APPROVE_REJECT, { target: 'broken', type: 'fault', condition: 'true' }]);
+      expect((await engine.resume(runId, { branchLabel: 'approve' })).success).toBe(true);
+      expect(ran).toEqual(['yes']);
+    });
   });
 
   it('a resume of a parent is judged at the child it lands on: refused there, both stay parked', async () => {

@@ -52,8 +52,7 @@ const byTop: QueryInput = { object: 'post', top: 20 };
 ## Keyset Pagination (Manual)
 
 Keyset pagination uses the last record's sort key value to fetch the next
-page. Because the `cursor` property was removed (see above), express the
-keyset as a `where` filter on the sort field:
+page, as a `where` filter on the sort field:
 
 <!-- os:check -->
 ```typescript
@@ -82,11 +81,17 @@ for `asc`). ❌ `where: { name: { $gt: 'John' } }` under an `orderBy` on
 Prefer a unique (or near-unique) sort key such as `created_at` or `id`;
 duplicate key values can skip or repeat rows at page boundaries.
 
+A sort by a single-value `select` / `radio` field follows the declared option
+order, not the stored code: `desc` reverses it, and codes no option lists, then
+empty values, come last either way. `$gt` / `$lt` still compare the stored
+code, so no keyset matches that sort: page it by `offset`. A multi-value field
+sorts by what it stores.
+
 ## Sorting with Pagination
 
 **⚠️ CRITICAL:** Always combine `orderBy` with pagination for stable results.
 ❌ `{ object: 'user', limit: 20, offset: 0 }` has no `orderBy`: its results are
-non-deterministic. Explicit ordering guarantees stable pages.
+non-deterministic.
 
 ### Multi-field Sorting
 
@@ -131,14 +136,13 @@ The list route takes the page as query parameters:
 
 ### ❌ Wrong: Large offset values
 
-`offset: 100000` is very slow on large tables: performance degrades with large
-offsets (the DB must scan & discard rows). Use manual keyset pagination (above)
-for deep pagination.
+`offset: 100000` makes the DB scan and discard the rows it skips. Use manual
+keyset pagination (above) for deep pagination.
 
 ### ❌ Wrong: Forgetting limit (unbounded queries)
 
 `{ object: 'user', where: { status: 'active' } }` has no `limit` — it returns ALL
-records. Always set a `limit` for list queries, with an `orderBy`.
+records. Always set a `limit` for list queries.
 
 ## DISTINCT Queries
 

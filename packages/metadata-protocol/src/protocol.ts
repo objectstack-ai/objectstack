@@ -84,7 +84,7 @@ import { PLURAL_TO_SINGULAR, unrecognisedMetaTypeRefusal } from '@objectstack/sp
 // [#13331] The cluster fan-out transport type only — the protocol never
 // depends on `@objectstack/service-cluster`; a bridge plugin there hands the
 // live transport in through `attachMetadataMutationPubSub`.
-import type { IPubSub } from '@objectstack/spec/contracts';
+import type { IPubSub, SaveReceipt } from '@objectstack/spec/contracts';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 // [commit ece4dad31] Emitted-specifier pin. This module's inferred public declarations
 // structurally mention `FormFieldInput` (FormView `sections[].fields`), and
@@ -254,6 +254,7 @@ import {
     refuseUngrammaticalMetaItemName,
     saveWriteBinding,
     seedExternalIdSaveRefusal,
+    summaryReadSaveRefusal,
     unknownDatasourceSaveRefusal,
     unknownGrantObjectSaveRefusal,
     unknownPicklistBindingSaveRefusal,
@@ -634,7 +635,7 @@ import { ProtocolSaveFacet, packagelessRowHeldBaseDraftAddress } from './protoco
 import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.js';
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
-import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import { ProtocolPackageCommitsFacet, type RevertCommitChangedSince, type RevertCommitChoice, type RollbackReplacedLaterEdits } from './protocol-package-commits.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -1417,6 +1418,7 @@ export class ObjectStackProtocolImplementation implements
             storedRowKnownDatasources: (...a) => protocol.storedRowKnownDatasources(...a),
             strictDraftReadAddress: (...a) => protocol.strictDraftReadAddress(...a),
             stripServedObjectColumns: (...a) => protocol.stripServedObjectColumns(...a),
+            summaryReadSaveRefusal: (...a) => protocol.summaryReadSaveRefusal(...a),
             tenantAuthoredWriteRefusal: (...a) => protocol.tenantAuthoredWriteRefusal(...a),
             throwMetadataServiceUnavailable: (...a) => protocol.throwMetadataServiceUnavailable(...a),
             get uninstallCleanups() { return protocol.uninstallCleanups; },
@@ -1679,6 +1681,7 @@ export class ObjectStackProtocolImplementation implements
      *  - [#29898] an object (or object extension) restored with a field bound
      *    to a picklist no loaded package declares, when the object does not
      *    hold that binding now ({@link unknownPicklistBindingSaveRefusal});
+     *  - one restored with a roll-up the engine does not compute ({@link summaryReadSaveRefusal});
      *  - [#27818] a datasource restored with an `external.credentialsRef` the
      *    active row it is restored into does not hold now
      *    ({@link datasourceCredentialsRefSaveRefusal}, in its restore words);
@@ -1744,6 +1747,7 @@ export class ObjectStackProtocolImplementation implements
             unknownGrantObjectSaveRefusal: (...a) => this.unknownGrantObjectSaveRefusal(...a),
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
+            summaryReadSaveRefusal: (...a) => this.summaryReadSaveRefusal(...a),
         };
         return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
@@ -2678,7 +2682,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "idempotentBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
@@ -5716,7 +5720,7 @@ export class ObjectStackProtocolImplementation implements
     // Batch Operations
     // ==========================================
 
-    batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
+    batchData(request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
         const readGetServicesRegistry = () => this.getServicesRegistry;
@@ -5737,15 +5741,7 @@ export class ObjectStackProtocolImplementation implements
      * prior write — and the response says so, rather than reporting rows that
      * no longer exist as successes.
      */
-    private runAtomicBatchData(args: {
-        object: string;
-        operation: BatchUpdateRequest['operation'];
-        records: BatchUpdateRequest['records'];
-        options: BatchUpdateRequest['options'];
-        batchSchema: any;
-        context: any;
-        matchPlan?: MatchFieldsUpsertPlan;
-    }): Promise<BatchUpdateResponse> {
+    private runAtomicBatchData(args: Parameters<typeof runAtomicBatchData>[0]): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),
@@ -5777,7 +5773,7 @@ export class ObjectStackProtocolImplementation implements
     private runAtomicBatch(args: {
         object: string;
         context: any;
-        oneSave?: boolean;
+        oneSave?: boolean | SaveReceipt;
         runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
         onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
         onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
@@ -9084,37 +9080,16 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#29898] The save doors refuse an `object` (or an `object_extension`)
-     * whose field is bound to a picklist no loaded package declares. Before
-     * this, such a body was stored and published (200, its draft reading
-     * `_diagnostics.valid: true`), the field was served with no options, and
-     * the record validator refused every value of it — the shape the boot and
-     * the late-install load already refuse
-     * (`describeUnresolvedPicklistReferences`) and `os validate` / `os build`
-     * refuse for a stack's own fields (`picklist-reference-unknown`); this is
-     * the same judgement at the runtime door.
+     * whose field is bound to a picklist no loaded package declares, as the
+     * boot and `os validate` do (`picklist-reference-unknown`). Not refused: a
+     * list the engine's registry resolves (`resolvePicklistOptions`; one that
+     * cannot resolve refuses nothing), and a binding the object already holds.
+     * No pending arm: no draft can declare a picklist.
      *
-     * A binding is known when any of these holds, and the refusal fires on
-     * none:
-     *  - the engine's registry resolves the list (`resolvePicklistOptions`,
-     *    the read that serves the field's options): a list the package
-     *    itself, a dependency, the base package of a `.custom` pair or any
-     *    other package installed here declares. A registry that cannot
-     *    resolve a list refuses nothing;
-     *  - the object's current definition already binds that field to that
-     *    list: the binding is not this write's. A re-save or a restore that
-     *    keeps it is not judged, and neither is a list that has gone since.
-     *
-     * No pending arm: a picklist is not runtime-creatable, so no draft of
-     * this batch can declare one.
-     *
-     * Asked in draft and in publish mode by {@link saveMetaItem} after the
-     * schema gate (except a `migrate-stored` re-save, the platform healing
-     * its own storage), again by {@link promoteDraftForPublish} on the draft
-     * body (a draft stored before this refusal, or whose list went between
-     * its save and its publish), and by the restore doors
-     * ({@link refuseRestoredBodyTheSaveDoorRefuses}). Answered as the schema
-     * gate answers: `422 INVALID_METADATA`, one finding per unknown binding
-     * at `fields.<field>.picklist`, naming the field and the list.
+     * Asked in draft and in publish mode by {@link saveMetaItem} (except a
+     * `migrate-stored` re-save), by {@link promoteDraftForPublish} on the draft
+     * body and by the restore doors ({@link refuseRestoredBodyTheSaveDoorRefuses}).
+     * `422 INVALID_METADATA`, one finding per binding at `fields.<field>.picklist`.
      */
     private unknownPicklistBindingSaveRefusal(
         singularType: string,
@@ -9128,6 +9103,22 @@ export class ObjectStackProtocolImplementation implements
             readMetaItem: (...a) => this.readMetaItem(...a),
         };
         return unknownPicklistBindingSaveRefusal.call(host, singularType, item, name, writeFace);
+    }
+
+    /** A roll-up names no column the platform never returns: asked by every door {@link seedExternalIdSaveRefusal} is, and its body's docblock is the contract. */
+    private summaryReadSaveRefusal(
+        singularType: string,
+        item: unknown,
+        name: string,
+        pending?: 'drafts' | ReadonlyArray<unknown>,
+        writeFace?: MetadataWriteFace,
+    ): Promise<(Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] }) | undefined> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof summaryReadSaveRefusal> = {
+            get engine() { return readEngine(); },
+            listDrafts: (...a) => this.listDrafts(...a),
+        };
+        return summaryReadSaveRefusal.call(host, singularType, item, name, pending, writeFace);
     }
 
     /**
@@ -10829,9 +10820,9 @@ export class ObjectStackProtocolImplementation implements
         /**
          * [#23073] `member` — the bundle member the item is (`'zh-CN'`, the
          * canonical `'en-US'`), as the stored revert plan records it; absent
-         * for a type with no members.
+         * for a type with no members. [ADR-0067 D3] `writtenVersion`: {@link CommitPlanItem}.
          */
-        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
         createdAt?: string;
     }>> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
@@ -10922,7 +10913,7 @@ export class ObjectStackProtocolImplementation implements
      * restore, or a removed `object_extension` handing its owner's field back)
      * is filled over its existing rows by the save door's fill
      * (`protocol-stored-expression-fill.ts`), each field reported on
-     * `advisories`, omitted when empty.
+     * `advisories`, omitted when empty. [ADR-0067 D3, amended 2026-12-24] Items changed since the commit: {@link ProtocolPackageCommitsFacet.revertCommit}.
      */
     async revertCommit(request: {
         commitId: string;
@@ -10933,7 +10924,7 @@ export class ObjectStackProtocolImplementation implements
          */
         packageId?: string;
         actor?: string;
-    }): Promise<{
+    } & RevertCommitChoice): Promise<{
         success: boolean;
         revertedCount: number;
         failedCount: number;
@@ -10942,7 +10933,7 @@ export class ObjectStackProtocolImplementation implements
         revertCommitId?: string;
         /** [#32700] What the revert did to the rows of an object it restored; omitted when nothing to report. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RevertCommitChangedSince> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.revertCommit(protocolHost(this), request);
     }
@@ -10968,7 +10959,7 @@ export class ObjectStackProtocolImplementation implements
      *
      * [#32700] `advisories` carries every step's own `advisories` (its storage
      * sync refusals and stored-expression fill notices), in step order;
-     * omitted when no step raised one.
+     * omitted when no step raised one. [ADR-0067 D3, amended 2026-12-24] Later edits: {@link ProtocolPackageCommitsFacet.rollbackToPackageCommit}.
      */
     async rollbackToPackageCommit(request: {
         commitId: string;
@@ -10985,7 +10976,7 @@ export class ObjectStackProtocolImplementation implements
         failed: Array<{ commitId: string; error: string }>;
         /** [#32700] Every step's `advisories`, in step order; omitted when none has any. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RollbackReplacedLaterEdits> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.rollbackToPackageCommit(protocolHost(this), request);
     }

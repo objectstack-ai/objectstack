@@ -2318,6 +2318,7 @@ export const SchemaRenderer: ForwardRefExoticComponent<
         testId={String(evaluatedSchema.type)}
         state={apiStatus}
         message={apiBinding.error}
+        failure={apiBinding.failure}
       />
     );
     const registration = ComponentRegistry.getConfig(evaluatedSchema.type);
@@ -2356,6 +2357,7 @@ export const SchemaRenderer: ForwardRefExoticComponent<
         testId={String(evaluatedSchema.type)}
         state={apiStatus}
         message={apiBinding.error}
+        failure={apiBinding.failure}
       />
     );
   }

@@ -69,6 +69,7 @@ import {
   toast,
 } from '@object-ui/components';
 import {
+  draftHoldsChanges,
   notExecutedSaveMessage,
   useDroppableRecordChanges,
   useInlineEdit,
@@ -383,7 +384,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
-  const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
+  const stored = pageRecord?.data as Record<string, unknown> | null | undefined;
+  const dirty = active && ((!!inline && draftHoldsChanges(inline.draft, stored)) || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
   // objectstack#44855 — the edited lines, and the save until the page has read
   // the record again; the field draft is reported by the session itself.
@@ -530,7 +532,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           // new edit; the header's Edit is off and says so (objectstack#44729).
           if (uploading) return;
           openFormRef.current = null;
-          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
+          if (droppable || (inline?.editing && draftHoldsChanges(inline.draft, stored))) setConfirmDiscard(true);
           else enterNow();
         },
         requestForm: (open) => {
