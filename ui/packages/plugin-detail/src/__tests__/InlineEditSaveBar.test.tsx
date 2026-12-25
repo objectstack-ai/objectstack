@@ -127,6 +127,51 @@ describe('InlineEditSaveBar — callback (drawer) mode', () => {
   });
 });
 
+describe('InlineEditSaveBar — the sentence the server marked for the person (objectstack#45163)', () => {
+  const DEVELOPER = 'Field write denied: not permitted to edit [status] on proj';
+  const MARKED = '您无权编辑“状态”，请撤销这些修改后重试，或联系管理员。';
+  const denied = (carried: object = {}) =>
+    Object.assign(new Error(DEVELOPER), { httpStatus: 403, code: 'PERMISSION_DENIED', details: { error: DEVELOPER } }, carried);
+
+  /** One changed field, refused by `err`: what the bar says. */
+  async function refusedSave(err: unknown, mode: 'record' | 'field') {
+    const write = vi.fn().mockRejectedValue(err);
+    render(
+      <InlineEditProvider canEdit>
+        <Harness />
+        {mode === 'record'
+          ? <InlineEditSaveBar dataSource={{ update: write }} objectName="proj" recordId="p1" data={{ updated_at: 'v1' }} />
+          : <InlineEditSaveBar onFieldSave={write} />}
+      </InlineEditProvider>,
+    );
+    fireEvent.click(screen.getByText('edit-enter'));
+    fireEvent.click(screen.getByText('edit-status'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(write).toHaveBeenCalledTimes(1);
+    return alert.textContent;
+  }
+
+  it.each([
+    ['on the error', { userMessage: MARKED }],
+    ['in the body the client keeps', { details: { error: DEVELOPER, userMessage: MARKED } }],
+  ])('a refused save reads it word for word, %s', async (_where, carried) => {
+    expect(await refusedSave(denied(carried), 'record')).toBe(MARKED);
+  });
+
+  it('a drawer that saves field by field reads it after the field it was saving', async () => {
+    expect(await refusedSave(denied({ userMessage: MARKED }), 'field')).toBe(`status: ${MARKED}`);
+  });
+
+  it('CONTROL: a refusal without the marking reads as before', async () => {
+    expect(await refusedSave(denied(), 'record')).toBe(DEVELOPER);
+  });
+
+  it('CONTROL: a refusal without the marking reads as before in a drawer', async () => {
+    expect(await refusedSave(denied(), 'field')).toBe(`status: ${DEVELOPER}`);
+  });
+});
+
 describe('InlineEditSaveBar — keyboard shortcuts (objectui#2572)', () => {
   it('Cmd/Ctrl+Enter commits the draft in one atomic update', async () => {
     const update = vi.fn().mockResolvedValue({});
