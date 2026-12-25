@@ -218,7 +218,7 @@ const result = AutomationApiErrorCode.parse(data);
 | **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | optional | The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block. |
 | **param** | `string` | optional |  |
 | **nextPath** | `string` | optional | Where the next cursor, the "more pages" marker or the link was found or looked for. |
-| **sourceStatus** | `integer` | optional | The HTTP status of a second page that failed. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered with, at `second_page_failed`. |
 
 ### Nested Shape: `ConnectorSourceTrialReport.watermark`
 

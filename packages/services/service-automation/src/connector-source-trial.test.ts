@@ -361,8 +361,22 @@ describe('whether every page can be read', () => {
             ['everything when no page is named', (q) => (q.page === undefined ? ok(range(1, 250)) : paged(250, 100, 1)(q)), 'proven'],
             ['a page is always asked for', (q) => (q.page === undefined ? ok({}, 400) : paged(250, 100, 1)(q)), 'proven'],
             ['nothing when no page is named', (q) => (q.page === undefined ? ok([]) : paged(50, 100, 1)(q)), 'complete'],
+            ['one record a page', paged(3, 1, 1), 'proven'],
         ])('a declared page is taken where nothing speaks against it: %s', async (_what, answer, state) => {
             expect((await source(answer).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state });
+        });
+
+        it('a list that says it is everything stands, with its marker, once page 1 was seen to be it', async () => {
+            const paging = { ...PAGE, nextPath: 'body.has_more' };
+            const s = source(slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, has_more: next !== undefined })));
+            expect(await s.run({ paging })).toMatchObject({ calls: 2, paging: { ...paging, state: 'complete' } });
+        });
+
+        it.each([[1, 'proven'], [0, 'zero_based']] as const)('records with no field to tell them by are compared whole: counted from %i', async (base, state) => {
+            const lines = range(0, 249, (n) => ({ a: n % 2, b: n }) as Rec).map(({ a, b }) => ({ a, b: Math.floor(b / 2) }));
+            const s = source((q) => { const from = (Number(q.page ?? base) - base) * 100; return ok(lines.slice(from, from + 100)); });
+            const report = await s.run();
+            expect(report).toMatchObject({ keys: [], paging: { ...PAGE, state } });
         });
 
         it.each([[40, 'proven'], [60, 'zero_based']] as const)('records added while it is tested move the others along: %i of 100', async (added, state) => {

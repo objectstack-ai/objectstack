@@ -1190,7 +1190,7 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
     style: z.enum(['page', 'cursor', 'offset', 'none']).optional().describe('The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block.'),
     param: z.string().optional(),
     nextPath: z.string().optional().describe('Where the next cursor, the "more pages" marker or the link was found or looked for.'),
-    sourceStatus: z.number().int().optional().describe('The HTTP status of a second page that failed.'),
+    sourceStatus: z.number().int().optional().describe('The HTTP status the source answered with, at `second_page_failed`.'),
   }).describe('Whether every page can be read. Only `proven` and `complete` say so.'),
   watermark: z.object({
     state: z.enum(['kept', 'ignored', 'unproven']).describe(
