@@ -1906,7 +1906,8 @@ describe('[#45477] a list view filter that compares two fields', () => {
 
   // The field schema refuses both keys outside `record` mode.
   it.each([
-    ['usd_a', 'eur', 'never in one currency'], ['usd_a', 'home_a', 'never in one currency'], ['kg_a', 'gram', 'never in one unit'],
+    ['usd_a', 'eur', 'converted to the other\'s currency'], ['usd_a', 'home_a', 'cannot tell that the two are in one currency'],
+    ['kg_a', 'gram', 'converted to the other\'s unit'],
   ])('%s against %s: names no key those fields cannot declare', (field, other, way) => {
     judge({ filter: [rule(field, other)] });
     const { hint } = fired[fired.length - 1];

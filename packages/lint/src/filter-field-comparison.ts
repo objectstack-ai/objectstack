@@ -51,16 +51,22 @@ function measurePhrase(measure: FieldMeasure): string {
 /**
  * The way out of two numbers in two currencies or units. `homeAmount` and
  * `baseQuantity` are declared on a `record`-mode field alone (the field schema
- * refuses them on the others), so a pair without one is told to store the
- * converted number itself.
+ * refuses them on the others), so a pair without one is told to declare both
+ * alike or to store the converted number itself. A fixed code MAY be the
+ * organization's own currency, so that hint claims no difference.
  */
 function measureHint(a: FieldMeasure, b: FieldMeasure): string {
-  const [noun, own, one] = a.kind === 'currency'
-    ? ['amount', '`currencyConfig.homeAmount` on the amount kept in each record\'s own currency', 'currency']
-    : ['quantity', '`unitConfig.baseQuantity` on the quantity kept in each record\'s own unit', 'unit'];
-  return a.mode === 'record' || b.mode === 'record'
-    ? `Declare ${own}, and compare the field it writes with a field in that same ${one}`
-    : `The two are never in one ${one}. Compare ${noun} fields that are: store one ${noun} converted to the other's ${one}, in a field written when its source changes`;
+  const money = a.kind === 'currency';
+  if (a.mode === 'record' || b.mode === 'record') {
+    return money
+      ? 'Declare `currencyConfig.homeAmount` on each amount kept in its own currency, and compare the home amount ' +
+        "(in the organization's currency) with another amount in the organization's currency"
+      : 'Declare `unitConfig.baseQuantity` on each quantity kept in its own unit, and compare the base quantity ' +
+        'with a quantity in that same base unit';
+  }
+  const [noun, one] = money ? ['amount', 'currency'] : ['quantity', 'unit'];
+  return `The build cannot tell that the two are in one ${one}. Declare both the same way, or store one ${noun} ` +
+    `converted to the other's ${one}, in a field written when its source changes, and compare that`;
 }
 
 /**
