@@ -190,7 +190,10 @@ const RUNNER_SLOTS: Readonly<Record<string, Disposition>> = {
   // it. A bare string or a CEL envelope in the same map is a value, which the
   // one `fields.*` row covers: the key is read only for the text envelope.
   'create_record.objectName': noReader('an object name — the object the row is inserted into'),
-  'create_record.outputVariable': noReader('a variable name the created row binds'),
+  'create_record.outputVariable': noReader('a variable name the created row, or what became of a list, binds'),
+  'create_record.collection': noReader('the list to create from — a CEL expression or literal items, one row per item'),
+  'create_record.iteratorVariable': noReader('a variable name that holds the item a row is created for'),
+  'create_record.indexVariable': noReader('a variable name that holds the position of that item in the list'),
   'create_record.fields.*': keyed(
     'records.NODE.fields.FIELD',
     "a field value marked as text (a text envelope): the record keeps it for people to read, written in the "

@@ -52,7 +52,10 @@ const NOTIFY: Config = { recipients: { dialect: 'cel', source: 'record.owner' },
 /** A valid config of every builtin the key arm judges — the controls each type is probed against. */
 const VALID: Readonly<Record<string, Config>> = {
   get_record: { objectName: 'task', filter: { status: 'open' }, limit: 5, outputVariable: 'rows' },
-  create_record: { objectName: 'task', fields: { title: 'X' }, outputVariable: 'created' },
+  create_record: {
+    objectName: 'task', collection: { dialect: 'cel', source: 'rows' }, iteratorVariable: 'row', indexVariable: 'i',
+    fields: { title: 'X' }, outputVariable: 'created',
+  },
   update_record: { objectName: 'task', filter: { id: { dialect: 'cel', source: 'recordId' } }, fields: { title: 'X' } },
   delete_record: { objectName: 'task', filter: { id: { dialect: 'cel', source: 'recordId' } } },
   notify: NOTIFY,

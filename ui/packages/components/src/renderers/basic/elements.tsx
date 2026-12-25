@@ -66,6 +66,7 @@ import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { KOREAN_WRAP_CLASS } from './text-wrap';
 import { hostElementProps, usePressHandlers } from './as-trigger';
 import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
@@ -87,6 +88,11 @@ import { useAddressedPageAction } from './page-action-address';
 // element:text
 // ---------------------------------------------------------------------------
 
+/**
+ * A written side is the side the author asked for, in every language. An
+ * absent `align` is nobody's choice, so it follows the reading direction
+ * (objectstack#45247).
+ */
 const ALIGN_CLASS = {
   left: 'text-left',
   center: 'text-center',
@@ -194,13 +200,18 @@ function ElementTextRenderer({ schema }: { schema: any }) {
   const { language } = useObjectTranslation();
   const locale = useDisplayLocale();
   const variant = props.variant ?? 'body';
-  const align = props.align ?? 'left';
   // A value outside the contract is refused by every gate before it gets here;
   // if one arrives anyway it renders as `body` did before this change.
   const Tag = VARIANT_TAG[variant] ?? 'p';
   return (
     <Tag
-      className={cn('whitespace-pre-line', VARIANT_CLASS[variant] ?? VARIANT_CLASS.body, ALIGN_CLASS[align], schema?.className)}
+      className={cn(
+        'whitespace-pre-line',
+        KOREAN_WRAP_CLASS,
+        VARIANT_CLASS[variant] ?? VARIANT_CLASS.body,
+        props.align ? ALIGN_CLASS[props.align] : 'text-start',
+        schema?.className,
+      )}
       {...resolveInlineAriaProps(props.aria, locale)}
     >
       {renderInlineMarkdown(pickLocalized(props.content, language), ELEMENT_TEXT_MARKDOWN)}

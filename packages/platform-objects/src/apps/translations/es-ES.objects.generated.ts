@@ -5019,7 +5019,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Hash de la organización, el usuario y la clave del guardado."
+        help: "Con una clave del solicitante: hash de la organización, el usuario y esa clave. Si no, un ID aleatorio."
       },
       state: {
         label: "Estado",
@@ -5039,7 +5039,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Creado el",
-        help: "Cuándo empezó el guardado."
+        help: "Cuándo se escribió esta fila."
       }
     }
   },

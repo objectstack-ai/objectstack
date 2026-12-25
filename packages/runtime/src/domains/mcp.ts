@@ -73,6 +73,7 @@ import { classifyResumeResult } from './automation.js';
 // [ADR-0150 D3/D4, #31696] A flow action's `target` read from the action's own
 // package; a run's flow read off the slot key it carries.
 import { flowHolderForCaller, flowServiceForCaller, runFlowOf, runSlotPackage } from '../flow-slot-view.js';
+import { withSuppliedRecordAdmission } from '../resume-record-admission.js';
 import { automationAddressRegistryOf, bareNameRefusal } from './automation-address.js';
 // [ADR-0106 D1/D5] The `/meta` door's object-schema masker and projection —
 // imported, never restated, so `describe_object` and `list_objects` answer a
@@ -2930,7 +2931,7 @@ export async function resumeActionRun(
     let answer: any;
     try {
         answer = await continueAdmittedRun(deps, automation, runId, values, {
-            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId,
+            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, context,
         });
     } catch (err) {
         await recordActionInvocation(deps, context, envId, {
@@ -3061,15 +3062,22 @@ async function continueAdmittedRun(
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         /** [#34515] The screen the approval was given on, when it is bound to one. */
         boundScreenNodeId?: string;
+        context: HttpProtocolContext;
     },
 ): Promise<any> {
-    const { action, objectName, recordId } = admitted;
+    const { action, objectName, recordId, driver, envId, ec, callData } = admitted;
     await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
 
     // ── 6. resume, answered through the table the REST door uses ─────────────
     const signal: { variables?: Record<string, unknown> } = {};
     if (values !== undefined) signal.variables = values;
-    const result = await automation.resume(runId, signal);
+    // The record ids in `values` are judged as the REST door judges them.
+    const result = await automation.resume(runId, withSuppliedRecordAdmission(signal, {
+        automation,
+        registry: async () => automationAddressRegistryOf(await deps.getObjectQL(admitted.context, envId).catch(() => undefined)),
+        executionContext: ec,
+        readRecord: (object, id) => callData('get', { object, id }, driver, envId, ec),
+    }));
     const refusal = await classifyResumeResult(deps, automation, runId, result);
     if (refusal) throw resumeDoorError(deps, refusal.message, refusal.status, refusal.details, refusal.extra);
     return { ok: true, action: action.name, objectName, ...(recordId ? { recordId } : {}), result: result ?? null };

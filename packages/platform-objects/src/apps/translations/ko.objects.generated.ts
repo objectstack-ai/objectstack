@@ -5019,7 +5019,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "조직, 사용자, 저장 키의 해시."
+        help: "호출자의 키가 있으면 조직, 사용자, 해당 키의 해시. 없으면 임의의 ID."
       },
       state: {
         label: "상태",
@@ -5039,7 +5039,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "생성 일시",
-        help: "저장이 시작된 시각."
+        help: "이 행이 기록된 시각."
       }
     }
   },

@@ -55,6 +55,7 @@ import { droppingOwningCompanyReads } from './owning-company-stamp.js';
 import { pickDeclaredDriverOptions } from './engine-driver-options.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
+import { countWriteInTransaction } from './write-epoch.js';
 
 /**
  * [#35028] The owner of every transaction `ScopedContext`'s discrete
@@ -199,6 +200,8 @@ export async function execute(
     // The driver is handed the declared driver options of the bag and nothing
     // else: `object` / `datasource` chose the driver and `args` / `params` are
     // the statement's, already taken above.
+    // [#44290] A raw statement may write, so it counts as a write of its transaction.
+    countWriteInTransaction(options?.transaction);
     try {
         // [ADR-0117] It may write any object, so it ends every read kept for the owning company.
         return await droppingOwningCompanyReads(undefined, async () => driver!.execute!(rawCommand, params, pickDeclaredDriverOptions(options)));

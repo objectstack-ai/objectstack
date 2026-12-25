@@ -168,10 +168,11 @@ import {
 // off the schema at first use, never restated here.
 import { EvalUserSchema } from '@objectstack/spec/identity';
 
-import { collectFlowVariableNames, collectScreenFieldNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
+import { collectFlowVariableNames, collectScreenFieldNames, createRecordItemNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
 import {
   flowCelEntrances,
   flowCelRootScope,
+  flowCelRootScopeWith,
   perWriteSnapshotEntrance,
   unboundFlowCelRoots,
   unboundFlowCelRootMessage,
@@ -3594,12 +3595,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      *   refused here is withdrawn ({@link isFlattenedNearMissFor}).
      * @param role a `value` slot's plain string is a literal, so only its CEL
      *   envelope is read; a predicate slot is CEL as a string too.
+     * @param nodeNames what the node binds for this slot alone
+     *   ({@link createRecordItemNames}).
      */
-    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value'): void => {
+    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value', nodeNames: readonly string[] = []): void => {
       if (role === 'value' && !(raw && typeof raw === 'object' && (raw as AnyRec).dialect === 'cel')) return;
       const source = celSourceOf(raw);
       if (!source) return;
-      const unbound = unboundFlowCelRoots(source, rootScope);
+      const scope = flowCelRootScopeWith(rootScope, nodeNames);
+      const unbound = unboundFlowCelRoots(source, scope);
       if (unbound.length === 0) return;
       const refused = unbound.map((unboundRoot) => unboundRoot.root);
       for (let i = issues.length - 1; i >= from; i--) {
@@ -3607,7 +3611,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         if (issue.severity === 'warning' && isFlattenedNearMissFor(issue.message, refused)) issues.splice(i, 1);
       }
       for (const unboundRoot of unbound) {
-        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, rootScope), source, severity: 'error' });
+        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, scope), source, severity: 'error' });
       }
     };
 
@@ -3933,8 +3937,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           // design — there is no field reading to displace.
           if (found.entry.role === 'value') {
             const from = issues.length;
+            // A `create_record` over a list computes `fields` per item, with the
+            // item bound; its `collection` is evaluated before there is one.
+            const nodeNames = found.path.startsWith('fields.') ? createRecordItemNames(node) : [];
             if (!checkDeclaredValue(slotWhere, found.value, valueEnvelopeFieldTypes).refused) {
-              refuseUnboundRoots(slotWhere, found.value, from, 'value');
+              refuseUnboundRoots(slotWhere, found.value, from, 'value', nodeNames);
             }
             continue;
           }

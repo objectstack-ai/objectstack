@@ -5019,7 +5019,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Hash da organização, do usuário e da chave da gravação."
+        help: "Com uma chave do solicitante: hash da organização, do usuário e dessa chave. Caso contrário, um ID aleatório."
       },
       state: {
         label: "Situação",
@@ -5039,7 +5039,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Criado em",
-        help: "Quando a gravação começou."
+        help: "Quando esta linha foi gravada."
       }
     }
   },
