@@ -63,6 +63,7 @@ import { judgeNamedOwningCompany } from './owning-company-stamp.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import {
   droppedFieldEvents,
   insertStaticReadonlySubject,
@@ -219,10 +220,13 @@ export async function validate(
   // or a blank on a required field with a `defaultValue` would preview
   // `required` while the write takes the default. [#20309] Likewise a
   // numeric string on a number field is its number here, as on the write.
-  const submittedRows = normalizeNumericStringValues(
+  // A write reduces each row to its own columns (`writeDataOwnKeys`); the
+  // preview makes that same call here, so a dry run and the write judge one
+  // image of the row. An ordinary row is the same reference.
+  const submittedRows = writeDataOwnKeys(normalizeNumericStringValues(
     schemaForValidation,
     normalizeBlankTypedValues(schemaForValidation, Array.isArray(data) ? data : [data]),
-  );
+  ));
   // [#20805] THE WRITE'S DOORS, run here by the same functions and in the
   // write's order, so a dry run predicts what the write will do rather than
   // judging a payload the write never stores:

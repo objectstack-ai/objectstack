@@ -3368,21 +3368,140 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Tâche en arrière-plan",
-    fields: {
-      name: {
-        label: "Nom"
-      },
-      label: {
-        label: "Libellé"
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de la tâche et si elle s’exécute."
       },
       schedule: {
-        label: "Planification"
+        label: "Quand elle s’exécute",
+        description: "La tâche s’exécute d’elle-même à ces moments."
       },
-      enabled: {
-        label: "Activé"
+      pull: {
+        label: "Données à importer",
+        description: "Ce que fait la tâche à chaque exécution. Une tâche créée ici importe les données d’un mappage d’import."
+      },
+      limits: {
+        label: "Limite de temps et nouvelles tentatives",
+        description: "La durée maximale d’une tentative et ce qui se passe après un échec."
+      },
+      code: {
+        label: "Code d’un package",
+        description: "Affiche le code qu’exécute une tâche fournie par un package. Une tâche avec du code s’écrit dans le package lui-même et ne peut pas être enregistrée ici."
+      }
+    },
+    fields: {
+      label: {
+        label: "Libellé",
+        helpText: "Le nom affiché, par exemple : Import nocturne des commandes."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Il ne peut plus être modifié une fois la tâche créée."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Ce que fait la tâche et pourquoi, pour la personne qui s’en occupe."
+      },
+      enabled: {
+        label: "Activé",
+        helpText: "Désactivez pour conserver la tâche sans l’exécuter."
+      },
+      schedule: {
+        label: "Planification",
+        helpText: "Choisissez comment la tâche se répète, puis remplissez les champs qui s’affichent."
+      },
+      "schedule.type": {
+        label: "Répétition",
+        helpText: "Selon une expression cron, à intervalle fixe ou une seule fois.",
+        options: {
+          cron: "Expression cron",
+          interval: "Intervalle fixe",
+          once: "Une fois"
+        }
+      },
+      "schedule.expression": {
+        label: "Expression cron",
+        helpText: "Minute, heure, jour du mois, mois et jour de la semaine, séparés par des espaces. Par exemple, 0 2 * * * s’exécute chaque jour à 02:00."
+      },
+      "schedule.timezone": {
+        label: "Fuseau horaire",
+        helpText: "Le fuseau dans lequel l’expression cron est lue, par exemple Asia/Shanghai ou America/New_York. Vide : UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Intervalle (ms)",
+        helpText: "Durée entre deux exécutions, en millisecondes. Une heure correspond à 3600000."
+      },
+      "schedule.at": {
+        label: "Exécuter le",
+        helpText: "Date et heure de l’exécution en UTC, par exemple 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Import de données",
+        helpText: "Le mappage d’import dont chaque exécution récupère les données."
+      },
+      "pull.mapping": {
+        label: "Mappage d’import",
+        helpText: "Nom du mappage d’import, en snake_case. Il doit lire depuis un connecteur ou une source de données ; il détermine dans quel objet les lignes sont écrites et comment."
+      },
+      organization: {
+        label: "Organisation",
+        helpText: "ID de l’organisation pour laquelle la tâche s’exécute. Obligatoire pour un import lorsque le déploiement sert plusieurs organisations ; sinon, laissez vide."
+      },
+      timeoutMs: {
+        label: "Limite de temps (ms)",
+        helpText: "La durée maximale d’une tentative, en millisecondes. Vide : la tâche ne fixe aucune limite."
+      },
+      retryPolicy: {
+        label: "Nouvelles tentatives",
+        helpText: "Relancer une exécution qui a échoué ou expiré. Laissez tout vide pour une seule exécution, sans nouvelle tentative."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Nombre de nouvelles tentatives",
+        helpText: "Combien de fois réessayer, de 1 à 10. À remplir dès que vous réglez autre chose ici."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Avec 1, elles sont toutes égales."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux nouvelles tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "retryPolicy.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Raccourcit chaque attente au hasard, pour que des tâches ayant échoué ensemble ne soient pas toutes relancées au même moment."
+      },
+      body: {
+        label: "Script exécuté",
+        helpText: "Le script que la tâche exécute à la place d’un import."
+      },
+      "body.language": {
+        label: "Langage",
+        helpText: "Les tâches n’exécutent que du JavaScript.",
+        options: {
+          js: "JavaScript (en bac à sable)"
+        }
+      },
+      "body.source": {
+        label: "Code source",
+        helpText: "Le script lui-même. Il ne peut pas importer d’autres fichiers."
+      },
+      "body.capabilities": {
+        label: "Capacités",
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+      },
+      "body.memoryMb": {
+        label: "Limite de mémoire (Mo)",
+        helpText: "La mémoire maximale d’une exécution, en mégaoctets, jusqu’à 256."
+      },
+      handler: {
+        label: "Gestionnaire",
+        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert."
       }
     }
   },

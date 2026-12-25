@@ -12,6 +12,10 @@
  * kind already reads. A field the catalog does not list is still typeable, and
  * the VALUE cell keeps the slot's own dialect.
  *
+ * objectstack#45137 — a `filter` offers the record's own `id`, which the served
+ * fields do not hold, and `id` typed there stores `id` although the object is
+ * served `organization_id`. A map of values to write never offers it.
+ *
  * Both descriptor sources draw the map — the offline table, and the published
  * `configSchema` — so every case runs against both. An `http` node's headers
  * are the control. `update_record`'s own cases are in
@@ -26,6 +30,7 @@ import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const stubs = vi.hoisted(() => ({ configSchemas: {} as Record<string, unknown> }));
 
@@ -40,8 +45,16 @@ vi.mock('../previews/useObjectFields', () => ({
         ? [
             { name: 'status', label: 'Status', type: 'select', hidden: false },
             { name: 'owner', label: 'Owner', type: 'lookup', hidden: false },
+            { name: 'organization_id', label: 'Organization', type: 'lookup', hidden: true, system: true },
           ]
-        : [],
+        : // An identity object, which declares its `id`.
+          objectName === 'sys_team'
+          ? [
+              { name: 'name', label: 'Name', type: 'text', hidden: false },
+              { name: 'organization_id', label: 'Organization', type: 'lookup', hidden: true, system: true },
+              { name: 'id', label: 'Team ID', type: 'text', hidden: false },
+            ]
+          : [],
     loading: false,
     error: null,
   }),
@@ -164,7 +177,12 @@ describe('objectstack#44784 — a record node picks a field, not a key', () => {
       const key = within(map).getByRole('combobox', { name: 'Field' });
       expect(key).toHaveTextContent('Field');
       fireEvent.click(key);
-      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Status status', 'Owner owner']);
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+        ...(path === 'filter' ? ['Record ID id'] : []),
+        'Status status',
+        'Owner owner',
+        'Organization organization_id',
+      ]);
       fireEvent.click(screen.getByRole('option', { name: /Status/ }));
       expect(within(map).getByText('Fields of “ticket”.')).toBeInTheDocument();
       const val = within(map).getByPlaceholderText('Value');
@@ -200,6 +218,61 @@ describe('objectstack#44784 — a record node picks a field, not a key', () => {
     });
   }
 
+  for (const source of SOURCES) {
+    it.each(FIELD_MAPS.filter((m) => m.path === 'filter'))(
+      `${source}: $type filter — id typed and Enter stores id, not organization_id`,
+      async ({ type }) => {
+        const user = userEvent.setup();
+        const { config } = mount(source, { id: 'write', type, label: 'Write', config: { objectName: 'ticket' } });
+        const map = block('Filter');
+        add(map);
+        await user.click(within(map).getByRole('combobox', { name: 'Field' }));
+        await user.keyboard('id');
+        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Record ID id', 'Organization organization_id']);
+        await user.keyboard('{Enter}');
+        expect(within(map).getByRole('combobox', { name: 'Field' })).toHaveTextContent(/^Record ID$/);
+        const val = within(map).getByPlaceholderText('Value');
+        fireEvent.change(val, { target: { value: 'rec_1' } });
+        fireEvent.blur(val);
+        expect(config().filter).toEqual({ id: 'rec_1' });
+      },
+    );
+  }
+
+  it.each(FIELD_MAPS)('$type $label — an object that declares its id: one Record ID in a filter, none in a value map', ({ type, label, path }) => {
+    mount('offline', { id: 'write', type, label: 'Write', config: { objectName: 'sys_team' } });
+    const map = block(label);
+    add(map);
+    fireEvent.click(within(map).getByRole('combobox', { name: 'Field' }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      ...(path === 'filter' ? ['Record ID id'] : []),
+      'Name name',
+      'Organization organization_id',
+    ]);
+  });
+
+  it.each(
+    FIELD_MAPS.filter((m) => m.path === 'fields').flatMap((m) => ['id', 'team id'].map((typed) => ({ ...m, typed }))),
+  )('$type $label — a declared id typed in full ($typed) and Enter stores id, though the list does not offer it', async ({ type, label, typed }) => {
+    const user = userEvent.setup();
+    const { config } = mount('offline', { id: 'write', type, label: 'Write', config: { objectName: 'sys_team' } });
+    const map = block(label);
+    add(map);
+    await user.click(within(map).getByRole('combobox', { name: 'Field' }));
+    await user.keyboard(`${typed}{Enter}`);
+    const val = within(map).getByPlaceholderText('Value');
+    fireEvent.change(val, { target: { value: 'team_1' } });
+    fireEvent.blur(val);
+    expect(config().fields).toEqual({ id: 'team_1' });
+  });
+
+  it('a filter with no object chosen is still a plain box', () => {
+    mount('offline', { id: 'write', type: 'get_record', label: 'Write', config: {} });
+    const map = block('Filter');
+    add(map);
+    expect(within(map).getByPlaceholderText('Field').tagName).toBe('INPUT');
+  });
+
   it("control: an http node's headers still read Key and Value", () => {
     mount('offline', { id: 'write', type: 'http', label: 'Write', config: { url: 'https://example.com' } });
     const map = block('Headers');
@@ -208,7 +281,8 @@ describe('objectstack#44784 — a record node picks a field, not a key', () => {
     expect(within(map).getByPlaceholderText('Value')).toBeInTheDocument();
   });
 
-  it('zh-CN: the box reads 字段', () => {
+  it('zh-CN: the box reads 字段, the id 记录 ID', () => {
     expect(t('engine.inspector.fieldMap.field', 'zh-CN')).toBe('字段');
+    expect(t('engine.inspector.fieldMap.recordId', 'zh-CN')).toBe('记录 ID');
   });
 });
