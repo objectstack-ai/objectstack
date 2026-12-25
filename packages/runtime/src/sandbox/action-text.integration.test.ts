@@ -358,6 +358,8 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     const door = {
       get: async (...args: Parameters<SettingsService['get']>) => {
         reads.push(args[1]);
+        // A read that sets off another would never end: stop it, and the count tells.
+        if (reads.length > 20) throw new Error('the settings read sets off itself');
         if (settingsFailure) throw settingsFailure;
         return settings.get(...args);
       },
