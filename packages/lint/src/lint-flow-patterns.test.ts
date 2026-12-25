@@ -4224,6 +4224,43 @@ describe('flow-approval-decision-unrouted — an approval decision continues onl
     ]))).toEqual([]);
     expect(unrouted(approvalFlow([]))).toEqual([]);
   });
+
+  // objectstack#45339 — the way back out of a revise window is routed by the
+  // same exact reading: a resubmit names `resubmit`.
+  const revisable = (...back: Array<Record<string, unknown>>) => {
+    const stack = approvalFlow([
+      { id: 'e1', source: 'signoff', target: 'paid', label: 'approve' },
+      { id: 'e2', source: 'signoff', target: 'refused', label: 'reject' },
+      { id: 'e3', source: 'signoff', target: 'window', label: 'revise' },
+      ...back.map((e, i) => ({ id: `b${i}`, source: 'window', target: 'signoff', type: 'back', ...e })),
+    ]);
+    stack.flows[0].nodes.push({ id: 'window', type: 'approval_revise', label: 'Awaiting revision' } as never);
+    return stack;
+  };
+
+  it.each(['Resubmit', '重新提交', ' resubmit '])('refuses a revise window whose way back is labelled %j', (label) => {
+    const findings = unrouted(revisable({ label }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      path: 'flows[0].nodes[4]',
+      where: expect.stringContaining("revise window 'window'"),
+      hint: expect.stringContaining("`label: 'resubmit'`"),
+    });
+    expect(findings[0].message).toContain(`'${label}'`);
+  });
+
+  it('takes the ways back a resubmit takes: the exact label, no label, and the label beside another', () => {
+    expect(unrouted(revisable({ label: 'resubmit' }))).toEqual([]);
+    expect(unrouted(revisable({}))).toEqual([]);
+    expect(unrouted(revisable({ label: '' }))).toEqual([]);
+    expect(unrouted(revisable({ label: 'resubmit' }, { label: 'Give up', target: 'refused', type: 'default' }))).toEqual([]);
+    expect(unrouted(revisable({}, { label: 'failed', target: 'refused', type: 'fault' }))).toEqual([]);
+  });
+
+  it('refuses an unlabelled way back beside a labelled one, as the resubmit does', () => {
+    expect(unrouted(revisable({}, { label: 'Give up', target: 'refused', type: 'default' }))).toHaveLength(1);
+  });
 });
 
 describe('flow-http-timeout-missing — an http node without a timeout of its own', () => {
