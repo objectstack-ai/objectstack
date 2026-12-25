@@ -110,7 +110,7 @@ export function DetailLanguagesGroup({ version }: { version: MarketplacePackageV
           >
             {languageText(language, formatCoverage)}
             {language.isDefault && (
-              <span className="ml-1 text-muted-foreground">{t('marketplace.languages.default')}</span>
+              <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">{t('marketplace.languages.default')}</span>
             )}
           </Badge>
         ))

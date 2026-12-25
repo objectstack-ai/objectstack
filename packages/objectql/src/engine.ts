@@ -247,6 +247,7 @@ import { stripReadonlyFields, staticReadonlyInsertSubject } from './validation/r
 // key that pass withheld, this names the key, says the platform withheld it,
 // and points at `ctx.previous` — the module owns the measurement and the
 // reason the explanation cannot be composed any further downstream.
+import type { OwnWriteUnit } from './hook-write-unit.js';
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
 import { BODY_OWNER_API } from './body-owner-api.js';
@@ -297,14 +298,14 @@ import {
 } from './integrity/dangling-reference-audit.js';
 // [#29986 codemod] The top-level declarations that moved whole to `engine-top-level.ts`, as this file still reads them.
 import {
-  DISPATCHABLE_HOOK_EVENTS, SECURITY_SERVICE_SOURCE_SLOT, assertDispatchableHookEvent, assertValidHookExcludeObjects,
+  DISPATCHABLE_HOOK_EVENTS, SECURITY_SERVICE_SOURCE_SLOT, assertDispatchableHookEvent,
   planStoredExpressions,
 } from './engine-top-level.js';
 import type {
   AdmittedValueShapeViolationTally, AutonumberReaders, CascadeDeleteSet, CascadeIssuedDelete, DatasourceDef, DriverTenantScopeCheck,
   EngineMiddleware, EngineMiddlewareEntry, EngineMiddlewareOptions, EngineReadOptions, FieldOwnedFileReadAuthorizer,
   FormulaFaultSink, FormulaPlanEntry,
-  FormulaRelated, FunctionEntry, FunctionRegistrationOptions, HeldFileResolver, HookEntry, HookHandler,
+  FormulaRelated, FunctionEntry, FunctionRegistrationOptions, HeldFileResolver, HookEntry, HookHandler, HookRegistrationOptions,
   IssuedAutonumber, MigrationFlagRead, OperationContext, PermissionResolution, ReadableIdsChain, ReadableIdsSecurity,
   ReadableIdsSecurityResolution, TransactionScope, UnservableControlledByParentMaster, WriteWallVerdict,
 } from './engine-top-level.js';
@@ -313,7 +314,7 @@ export {
   type AdmittedValueShapeViolationTally, type CascadeDeleteSet, type DatasourceDef, ENGINE_COUNT_OPTION_KEYS,
   ENGINE_OPTION_KEY_SETS, ENGINE_WHERE_SLOTS, type EngineMiddleware, type EngineReadOptions,
   type FieldOwnedFileReadAuthorizer, type FormulaPlanEntry, type FunctionEntry, type FunctionRegistrationOptions,
-  HOOK_EVENT_DISPATCH_VOCABULARY, type HeldFileResolver, type HookEntry, type HookHandler, type MigrationFlagRead,
+  HOOK_EVENT_DISPATCH_VOCABULARY, type HeldFileResolver, type HookEntry, type HookHandler, type HookRegistrationOptions, type MigrationFlagRead,
   type OperationContext, type PermissionResolution, type PostHookWriteImageCheck, type DriverTenantScopeCheck, type ReadableIdsChain,
   type ReadableIdsSecurity, SECURITY_SERVICE_SOURCE_SLOT, type UnservableControlledByParentMaster,
   type WriteWallRowVerdict, type WriteWallVerdict, assembledViewItemRefusal, cascadeMemberKey, cascadeSetAdd,
@@ -715,31 +716,9 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * @param event The event name (e.g. 'beforeFind', 'afterInsert')
    * @param handler The handler function
-   * @param options Optional: target object(s), objects to exclude, and priority
+   * @param options Optional: target object(s), objects to exclude, priority; each member is described on {@link HookEntry}
    */
-  registerHook(event: string, handler: HookHandler, options?: {
-    object?: string | string[];
-    /**
-     * [#5928] Object name(s) subtracted from what `object` admits — the way to
-     * say "global, except these". See {@link HookEntry.excludeObjects} for why
-     * an allow list cannot express it, and
-     * {@link assertValidHookExcludeObjects} for the two refused shapes.
-     */
-    excludeObjects?: string | string[];
-    priority?: number;
-    packageId?: string;
-    /**
-     * [#9719, widened by #9974] Opt-in whole-operation dispatch for an
-     * UNSCOPED predicate write (`multi: true`, no `where`) — see
-     * {@link HookEntry.dispatchUnscopedMultiWrite}. Valid on `beforeUpdate` /
-     * `beforeDelete` registrations only.
-     */
-    dispatchUnscopedMultiWrite?: boolean;
-    accessReads?: HookEntry['accessReads'];
-    /** The metadata Hook definition and its stable name (set by `bindHooksToEngine`). */
-    meta?: any;
-    hookName?: string;
-  }): void {
+  registerHook(event: string, handler: HookHandler, options?: HookRegistrationOptions): void {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.registerHook.call(hooksAndFunctionsHost.of(this), event, handler, options);
   }
@@ -970,17 +949,23 @@ export class ObjectQL implements IObjectQLEngine {
     return HooksAndFunctionsFacet.hasHooksFor.call(hooksAndFunctionsHost.of(this), event, object);
   }
 
-  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): boolean {
+  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts`, its docblock with it (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.opensAfterAbortUnit.call(hooksAndFunctionsHost.of(this), event, object, context);
   }
 
-  private async inAfterAbortUnit<T>(write: () => Promise<T>): Promise<T> {
+  /** Whether a hook on `objectName` may ask for a transaction (`requireTransaction`); the contract is `IObjectQLEngine`'s. */
+  canRequireTransaction(objectName: string): boolean {
+    return HooksAndFunctionsFacet.canRequireTransaction.call(hooksAndFunctionsHost.of(this), objectName);
+  }
+
+  private async inAfterAbortUnit<T>(write: () => Promise<T>, kind?: OwnWriteUnit): Promise<T> {
     // [#25522 cut 6] The body moved to `engine-hook-dispatch.ts`, its docblock with it (see `HookDispatchHost`).
     const host: ThisParameterType<typeof inAfterAbortUnit> = {
       transaction: (...a) => this.transaction(...a),
+      txStore: this.txStore,
     };
-    return (inAfterAbortUnit<T>).call(host, write);
+    return (inAfterAbortUnit<T>).call(host, write, kind);
   }
 
   private buildPerRowAfterContexts(
@@ -5032,16 +5017,15 @@ export class ObjectQL implements IObjectQLEngine {
    * what came back, or `null` when no entry with that id is visible to the
    * caller's organization, or the composition registers no bin.
    *
-   * The entry is the unit: a restore that would write what it should not is
-   * refused `409` with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and writes
-   * nothing; each reason is named in `recycle-bin/restore.ts`.
+   * The entry is the unit: a restore that would write what it should not is refused
+   * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
+   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master
    * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
    * a caller then restores only an entry it deleted unless it holds
    * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. The body
-   * lives in `recycle-bin/restore.ts`, its docblock with it.
+   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;
@@ -5058,6 +5042,7 @@ export class ObjectQL implements IObjectQLEngine {
       executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
       engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
       transaction: (...a) => this.transaction(...a),
+      find: (...a) => this.find(...a),
       update: (...a) => this.update(...a),
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),
@@ -5955,6 +5940,7 @@ export class ObjectQL implements IObjectQLEngine {
       get manifests() { return engine.manifests; },
       registerMiddleware: (...a) => engine.registerMiddleware(...a),
       get residualOwnerSources() { return engine.residualOwnerSources; },
+      transactionCoversDriverFor: (...a) => engine.transactionCoversDriverFor(...a),
       get txStore() { return engine.txStore; },
     }));
     insertHost.install((engine) => ({

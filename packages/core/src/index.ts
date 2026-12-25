@@ -346,3 +346,9 @@ export type {
 // The reserved route label for unrouted requests on the `afterResponse`
 // observation seam (#9835) — a VALUE, so it rides beside the type block above.
 export { UNMATCHED_ROUTE_PATTERN } from '@objectstack/spec/contracts';
+
+// [ADR-0153 D3] Which switched-on pull jobs write the same records. Here
+// because its readers cannot import each other: the metadata doors
+// (`@objectstack/metadata-protocol`) and the purge
+// (`@objectstack/service-automation`) both already depend on this package.
+export * from './shared-sync-target.js';

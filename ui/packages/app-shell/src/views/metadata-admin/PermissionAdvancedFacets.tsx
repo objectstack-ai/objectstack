@@ -490,7 +490,7 @@ function FacetSection({ title, icon, count, children, defaultOpen, flat }: Facet
   }
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-b">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 px-6 py-2.5 text-left hover:bg-muted/40">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 px-6 py-2.5 text-start hover:bg-muted/40">
         <ChevronRight
           className={cn('h-4 w-4 text-muted-foreground transition-transform', open && 'rotate-90')}
         />

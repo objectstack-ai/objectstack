@@ -14,9 +14,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { SharingService } from '@objectstack/plugin-sharing';
-import { ReadableIds, SharedRecordIds } from '@objectstack/spec/data';
+import { ReadableIds, SharedRecordIds, UnitSharedRecordIds } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import type { PermissionSet } from '@objectstack/spec/security';
+import { resolveFixedReadLeavesAtRecord } from './explain-fixed-read-leaf.js';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
@@ -67,6 +68,7 @@ function makeEngine(storage: 'sql' | 'legacy' = 'sql') {
     return true;
   };
   return {
+    tables,
     reads,
     _middlewares: [] as any[],
     registerMiddleware(mw: any) { this._middlewares.push(mw); },
@@ -251,5 +253,71 @@ describe('[ADR-0155 ② ruled R2] the explainer says why a share on the record a
     const record = sharingLayer(await explain('read', { recordId: SHARED })).record;
     expect(record.rules.filter((r: any) => r.kind === 'record_share').map((r: any) => r.effect)).toEqual(['admits', 'admits']);
     expect(record.detail).not.toContain('Share grants do not count');
+  });
+});
+
+describe('[ADR-0170 D3] the explainer resolves the unit-grant leaf at the record', () => {
+  const UNIT_ROWS = [
+    { id: 'us1', object_name: OBJECT, record_id: SHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    // Another unit, the other row type, another organization and a row no rule wrote: none is the leaf's.
+    { id: 'us2', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_north', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    { id: 'us3', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'unit_and_subordinates', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    { id: 'us4', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org2', access_level: 'read', source: 'rule' },
+    { id: 'us5', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'manual' },
+  ];
+  const inputs = (object: string, user: string) =>
+    ({ object, user, recipientType: 'business_unit', organization: 'org1', units: ['bu_east', 'bu_west'] }) as const;
+
+  /** The real stack, whose sharing read filter is the owner match OR the unit arm. */
+  async function withUnitArm(arm: (object: string, user: string) => unknown) {
+    const stack = await makeStack();
+    stack.engine.tables.sys_record_share = UNIT_ROWS;
+    (stack.sharing as any).buildReadFilter = async (object: string, context: any) =>
+      ({ $or: [{ owner_id: context.userId }, { id: { $in: arm(object, context.userId) } }] });
+    return stack;
+  }
+
+  it('a record list is answered by one read under the leaf\'s own predicate, each record its own shape', async () => {
+    const { engine, explain } = await withUnitArm((object, user) => UnitSharedRecordIds.read(inputs(object, user)));
+    const decision = await explain('read', { recordIds: [SHARED, UNSHARED] });
+    expect(decision.records.map((r: any) => r.visible)).toEqual([true, false]);
+    const keyed = shareReads(engine).filter((r) => (r.where as any)?.recipient_id !== undefined);
+    expect(keyed.map((r) => r.where)).toEqual([{
+      object_name: OBJECT, recipient_type: 'business_unit', source: 'rule', organization_id: 'org1',
+      recipient_id: { $in: ['bu_east', 'bu_west'] }, record_id: { $in: [SHARED, UNSHARED] },
+    }]);
+  });
+
+  it('one record: the published filter carries the record\'s id or no share arm, and nothing of the leaf', async () => {
+    const { explain } = await withUnitArm((object, user) => UnitSharedRecordIds.read(inputs(object, user)));
+    const shared = await explain('read', { recordId: SHARED });
+    expect(sharingLayer(shared).record.rowFilter).toEqual({ $or: [{ owner_id: U_READER }, { id: { $in: [SHARED] } }] });
+    const unshared = await explain('read', { recordId: UNSHARED });
+    expect(sharingLayer(unshared).record.rowFilter).toEqual({ owner_id: U_READER });
+    for (const decision of [shared, unshared]) {
+      const wire = JSON.stringify(sharingLayer(decision).record.rowFilter);
+      expect(wire).not.toContain('bu_east');
+      expect(wire).not.toContain('recipientType');
+    }
+  });
+
+  it('the write form is refused, naming the read form of its own leaf and none of its inputs', async () => {
+    const { explain } = await withUnitArm((object, user) => UnitSharedRecordIds.write({ ...inputs(object, user), accessLevels: ['edit'] }));
+    const err = await explain('read', { recordId: SHARED }).then(() => null, (e: any) => e);
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
+    expect(err?.message).toContain('UnitSharedRecordIds.read(…)');
+    expect(err?.message).not.toContain('bu_east');
+    expect(err?.message).not.toContain(U_READER);
+  });
+  it('with no resolver wired the leaf is refused, never matched as an ordinary comparand', () => {
+    const filter = { $or: [{ owner_id: U_READER }, { id: { $in: UnitSharedRecordIds.read(inputs(OBJECT, U_READER)) } }] };
+    let err: any;
+    try {
+      void resolveFixedReadLeavesAtRecord(filter, OBJECT, SHARED, undefined, undefined);
+    } catch (e) {
+      err = e;
+    }
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
+    expect(err?.message).toContain('UnitSharedRecordIds');
   });
 });

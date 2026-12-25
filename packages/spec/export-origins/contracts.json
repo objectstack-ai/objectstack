@@ -472,6 +472,7 @@
     "SubscribeOptions": "src/contracts/cluster-service.ts#SubscribeOptions (interface)",
     "SyncPurgeJob": "src/contracts/automation-service.ts#SyncPurgeJob (interface)",
     "SyncPurgeRequest": "src/contracts/automation-service.ts#SyncPurgeRequest (interface)",
+    "SyncPurgeSharingJob": "src/contracts/automation-service.ts#SyncPurgeSharingJob (interface)",
     "SyncPurgeStarted": "src/contracts/automation-service.ts#SyncPurgeStarted (interface)",
     "SyncRunStarted": "src/contracts/automation-service.ts#SyncRunStarted (interface)",
     "SystemModelMessage": "node_modules/@ai-sdk/provider-utils/dist/index.d.ts#SystemModelMessage (type)",

@@ -11,6 +11,8 @@
 import { describe, it, expect, vi, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('../previews/useObjectFields', () => ({
   useObjectFields: (objectName?: string) => ({
@@ -114,5 +116,11 @@ describe('edge condition rows (objectstack#34818 item 3)', () => {
     expect(at('Meeting daterecord.meeting_date')).toBeGreaterThanOrEqual(0);
     expect(at('Topicrecord.topic')).toBeGreaterThan(at('Meeting daterecord.meeting_date'));
     expect(at('Created atrecord.created_at')).toBeGreaterThan(at('Topicrecord.topic'));
+  });
+
+  it('the builder opens as wide as a long operator needs, and never wider than the window (objectstack#45035)', () => {
+    renderEdge(draftWith(ROWS_GUARD));
+    fireEvent.click(screen.getByTestId('flow-edge-condition-rows'));
+    expect(screen.getByRole('dialog')).toHaveClass('w-[680px]', 'max-w-[90vw]');
   });
 });

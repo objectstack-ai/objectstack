@@ -87,9 +87,64 @@ describe('drill-down helpers', () => {
       expect(f).toEqual({ stage: 'won' });
     });
 
-    it('coerces empty-string sentinel to null', () => {
-      const f = computeDrillFilter(undefined, { rowKey: '', scope: 'row' }, { rowField: 'stage' });
-      expect(f).toEqual({ stage: null });
+    // A bare `null` under a field is dropped on the way to the list request,
+    // so the group without a value has to be said as a condition.
+    it.each([null, ''])('the group without a value (%j) is "has no value", in the default filter', (empty) => {
+      const none = { $null: true };
+      expect(computeDrillFilter(undefined, { rowKey: empty, scope: 'row' } as any, { rowField: 'stage' })).toEqual({ stage: none });
+      expect(computeDrillFilter(undefined, { rowKey: 'won', colKey: empty } as any, { rowField: 'stage', columnField: 'source' }))
+        .toEqual({ stage: 'won', source: none });
+      expect(computeDrillFilter(undefined, { category: empty } as any, { groupByField: 'stage' })).toEqual({ stage: none });
+    });
+
+    it.each([null, ''])('the group without a value (%j) is "has no value", in an authored filter', (empty) => {
+      const filter = {
+        stage: '${event.category}',
+        phase: { $eq: '${event.category}' },
+        account: { region: '${event.category}' },
+        $and: [{ step: '${event.category}' }],
+        note: 'in ${event.category}',
+      };
+      expect(computeDrillFilter({ filter }, { category: empty } as any)).toEqual({
+        stage: { $null: true },
+        phase: { $null: true },
+        account: { region: { $null: true } },
+        $and: [{ step: { $null: true } }],
+        note: 'in ',
+      });
+    });
+
+    it('an authored filter keeps the plain value under any other operator, and a key the event does not name states nothing', () => {
+      const filter = { stage: { $ne: '${event.category}' }, owner: { $in: ['${event.category}', 'x'] }, source: '${event.colKey}' };
+      expect(computeDrillFilter({ filter }, { category: null } as any)).toEqual({
+        stage: { $ne: null },
+        owner: { $in: [null, 'x'] },
+        source: null,
+      });
+    });
+
+    describe('a category that stands for a condition', () => {
+      const span = { $gte: '2026-11-01', $lt: '2026-12-01' };
+      const defaults = { groupByField: 'closed_on', categoryCondition: span };
+
+      it('is that condition, in the default and in an authored filter', () => {
+        const event = { category: '2026-11' };
+        expect(computeDrillFilter(undefined, event, defaults)).toEqual({ closed_on: span });
+        expect(computeDrillFilter({ filter: { signed_on: '${event.category}', due_on: { $eq: '${event.category}' } } }, event, defaults))
+          .toEqual({ signed_on: span, due_on: span });
+      });
+
+      it('leaves text, other operators and other event keys as they are', () => {
+        const filter = { label: 'm-${event.category}', month: { $in: ['${event.category}'] }, count: '${event.value}' };
+        expect(computeDrillFilter({ filter }, { category: '2026-11', value: 3 }, defaults))
+          .toEqual({ label: 'm-2026-11', month: { $in: ['2026-11'] }, count: 3 });
+      });
+
+      it('says the empty text a record stores, which alone reads as the group without a value', () => {
+        const stored = { groupByField: 'stage', categoryCondition: { $eq: '' } };
+        expect(computeDrillFilter(undefined, { category: '' }, stored)).toEqual({ stage: { $eq: '' } });
+        expect(computeDrillFilter({ filter: { stage: '${event.category}' } }, { category: '' }, stored)).toEqual({ stage: { $eq: '' } });
+      });
     });
   });
 

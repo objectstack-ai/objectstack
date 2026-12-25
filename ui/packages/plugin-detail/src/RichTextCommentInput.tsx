@@ -492,7 +492,7 @@ export const RichTextCommentInput: React.FC<RichTextCommentInputProps> = ({
                     key={suggestion.id}
                     type="button"
                     className={cn(
-                      'w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-accent transition-colors',
+                      'w-full text-start px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-accent transition-colors',
                       index === mentionIndex && 'bg-accent',
                     )}
                     onMouseDown={(e) => {

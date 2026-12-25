@@ -6,7 +6,7 @@
  * ## The gap this closes
  *
  * Three migrations in this directory tighten an existing UNIQUE index into a
- * NULL-safe (and sometimes row-scoped) form, and three more add a row-scoped one
+ * NULL-safe (and sometimes row-scoped) form, and four more add a row-scoped one
  * beside a declared key. All but `sys_metadata`'s are built after a schema-sync
  * pass (#32164, #42938), so by `os migrate apply` as well as by a serving boot:
  *
@@ -18,6 +18,7 @@
  * | `ensureActivationLedgerPackagelessIndex` | `sys_metadata_activation` | one package-less row per (type, name) — ADDED, not tightened |
  * | `ensureUserPermissionSetPackagelessIndex` | `sys_user_permission_set` | one package-less grant per (user, set, organization) — ADDED, not tightened |
  * | `ensureConnectorConnectionPackagelessIndex` | `sys_connector_connection` | one package-less connection per (organization, instance) — ADDED, not tightened (#31699) |
+ * | `ensureUserPositionUnitlessIndex` | `sys_user_position` | one assignment without a business unit per (user, position, organization) — ADDED, not tightened (#44073) |
  *
  * A third, `ensureViewDefinitionActiveIndex` (`sys_view_definition`), retired
  * with its table under ADR-0131 D13: no writer or reader of that table's rows
@@ -134,6 +135,14 @@ import {
     buildConnectorConnectionPackagelessDuplicateProbeSql,
     buildConnectorConnectionPresenceSql,
 } from './connector-connection-packageless-index.js';
+import {
+    USER_POSITION_TABLE,
+    USER_POSITION_UNITLESS_INDEX_COLUMNS,
+    USER_POSITION_UNITLESS_INDEX_NAME,
+    USER_POSITION_UNITLESS_ROW_SCOPE,
+    buildUserPositionPresenceSql,
+    buildUserPositionUnitlessDuplicateProbeSql,
+} from './user-position-unitless-index.js';
 
 /** The column every one of the duplicate-listing queries counts into. */
 const DUPLICATE_ROWS_COLUMN = 'duplicate_rows';
@@ -215,7 +224,7 @@ function isMysqlClient(client?: string): boolean {
 }
 
 /**
- * Every index these migrations build — SEVEN, from six migrations, because
+ * Every index these migrations build — EIGHT, from seven migrations, because
  * `ensureMetadataOverlayIndexes` builds one index per overlay state and either
  * can be blocked independently.
  *
@@ -304,6 +313,17 @@ export function runtimeIndexProbes(opts: { client?: string } = {}): RuntimeIndex
             rowScope: CONNECTOR_CONNECTION_PACKAGELESS_ROW_SCOPE,
             presenceSql: buildConnectorConnectionPresenceSql(),
             duplicateSql: buildConnectorConnectionPackagelessDuplicateProbeSql(),
+        },
+        {
+            // [#44073] The grant's case on the position assignment, whose key
+            // gained its business unit: its own name, added beside the declared key.
+            migration: 'ensureUserPositionUnitlessIndex',
+            table: USER_POSITION_TABLE,
+            index: USER_POSITION_UNITLESS_INDEX_NAME,
+            keyParts: [...USER_POSITION_UNITLESS_INDEX_COLUMNS],
+            rowScope: USER_POSITION_UNITLESS_ROW_SCOPE,
+            presenceSql: buildUserPositionPresenceSql(),
+            duplicateSql: buildUserPositionUnitlessDuplicateProbeSql(),
         },
     ];
 }

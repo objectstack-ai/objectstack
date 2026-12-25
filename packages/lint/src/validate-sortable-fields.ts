@@ -296,7 +296,7 @@ import {
 } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, columnSummaryRefusal } from './validate-list-view-field-refs.js';
-import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED } from './validate-page-field-bindings.js';
+import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED, blockObjectBinding } from './validate-page-field-bindings.js';
 import type { UserTextParams } from './finding-user-text.js';
 import {
   SYSTEM_FIELDS,
@@ -659,7 +659,9 @@ function unsortableFinding(
  * against the spec in the test). Each block resolves its query as
  * `dataSource.<key> ?? properties.<key>`, so the node-level binding's `object`
  * wins over this position. A page `list-view` node's bag is a list view, so its
- * binding is the list view's own `data.object`.
+ * binding is the list view's own `data.object`. `object-tree` never reads the
+ * node's binding: it reads `data`, then `staticData`, then this position, so its
+ * sort is bound by `blockObjectBinding`, and a tree of inline rows is not judged.
  */
 export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'list-view': 'data.object',
@@ -670,6 +672,7 @@ export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'object-gantt': 'objectName',
   'object-map': 'objectName',
   'object-timeline': 'objectName',
+  'object-tree': 'objectName',
 };
 
 /**
@@ -821,7 +824,9 @@ function validatePageSorts(
       if (objectProp) {
         check(
           props.sort,
-          strName(dataSource?.object) ?? strName(valueAt(props, objectProp)),
+          type === 'object-tree'
+            ? blockObjectBinding(type, props, dataSource)?.object
+            : strName(dataSource?.object) ?? strName(valueAt(props, objectProp)),
           where,
           `${path}.properties.sort`,
           `${type} sort`,

@@ -35,6 +35,7 @@ import { AnalyticsServicePlugin } from '../plugin.js';
 import { AnalyticsService } from '../analytics-service.js';
 import { createDatasetTools, getDatasetToolDefinitions } from '../dataset-tools.js';
 import { DATASET_NEXT_STEP_PRECEDENCE, composeDatasetSourceLine, datasetToolSentenceLocale } from '../dataset-next-step.js';
+import { answerFilterOptionLabels, type FilterOptionLabelRequest } from '../dimension-labels.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import { NativeSQLStrategy } from '../strategies/native-sql-strategy.js';
 import type { AnalyticsStrategy } from '../strategies/types.js';
@@ -386,8 +387,8 @@ describe('query_dataset', () => {
     expect((dataset as { name: string }).name).toBe('pipeline');
     expect(selection).toEqual({ ...input.selection, limit: 51 });
     expect(context).toBe(ME);
-    // The two slots the tool hands down: the group count (`totalGroups`) and, [#42678], the row restriction.
-    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction']);
+    // The slots the tool hands down: the group count (`totalGroups`), [#42678] the row restriction and [#45042] the option labels.
+    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction', 'filterOptionLabels']);
 
     expect(out.provenance).toEqual({
       kind: 'dataset',
@@ -2045,6 +2046,229 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
       // CONTROL: the caller admitted to it is told.
       expect((await answer(filter)).filterFields).toEqual([STAGE, CLOSE]);
     });
+  });
+});
+
+/**
+ * [#45042] A select value the filter compares reads by its option's label, in
+ * the caller's language, in `sourceLine` and in `provenance.filterFields`, over
+ * the plugin's own translator and a real engine. `provenance.runtimeFilter`
+ * stays the filter as sent.
+ */
+describe('[#45042] query_dataset — the select values of the filter by their option labels', () => {
+  const DEAL = 'os_opt_deal';
+  const ACCOUNT = 'os_opt_account';
+  const option = (value: string, label: string) => ({ value, label });
+  const FIELDS: Record<string, Record<string, Record<string, unknown>>> = {
+    [DEAL]: {
+      stage: {
+        name: 'stage',
+        type: 'select',
+        options: [
+          option('prospecting', 'Prospecting'),
+          option('needs_analysis', 'Needs Analysis'),
+          option('closed_won', 'Closed'),
+          option('closed_lost', 'Closed'),
+          option('swapped', 'prospecting'),
+        ],
+      },
+      channels: { name: 'channels', type: 'multiselect', options: [option('web', 'Website'), option('phone', 'Phone call')] },
+      priority: { name: 'priority', type: 'select', options: [option('p_high', 'High')] },
+      title: { name: 'title', type: 'text' },
+      account: { name: 'account', type: 'lookup', reference: ACCOUNT },
+    },
+    [ACCOUNT]: { tier: { name: 'tier', type: 'select', options: [option('key_account', 'Key Account')] } },
+  };
+  const DEALS = {
+    name: 'opt_deals',
+    label: 'Deals',
+    object: DEAL,
+    include: ['account'],
+    dimensions: [
+      { name: 'stage', label: { en: 'Stage', 'zh-CN': '阶段' }, field: 'stage', type: 'string' },
+      { name: 'channels', label: 'Channels', field: 'channels', type: 'string' },
+      { name: 'title', label: 'Title', field: 'title', type: 'string' },
+      { name: 'account', label: 'Account', field: 'account', type: 'lookup' },
+      { name: 'tier', label: 'Account tier', field: 'account.tier', type: 'string' },
+    ],
+    measures: [{ name: 'deal_count', label: 'Deal count', aggregate: 'count' }],
+  };
+  const ZH_BUNDLE = {
+    objects: {
+      [DEAL]: { label: '商机', fields: { stage: { label: '阶段', options: { prospecting: '初步接触', needs_analysis: '需求分析' } } } },
+      [ACCOUNT]: { label: '客户', fields: { tier: { label: '级别', options: { key_account: '重点客户' } } } },
+    },
+  };
+  const i18n = {
+    getLocales: () => ['en', 'zh-CN'],
+    getDefaultLocale: () => 'en',
+    getTranslations: (locale: string) => (locale === 'zh-CN' ? ZH_BUNDLE : {}),
+    t: (key: string) => key,
+  };
+  const names = (object: string) => ['id', ...Object.keys(FIELDS[object] ?? {})];
+  const openSecurity = {
+    getReadFilter: async () => undefined,
+    canReadObject: () => true,
+    getReadableFields: async (object: string) => names(object),
+    getQueryableFields: async (object: string) => names(object),
+  };
+  const EN = { userId: 'u_admin', tenantId: 'org_a', locale: 'en' } as ExecutionContext;
+  const ZH = { ...EN, locale: 'zh-CN' } as ExecutionContext;
+  let engine: ObjectQL;
+  let service: AnalyticsService;
+
+  beforeAll(async () => {
+    engine = new ObjectQL({ logger: tgQuiet } as never);
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never) as never, true);
+    await engine.init();
+    for (const [name, fields] of Object.entries(FIELDS)) {
+      engine.registry.registerObject({ name, label: name, fields } as never, '@objectstack/service-analytics');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine as never);
+    await engine.insert(ACCOUNT, { id: 'a1', tier: 'key_account' } as never);
+    await engine.insert(DEAL, { id: 'd1', stage: 'needs_analysis', account: 'a1' } as never);
+    await engine.insert(DEAL, { id: 'd2', stage: 'prospecting' } as never);
+    const registered: Record<string, unknown> = {};
+    await new AnalyticsServicePlugin({} as never).init({
+      getService: (name: string) => ({ data: engine, security: openSecurity, i18n } as Record<string, unknown>)[name] ?? registered[name],
+      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+      hook: () => {},
+      logger: tgQuiet,
+    } as never);
+    service = registered.analytics as AnalyticsService;
+  });
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  const ask = async (runtimeFilter: Record<string, unknown>, ctx: ExecutionContext = EN, analytics: AnalyticsService = service) => {
+    const out = await createDatasetTools({ analytics, loadDatasets: async () => [DEALS] }).queryDataset(
+      { datasetName: 'opt_deals', selection: { measures: ['deal_count'], runtimeFilter } },
+      ctx,
+    );
+    // The published contract keeps every member the tool answers.
+    expect(QueryDatasetOutputSchema.parse(out).provenance).toEqual(out.provenance);
+    expect(out.provenance.runtimeFilter).toEqual(runtimeFilter);
+    // One source for both faces: the line is what `provenance` alone composes.
+    expect(out.sourceLine).toBe(composeDatasetSourceLine(out.provenance, [ctx.locale]));
+    const line = out.sourceLine!;
+    return {
+      fields: out.provenance.filterFields,
+      shown: JSON.parse(line.slice(line.indexOf('{'), line.lastIndexOf('}') + 1)) as unknown,
+      count: out.rows[0]?.deal_count,
+      out,
+    };
+  };
+
+  it('an equals and an in condition read by the option labels, in English and in Chinese', async () => {
+    const filter = { stage: { $in: ['prospecting', 'needs_analysis'] } };
+    const zh = await ask(filter, ZH);
+    expect(zh.shown).toEqual({ 阶段: { $in: ['初步接触', '需求分析'] } });
+    expect(zh.fields).toEqual([{ name: 'stage', label: '阶段', options: [option('prospecting', '初步接触'), option('needs_analysis', '需求分析')] }]);
+    expect((await ask({ stage: 'needs_analysis' }, ZH)).shown).toEqual({ 阶段: '需求分析' });
+
+    const en = await ask({ stage: 'needs_analysis' });
+    expect(en.shown).toEqual({ Stage: 'Needs Analysis' });
+    expect(en.fields).toEqual([{ name: 'stage', label: 'Stage', options: [option('needs_analysis', 'Needs Analysis')] }]);
+    // The filter that ran is the one sent: a label never reaches the query.
+    expect([zh.count, en.count]).toEqual([2, 1]);
+  });
+
+  it('$eq, $ne and $nin compare whole values too, inside $and, $or and $not; each option is listed once', async () => {
+    const { shown, fields } = await ask({
+      $and: [
+        { stage: { $ne: 'needs_analysis' } },
+        { $or: [{ stage: { $eq: 'needs_analysis' } }, { $not: { stage: { $nin: ['needs_analysis', 'on_hold'] } } }] },
+      ],
+    });
+    expect(shown).toEqual({
+      $and: [
+        { Stage: { $ne: 'Needs Analysis' } },
+        { $or: [{ Stage: { $eq: 'Needs Analysis' } }, { $not: { Stage: { $nin: ['Needs Analysis', 'on_hold'] } } }] },
+      ],
+    });
+    // `on_hold` is no option: it is shown as sent and not listed.
+    expect(fields).toEqual([{ name: 'stage', label: 'Stage', options: [option('needs_analysis', 'Needs Analysis')] }]);
+  });
+
+  it('a value whose label would read as another value keeps its own spelling', async () => {
+    // Two options labelled "Closed"; `swapped` is labelled as `prospecting` is stored.
+    const { shown, fields } = await ask({ stage: { $in: ['closed_won', 'closed_lost', 'swapped', 'prospecting'] } });
+    expect(shown).toEqual({ Stage: { $in: ['closed_won', 'closed_lost', 'swapped', 'Prospecting'] } });
+    expect(fields).toEqual([{ name: 'stage', label: 'Stage', options: [option('prospecting', 'Prospecting')] }]);
+    // Also where the filter names only one of the two.
+    expect((await ask({ stage: 'closed_won' })).shown).toEqual({ Stage: 'closed_won' });
+    // And where the label is a value the filter compares beside it.
+    expect((await ask({ stage: { $in: ['needs_analysis', 'Needs Analysis'] } })).fields).toEqual([{ name: 'stage', label: 'Stage' }]);
+  });
+
+  it('the text of a $contains and a field with no options are left as sent', async () => {
+    const { shown, fields } = await ask({ stage: { $contains: 'needs_analysis' }, title: 'needs_analysis' });
+    expect(shown).toEqual({ Stage: { $contains: 'needs_analysis' }, Title: 'needs_analysis' });
+    expect(fields).toEqual([{ name: 'stage', label: 'Stage' }, { name: 'title', label: 'Title' }]);
+  });
+
+  it('a multi-value field is filtered by $contains only, so its values are left as sent', async () => {
+    const { shown, fields } = await ask({ channels: { $contains: 'web' } });
+    expect(shown).toEqual({ Channels: { $contains: 'web' } });
+    expect(fields).toEqual([{ name: 'channels', label: 'Channels' }]);
+    await expect(ask({ channels: { $in: ['web', 'phone'] } })).rejects.toThrow(/multi-value/);
+  });
+
+  it('a path to a related record reads by the options of that record\'s field; a nested condition stays as sent', async () => {
+    const path = await ask({ 'account.tier': 'key_account' }, ZH);
+    expect(path.shown).toEqual({ 'Account tier': '重点客户' });
+    expect(path.count).toBe(1);
+    const nested = await ask({ account: { tier: 'key_account' } });
+    expect(nested.shown).toEqual({ Account: { tier: 'key_account' } });
+    expect(nested.fields).toEqual([{ name: 'account', label: 'Account' }]);
+  });
+
+  it('names no option of a field the caller is not told the label of (ADR-0149 D2)', async () => {
+    const read = vi.spyOn(service, 'queryDataset');
+    const asked = () => read.mock.calls.map(([, , , options]) => options?.filterOptionLabels?.fields);
+    // No dimension labels `priority`.
+    const bare = await ask({ priority: 'p_high' });
+    expect(bare.shown).toEqual({ priority: 'p_high' });
+    expect(JSON.stringify(bare.out)).not.toContain('High');
+    // A dimension labels `stage`, and this caller is not admitted to it.
+    const withheld = Object.create(service, {
+      admitDatasetCatalogEntry: {
+        value: async (...args: Parameters<AnalyticsService['admitDatasetCatalogEntry']>) => {
+          const admission = await service.admitDatasetCatalogEntry(...args);
+          return admission.admitted ? { ...admission, dimensions: new Set([...admission.dimensions].filter((n) => n !== 'stage')), withheld: true } : admission;
+        },
+      },
+    }) as AnalyticsService;
+    const out = await ask({ stage: 'needs_analysis' }, EN, withheld);
+    expect(out.shown).toEqual({ stage: 'needs_analysis' });
+    expect(JSON.stringify(out.out)).not.toContain('Needs Analysis');
+    // Neither field's option labels were asked for.
+    expect(asked()).toEqual([[], []]);
+    await ask({ stage: 'needs_analysis' });
+    expect(asked()[2]).toEqual(['stage']);
+    read.mockRestore();
+  });
+
+  it('a fault in reading the labels leaves the slot unset, and the answer stands without them', async () => {
+    const warn = vi.fn();
+    const request: FilterOptionLabelRequest = { fields: ['stage'], locale: 'en' };
+    answerFilterOptionLabels(request, DEAL, () => DEAL, {
+      getObjectFields: () => { throw new Error('registry down'); },
+    } as never, { warn });
+    expect(request.labels).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry down'));
+
+    const unanswered = Object.create(service, {
+      queryDataset: {
+        value: (...[dataset, selection, context, options]: Parameters<AnalyticsService['queryDataset']>) =>
+          service.queryDataset(dataset, selection, context, { ...options, filterOptionLabels: undefined }),
+      },
+    }) as AnalyticsService;
+    const { shown, fields, count } = await ask({ stage: 'needs_analysis' }, EN, unanswered);
+    expect([shown, fields, count]).toEqual([{ Stage: 'needs_analysis' }, [{ name: 'stage', label: 'Stage' }], 1]);
   });
 });
 

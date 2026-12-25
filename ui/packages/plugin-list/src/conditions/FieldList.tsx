@@ -414,7 +414,7 @@ export function FieldList({
     // `w-full`: a picker's button is alone in its row and takes the whole of it (objectstack#44064);
     // beside a manager's buttons `flex-1` sets the width.
     const rowClass = cn(
-      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
+      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-start text-sm text-foreground max-sm:h-11',
       'disabled:cursor-not-allowed disabled:opacity-50',
       isActive && 'bg-accent text-accent-foreground',
     );
