@@ -752,7 +752,7 @@ describe('[#44501] the details directly under the record under review, with no g
     expect(await read(), 'a field that requires a capability, and an internal one').toEqual({ status: 200, value: [['secret1', false, false]] });
     expect(await read(['id', 'digest']), 'the internal one, asked for by name').toEqual({ status: 200, value: [['secret1', false, false]] });
     expect(await read(['id', 'cost']), 'the gated one, asked for by name').toEqual({ status: 200, value: [['secret1', false, false]] });
-    const [stored]: any[] = await h.engine.getDriverForObject(SECRET)!.find(SECRET, { object: SECRET, where: {} });
+    const [stored]: any[] = await h.engine.getDriverForObject(SECRET)!.find(SECRET, { where: {} });
     expect([stored.cost, stored.digest], 'the control: both are stored').toEqual(['forty', 'd1']);
   });
 
