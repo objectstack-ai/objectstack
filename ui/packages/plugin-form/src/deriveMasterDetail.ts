@@ -33,7 +33,6 @@ import {
   quantityUnitCodePointers,
   withUnitCodePointer,
 } from '@object-ui/core';
-import { operandsOf } from './servedColumns';
 
 /**
  * Minimal shape of a MASTER-DETAIL CHILD object's schema, as returned by
@@ -787,6 +786,10 @@ export function placingGroupOverrides(
     ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
   };
 }
+
+/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
+export const operandsOf = (expr: unknown): string[] =>
+  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
 
 /**
  * The columns a line grid works out for its total without drawing them
