@@ -4262,7 +4262,7 @@ function MetadataResourceEditPageImpl({
                           <summary className="cursor-pointer select-none opacity-80">
                             {t('engine.studio.refusal.details', locale)}
                           </summary>
-                          <p className="mt-1 whitespace-pre-line break-words font-mono text-[11px]">
+                          <p className="mt-1 whitespace-pre-line break-words font-mono text-2xs">
                             {outsideErrs.map((e) => `${e.path}: ${e.outside}`).join('\n')}
                           </p>
                         </details>

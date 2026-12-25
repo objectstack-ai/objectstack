@@ -26,6 +26,7 @@ const HR = 'com.acme.hr';
 
 const h = vi.hoisted(() => ({
   canAuthor: true,
+  publishedFails: false,
   objects: [
     { name: 'rep_ticket', label: 'Ticket', _packageId: 'com.acme.repairs' },
     { name: 'crm_customer', label: 'Customer', _packageId: 'com.acme.crm' },
@@ -41,7 +42,11 @@ const h = vi.hoisted(() => ({
 vi.mock('../metadata-admin/useMetadata', () => {
   const client = {
     withPreviewDrafts: (drafts: boolean) => ({
-      list: async () => (drafts ? h.objects : h.published.map((name) => ({ name }))),
+      list: async () => {
+        if (drafts) return h.objects;
+        if (h.publishedFails) throw new Error('unreachable');
+        return h.published.map((name) => ({ name }));
+      },
     }),
   };
   return { useMetadataClient: () => client };
@@ -73,6 +78,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 
 beforeEach(() => {
   h.canAuthor = true;
+  h.publishedFails = false;
   own = { dependencies: {}, writable: true, disableable: true, uninstallable: true };
   patched.length = 0;
   vi.stubGlobal('fetch', fetchMock);
@@ -161,6 +167,15 @@ describe('a refusal about another package\'s object shows the way out (objectsta
     own.dependencies = { [CRM]: '^7.0.0' };
     renderStrip(['crm_offer']);
     expect(await screen.findByText(declared)).toBeInTheDocument();
+  });
+
+  it('says nothing about a draft it cannot tell was published', async () => {
+    h.publishedFails = true;
+    own.dependencies = { [CRM]: '^7.0.0' };
+    renderStrip(['crm_lead', 'hr_leave']);
+    expect(await screen.findByText(says('“hr_leave”', 'People'))).toBeInTheDocument();
+    expect(screen.queryByText(declared)).toBeNull();
+    expect(screen.queryByText(unpublished('“Lead”'))).toBeNull();
   });
 
   it('an unpublished object of a package not declared yet asks for the dependency first', async () => {

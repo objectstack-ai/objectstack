@@ -135,8 +135,9 @@ export function OutsidePackageRemedy({
       if (!entry || !owner) continue;
       const label = entry.label ?? entry.name;
       const own = owner === use.packageId;
-      if ((own || declares(pkg, owner)) && entry.draft && published.status === 'loaded' && !published.data.has(object)) {
-        unpublished.push(label);
+      if ((own || declares(pkg, owner)) && entry.draft && !(published.status === 'loaded' && published.data.has(object))) {
+        // With the published list unread, whether it ever was published is not known: nothing is said.
+        if (published.status === 'loaded') unpublished.push(label);
       } else if (!own && packages?.listed.has(owner)) {
         byOwner.set(owner, [...(byOwner.get(owner) ?? []), label]);
       }
