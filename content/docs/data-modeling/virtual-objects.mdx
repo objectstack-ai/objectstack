@@ -247,7 +247,7 @@ import type { IDataDriver } from '@objectstack/spec/contracts';
 
 export function portScheduleDriverPlugin(driver: IDataDriver): Plugin {
   return {
-    name: 'com.example.driver-port-schedule',
+    name: 'com.example.port-schedule', // no `driver` in it: see below
     version: '1.0.0',
     init: async (ctx: PluginContext) => {
       ctx.registerService(`driver.${driver.name}`, driver);
@@ -261,6 +261,12 @@ Mount it in the stack's `plugins` like any other plugin
 `plugins: [portScheduleDriverPlugin(createPortScheduleDriver(myTransport))]`. Register the
 service in `init`, not `start`: the engine adopts `driver.*` services, and the datasource
 connect step looks the driver up, once every plugin has initialised.
+
+`os serve` builds the platform's own database beside it, from `OS_DATABASE_URL`. ⛔ Keep the
+word `driver` out of the plugin's `name`, and do not mount this driver with `DriverPlugin`:
+`os serve` takes a plugin named like a driver for the platform's own store, builds no
+database, and the boot fails on the platform's first table. The exception is a stack that
+mounts its own store as well, which `os serve` leaves as it is.
 
 ### 3. The datasource, the object, the hook, the views
 
