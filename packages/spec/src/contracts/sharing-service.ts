@@ -197,6 +197,13 @@ export interface RecordShare {
   access_level: ShareAccessLevel;
   source: ShareSource;
   source_id?: string;
+  /**
+   * The name of the sharing rule that wrote the row, on the rows of
+   * {@link ISharingService.listShares} whose `source` is `rule`. It is read with
+   * the list, never stored. Absent on every other row, and when the rules could
+   * not be read.
+   */
+  rule_name?: string;
   granted_by?: string;
   reason?: string;
   created_at?: string;
@@ -554,7 +561,9 @@ export interface ISharingService {
   ): Promise<void>;
 
   /**
-   * List all share rows attached to `(object, recordId)`.
+   * List all share rows attached to `(object, recordId)`. A share with a
+   * business unit is one row, for the unit and its width: the people in it are
+   * not listed. A row a sharing rule wrote carries the rule's `rule_name`.
    *
    * [ADR-0111 D5] For non-system callers this is MANAGEMENT-gated: an
    * invisible/missing record throws `NOT_FOUND`, a visible record without
