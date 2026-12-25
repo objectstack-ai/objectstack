@@ -8131,12 +8131,9 @@ export class ObjectStackProtocolImplementation implements
      * value the sentence names (the keyed head, or `null` when no row is
      * there), which the REST door serializes beside the sentence
      * (`MetadataConflictErrorSchema` in `@objectstack/spec`). For the save
-     * door it is the version the store holds at the same address
-     * ({@link readVersionToken}), which the layered read answers beside its
-     * body, so a client re-pins from the refusal without parsing prose.
-     * [#44842] A served item read on a server that still holds an older row
-     * answers that row's version until it is retired. A head with no served
-     * form sets neither attribute.
+     * door it is the version the store holds there ({@link readVersionToken}),
+     * the one the layered read answers; an item read served from an older held
+     * row answers that row's. A head with no served form sets neither attribute.
      *
      * [#23406] `firstWritePin` — the lifecycle a save's first-write pin (a
      * present `null` parent, `If-None-Match: *` on the REST door) asserted had
