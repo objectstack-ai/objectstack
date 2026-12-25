@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 vi.mock('./ChartRenderer', () => ({ ChartRenderer: () => null }));
@@ -51,18 +51,18 @@ describe('a chart with nothing to draw yet', () => {
   it('says it is loading in English without a provider, then in the page language', async () => {
     const chart = <ObjectChart schema={schema} dataSource={neverAnswers} />;
     const { unmount } = render(chart);
-    expect((await screen.findByTestId('chart-loading')).textContent).toBe('Loading chart…');
+    await waitFor(() => expect(screen.getByTestId('chart-loading').textContent).toBe('Loading chart…'));
     unmount();
     render(inGerman(chart));
-    expect((await screen.findByTestId('chart-loading')).textContent).toBe('Diagramm wird geladen…');
+    await waitFor(() => expect(screen.getByTestId('chart-loading').textContent).toBe('Diagramm wird geladen…'));
   });
 
   it('names the object it has no data source for in English without a provider, then in the page language', async () => {
     const chart = <ObjectChart schema={schema} dataSource={undefined} />;
     const { unmount } = render(chart);
-    expect((await screen.findByTestId('chart-no-datasource')).textContent).toBe('No data source available for “deal”');
+    await waitFor(() => expect(screen.getByTestId('chart-no-datasource').textContent).toBe('No data source available for “deal”'));
     unmount();
     render(inGerman(chart));
-    expect((await screen.findByTestId('chart-no-datasource')).textContent).toBe('Keine Datenquelle verfügbar für “deal”');
+    await waitFor(() => expect(screen.getByTestId('chart-no-datasource').textContent).toBe('Keine Datenquelle verfügbar für “deal”'));
   });
 });

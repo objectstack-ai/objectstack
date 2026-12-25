@@ -125,15 +125,17 @@ describe('while a language is on its way, and when it cannot arrive', () => {
   });
 });
 
-/** Each sentence, the key it reads, what fills its holes and what is drawn as code. */
-const SENTENCES: Array<{
+/** A sentence: the key it reads, what fills its holes and what is drawn as code. */
+interface Sentence {
   key: string;
   node: React.ReactElement;
   holes?: Record<string, string | number>;
   code?: string[];
   /** For a count family: the count that selects its plural slot. */
   count?: number;
-}> = [
+}
+
+const SENTENCES: Sentence[] = [
   { key: 'noType', node: <NoChartType /> },
   { key: 'unknownType', node: <UnknownChartType type="violin" />, holes: { type: 'violin' } },
   { key: 'tabularType', node: <TabularChartType type="pivot" />, holes: { type: 'pivot' } },
@@ -186,7 +188,7 @@ const SENTENCES: Array<{
   })),
   { key: 'nothingToPlace', node: <NothingToPlace x="xm" y="ym" />, holes: { x: 'xm', y: 'ym' }, code: ['xm', 'ym'] },
   // One count per plural slot the platform's languages select.
-  ...[1, 2, 3, 11, 100].flatMap((count) => [
+  ...[1, 2, 3, 11, 100].flatMap((count): Sentence[] => [
     { key: 'unsizedRows', count, node: <UnsizedRows count={count} total={200} field="a" />, holes: { count, total: 200, field: 'a' }, code: ['a'] },
     {
       key: 'unplottedPoints',
