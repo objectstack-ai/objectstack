@@ -792,8 +792,11 @@ drive this MCP server. Same word, different layer.
   `list_drafts` with the verdict of each draft. Both also answer
   `menuAdvisory`, beside the verdict and never part of it, when a drafted
   object, page, dashboard or report opens from no menu because its package
-  holds no `app` item, published or as a draft. It refuses nothing: a package
-  that only serves other packages' apps needs no app.
+  holds no `app` item, published or as a draft. It says nothing when another
+  app already opens the package's objects, or when the package is switched off
+  or is a code library (`type: 'module'`). It refuses nothing: a change to a
+  published item needs no app, and neither does a package that only serves
+  other packages' apps.
 - **A person can withdraw an assistant they authorized, at any time.**
   `GET /api/v1/auth/authorized-clients` lists the assistants the signed-in
   person authorized (each row's `id` is the grant), and
