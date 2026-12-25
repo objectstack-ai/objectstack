@@ -284,6 +284,7 @@ function createWatch(): Watch {
       name: 'com.objectstack.verify.item-run',
       version: '1.0.0',
       type: 'standard',
+      requiresServices: ['objectql'],
       async init(ctx: PluginContext) {
         const logger = ctx.logger as Logger;
         for (const level of ['debug', 'info', 'warn', 'error'] as const) {

@@ -16,10 +16,16 @@ import { linkSpec } from './helpers/define-stack-fixture.js';
 
 // The dist-resolved deps the command reaches through dynamic `import()`s, paid
 // for at module load (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
 import '@objectstack/objectql/core';
 import '@objectstack/platform-objects/identity';
+import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
+import '@objectstack/rest';
 import '@objectstack/runtime';
+import '@objectstack/service-datasource';
 import '@objectstack/spec/migrations';
 
 let report = '';
