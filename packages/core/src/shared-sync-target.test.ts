@@ -73,4 +73,14 @@ describe('writesSameRecords', () => {
     expect(nightly.source).toBe(a.source);
     expect(target('com.b', mapping({ connectorSource: { connector: 'erp', action: 'request', input: { method: 'GET', path: '/b' } } }))!.source).not.toBe(a.source);
   });
+
+  it('reads two sources where one answer is read at two paths, or one connector name is two instances', () => {
+    const at = (recordsPath: string) => target('com.b', mapping({ connectorSource: { connector: 'erp', action: 'request', input: {}, recordsPath } }))!.source;
+    expect(at('body.open')).toBe(at('body.open'));
+    expect(at('body.open')).not.toBe(at('body.closed'));
+    const through = (pkg: string, connectorPackage: string) =>
+      pullJobTargets([{ name: 'j', pull: { mapping: 'm' }, _packageId: pkg }], () => ({ item: mapping(), packageId: pkg, connectorPackage }))[0]!.source;
+    expect(through('com.a', 'com.host')).toBe(through('com.b', 'com.host'));
+    expect(through('com.a', 'com.a')).not.toBe(through('com.b', 'com.b'));
+  });
 });

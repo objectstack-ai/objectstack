@@ -18,7 +18,10 @@
  * compared is what the registry serves. The doors are `saveMetaItem` in
  * publish mode, `publishMetaItem`, `publishPackageDrafts` and
  * `deletePackage`. Deleting one job, the history doors (rollback, revert,
- * undo) and disabling a package say nothing.
+ * undo), enabling, disabling or installing a package, and the uninstall door of
+ * a package installed from a file or the marketplace say nothing. Nor does a
+ * pair that ends because an `upsertKey` changed or a job moved to another
+ * organization: that job still writes to the object.
  *
  * Which jobs share records is `writesSameRecords` (`@objectstack/core`), which
  * the purge asks too. Two jobs on one mapping share its read position and are
@@ -79,8 +82,22 @@ function targetsOf(registry: SharedSyncRegistry, jobs: readonly unknown[] = regi
             // The name is refused for this job, so its pull is refused too and writes nothing.
             return undefined;
         }
-        return item === undefined ? undefined : { item, packageId: declaringPackageOf(item) };
+        if (item === undefined) return undefined;
+        const holder = declaringPackageOf(item);
+        return { item, packageId: holder, connectorPackage: connectorPackageOf(registry, item, holder) };
     });
+}
+
+/** The package whose connector instance a mapping's `connector` names, by the rule a pull resolves it by (ADR-0150 D9): from the mapping's holder. */
+function connectorPackageOf(registry: SharedSyncRegistry, mapping: unknown, holder: string | undefined): string | undefined {
+    const name = (mapping as { connectorSource?: { connector?: unknown } }).connectorSource?.connector;
+    if (typeof name !== 'string') return undefined;
+    try {
+        return declaringPackageOf(registry.resolveItem('connector', name, holder));
+    } catch {
+        // The name is refused for this holder: it names no one instance.
+        return undefined;
+    }
 }
 
 const keyOf = (job: PullJobTarget): string => JSON.stringify([job.packageId ?? null, job.name]);
@@ -234,7 +251,7 @@ const DEVELOPER_TEXT: Readonly<Record<SharedSyncRule, (job: PullJobTarget, other
     [SYNC_RECORDS_OVERWRITTEN]: (job, others) => ({
         message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}. Doing the same through a mapping `
             + `whose source is set up differently: ${others}. Where they answer a record with the same key, each run overwrites what was there.`,
-        hint: `If the sources do not hold the same records, give one mapping its own \`targetObject\`, or an \`upsertKey\` that tells them apart (with \`_sync_source\` and \`_sync_source_package\` in both).`,
+        hint: `If the sources do not hold the same records, give one mapping its own \`targetObject\`.`,
     }),
     [SYNC_RECORDS_LEFT_SHARED]: (job, others) => ({
         message: `Job '${job.name}' no longer fills '${job.object}', which is still filled by the same key (${keyText(job)}) by: ${others}. `

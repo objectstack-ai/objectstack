@@ -30,6 +30,12 @@ const SYNC_SOURCE_PACKAGE = '_sync_source_package';
 export interface ResolvedPullMapping {
   readonly item: unknown;
   readonly packageId?: string;
+  /**
+   * The package that declares the connector instance the mapping's `connector`
+   * name resolves to for that holder: two packages may each declare one of the
+   * same name. Only a caller that compares `source` answers it.
+   */
+  readonly connectorPackage?: string;
 }
 
 /** One switched-on pull job, and the records it writes. */
@@ -48,7 +54,11 @@ export interface PullJobTarget {
   readonly object: string;
   /** The fields the rows are matched by, sorted: the order does not change which row matches. */
   readonly upsertKey: readonly string[];
-  /** The source as one comparable text; equal texts read the same records. */
+  /**
+   * The source as one comparable text; equal texts read the same records. It
+   * tells two connector instances of one name apart only where the caller
+   * answers {@link ResolvedPullMapping.connectorPackage}.
+   */
   readonly source: string;
 }
 
@@ -73,13 +83,14 @@ function canonical(value: unknown): string {
 /**
  * What a mapping reads, without how it reads it: `watermark`, `paging` and the
  * delete policy are left out, so an incremental job and a full one over one
- * endpoint read the same source.
+ * endpoint read the same source. The mapping's own package is no part of it: a
+ * duplicated package reads the original's source.
  */
-function sourceOf(mapping: Rec): string | undefined {
+function sourceOf(mapping: Rec, connectorPackage: string | undefined): string | undefined {
   const { connectorSource, datasourceSource } = mapping;
   if (isRecord(connectorSource)) {
-    const { connector, action, input } = connectorSource;
-    return canonical({ connector, action, input: input ?? {} });
+    const { connector, action, input, recordsPath } = connectorSource;
+    return canonical({ connector, connectorPackage, action, input: input ?? {}, recordsPath });
   }
   return isRecord(datasourceSource) ? canonical({ object: datasourceSource.object }) : undefined;
 }
@@ -111,7 +122,7 @@ export function pullJobTargets(
     const packageId = declaringPackageOf(job);
     const resolved = resolveMapping(mapping, packageId);
     const matched = matchedTargetOf(resolved?.item);
-    const source = isRecord(resolved?.item) ? sourceOf(resolved.item) : undefined;
+    const source = isRecord(resolved?.item) ? sourceOf(resolved.item, resolved.connectorPackage) : undefined;
     if (!resolved || !matched || source === undefined) continue;
     targets.push({
       name: job.name,

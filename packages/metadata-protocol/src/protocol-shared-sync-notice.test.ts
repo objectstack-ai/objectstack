@@ -25,14 +25,18 @@ const [A, B] = ['com.acme.erp', 'com.acme.erp_copy'] as const;
 
 /** An engine that serves `jobs` and `mappings`, each mapping resolved as the job's own package's. */
 function engineOf(jobs: Item[], mappings: Item[]) {
-  const state = { jobs, mappings, objects: new Map<string, unknown>([['erp_order', { name: 'erp_order', label: 'Order' }]]) };
+  const state = { jobs, mappings, connectors: [] as Item[], objects: new Map<string, unknown>([['erp_order', { name: 'erp_order', label: 'Order' }]]) };
   const names: Record<string, string> = { [A]: 'ERP', [B]: 'ERP copy' };
   return {
     state,
     registry: {
       listItems: (type: string) => (type === 'job' ? state.jobs : state.mappings),
-      resolveItem: (_type: string, name: string, pkg?: string | null) =>
-        state.mappings.find((item) => item.name === name && item._packageId === (pkg ?? undefined)),
+      // A connector is found in the caller's own package first, then in the one package that declares it.
+      resolveItem: (type: string, name: string, pkg?: string | null) => {
+        const held = (type === 'connector' ? state.connectors : state.mappings).filter((item) => item.name === name);
+        const own = held.find((item) => item._packageId === (pkg ?? undefined));
+        return own ?? (type === 'connector' && held.length === 1 ? held[0] : undefined);
+      },
       getObject: (name: string) => state.objects.get(name),
       getPackage: (id: string) => (names[id] ? { manifest: { name: names[id] } } : undefined),
     },
@@ -86,6 +90,18 @@ describe('a job that starts to share its records', () => {
       .toEqual([['sync-records-overwritten', B]]);
     // The way back needs no word: the two read one source again.
     expect(said({ jobs: [job(A), job(B)], mappings: [mapping(A), elsewhere] }, 'mapping', (s) => { s.mappings = both; })).toEqual([]);
+  });
+
+  it('compares the connector instance each name resolves to: a copy that pulls through the original\'s is no overwrite', () => {
+    const told = (...declaredBy: string[]) => {
+      const engine = engineOf([job(A)], both);
+      engine.state.connectors = declaredBy.map((pkg) => ({ name: 'erp', _packageId: pkg }));
+      const capture = captureSharedSyncs(engine, 'job');
+      engine.state.jobs = [job(A), job(B)];
+      return capture.notices(['en']).map(({ issue }) => issue.rule);
+    };
+    expect(told(A)).toEqual(['sync-records-shared']);
+    expect(told(A, B)).toEqual(['sync-records-overwritten']);
   });
 });
 
