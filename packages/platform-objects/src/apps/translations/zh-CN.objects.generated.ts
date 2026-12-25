@@ -3872,6 +3872,18 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失败次数"
       },
+      failures_in_a_row: {
+        label: "连续失败次数",
+        help: "自上次成功以来失败的运行次数。带重试的运行只算一次。"
+      },
+      failing_since: {
+        label: "开始失败时间",
+        help: "上次成功之后第一次失败运行的开始时间。任务正常时为空。"
+      },
+      failure_notice_at: {
+        label: "最近失败通知时间",
+        help: "最近一次告诉管理员该任务一直失败的时间"
+      },
       created_at: {
         label: "创建时间"
       },
@@ -3927,6 +3939,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "创建时间"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "暂无任务执行记录",
+          message: "还没有后台任务运行过。"
+        }
       }
     }
   },

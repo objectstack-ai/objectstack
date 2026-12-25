@@ -81,20 +81,20 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "As abas da página do registro depois da visão geral, em ordem. Cada entrada é o nome de um objeto filho (por exemplo task), object.field quando esse filho tem mais de uma relação com este objeto, uma aba integrada (sys_attachment, sys_approval_request, sys_activity) ou uma entrada com título e colunas próprios, definida nas configurações do objeto no App Studio. Assim que algo é listado, uma lista relacionada que nenhuma entrada nomeia não mostra aba, inclusive uma lista que outro pacote adiciona, até que este objeto a nomeie; os anexos só aparecem quando listados. Vazio: todas as listas aparecem na ordem padrão. Um nome que não corresponde a nenhuma relação que aponte para este objeto é recusado ao salvar o objeto."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Fixar visão geral",
+        helpText: "Define se a página de registro larga, no computador, fixa a visão geral (os campos do próprio registro) em uma coluna à esquerda, ao lado das outras abas. Sem definição: ela é fixada como antes sempre que a página é larga o bastante e tem outras abas; um interruptor não tocado não grava nada, então aparece desligado enquanto a página continua fixando. Depois de desligado: a página inteira no computador não fixa em nenhuma largura, e a visão geral é a primeira aba, aberta por padrão, com os campos em até três colunas conforme a largura, mesmo quando ela contém uma tabela relacionada. A prévia lateral e o celular ficam iguais nos dois casos."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Abas de campos",
+        helpText: "Grupos de campos exibidos como abas da página de registro padrão, logo após a visão geral, nesta ordem e antes das listas relacionadas. Cada aba indica os grupos que exibe, em ordem; a visão geral fica com os grupos que nenhuma aba indica e os campos sem grupo. A aba usa o título e o ícone do primeiro grupo. O formulário de entrada, as páginas de impressão e as páginas personalizadas não mudam. Um grupo que posiciona uma lista relacionada mostra essa tabela na aba em vez da visão geral; os formulários continuam mostrando-a no grupo. Um grupo indicado duas vezes ou não declarado em Grupos de campos é recusado."
       },
       "fieldTabs.key": {
         label: "Chave",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Chave técnica em snake_case, única entre as abas de campos deste objeto; é também o endereço da aba na página de registro (fields:chave)."
       },
       "fieldTabs.groups": {
         label: "Grupos",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "As chaves dos grupos de campos que esta aba exibe, em ordem (pelo menos uma). Um grupo preenchido por uma lista relacionada mostra essa tabela aqui."
       },
       searchableFields: {
         label: "Campos pesquisáveis",
@@ -677,8 +677,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "O cabeçalho do registro (página do registro, pré-visualização lateral, barra inferior do celular), como {\"pinned\": [...], \"more\": [...]}: nomes de ações colocadas no cabeçalho do registro ou no seu menu Mais. No máximo 3 fixadas. O os validate recusa um nome que não é uma ação deste objeto ou que não está na página do registro; esse nome não desenha nada."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Seleção",
+        helpText: "A barra de seleção que uma grade mostra a partir de duas linhas selecionadas, em toda visualização em grade deste objeto, no formato {\"pinned\": [...], \"more\": [...]}: nomes de ações posicionadas em selection. No máximo 3 fixadas; [] não fixa nenhuma, e todas as ações, inclusive Excluir, vão para \"Mais\". Com isto definido, as ações em massa da própria visualização vêm primeiro em \"Mais\"; sem isto, vêm primeiro na barra. os validate recusa um nome que não seja ação deste objeto ou não esteja em selection; esse nome não mostra nada."
       },
       editMode: {
         label: "Modo de edição",
@@ -1749,8 +1749,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Usuário que bloqueou a configuração da visualização"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Permissões exigidas",
+        helpText: "Quem vê esta visualização: as capacidades que a pessoa precisa ter, todas as listadas. Os conjuntos de permissões concedem capacidades, e um cargo repassa as dos seus conjuntos de permissões. Deixe em branco e todos que veem a lista veem esta visualização. Para mostrá-la a vários grupos, escolha uma capacidade e conceda-a ao conjunto de permissões de cada grupo. O servidor faz valer a regra: os demais não encontram a visualização na lista e são recusados se a abrirem diretamente. A regra também vale para você: liste uma capacidade que você não tem, ou escrita errada, e você também deixa de ver esta visualização na lista."
       },
       object: {
         label: "Objeto"
@@ -1973,8 +1973,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Filtros padrão e globais aplicados a todos os widgets."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Acesso",
+        description: "Quem pode ver este painel."
       },
       advanced: {
         label: "Avançado",
@@ -2104,12 +2104,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "O período com que o painel abre e se os usuários podem escolher as próprias datas."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Campo de data",
+        helpText: "O campo de data pelo qual o período filtra. Deixe em branco para usar a data de criação."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Período padrão",
+        helpText: "O período com que o painel é aberto.",
         options: {
           today: "Hoje",
           yesterday: "Ontem",
@@ -2131,8 +2131,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Permitir período personalizado",
+        helpText: "Permite que quem visualiza escolha as datas de início e fim."
       },
       globalFilters: {
         label: "Filtros globais",
@@ -2174,8 +2174,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Os widgets aos quais este filtro se aplica, por ID de widget, quando o escopo é widget."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Permissões exigidas",
+        helpText: "Quem vê este painel: as capacidades que a pessoa precisa ter, todas as listadas. Os conjuntos de permissões concedem capacidades, e um cargo repassa as dos seus conjuntos de permissões. Deixe em branco e todos veem este painel. Para mostrá-lo a vários grupos, escolha uma capacidade e conceda-a ao conjunto de permissões de cada grupo. O servidor faz valer a regra: os demais não encontram o painel na lista e são recusados se o abrirem diretamente. A regra também vale para você: liste uma capacidade que você não tem, ou escrita errada, e você também não consegue mais abrir este painel."
       }
     }
   },
@@ -2945,7 +2945,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       description: {
         label: "Descrição",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Uma frase sobre o que este relatório mostra, exibida abaixo do nome."
       },
       type: {
         label: "Tipo",
@@ -3041,12 +3041,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Período padrão e opção de intervalo personalizado. A dimensão deve ser uma dimensão de data do conjunto de dados; deixe-a em branco quando o conjunto de dados tiver exatamente uma."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Campo de data",
+        helpText: "O agrupamento por data da fonte de dados ao qual o período se aplica. Deixe em branco quando a fonte de dados tiver só um."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Período padrão",
+        helpText: "O período com que o relatório é aberto.",
         options: {
           today: "Hoje",
           yesterday: "Ontem",
@@ -3068,24 +3068,24 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Permitir período personalizado",
+        helpText: "Permite que as pessoas escolham as datas de início e fim."
       },
       exportOptions: {
         label: "Opções de exportação",
         helpText: "Formatos de download (csv, xlsx) e nome do arquivo. Quem pode baixar é definido pela permissão de exportação no objeto do conjunto de dados."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Formatos",
+        helpText: "Os formatos de download oferecidos. Sem definição: csv e xlsx; uma lista vazia desativa os downloads."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Incluir cabeçalhos",
+        helpText: "Coloca os nomes das colunas na primeira linha do arquivo baixado."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Nome do arquivo",
+        helpText: "O início do nome do arquivo baixado. Em branco, o arquivo recebe o rótulo do relatório ou, se não houver rótulo, o nome dele."
       }
     }
   },
@@ -3813,7 +3813,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       objects: {
         label: "Objetos",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Criar, ler, editar e excluir por objeto, por exemplo { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Campos",
@@ -3975,8 +3975,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Persona do agente (por exemplo, \"Especialista em atendimento ao cliente\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Descrição",
+        helpText: "O que este agente faz, para os administradores que o escolhem, revisam ou desativam"
       },
       avatar: {
         label: "Avatar",
@@ -4199,42 +4199,42 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     label: "Pacote de contexto de IA",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Informações básicas",
+        description: "A identidade do pacote e o objeto cujos registros ele lê."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Conteúdo",
+        description: "O que do registro é entregue ao modelo. Cada seletor oferece os campos do objeto raiz ou do objeto da lista relacionada."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Nome",
+        helpText: "Identificador único (snake_case). A chave context de uma habilidade e a ferramenta get_record_context indicam o pacote por ele."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Rótulo",
+        helpText: "Nome de exibição e título da resposta da ferramenta. Um pacote não tem descrição: escreva aqui para que ele serve."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Objeto raiz",
+        helpText: "O objeto raiz: o pacote lê um registro dele."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Campos",
+        helpText: "Os campos do objeto raiz entregues ao modelo, em ordem (no máximo 30). Um campo de lookup é respondido com o nome do registro para o qual aponta."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Listas relacionadas",
+        helpText: "Listas filhas que apontam para o registro, em um só nível (no máximo 3). Cada lista indica o objeto filho, o campo de referência que aponta para a raiz e as colunas lidas em cada linha (no máximo 10); sem colunas, só o nome da linha é lido."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Corpo",
+        helpText: "O campo de texto longo lido como corpo do registro."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Campo do corpo",
+        helpText: "Um campo de texto longo do objeto raiz (textarea, markdown, html, richtext). Qualquer outro campo é apontado ao salvar o pacote, que então fica sem corpo."
       }
     }
   },
@@ -4242,69 +4242,69 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     label: "Fonte de conhecimento",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Informações básicas",
+        description: "A identidade da fonte, se os agentes podem pesquisá-la e o armazenamento que guarda o índice."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Registros",
+        description: "Quais registros de qual objeto são indexados, e quais dos seus campos. Cada seletor oferece os campos do objeto escolhido aqui."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Atualização",
+        description: "Como o índice acompanha os registros."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Nome",
+        helpText: "Identificador único (snake_case). search_knowledge lista a fonte por ele, e o argumento sourceIds indica a fonte por ele."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Rótulo",
+        helpText: "Nome de exibição na lista de fontes de uma resposta de search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "Descrição",
+        helpText: "O que a fonte contém, exibido ao lado do nome na lista de fontes de uma resposta de search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Pesquisável por agentes de IA",
+        helpText: "Define se search_knowledge pode pesquisar esta fonte para agentes de IA. Ligado por padrão."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Armazenamento",
+        helpText: "O armazenamento que guarda o índice, pelo ID do adaptador (pgvector, turso, memory). Deixe em branco para usar o da implantação: pgvector no PostgreSQL, senão turso, senão o único armazenamento montado. Um armazenamento que esta implantação não monta é recusado ao salvar. O armazenamento memory não guarda nada após reiniciar: cada inicialização refaz o índice e envia a fonte inteira de novo ao provedor de embeddings."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "Origem",
+        helpText: "O que a fonte indexa: os registros de um objeto."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Tipo",
+        helpText: "O que a fonte indexa. Uma fonte indexa os registros de um único objeto.",
         options: {
           object: "Registros de um objeto"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Objeto",
+        helpText: "O objeto cujos registros são indexados. Cada registro correspondente vira um documento."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Campos de conteúdo",
+        helpText: "Os campos cujo texto é indexado, em ordem. Cada campo é informado pelo nome: não há curinga. O embedding envia dados para fora, e cada construção custa dinheiro: a primeira lê todos os registros que o filtro aceita e envia o texto de cada campo listado ao seu provedor de embeddings, que cobra por isso, e esse texto fica em um índice fora do armazenamento de registros. Reconstruir depois de mudar o modelo de embedding ou a divisão envia tudo de novo. Um campo adicionado depois ao objeto só é indexado quando você o adiciona aqui. Campos de credenciais e campos internos nunca são indexados, mesmo se listados."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Campos de filtro",
+        helpText: "Campos guardados junto de cada trecho, para que uma pesquisa possa filtrar por eles (por exemplo, um status ou um responsável). Cada um precisa ser um campo que você pode consultar."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Unidade de documento",
+        helpText: "Opcional. O campo que liga cada registro ao registro pai do qual faz parte (uma cláusula à sua política): um campo de lookup ou mestre-detalhe de valor único, que também esteja em Campos de filtro. Uma pesquisa por registros responde então um resultado por pai em vez de um por registro; um registro sem pai é o seu próprio resultado. Definir isto não reconstrói nada; adicionar o campo a Campos de filtro, sim."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Ordem conforme quem pergunta",
+        helpText: "Opcional. Entradas que sobem na resposta os resultados ligados a quem pergunta. Por exemplo, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] coloca primeiro a própria unidade, depois as unidades superiores e depois o resto, e [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] deixa um resultado da pessoa passar à frente de até 3 outros (1 a 20). Cada campo precisa estar em Campos de filtro e apontar para usuários (caller user) ou unidades de negócios (caller business_unit); no máximo um nearest. Nada é descartado nem pontuado de outra forma, e definir isto não reconstrói nada."
       },
       "source.retrieval": {
         label: "Busca",
@@ -4320,28 +4320,28 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Trazer com o resultado",
+        helpText: "O que um resultado traz junto, para que a resposta não seja cortada no meio de um trecho. Deixe em branco para não trazer nada. Definir isto não reconstrói nada."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Trechos vizinhos",
+        helpText: "Opcional. Quantos trechos de cada lado do trecho encontrado, no mesmo documento, o resultado traz junto (1 a 9). Eles não contam no número de resultados, e um trecho que já está na resposta não vem duas vezes. Não permitido com a divisão Inteiro, em que um documento é um só trecho."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Registros relacionados",
+        helpText: "Opcional. Campos de lookup ou mestre-detalhe, que também estejam em Campos de filtro: um resultado traz o registro para o qual cada um aponta, com objeto, ID e nome de exibição, lido com as permissões de quem pergunta. Um registro que a pessoa não pode ler não é trazido. Um lookup de vários valores traz os 10 primeiros registros. Um nível apenas."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Registros a indexar",
+        helpText: "Um filtro ObjectQL sobre o objeto, por exemplo {\"status\": {\"$ne\": \"done\"}}. Só os registros que ele aceita são indexados. Em branco: todos os registros."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Trechos",
+        helpText: "Como cada documento é dividido em trechos. Deixe o grupo inteiro em branco para a divisão recursiva com o tamanho de bloco da página de configurações (800 caracteres, se não foi alterado). Para definir um tamanho de trecho, escolha também uma estratégia: um tamanho sem estratégia é recusado ao salvar."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Estratégia",
+        helpText: "Inteiro: um trecho por documento. Recursivo: corta em linhas em branco, depois em quebras de linha, depois em fins de frase. Markdown: um trecho por título, com o caminho do título.",
         options: {
           whole: "Documento inteiro",
           recursive: "Recursivo",
@@ -4349,20 +4349,20 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Trecho mais longo",
+        helpText: "Em caracteres. Exige uma estratégia. Prevalece sobre o tamanho de bloco da página de configurações; o limite de entrada do modelo de embedding pode reduzi-lo. Não vale para a estratégia Inteiro."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Trecho mais curto",
+        helpText: "Em caracteres. Exige uma estratégia. Pedaços vizinhos menores que isto são unidos até este tamanho (padrão 200). Só para Recursivo e Markdown; em Markdown, uma seção que cabe é um único trecho, então só os pedaços de uma seção que não cabe são unidos."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Atualização",
+        helpText: "Como o índice se mantém em dia com os registros."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Sincronizar quando registros mudarem",
+        helpText: "Mantém o índice em dia quando registros são criados, alterados e excluídos (ligado por padrão). Desligado: um indexador externo cuida do índice, e a plataforma não o sincroniza nem o constrói."
       }
     }
   },

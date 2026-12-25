@@ -72,6 +72,7 @@ import {
     classifyFlowRefusal,
     flowFailureDetails,
     flowFailureEnvelope,
+    flowFailureMessage,
     flowIsUnknown,
     flowNotFoundMessage,
     isPausedRun,
@@ -3947,7 +3948,7 @@ export async function classifyResumeResult(
     // behind a screen, refused after the pause was consumed — answers HERE.
     const extra = flowFailureEnvelope(result);
     return {
-        message: result.error ?? 'Flow run failed',
+        message: flowFailureMessage(result),
         status: 400,
         details: {
             code: 'FLOW_FAILED',

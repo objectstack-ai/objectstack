@@ -241,6 +241,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'detail.preview': 'Preview',
   'detail.submitComment': 'Submit (Ctrl+Enter)',
   'detail.sendComment': 'Send',
+  'detail.sendReply': 'Send reply',
   'detail.writeComment': 'Write a comment…',
   // Subscription
   'detail.subscribedTooltip': 'Subscribed — click to unsubscribe',

@@ -3872,6 +3872,18 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Число сбоев"
       },
+      failures_in_a_row: {
+        label: "Сбоев подряд",
+        help: "Запуски со сбоем после последнего успешного. Запуск с повторными попытками считается один раз."
+      },
+      failing_since: {
+        label: "Сбои с",
+        help: "Начало первого запуска со сбоем после последнего успешного. Пусто, пока задание работает."
+      },
+      failure_notice_at: {
+        label: "Последнее уведомление о сбое",
+        help: "Когда администраторам в последний раз сообщили, что это задание постоянно завершается сбоем"
+      },
       created_at: {
         label: "Создано"
       },
@@ -3927,6 +3939,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Создано"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Недавние",
+        emptyState: {
+          title: "Запусков заданий нет",
+          message: "Ни одно фоновое задание ещё не запускалось."
+        }
       }
     }
   },

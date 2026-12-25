@@ -81,20 +81,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "개요 뒤에 표시되는 레코드 페이지 탭을 순서대로 나열합니다. 각 항목은 하위 객체 이름(예: task), 그 하위 객체가 이 객체와 관계가 둘 이상이면 object.field, 기본 제공 탭(sys_attachment, sys_approval_request, sys_activity), 또는 App Studio의 객체 설정에서 자체 제목과 열을 지정한 항목입니다. 하나라도 나열하면 어떤 항목에도 없는 관련 목록은 탭이 표시되지 않으며(다른 패키지가 추가한 목록 포함), 이 객체가 그것을 나열할 때까지 표시되지 않습니다. 첨부 파일은 나열된 경우에만 표시됩니다. 비어 있으면 모든 목록이 기본 순서로 표시됩니다. 이 객체를 가리키는 관계와 일치하지 않는 이름은 객체를 저장할 때 거부됩니다."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "개요 고정",
+        helpText: "넓은 데스크톱 레코드 페이지에서 개요(레코드 자체의 필드)를 다른 탭 옆의 왼쪽 열에 고정할지 정합니다. 설정하지 않으면 페이지가 충분히 넓고 다른 탭이 있을 때 지금처럼 고정됩니다. 건드리지 않은 스위치는 아무것도 저장하지 않으므로 꺼짐으로 보여도 페이지는 고정됩니다. 끄도록 설정하면 데스크톱 전체 페이지는 어떤 너비에서도 고정하지 않고, 개요가 기본으로 열리는 첫 번째 탭이 되며 필드는 너비에 따라 최대 세 열로 배치됩니다. 개요에 관련 테이블이 있어도 같습니다. 측면 미리보기와 휴대폰에서는 어느 쪽이든 같습니다."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "필드 탭",
+        helpText: "표준 레코드 페이지에서 탭으로 표시할 필드 그룹이며, 개요 바로 뒤에 이 순서대로, 관련 목록보다 앞에 놓입니다. 탭마다 표시할 그룹을 순서대로 지정합니다. 어느 탭에도 없는 그룹과 그룹이 없는 필드는 개요에 남습니다. 탭의 제목과 아이콘은 첫 번째 그룹에서 가져옵니다. 입력 양식, 인쇄 페이지, 직접 만든 페이지는 그대로입니다. 관련 목록을 배치한 그룹은 그 테이블을 개요 대신 탭에 표시하고, 양식에서는 계속 그 그룹 위치에 표시합니다. 같은 그룹을 두 번 지정하거나 필드 그룹에 선언되지 않은 그룹을 지정하면 거부됩니다."
       },
       "fieldTabs.key": {
         label: "키",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "snake_case로 쓰는 시스템 키이며 이 객체의 필드 탭 안에서 고유해야 합니다. 레코드 페이지에서 탭의 주소(fields:키)가 됩니다."
       },
       "fieldTabs.groups": {
         label: "그룹",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "이 탭에 표시할 필드 그룹 키를 순서대로 지정합니다(하나 이상). 관련 목록이 채우는 그룹은 그 테이블을 여기에 표시합니다."
       },
       searchableFields: {
         label: "검색 가능 필드",
@@ -677,8 +677,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "레코드 헤더(레코드 페이지, 측면 미리보기, 휴대폰 하단 바), {\"pinned\": [...], \"more\": [...]} 형식: 레코드 헤더나 그 「더 보기」 메뉴에 배치된 작업 이름. 고정은 최대 3개. os validate는 이 객체의 작업이 아니거나 레코드 페이지에 배치되지 않은 이름을 거부하며, 그런 이름은 아무것도 표시하지 않습니다."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "선택 항목",
+        helpText: "그리드에서 두 행 이상을 선택하면 나타나는 선택 막대이며, 이 객체의 모든 그리드 뷰에 적용됩니다. {\"pinned\": [...], \"more\": [...]} 형태로 selection에 배치된 작업 이름을 적습니다. 최대 3개까지 고정하고, []이면 아무것도 고정하지 않아 삭제를 포함한 모든 작업이 막대의 더 보기로 들어갑니다. 설정하면 뷰 자체의 일괄 작업 정의가 더 보기의 맨 앞에, 설정하지 않으면 막대의 맨 앞에 옵니다. os validate는 이 객체의 작업이 아니거나 selection에 배치되지 않은 이름을 거부하며, 그런 이름은 표시되지 않습니다."
       },
       editMode: {
         label: "편집 모드",
@@ -1749,8 +1749,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "뷰 구성을 잠근 사용자"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "필요한 권한",
+        helpText: "이 뷰를 볼 수 있는 사람: 보유해야 하는 시스템 권한이며, 나열된 모든 항목이 필요합니다. 시스템 권한은 권한 세트가 부여하고, 직위는 자신의 권한 세트가 부여한 권한을 전달합니다. 비워 두면 목록을 볼 수 있는 모든 사람이 이 뷰를 봅니다. 여러 그룹에 보여 주려면 시스템 권한 하나를 골라 각 그룹의 권한 세트에 부여하세요. 서버가 강제합니다. 다른 사람은 목록에서 이 뷰를 찾을 수 없고 직접 열어도 거부됩니다. 이 제한은 본인에게도 적용됩니다. 보유하지 않은 권한을 넣거나 이름을 잘못 쓰면 본인의 목록에서도 이 뷰가 사라집니다."
       },
       object: {
         label: "객체"
@@ -1973,8 +1973,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "위젯 전체에 적용되는 기본 필터와 전역 필터."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "액세스",
+        description: "이 대시보드를 볼 수 있는 사람입니다."
       },
       advanced: {
         label: "고급",
@@ -2104,12 +2104,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "대시보드를 열 때 적용되는 기간과 보는 사람이 직접 날짜를 고를 수 있는지 여부입니다."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "날짜 필드",
+        helpText: "기간으로 필터링할 날짜 필드입니다. 비워 두면 생성일을 사용합니다."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "기본 기간",
+        helpText: "대시보드를 열 때 표시되는 기간입니다.",
         options: {
           today: "오늘",
           yesterday: "어제",
@@ -2131,8 +2131,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "사용자 지정 범위 허용",
+        helpText: "보는 사람이 시작일과 종료일을 직접 고를 수 있게 합니다."
       },
       globalFilters: {
         label: "전역 필터",
@@ -2174,8 +2174,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "범위가 '위젯'일 때 이 필터를 적용할 위젯(위젯 ID로 지정)입니다."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "필요한 권한",
+        helpText: "이 대시보드를 볼 수 있는 사람: 보유해야 하는 시스템 권한이며, 나열된 모든 항목이 필요합니다. 시스템 권한은 권한 세트가 부여하고, 직위는 자신의 권한 세트가 부여한 권한을 전달합니다. 비워 두면 모든 사람이 이 대시보드를 봅니다. 여러 그룹에 보여 주려면 시스템 권한 하나를 골라 각 그룹의 권한 세트에 부여하세요. 서버가 강제합니다. 다른 사람은 목록에서 이 대시보드를 찾을 수 없고 직접 열어도 거부됩니다. 이 제한은 본인에게도 적용됩니다. 보유하지 않은 권한을 넣거나 이름을 잘못 쓰면 본인도 이 대시보드를 열 수 없습니다."
       }
     }
   },
@@ -2945,7 +2945,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "설명",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "이 보고서가 보여 주는 내용을 한 문장으로 적습니다. 이름 아래에 표시됩니다."
       },
       type: {
         label: "유형",
@@ -3041,12 +3041,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "기본 기간과 사용자 지정 범위 전환입니다. 차원은 데이터 세트의 날짜 차원이어야 하며, 데이터 세트에 날짜 차원이 정확히 하나이면 비워 두세요."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "날짜 필드",
+        helpText: "기간을 적용할 데이터 소스의 날짜 그룹입니다. 데이터 소스에 하나만 있으면 비워 두세요."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "기본 기간",
+        helpText: "보고서를 열 때 표시되는 기간입니다.",
         options: {
           today: "오늘",
           yesterday: "어제",
@@ -3068,24 +3068,24 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "사용자 지정 범위 허용",
+        helpText: "사용자가 시작일과 종료일을 직접 고를 수 있게 합니다."
       },
       exportOptions: {
         label: "내보내기 옵션",
         helpText: "다운로드 형식(csv, xlsx)과 파일 이름입니다. 다운로드할 수 있는 사람은 데이터 세트 객체의 내보내기 권한이 결정합니다."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "형식",
+        helpText: "제공할 다운로드 형식입니다. 설정하지 않으면 csv와 xlsx를 모두 제공하고, 빈 목록이면 다운로드를 끕니다."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "머리글 포함",
+        helpText: "다운로드한 파일의 첫 행에 열 이름을 넣습니다."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "파일 이름",
+        helpText: "다운로드한 파일 이름의 앞부분입니다. 비워 두면 보고서의 레이블을, 레이블이 없으면 이름을 사용합니다."
       }
     }
   },
@@ -3813,7 +3813,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "객체",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "객체별 생성, 읽기, 수정, 삭제 권한. 예: { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "필드",
@@ -3975,8 +3975,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "에이전트 페르소나(예: \"고객 지원 전문가\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "설명",
+        helpText: "이 에이전트가 하는 일. 에이전트를 고르거나 검토하거나 끄는 관리자를 위한 설명입니다"
       },
       avatar: {
         label: "아바타",
@@ -4199,42 +4199,42 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "AI 컨텍스트 팩",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "기본 정보",
+        description: "컨텍스트 팩의 식별 정보와 레코드를 읽을 객체입니다."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "자료",
+        description: "레코드에서 모델에 전달할 내용입니다. 각 선택기는 루트 객체의 필드 또는 관련 목록 객체의 필드를 보여 줍니다."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "이름",
+        helpText: "고유 식별자(snake_case)입니다. 스킬의 context 키와 get_record_context 도구가 이 이름으로 팩을 가리킵니다."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "레이블",
+        helpText: "표시 이름이며 도구 응답의 제목이 됩니다. 팩에는 설명이 없으므로 용도를 여기에 적으세요."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "루트 객체",
+        helpText: "루트 객체입니다. 팩은 이 객체의 레코드 하나를 읽습니다."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "필드",
+        helpText: "모델에 전달할 루트 객체의 필드를 순서대로 고릅니다(최대 30개). 조회 필드는 가리키는 레코드의 이름으로 전달됩니다."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "관련 목록",
+        helpText: "이 레코드를 가리키는 하위 목록이며 한 단계만 읽습니다(최대 3개). 목록마다 하위 객체, 루트를 가리키는 참조 필드, 행마다 읽을 열(최대 10개)을 지정합니다. 열을 고르지 않으면 행의 이름만 읽습니다."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "본문",
+        helpText: "레코드의 본문으로 읽을 긴 텍스트 필드 하나입니다."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "본문 필드",
+        helpText: "루트 객체의 긴 텍스트 필드(textarea, markdown, html, richtext)입니다. 다른 필드를 고르면 저장할 때 알려 주며 팩에는 본문이 담기지 않습니다."
       }
     }
   },
@@ -4242,69 +4242,69 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "지식 소스",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "기본 정보",
+        description: "지식 소스의 식별 정보, 에이전트가 검색할 수 있는지 여부, 인덱스를 보관하는 저장소입니다."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "레코드",
+        description: "어떤 객체의 어떤 레코드를, 그중 어떤 필드를 인덱싱할지 정합니다. 각 필드 선택기는 여기서 고른 객체의 필드를 보여 줍니다."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "새로 고침",
+        description: "인덱스가 레코드 변경을 따라가는 방식입니다."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "이름",
+        helpText: "고유 식별자(snake_case)입니다. search_knowledge가 이 이름으로 소스를 나열하고, sourceIds 인수도 이 이름으로 소스를 가리킵니다."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "레이블",
+        helpText: "표시 이름이며 search_knowledge 응답의 소스 목록에 나타납니다."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "설명",
+        helpText: "소스에 담긴 내용입니다. search_knowledge 응답의 소스 목록에서 이름 옆에 표시됩니다."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "AI 에이전트 검색 허용",
+        helpText: "search_knowledge가 AI 에이전트를 위해 이 소스를 검색할 수 있는지 정합니다. 기본값은 켜짐입니다."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "저장소",
+        helpText: "인덱스를 보관하는 저장소의 어댑터 ID(pgvector, turso, memory)입니다. 비워 두면 배포의 저장소를 씁니다. PostgreSQL에서는 pgvector, 그 외에는 turso, 둘 다 아니면 유일하게 마운트된 저장소입니다. 이 배포에 마운트되지 않은 저장소는 저장할 때 거부됩니다. memory 저장소는 재시작하면 내용이 사라지므로 시작할 때마다 인덱스를 다시 만들고 소스 전체를 임베딩 제공업체로 다시 보냅니다."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "소스",
+        helpText: "소스가 인덱싱하는 내용: 한 객체의 레코드입니다."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "종류",
+        helpText: "소스가 인덱싱하는 내용입니다. 소스 하나는 한 객체의 레코드를 인덱싱합니다.",
         options: {
           object: "객체의 레코드"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "객체",
+        helpText: "레코드를 인덱싱할 객체입니다. 조건에 맞는 레코드마다 문서 하나가 됩니다."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "내용 필드",
+        helpText: "텍스트를 인덱싱할 필드를 순서대로 지정합니다. 필드를 하나씩 지정해야 하며 와일드카드는 없습니다. 임베딩은 데이터를 외부로 내보내는 일이고 인덱스 생성에는 비용이 듭니다. 첫 생성 때 필터에 맞는 모든 레코드를 읽어 나열된 각 필드의 텍스트를 임베딩 제공업체로 보내며, 제공업체가 요금을 청구합니다. 그 텍스트는 레코드 저장소 밖의 인덱스에 보관됩니다. 임베딩 모델이나 분할 방식을 바꾼 뒤 다시 만들면 전부 다시 보냅니다. 나중에 객체에 추가한 필드는 여기에 넣기 전까지 인덱싱되지 않습니다. 자격 증명 필드와 내부 필드는 나열해도 인덱싱되지 않습니다."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "필터 필드",
+        helpText: "각 구절과 함께 보관하는 필드이며 검색에서 이 필드로 필터링할 수 있습니다(예: 상태, 담당자). 모두 본인이 조회할 수 있는 필드여야 합니다."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "문서 단위",
+        helpText: "선택 사항. 각 레코드를 그것이 속한 상위 레코드에 연결하는 필드입니다(예: 조항이 속한 규정). 값이 하나인 조회 필드나 마스터-디테일 필드여야 하고 필터 필드에도 있어야 합니다. 그러면 레코드 단위 검색이 레코드마다가 아니라 상위 레코드마다 결과 하나를 답합니다. 상위 레코드가 없는 레코드는 그 자체가 결과입니다. 설정해도 인덱스를 다시 만들지 않지만, 필터 필드에 추가하면 다시 만듭니다."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "질문자 기준 순서",
+        helpText: "선택 사항. 질문한 사람과 관련된 결과를 위로 올리는 항목을 나열합니다. 예를 들어 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}]는 질문자의 사업부를 먼저, 그다음 상위 사업부, 나머지 순으로 놓고, [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}]는 질문자가 담당하는 결과가 다른 결과를 최대 3개까지 앞지르게 합니다(1~20). 각 필드는 필터 필드에 있어야 하고 사용자(caller user) 또는 사업부(caller business_unit)를 가리켜야 하며, nearest는 최대 하나입니다. 결과를 버리거나 점수를 바꾸지 않으며, 설정해도 인덱스를 다시 만들지 않습니다."
       },
       "source.retrieval": {
         label: "검색",
@@ -4320,28 +4320,28 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "결과와 함께 가져오기",
+        helpText: "답변이 구절 중간에서 끊기지 않도록 결과와 함께 가져올 내용입니다. 비워 두면 아무것도 가져오지 않습니다. 설정해도 인덱스를 다시 만들지 않습니다."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "이웃 구절",
+        helpText: "선택 사항. 같은 문서에서 결과 구절의 앞뒤로 각각 몇 개의 구절을 함께 가져올지 정합니다(1~9). 결과 수에는 포함되지 않으며, 이미 답변에 있는 구절은 다시 가져오지 않습니다. 전체 분할에서는 문서가 구절 하나이므로 사용할 수 없습니다."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "관련 레코드",
+        helpText: "선택 사항. 조회 필드나 마스터-디테일 필드이며 필터 필드에도 있어야 합니다. 결과마다 각 필드가 가리키는 레코드를 객체, ID, 표시 이름으로 함께 가져오고, 질문한 사람의 권한으로 읽습니다. 그 사람이 읽을 수 없는 레코드는 가져오지 않습니다. 다중 값 조회는 처음 10개 레코드를 가져옵니다. 한 단계만 따라갑니다."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "인덱싱할 레코드",
+        helpText: "객체에 적용할 ObjectQL 필터입니다. 예: {\"status\": {\"$ne\": \"done\"}}. 조건에 맞는 레코드만 인덱싱됩니다. 비워 두면 모든 레코드입니다."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "구절",
+        helpText: "각 문서를 구절로 나누는 방식입니다. 그룹 전체를 비워 두면 설정 페이지의 청크 크기(바꾸지 않았다면 800자)로 재귀 분할합니다. 구절 길이를 정하려면 전략도 선택하세요. 전략 없이 길이만 있으면 저장할 때 거부됩니다."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "전략",
+        helpText: "전체: 문서당 구절 하나. 재귀: 빈 줄, 줄바꿈, 문장 끝 순으로 자릅니다. Markdown: 제목마다 구절 하나이며 제목 경로를 함께 담습니다.",
         options: {
           whole: "전체 문서",
           recursive: "재귀",
@@ -4349,20 +4349,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "가장 긴 구절",
+        helpText: "글자 수입니다. 전략이 필요합니다. 설정 페이지의 청크 크기보다 우선하며, 임베딩 모델의 입력 한도 때문에 더 작아질 수 있습니다. 전체 문서 전략에서는 사용하지 않습니다."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "가장 짧은 구절",
+        helpText: "글자 수입니다. 전략이 필요합니다. 이보다 짧은 이웃 조각을 이 길이까지 합칩니다(기본값 200). 재귀와 Markdown에서만 쓰입니다. Markdown에서는 한도에 들어가는 절이 구절 하나가 되므로, 들어가지 않는 절의 조각만 합칩니다."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "새로 고침",
+        helpText: "인덱스를 레코드와 맞춰 유지하는 방식입니다."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "레코드 변경 시 동기화",
+        helpText: "레코드를 만들고 바꾸고 삭제할 때 인덱스를 맞춰 유지합니다(기본값 켜짐). 끄면 외부 인덱서가 인덱스를 관리하고, 플랫폼은 동기화도 생성도 하지 않습니다."
       }
     }
   },

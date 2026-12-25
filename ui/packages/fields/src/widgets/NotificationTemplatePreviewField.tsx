@@ -319,7 +319,7 @@ function PreviewAnswer({ answer, t }: { answer: Answer; t: ReturnType<typeof use
               <HtmlCellRenderer value={answer.html} field={HTML_FACE_FIELD} />
             </div>
           ) : (
-            <pre
+            <pre dir="auto"
               data-testid="notification-template-preview-text"
               className={cn('whitespace-pre-wrap break-words rounded border bg-background p-2 font-sans')}
             >{answer.text ?? ''}</pre>

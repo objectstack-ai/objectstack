@@ -106,6 +106,8 @@ export type {
     MissedScheduledRun,
     MissedRunOutcome,
 } from './engine.js';
+// What the callback of `FlowTrigger.start` answers when the run it fired failed.
+export type { FlowTriggerRunFailure } from './engine-extension-contracts.js';
 // [#31699] Which instance a registration is: `AutomationEngine.registerConnector`'s `instance` argument.
 export type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 
