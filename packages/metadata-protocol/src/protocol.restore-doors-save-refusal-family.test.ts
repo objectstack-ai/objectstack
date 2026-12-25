@@ -331,7 +331,7 @@ function pinBothDoors(c: RefusalCase) {
             vi.spyOn(console, 'warn').mockImplementation(() => {});
             const before = snapshot(h);
 
-            const res = await h.protocol.revertCommit({ commitId: 'c1' });
+            const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
             expect(res.success).toBe(false);
             expect(res.revertedCount).toBe(0);
@@ -345,7 +345,7 @@ function pinBothDoors(c: RefusalCase) {
             const expected = JSON.parse(h.historyRows.find((r) => r.type === c.type && r.name === c.name && r.version === accepted)!.metadata!);
             h.serveCommit(commitRow([{ type: c.type, name: c.name, existedBefore: true, prevVersion: accepted }]));
 
-            const res = await h.protocol.revertCommit({ commitId: 'c1' });
+            const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
             expect(res.failed).toEqual([]);
             expect(res.revertedCount).toBe(1);

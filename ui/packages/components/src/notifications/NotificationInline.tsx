@@ -99,7 +99,7 @@ export function NotificationInline({ scope, className }: NotificationInlineProps
               <Button
                 size="icon"
                 variant="ghost"
-                className="-mr-1 h-6 w-6 shrink-0"
+                className="-me-1 h-6 w-6 shrink-0"
                 aria-label={`Dismiss ${notification.title}`}
                 onClick={() => dismiss(notification.id)}
               >
