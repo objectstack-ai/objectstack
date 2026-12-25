@@ -70,6 +70,7 @@ import {
 } from '@object-ui/components';
 import {
   notExecutedSaveMessage,
+  saveTooLargeMessage,
   useDroppableRecordChanges,
   useInlineEdit,
   useOpenRowEdit,
@@ -481,6 +482,13 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       setNotExecutedNotice(notExecuted);
       if (notExecuted) {
         inline.setError(notExecuted);
+        return;
+      }
+      // More changes than one save takes: none was written, and no field or
+      // line of the draft is to blame (objectstack#45358).
+      const tooLarge = saveTooLargeMessage(err, t);
+      if (tooLarge) {
+        inline.setError(tooLarge);
         return;
       }
       const refusal = attributeRecordEditRefusal(err, ops, owners);

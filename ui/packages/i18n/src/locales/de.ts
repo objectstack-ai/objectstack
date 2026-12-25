@@ -223,6 +223,7 @@ const de = {
     submitFailed: "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
     environmentStarting: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
     environmentStartingNoButton: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
+    saveTooLarge: "Dieser Speichervorgang enthält {{changes}} Änderungen, auf einmal lassen sich höchstens {{max}} speichern. Es wurde nichts gespeichert, und alle Ihre Eingaben sind noch da. Machen Sie mindestens {{over}} der Änderungen rückgängig, speichern Sie und nehmen Sie sie dann erneut vor.",
     noPermissionToOpenRecord: "Sie haben keinen Zugriff auf diesen Datensatz.",
     recordNotFoundOrHidden: "Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.",
     openRecordFailed: "Der Datensatz konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",

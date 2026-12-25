@@ -225,6 +225,7 @@ const pt = {
     submitFailed: "Não foi possível salvar. Tente novamente.",
     environmentStarting: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
     environmentStartingNoButton: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
+    saveTooLarge: "Este salvamento contém {{changes}} alterações, e só é possível salvar {{max}} por vez. Nada foi salvo, e tudo o que você preencheu continua aqui. Desfaça pelo menos {{over}} das alterações, salve e depois faça-as novamente.",
     noPermissionToOpenRecord: "Você não tem acesso a este registro.",
     recordNotFoundOrHidden: "Este registro não existe ou você não tem acesso a ele.",
     openRecordFailed: "Não foi possível abrir este registro. Tente novamente.",
