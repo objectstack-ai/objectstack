@@ -21,7 +21,7 @@ import {
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
 export { multiValueMatchKeyRefusal };
-import { isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
+import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
 
 /**
  * import-runner — the shared row-processing core for bulk import.
@@ -586,21 +586,34 @@ export function sanitizeRowError(raw: unknown): string {
  * error DECLARED ({@link declaredRefusalSentence}), and only a text nothing
  * vouches for is cleaned. An author's validation message, which a
  * `ValidationError` carries, is such a sentence too.
+ *
+ * ## A sentence written for the person comes first (#44692)
+ *
+ * A refusal can carry two texts: a `message` for the developer
+ * (`[Security] Field write denied: not permitted to edit [unit_cost] on …`)
+ * and a `userMessage` for the person who made the write, with the field's
+ * label in their language. Every other door answers both; a row has one text
+ * and a person reads it, so the row takes `userMessage` whenever the producer
+ * wrote one, through {@link declaredUserMessage}, the one read those doors
+ * make. It wins over every rule above, the withheld fault included: the doors
+ * carry it on a 5xx too, since its producer wrote it for exactly this reader.
+ * The row's `code` and `field` are unchanged.
  */
 function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
   const first = firstFinding(e?.fields);
   const door = mapDataError(err, objectName);
+  const forPeople = declaredUserMessage(err);
   if (first === undefined) {
     const adopted = adoptDoorVerdict(rowNo, door.body);
-    if (adopted !== undefined) return adopted;
+    if (adopted !== undefined) return forPeople === undefined ? adopted : { ...adopted, error: forPeople };
   }
   const thrownCode = isEngineDuplicateRecordEnvelope(e) ? 'UNIQUE_VIOLATION' : e?.code;
   const code = first?.code ?? thrownCode ?? (isUndeclaredHookAbort(err) ? UNDECLARED_HOOK_REFUSAL_CODE : 'IMPORT_ROW_FAILED');
   const field = first?.field != null && first.field !== '' ? first.field : e?.field;
   const sandboxed = isSandboxOrigin(err) || isSandboxOwnFault(err);
   const sandboxFault = sandboxed && door.status >= 500 ? String(door.body.error) : undefined;
-  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
+  const message = forPeople ?? sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
   return {
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),

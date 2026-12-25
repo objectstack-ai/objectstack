@@ -1359,7 +1359,7 @@ describe('a record-change run keeps the guest origin of the write that fired it'
   function ledgerFlow(name: string, object: string, pause: boolean) {
     const nodes: Array<Record<string, unknown>> = [
       { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType: 'record-after-create' } },
-      ...(pause ? [{ id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } }] : []),
+      ...(pause ? [{ id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'released' } }] : []),
       {
         id: 'write',
         type: 'create_record',

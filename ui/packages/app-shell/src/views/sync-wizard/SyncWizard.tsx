@@ -251,7 +251,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   {shown.map((r) => {
                     const id = tableId(r);
                     return (
-                    <button key={id} type="button" role="radio" aria-checked={table === id} onClick={() => void pickTable(r)} className={cn('flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm hover:bg-muted/60', table === id && 'bg-primary/5')}>
+                    <button key={id} type="button" role="radio" aria-checked={table === id} onClick={() => void pickTable(r)} className={cn('flex min-h-11 w-full items-center gap-3 px-3 text-start text-sm hover:bg-muted/60', table === id && 'bg-primary/5')}>
                       <Table2 className={cn('h-4 w-4 shrink-0', table === id ? 'text-primary' : 'text-muted-foreground')} />
                       <span className={cn('min-w-0 flex-1 truncate', table === id && 'font-medium')}>{id}</span>
                       <span className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.columns', locale, { n: r.columnCount })}</span>
@@ -304,7 +304,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                     return (
                       <div key={f.column} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]">
                         <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
-                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
+                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ms-2 [unicode-bidi:isolate] rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
                         <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
                         <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
                       </div>

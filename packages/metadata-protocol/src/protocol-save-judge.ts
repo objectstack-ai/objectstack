@@ -266,6 +266,8 @@ function earlierOverrides(
             host.unknownGrantObjectSaveRefusal(type, item, name, objects, ...rest)),
         seedExternalIdSaveRefusal: asks<'seedExternalIdSaveRefusal'>((type, item, name, _pending, ...rest) =>
             host.seedExternalIdSaveRefusal(type, item, name, objectsAsWritten(host, ofType), ...rest)),
+        summaryReadSaveRefusal: asks<'summaryReadSaveRefusal'>((type, item, name, pending, face) =>
+            host.summaryReadSaveRefusal(type, item, name, [...objectsAsWritten(host, ofType), ...(Array.isArray(pending) ? pending : [])], face)),
         // [ADR-0015 §4.2] The binding and the datasource it names, each as the request writes it.
         ...(datasources.size > 0 || objects.size > 0 ? {
             externalBindingSaveRefusal: asks<'externalBindingSaveRefusal'>((...args) => externalBindingSaveRefusal.call({

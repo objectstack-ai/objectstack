@@ -113,6 +113,7 @@ import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
@@ -1687,9 +1688,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord });
+  const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, isRecordGone });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, isRecordGone };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1762,6 +1764,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45197 — a refused edit the table keeps goes with its record.
+        isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
           ? {

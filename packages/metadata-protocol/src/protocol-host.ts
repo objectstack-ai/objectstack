@@ -264,6 +264,7 @@ export interface ProtocolHost {
     readonly storedRowKnownDatasources: ObjectStackProtocolImplementation['storedRowKnownDatasources'];
     readonly strictDraftReadAddress: ObjectStackProtocolImplementation['strictDraftReadAddress'];
     readonly stripServedObjectColumns: ObjectStackProtocolImplementation['stripServedObjectColumns'];
+    readonly summaryReadSaveRefusal: ObjectStackProtocolImplementation['summaryReadSaveRefusal'];
     readonly tenantAuthoredWriteRefusal: ObjectStackProtocolImplementation['tenantAuthoredWriteRefusal'];
     readonly throwMetadataServiceUnavailable: ObjectStackProtocolImplementation['throwMetadataServiceUnavailable'];
     readonly uninstallCleanups: ObjectStackProtocolImplementation['uninstallCleanups'];
