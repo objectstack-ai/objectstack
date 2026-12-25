@@ -21,8 +21,24 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isExitSignal } from '../../utils/format.js';
+import { NO_DDL_EXECUTED_NOTICE } from '../../utils/schema-migration-plugins.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateValueShapes from './value-shapes.js';
+
+// The boot that writes nothing passes through, then runs `afterProbe`: the
+// ledger can change between it and the writing boot, as it can in production.
+const hooks = vi.hoisted(() => ({ afterProbe: null as null | (() => void) }));
+vi.mock('../../utils/schema-migrate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/schema-migrate.js')>();
+  return {
+    ...actual,
+    compositionBeforeWriting: async (...args: Parameters<typeof actual.compositionBeforeWriting>) => {
+      const composition = await actual.compositionBeforeWriting(...args);
+      hooks.afterProbe?.();
+      return composition;
+    },
+  };
+});
 
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD:
 // the command reaches them through dynamic `import()`s inside `run()`, which
@@ -173,6 +189,7 @@ beforeEach(() => {
 afterEach(() => {
   process.chdir(savedCwd);
   rmSync(ledger, { recursive: true, force: true });
+  hooks.afterProbe = null;
 });
 
 describe('value-shapes over an installed app the release loads', () => {
@@ -183,6 +200,7 @@ describe('value-shapes over an installed app the release loads', () => {
     expect(applied.payload.scan.scannedObjects).toEqual(expect.arrayContaining(['vsh_site', 'vsi_place']));
     expect(applied.payload).toMatchObject({
       gatePassed: false,
+      incomplete: null,
       installedPackages: { ledger, read: [{ id: INST, version: '2.1.0' }], notRead: [] },
       scan: { blocking: 1, findings: [expect.objectContaining({ object: 'vsi_place', field: 'spot' })] },
     });
@@ -215,11 +233,72 @@ describe('value-shapes over an installed app the release does not load', () => {
     expect(scanned.payload.scan.scannedObjects).toContain('vsh_site');
     expect(scanned.payload.scan.scannedObjects).not.toContain('vsi_place');
     expect(scanned.payload.installedPackages.notRead).toEqual([expect.objectContaining({ id: INST })]);
+    expect(scanned.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read' });
+    expect(scanned.exitCode).toBe(0);
 
     const human = await run();
     expect(human.printed).toContain('1 installed package(s) could not be read, so this answer is INCOMPLETE');
     expect(human.printed).toContain(`The installed package ${INST}@2.1.0 was built for another protocol major`);
-    expect(human.printed).not.toContain('Re-run with --apply to record the flag');
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+    expect(human.printed).toContain('--apply is refused until each installed package named above can be read.');
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a dry run that finds a violation does not suggest --apply either', async () => {
+    await sql(db, `INSERT INTO vsh_site (id, title, geo, organization_id) VALUES ('s2', 'Annex', '{"latitude":1,"longitude":2}', '${ORG}')`);
+    const human = await run();
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).toContain('Scan found violations — fix them, then re-run.');
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('value-shapes over an installed app that stops loading between the two boots', () => {
+  beforeEach(() => {
+    install({ loads: true });
+    hooks.afterProbe = () => install({ loads: false });
+  });
+
+  it('--apply is refused after the writing boot, and does not say nothing was written', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      error: 'installed_packages_not_read',
+      installedPackages: { notRead: [expect.objectContaining({ id: INST })] },
+    });
+    expect(applied.payload.message).toContain('No flag was recorded, and no table was scanned');
+    expect(applied.payload.message).not.toContain('Nothing was written.');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('value-shapes under a host config that exists and cannot be loaded', () => {
+  const config = (): string => join(dir, 'objectstack.config.mjs');
+  beforeEach(() => {
+    install({ loads: true });
+    writeFileSync(config(), "throw new Error('OS_TEST_VALUE_SHAPES_CONFIG is not set');\n");
+  });
+  afterEach(() => rmSync(config(), { force: true }));
+
+  it('--apply is refused before it boots to write, and records nothing', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'host_config_unloadable', installedPackages: null });
+    expect(applied.payload.message).toContain(`Host config ${config()} exists but could not be loaded`);
+    expect(applied.payload.message).toContain(NO_DDL_EXECUTED_NOTICE.trim());
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a dry run calls the answer incomplete and does not suggest --apply', async () => {
+    const scanned = await run('--json');
+    expect(scanned.payload).toMatchObject({ gatePassed: true, installedPackages: null, incomplete: 'host_config_unloadable' });
+    expect(scanned.exitCode).toBe(0);
+
+    const human = await run();
+    expect(human.printed).toContain(`but the host config ${config()} could not be loaded`);
+    expect(human.printed).toContain('--apply is refused until the host config loads.');
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
     expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
 });

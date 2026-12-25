@@ -18,9 +18,9 @@ import {
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
-  incompleteAnswer,
   installedPackagesOf,
   printInstalledPackages,
+  verifiedRunIncomplete,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
@@ -166,12 +166,17 @@ export default class MigrateValueShapes extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (scan only)…');
     }
 
-    // The flag vouches for every table, the installed apps' included.
+    // The flag vouches for every table, the installed apps' included. Asked
+    // twice: before the writing boot, when nothing was written, and after it,
+    // when its schema sync may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
-    const refusal = (composition: Composition) =>
+    const refusal = (composition: Composition, beforeWriting: boolean) =>
       apply && !narrowed
         ? verifiedRunRefusal(composition, 'their tables cannot be scanned, and the flag would vouch for them.',
-            describeUnloadableHostConfig(composition))
+            describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
+            beforeWriting
+              ? 'Nothing was written.'
+              : 'No flag was recorded, and no table was scanned; the boot before this check may have created missing tables and columns.')
         : null;
     const refuse = async (
       refused: { error: string; message: string },
@@ -200,7 +205,7 @@ export default class MigrateValueShapes extends Command {
       };
       if (apply && !narrowed) {
         const composition = await compositionBeforeWriting(composed);
-        const refused = refusal(composition);
+        const refused = refusal(composition, true);
         if (refused !== null) { await refuse(refused, composition); return; }
       }
       // [#21391] The scan boots READ-ONLY, the boot `os migrate plan`
@@ -242,7 +247,7 @@ export default class MigrateValueShapes extends Command {
       // would read as clean. Refused here, against the set the scan draws from.
       refuseUndeclaredObjects(flags.object, loadedObjects);
       // Asked again of what this boot read: the ledger may have changed since.
-      const refused = refusal(stack.composition);
+      const refused = refusal(stack.composition, false);
       if (refused !== null) { await refuse(refused, stack.composition); return; }
 
       const { scanValueShapes, valueShapeScanPassed, formatValueShapeScanReport } =
@@ -324,12 +329,18 @@ export default class MigrateValueShapes extends Command {
         }
       }
 
+      // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No violation found',
+        describeUnloadableHostConfig(stack.composition));
+
       if (flags.json) {
         if (notStoredLine) logger.info(notStoredLine);
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
+          // What a full-scope `--apply` is refused over here, or `null`: the scan did not cover it.
+          incomplete: incomplete?.error ?? null,
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -346,7 +357,6 @@ export default class MigrateValueShapes extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its tables were not scanned.');
-      const incomplete = incompleteAnswer(stack.composition, 'No violation found');
       console.log('');
       console.log([...formatValueShapeScanReport(report), ...formatWithheldColumns(withheld)].join('\n'));
       console.log('');
@@ -363,12 +373,15 @@ export default class MigrateValueShapes extends Command {
             `are now enforced on this deployment (${timer.elapsed()}).`,
         );
       } else if (passed && incomplete !== null) {
-        printWarning(`${incomplete} --apply is refused until each can be read (${timer.elapsed()}).`);
+        printWarning(`${incomplete.answer} ${incomplete.refused} (${timer.elapsed()})`);
       } else if (passed) {
         printSuccess(`Scan clean (${timer.elapsed()}). Re-run with --apply to record the flag and enforce.`);
       } else if (apply) {
         printError('Scan found violations — the flag records the failure and the gate stays closed.');
         printInfo('Fix the values named above and re-run; nothing is converted for you.');
+        this.exit(1);
+      } else if (incomplete !== null) {
+        printError(`Scan found violations — fix them, then re-run. ${incomplete.refused}`);
         this.exit(1);
       } else {
         printError('Scan found violations — fix them, then re-run with --apply.');

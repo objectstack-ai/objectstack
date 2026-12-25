@@ -25,7 +25,8 @@
  *
  * `os migrate value-shapes` and `files-to-references` read them too: the
  * verified run each records vouches for the tables of every installed app, so
- * neither records one while an app could not be read ({@link verifiedRunRefusal}).
+ * neither records one while an app could not be read ({@link verifiedRunRefusal}),
+ * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
  */
 
 import chalk from 'chalk';
@@ -355,15 +356,54 @@ export function refusalWhileUnread(composition: ReadComposition, because: string
  * (its tables were not scanned), and while the host config could not be loaded
  * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
  * is not known then. `because` completes "…could not be read, so …".
+ *
+ * `untouched` is the caller's claim about what this run has done to the
+ * database so far, and only the caller knows it: "Nothing was written." holds
+ * for a refusal given before the writing boot, never for one given after that
+ * boot's schema sync. The `unloadable` line carries the same claim, through
+ * `describeUnloadableHostConfig`'s `noDdlExecuted`, which only the first site
+ * passes.
  */
 export function verifiedRunRefusal(
   composition: ReadComposition,
   because: string,
   unloadable: string | null,
+  untouched: string,
 ): { error: string; message: string } | null {
-  if (unloadable !== null) return { error: 'host_config_unloadable', message: unloadable };
-  const refused = refusalWhileUnread(composition, because);
+  if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
+  const refused = refusalWhileUnread(composition, because, untouched);
   return refused === null ? null : { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
+}
+
+/** The error a verified run's `--apply` is refused with while the host config exists and cannot be loaded. */
+export const HOST_CONFIG_UNLOADABLE = 'host_config_unloadable';
+
+/**
+ * Why the answer of a verified run's scan does not cover the whole deployment,
+ * or `null` when it does: the two shapes {@link verifiedRunRefusal} refuses a
+ * full-scope `--apply` over, so a dry run that found nothing wrong never ends
+ * by suggesting that `--apply`. `error` is the code that `--apply` is refused
+ * with (the `incomplete` member of the `--json` documents); `answer` ends the
+ * text face's report that found nothing wrong (`found`, as in
+ * {@link incompleteAnswer}); `refused` says what `--apply` waits for.
+ */
+export function verifiedRunIncomplete(
+  composition: ReadComposition,
+  found: string,
+  unloadable: string | null,
+): { error: string; answer: string; refused: string } | null {
+  if (unloadable !== null) {
+    return {
+      error: HOST_CONFIG_UNLOADABLE,
+      answer: `${found} in what could be read, but the host config ${composition.hostConfigPath} could not be loaded, so `
+        + 'which packages are installed on this deployment is not known.',
+      refused: '--apply is refused until the host config loads.',
+    };
+  }
+  const answer = incompleteAnswer(composition, found);
+  return answer === null
+    ? null
+    : { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
 }
 
 /**

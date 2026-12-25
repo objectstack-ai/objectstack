@@ -20,8 +20,24 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isExitSignal } from '../../utils/format.js';
+import { NO_DDL_EXECUTED_NOTICE } from '../../utils/schema-migration-plugins.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateFilesToReferences from './files-to-references.js';
+
+// The boot that writes nothing passes through, then runs `afterProbe`: the
+// ledger can change between it and the writing boot, as it can in production.
+const hooks = vi.hoisted(() => ({ afterProbe: null as null | (() => void) }));
+vi.mock('../../utils/schema-migrate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/schema-migrate.js')>();
+  return {
+    ...actual,
+    compositionBeforeWriting: async (...args: Parameters<typeof actual.compositionBeforeWriting>) => {
+      const composition = await actual.compositionBeforeWriting(...args);
+      hooks.afterProbe?.();
+      return composition;
+    },
+  };
+});
 
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD:
 // the command reaches them through dynamic `import()`s inside `run()`, which
@@ -172,6 +188,7 @@ beforeEach(() => {
 afterEach(() => {
   process.chdir(savedCwd);
   rmSync(ledger, { recursive: true, force: true });
+  hooks.afterProbe = null;
 });
 
 describe('files-to-references over an installed app the release loads', () => {
@@ -181,6 +198,7 @@ describe('files-to-references over an installed app the release loads', () => {
     const dry = await run('--json');
     expect(dry.payload.backfill.scannedObjects).toEqual(expect.arrayContaining(['frh_item', 'fri_doc']));
     expect(dry.payload).toMatchObject({
+      incomplete: null,
       installedPackages: { ledger, read: [{ id: INST, version: '2.1.0' }], notRead: [] },
       backfill: { externalUrls: 1, actions: [expect.objectContaining({ object: 'fri_doc', recordId: 'd1', kind: 'external_url_skipped' })] },
     });
@@ -219,11 +237,68 @@ describe('files-to-references over an installed app the release does not load', 
     expect(dry.payload.backfill.scannedObjects).toContain('frh_item');
     expect(dry.payload.backfill.scannedObjects).not.toContain('fri_doc');
     expect(dry.payload.installedPackages.notRead).toEqual([expect.objectContaining({ id: INST })]);
+    expect(dry.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read' });
+    expect(dry.exitCode).toBe(0);
 
     const human = await run();
     expect(human.printed).toContain('1 installed package(s) could not be read, so this answer is INCOMPLETE');
     expect(human.printed).toContain(`The installed package ${INST}@2.1.0 was built for another protocol major`);
-    expect(human.printed).not.toContain('Re-run with --apply to record the deployment flag');
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+    expect(human.printed).toContain('--apply is refused until each installed package named above can be read.');
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references over an installed app that stops loading between the two boots', () => {
+  beforeEach(() => {
+    install({ loads: true });
+    hooks.afterProbe = () => install({ loads: false });
+  });
+
+  it('--apply is refused after the writing boot, and does not say nothing was written', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      error: 'installed_packages_not_read',
+      installedPackages: { notRead: [expect.objectContaining({ id: INST })] },
+    });
+    expect(applied.payload.message).toContain('No value was converted, no column was moved and no flag was recorded');
+    expect(applied.payload.message).not.toContain('Nothing was written.');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+    expect(await sql(db, "SELECT scan FROM fri_doc WHERE id = 'd1'")).toEqual([{ scan: EXTERNAL }]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references under a host config that exists and cannot be loaded', () => {
+  const config = (): string => join(dir, 'objectstack.config.mjs');
+  beforeEach(() => {
+    install({ loads: true });
+    writeFileSync(config(), "throw new Error('OS_TEST_FILES_TO_REFERENCES_CONFIG is not set');\n");
+  });
+  afterEach(() => rmSync(config(), { force: true }));
+
+  it('--apply is refused before it boots to write, and records nothing', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'host_config_unloadable', installedPackages: null });
+    expect(applied.payload.message).toContain(`Host config ${config()} exists but could not be loaded`);
+    expect(applied.payload.message).toContain(NO_DDL_EXECUTED_NOTICE.trim());
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  // The dry run never reaches its closing line here: the storage service's
+  // crypto is composed from the host config's plugins (`oneShotCrypto`), and an
+  // unreadable config is refused before anything boots. Were the run let
+  // through, its closing line would call the answer incomplete as value-shapes'
+  // does (`verifiedRunIncomplete`, pinned in that command's suite).
+  it('a dry run is refused before it boots, and does not suggest --apply', async () => {
+    const dry = await run('--json');
+    expect(dry.payload.error).toContain('objectstack.config.mjs could not be read (OS_TEST_FILES_TO_REFERENCES_CONFIG is not set)');
+    expect(dry.exitCode).toBe(1);
+
+    const human = await run();
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
     expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
 });
