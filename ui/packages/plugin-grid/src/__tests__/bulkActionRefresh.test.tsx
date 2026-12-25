@@ -290,8 +290,11 @@ describe('ObjectGrid — bulk dialog Done keeps selection in sync', () => {
 
     // Nothing changed on the server, so: no refetch, and the user keeps the
     // exact rows they picked (toolbar present, boxes still ticked) to retry.
+    // The one read beyond the list's is the run's own, of the values it was
+    // about to replace, naming its records by id.
     await new Promise((r) => setTimeout(r, 50));
-    expect(ds.find.mock.calls.length).toBe(findCallsBefore);
+    const later = (ds.find.mock.calls as unknown as Array<[string, { $filter?: unknown }?]>).slice(findCallsBefore);
+    expect(later.map(([, query]) => query?.$filter)).toEqual([{ id: { $in: ['r1', 'r2'] } }]);
     expect(screen.queryByTestId('bulk-actions-bar')).toBeInTheDocument();
     expect(headerChecked()).toBe('checked');
   });

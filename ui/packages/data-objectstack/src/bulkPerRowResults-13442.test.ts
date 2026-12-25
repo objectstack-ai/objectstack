@@ -156,6 +156,68 @@ describe('bulkDelete keeps each failed row (objectui#13442)', () => {
   });
 });
 
+/**
+ * objectstack#45450 — a failed row may carry words the server marked for the end
+ * user (`errors[].userMessage`) beside a message that leads with a machine code.
+ * The adapter kept the message only.
+ */
+describe('a failed row keeps the server\'s userMessage (objectstack#45450)', () => {
+  const MESSAGE = 'RECORD_LOCKED: Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑';
+  const USER_TEXT = 'Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑';
+  const refusedRow = { success: false, index: 1, errors: [{ code: 'RECORD_LOCKED', message: MESSAGE, httpStatus: 409, userMessage: USER_TEXT }] };
+  const answer = (results: unknown[]) => () => ({ success: false, total: results.length, succeeded: 1, failed: results.length - 1, results });
+
+  it.each(['updateMany', 'deleteMany'] as const)('%s: beside the whole message, and absent from a row that carried none', async (route) => {
+    const { adapter } = adapterAnswering(route, answer([
+      { id: 'a', success: true, index: 0 },
+      refusedRow,
+      { success: false, index: 2, errors: [{ code: 'VALIDATION_FAILED', message: 'Title is required' }] },
+    ]));
+
+    const res = route === 'updateMany'
+      ? await adapter.bulkUpdate('announcement', ['a', 'b', 'c'], { body: 'x' })
+      : await adapter.bulkDelete('announcement', ['a', 'b', 'c']);
+
+    expect(res.errors).toStrictEqual([
+      { id: 'b', error: MESSAGE, userMessage: USER_TEXT },
+      { id: 'c', error: 'Title is required' },
+    ]);
+  });
+
+  it('several reasons for one row: an unmarked one reads as its message', async () => {
+    const { adapter } = adapterAnswering('updateMany', answer([
+      { id: 'a', success: true, index: 0 },
+      { ...refusedRow, errors: [...refusedRow.errors, { code: 'VALIDATION_FAILED', message: 'Title is required' }] },
+    ]));
+
+    const res = await adapter.bulkUpdate('announcement', ['a', 'b'], { body: 'x' });
+
+    expect(res.errors).toStrictEqual([
+      { id: 'b', error: `${MESSAGE}; Title is required`, userMessage: `${USER_TEXT}; Title is required` },
+    ]);
+  });
+
+  it.each(['bulkUpdate', 'bulkDelete'] as const)('%s through a client with no batch route: read off each rejection', async (method) => {
+    const { adapter } = stubbedAdapter();
+    const refuse = vi.fn(async (_resource: string, id: string) => {
+      if (id === 'a') return { record: { id } };
+      throw id === 'b'
+        ? Object.assign(new Error(MESSAGE), { code: 'RECORD_LOCKED', httpStatus: 409, userMessage: USER_TEXT })
+        : new Error('Title is required');
+    });
+    Object.assign((adapter as any).client.data, { update: refuse, delete: refuse });
+
+    const res = method === 'bulkUpdate'
+      ? await adapter.bulkUpdate('announcement', ['a', 'b', 'c'], { body: 'x' })
+      : await adapter.bulkDelete('announcement', ['a', 'b', 'c']);
+
+    expect(res).toStrictEqual({
+      succeeded: 1,
+      errors: [{ id: 'b', error: MESSAGE, userMessage: USER_TEXT }, { id: 'c', error: 'Title is required' }],
+    });
+  });
+});
+
 /** An adapter whose client is a stub, for the event-holding half. */
 function stubbedAdapter() {
   const adapter: any = new ObjectStackAdapter({

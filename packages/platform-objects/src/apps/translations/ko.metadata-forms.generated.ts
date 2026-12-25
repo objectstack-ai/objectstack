@@ -3213,7 +3213,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "기본 정보",
-        description: "플로우 ID와 시작 방식."
+        description: "플로우의 이름과 용도."
       },
       canvas: {
         label: "캔버스",
@@ -3403,6 +3403,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "사용",
         helpText: "끄면 작업은 남지만 실행되지 않습니다."
       },
+      organization: {
+        label: "조직",
+        helpText: "작업을 실행할 조직의 ID입니다. 여러 조직이 쓰는 배포에서는 가져오기에 꼭 필요하며, 그 밖에는 비워 둡니다."
+      },
       schedule: {
         label: "일정",
         helpText: "반복 방식을 고른 다음 나타나는 항목을 입력합니다."
@@ -3439,10 +3443,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "가져오기 매핑",
         helpText: "가져오기 매핑의 이름(snake_case)입니다. 커넥터나 데이터 소스에서 읽는 매핑이어야 합니다. 어느 객체에 어떻게 기록할지는 매핑이 정합니다."
-      },
-      organization: {
-        label: "조직",
-        helpText: "작업을 실행할 조직의 ID입니다. 여러 조직이 쓰는 배포에서는 가져오기에 꼭 필요하며, 그 밖에는 비워 둡니다."
       },
       timeoutMs: {
         label: "시간 제한(ms)",
@@ -3497,7 +3497,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "핸들러",
-        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다."
+        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다. 비우면 작업이 데이터 가져오기로 바뀝니다. 코드가 있는 작업은 여기서 저장할 수 없습니다."
       }
     }
   },
@@ -3621,42 +3621,136 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "문서",
     description: "패키지가 제공하거나 직접 작성하는 Markdown 도움말 페이지",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "페이지의 이름과 독자가 페이지를 찾는 방법입니다."
+      },
+      page: {
+        label: "페이지",
+        description: "페이지의 본문, 번역, 책 안에서의 위치입니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "독자에게 보이는 제목입니다. 비워 두면 페이지 이름을 씁니다."
       },
-      group: {
-        label: "그룹"
-      },
-      tags: {
-        label: "태그"
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자이며 페이지 주소로도 씁니다. 페이지를 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "페이지가 다루는 내용을 한 줄로 적습니다. 페이지 목록에 표시됩니다."
+      },
+      order: {
+        label: "순서",
+        helpText: "그룹 안에서의 위치입니다. 작은 숫자가 먼저 오고, 같으면 제목순입니다."
+      },
+      tags: {
+        label: "태그",
+        helpText: "책의 그룹은 태그로 페이지를 모을 수 있습니다. 그 태그가 있는 페이지가 모두 나열됩니다."
+      },
+      group: {
+        label: "그룹",
+        helpText: "이 페이지가 속한 책 그룹의 키입니다. 그룹이 이름이나 태그로 이미 이 페이지를 모으면 비워 둡니다."
+      },
+      content: {
+        label: "본문",
+        helpText: "페이지의 본문이며 Markdown으로 씁니다."
+      },
+      translations: {
+        label: "번역",
+        helpText: "다른 언어로 된 페이지입니다. 언어마다 하나씩 추가합니다. 예: zh-CN. 독자의 언어가 없으면 위의 본문이 보입니다."
+      },
+      "translations.label": {
+        label: "레이블",
+        helpText: "이 언어로 된 제목입니다."
+      },
+      "translations.description": {
+        label: "설명",
+        helpText: "이 언어로 된 한 줄 설명입니다."
+      },
+      "translations.content": {
+        label: "본문",
+        helpText: "이 언어로 된 페이지 본문이며 Markdown으로 씁니다."
       }
     }
   },
   book: {
     label: "문서 책",
     description: "도움말 페이지를 순서 있는 섹션으로 묶는 목차",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "책의 이름과 읽을 수 있는 사람입니다."
+      },
+      contents: {
+        label: "목차",
+        description: "독자에게 보이는 그룹입니다. 그룹마다 이름이나 태그로 페이지를 모으거나, 직접 지정한 목록을 씁니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "독자에게 보이는 제목입니다. 비워 두면 책 이름을 씁니다."
       },
-      audience: {
-        label: "대상"
-      },
-      groups: {
-        label: "그룹"
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 책을 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "책이 다루는 내용입니다."
+      },
+      audience: {
+        label: "대상",
+        helpText: "책을 읽을 수 있는 사람입니다. 비워 두면 로그인한 모든 사람입니다. 권한 집합이나 기능 하나로 제한하려면 책의 소스에서 설정합니다.",
+        options: {
+          org: "로그인한 모든 사람",
+          public: "누구나(로그인 불필요)"
+        }
+      },
+      slug: {
+        label: "주소",
+        helpText: "책 웹 주소의 마지막 부분입니다. 비워 두면 이름으로 만듭니다."
+      },
+      icon: {
+        label: "아이콘",
+        helpText: "제목 옆에 표시됩니다."
+      },
+      order: {
+        label: "순서",
+        helpText: "책 목록에서의 위치입니다. 작은 숫자가 먼저 옵니다."
+      },
+      groups: {
+        label: "그룹",
+        helpText: "그룹마다 하나씩, 읽는 순서대로 추가합니다."
+      },
+      "groups.label": {
+        label: "레이블",
+        helpText: "그룹 제목입니다."
+      },
+      "groups.key": {
+        label: "키",
+        helpText: "snake_case로 쓰는 짧은 식별자이며 이 책 안에서 고유해야 합니다. 페이지에 이 키를 적으면 그룹에 들어갑니다."
+      },
+      "groups.include": {
+        label: "모을 페이지",
+        helpText: "모을 페이지의 이름입니다. *는 임의의 글자를 뜻합니다. 예: crm_guide_*는 이름이 crm_guide_로 시작하는 페이지를 모두 모읍니다. 태그로 모으려면 책의 소스에서 설정하세요."
+      },
+      "groups.pages": {
+        label: "이 순서로 표시할 페이지",
+        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다."
+      },
+      "groups.order": {
+        label: "순서",
+        helpText: "책 안에서의 위치입니다. 작은 숫자가 먼저 옵니다. 비워 두면 여기 나열된 순서를 따릅니다."
+      },
+      "groups.package": {
+        label: "패키지",
+        helpText: "페이지를 모을 패키지의 ID입니다. 비워 두면 책이 속한 패키지입니다."
       }
     }
   },
@@ -3847,8 +3941,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "에이전트가 사용할 수 있는 스킬과 지식 출처."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "다시 쓰기",
+        description: "실행이 답을 대상 레코드의 어디에 쓰는지 정합니다. 객체 하나와 그 필드를 최대 5개까지 지정합니다."
       },
       trigger: {
         label: "백그라운드 트리거",
@@ -3910,16 +4004,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "웹 검색",
+        helpText: "실행이 모델 공급자의 자체 검색 도구로 웹을 검색하도록 허용합니다. 기본값은 꺼짐입니다. 검색어는 실행이 읽은 내용(레코드와 스킬이 읽은 모든 내용)을 바탕으로 모델이 작성하고 공급자가 웹 검색으로 실행하므로, 해당 텍스트가 모델 호출 밖으로 나갑니다. 검색 결과는 공개 웹의 텍스트로, 실행에 들어가 답변을 바꿀 수 있습니다. 아직 적용되지 않습니다. 이 설정을 읽는 호스팅 런타임이 출시되기 전에는 실행이 검색하지도, 거부되지도 않습니다. 출시된 뒤에는 이 환경의 AI 설정이나 모델 공급자가 웹 검색을 허용하지 않으면 실행이 거부됩니다."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "다시 쓰기 대상",
+        helpText: "실행이 값을 하나씩 쓰는 객체와 그 필드(1~5개)입니다. 텍스트, 텍스트 영역, 마크다운, 숫자, 불리언 또는 단일 선택 필드를 쓸 수 있습니다. 존재하지 않는 객체나 필드, 다른 유형이거나 두 번 지정된 필드, 다중 선택 필드, 자체 옵션이 없는 선택 필드, 최솟값과 최댓값이 모두 있지 않은 숫자 필드는 게시할 때 거부됩니다."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "객체",
+        helpText: "실행이 레코드에 값을 쓰는 객체입니다."
       },
       "writeBack.fields": {
         label: "필드",
@@ -3934,8 +4028,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "선택 필드 전용: 실행이 쓸 수 있는 옵션 값(저장 값 기준)입니다. 비워 두면 모든 옵션을 허용합니다."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "필드(이전 단일 필드 형식)",
+        helpText: "이 에이전트는 다시 쓰기 필드 하나를 이전 방식으로 지정합니다. 이 방식도 계속 작동합니다. 더 많은 필드에 쓰려면 이 항목을 비우고 \"필드\"에 모든 필드를 나열하세요. 한 대상에 두 방식을 함께 쓸 수 없습니다."
       },
       trigger: {
         label: "트리거",
@@ -3952,7 +4046,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "조건",
-        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 비워 두면 해당 변경이 있을 때마다 실행합니다."
+        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 새 레코드에는 previous가 없으므로, previous의 필드를 읽는 조건은 새 레코드에 대해 실행을 시작하지 않습니다. 비워 두면 해당 변경이 있을 때마다 실행합니다."
       },
       guardrails: {
         label: "보호 장치",

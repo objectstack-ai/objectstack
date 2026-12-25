@@ -564,6 +564,11 @@ export function writeFailureLogMeta(
  * The reason is the error's `message`, the same text the `error.message` of
  * the line before carried; the fields are their API names and constraint
  * codes, never the refused values.
+ *
+ * [#44987] A refusal with two texts prints both, as the delete door's line
+ * does: `message` is a sentence for the person, `developerMessage` the
+ * diagnosis. A hook an app writes as metadata hands on a rebuilt error without
+ * the second one, so this line may be the only place it is printed.
  */
 export function callerInputRefusalLogMeta(
   error: unknown,
@@ -574,6 +579,7 @@ export function callerInputRefusalLogMeta(
     ...meta,
     fields: error.fields.map((f) => ({ field: f.field, code: f.code })),
     reason: error.message,
+    ...(error.developerMessage ? { developerMessage: error.developerMessage } : {}),
   };
 }
 

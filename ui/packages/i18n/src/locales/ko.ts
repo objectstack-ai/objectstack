@@ -991,6 +991,9 @@ const ko = {
     groupBy: "그룹 기준",
     export: "내보내기",
     exportAs: "{{format}}으로 내보내기",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "내보내기에는 별도의 권한이 필요합니다. 권한 세트에서 켤 수 있습니다.",
+    openPermissionSets: "권한 세트 열기",
     color: "색상",
     rowColor: "행 색상",
     colorByField: "필드별 색상",

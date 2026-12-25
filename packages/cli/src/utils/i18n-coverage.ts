@@ -77,6 +77,7 @@ export interface CoverageIssue {
     | 'hook'
     | 'position'
     | 'permission'
+    | 'queue'
     | 'book'
     | 'mapping'
     | 'package'
@@ -395,9 +396,12 @@ const COVERAGE_SOURCE: Record<ExpectedEntry['source'], CoverageIssue['source']> 
   // `permissions.<s>.label` / `.description`) — the author's own positions and
   // permission sets, read in Setup and on every approval step that waits on a
   // position, so each keeps its own bucket and reports as
-  // `i18n/missing-position` / `i18n/missing-permission`.
+  // `i18n/missing-position` / `i18n/missing-permission`. A declared queue
+  // (`queues.<q>.label` / `.description`) is read by everybody who claims a
+  // record or changes its owner, and reports as `i18n/missing-queue`.
   position: 'position',
   permission: 'permission',
+  queue: 'queue',
   // Doc-book spine copy (`books.<b>.label` / `.description`,
   // `books.<b>.groups.<key>.label`) — the title and section titles of a docs
   // sidebar, reported as `i18n/missing-book` (#26690).
@@ -435,6 +439,7 @@ const SOURCE_NOUN: Record<CoverageIssue['source'], string> = {
   hook: 'Hook',
   position: 'Position',
   permission: 'Permission set',
+  queue: 'Queue',
   book: 'Book',
   mapping: 'Import mapping',
   package: 'Package',
@@ -485,6 +490,7 @@ const SOURCE_SURFACE: Record<CoverageIssue['source'], string> = {
   hook: 'hook refusals',
   position: 'positions',
   permission: 'permission sets',
+  queue: 'queues',
   book: 'doc books',
   mapping: 'import mappings',
   package: 'packages',
