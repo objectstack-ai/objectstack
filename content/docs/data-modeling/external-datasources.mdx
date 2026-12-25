@@ -134,6 +134,18 @@ or named by an `external.columnMap` entry, counts as one. Without it a member re
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
 table everyone may read, choose `sharingModel: 'public_read'`.
 
+**Names come from the table, in a form a field can hold.** A draft, an import and the sync
+wizard keep a column name that is already lower-case snake_case, and spell any other one that
+way (`OrderDate` becomes `order_date`). Chinese is written in pinyin, word by word, as Studio
+does when you type a Chinese label: `客户名称` becomes `kehu_mingcheng`, and `客户ID` becomes
+`kehu_id`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
+is named by its place in the table (`column_7`), and the draft's review asks you to rename it.
+The table's own name follows the same rule, except that a table with nothing to spell is named
+`table_` and eight characters derived from its name. The label is the remote name itself wherever
+the spelling loses part of it, and `external.columnMap` holds the remote name of every column
+whose field is named differently. Over the API, `rename` gives a column a field name of your
+choice.
+
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
 its schema. When an object of that name exists and reads another table, sits on another datasource, or
