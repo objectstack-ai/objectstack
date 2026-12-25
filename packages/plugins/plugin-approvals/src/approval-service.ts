@@ -250,7 +250,7 @@ import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
-import { moveApproverGroups, type ApproverGroups } from './approval-service/approver-groups.js';
+import { handOnSlots, holdersStillAsked, openGroupsOf, settleHandedSlots, type SlotSnapshot } from './approval-service/approver-groups.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
 import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
@@ -4458,7 +4458,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async tallyApprovals(
     row: any, config: ApprovalNodeConfig, behavior: string, slot?: string,
-  ): Promise<{ satisfied: boolean; original: string[]; approved: Set<string> }> {
+  ): Promise<{ satisfied: boolean; stillAsked: string[]; approved: Set<string> }> {
     const acts = await this.engine.find('sys_approval_action', {
       where: { request_id: row.id, step_index: 0, action: 'approve' }, limit: 1000, context: SYSTEM_CTX,
     });
@@ -4490,7 +4490,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
     return {
       satisfied: this.isApprovalSatisfied(behavior, config, original, snapshotGroups ?? {}, approved),
-      original, approved,
+      stillAsked: holdersStillAsked(config as SlotSnapshot, original, approved), approved,
     };
   }
 
@@ -4510,7 +4510,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const tally = await this.tallyApprovals(row, parseJson(row.node_config_json, { approvers: [] } as any), behavior);
       if (tally.satisfied) return row;
       const slate = pendingSlateOf(row);
-      const waiting = slate.filter((a) => !tally.approved.has(a));
+      const waiting = slate.filter((a) => !tally.approved.has(a) || tally.stillAsked.includes(a));
       if (waiting.length === slate.length) return undefined;
       try {
         await claimTransition(this.transitions, row, {
@@ -4938,9 +4938,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `per_group`. Only a real slot holder's approval feeds the multi-approver
     // tally below.
     if (input.decision === 'approve' && behavior !== 'first_response' && isSlotHolder) {
+      // An earlier approver decides the slots handed to them since.
+      const settled = settleHandedSlots(config as SlotSnapshot, slot);
       const tally = await this.tallyApprovals(raw, config, behavior, slot);
       if (!tally.satisfied) {
-        const stillPending = tally.original.filter(a => !tally.approved.has(a));
+        const stillPending = tally.stillAsked;
         const claim = await claimTransition(this.transitions, raw, {
           pending_approvers: stillPending.join(','), updated_at: now,
           pending_approver_labels: await this.display.slateLabels(stillPending),
@@ -4948,10 +4950,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // per_group co-sign, each approver contributing their declared keys)
           // — accumulate them on the snapshot so the FINALIZING decision hands
           // the merged set to the flow.
-          ...(acceptedOutputs ? {
+          ...(acceptedOutputs || settled ? {
             node_config_json: JSON.stringify({
               ...config,
-              __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs },
+              ...(acceptedOutputs ? { __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs } } : {}),
             }),
           } : {}),
         });
@@ -6376,13 +6378,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
-    // takes off the slate leaves the snapshot too, and the new approver counts
-    // for all of them (`approval-service/approver-groups.ts`).
+    // takes off the slate is the new approver's there too
+    // (`approval-service/approver-groups.ts`).
     let configPatch: Record<string, unknown> = {};
     try {
       const cfg = parseJson<any>(raw.node_config_json, null);
-      const groups = cfg?.__approverGroups as ApproverGroups | undefined;
-      if (groups && moveApproverGroups(groups, pending.filter((a) => !next.includes(a)), to)) {
+      if (cfg && handOnSlots(cfg, pending.filter((a) => !next.includes(a)), to)) {
         configPatch = { node_config_json: JSON.stringify(cfg) };
       }
     } catch { /* snapshot left untouched on parse failure */ }
@@ -10131,7 +10132,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // noise, and the client would have to filter it anyway.
         const pendingGroups: Record<string, string[]> = {};
         for (const a of (row.pending_approvers ?? [])) {
-          const named = (snapshot[a] ?? []).filter((g) => !/^#\d+$/.test(g));
+          const named = openGroupsOf(cfg, a).filter((g) => !/^#\d+$/.test(g));
           if (named.length) pendingGroups[a] = named;
         }
         if (Object.keys(pendingGroups).length) {

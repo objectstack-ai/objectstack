@@ -985,7 +985,9 @@ moved the same way: `reassign_from` and `reassign_to` hold slot addresses (a
 user id, an email or a position address), not users. An administrator who holds
 no slot and names no `from` replaces everyone still pending, and the log keeps
 one `reassign` row per slot replaced. The new approver's approval stands for
-every slot it replaced, and approvals recorded before still count. Always go through
+every slot it replaced, and approvals recorded before still count. Someone who
+approved already and is then handed another slot approves once more for that
+one: an approval given before the hand-off does not decide it. Always go through
 these endpoints — never resume the flow run directly, and you
 **cannot**: `POST /api/v1/automation/{flow}/runs/{runId}/resume` answers 403 for
 a run parked on an `approval` node (including via a `subflow` pause) and changes
