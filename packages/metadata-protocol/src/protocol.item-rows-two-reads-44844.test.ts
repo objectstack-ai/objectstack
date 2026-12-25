@@ -28,7 +28,7 @@ import {
     assertEngineFindOnePredicate,
     assertEngineUpdateDispatch,
 } from '@objectstack/metadata-core';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 // Pays this dist-resolved dep's first load at collection, never inside a clocked case.
 import '@objectstack/lint';
@@ -77,7 +77,8 @@ function setup(options: { rows?: Row[]; transactions?: 'none' | 'real' } = {}) {
     const engine: any = {
         async find(name: string, query: { where?: Row; orderBy?: EngineOrder; limit?: number } = {}) {
             note(name, query);
-            const rows = inOrder(table(name).filter((row) => matches(row, query.where)), name === 'sys_metadata_history' ? query.orderBy : undefined);
+            const rows = table(name).filter((row) => matches(row, query.where));
+            sortAsAsked(rows, name === 'sys_metadata_history' ? query.orderBy : undefined);
             return (typeof query.limit === 'number' ? rows.slice(0, query.limit) : rows).map((row) => ({ ...row }));
         },
         async findOne(name: string, query: { where: Row }) {
@@ -210,7 +211,7 @@ describe('[#44844] the write is judged against the rows read inside it, never th
         expect(refusal).toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
         expect(h.boards()).toContainEqual({ state: mode === 'draft' ? 'draft' : 'active', label: 'Theirs' });
         expect(h.boards()).not.toContainEqual(expect.objectContaining({ label: 'Mine' }));
-        expect(h.audits()).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]);
+        expect(h.audits()).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]); // adr0112-ok: D6b persisted audit column
     });
 
     it('a first draft another caller wrote since is refused, not replaced', async () => {
@@ -232,7 +233,7 @@ describe('[#44844] the write is judged against the rows read inside it, never th
             `this save is a create (createOnly), but "${BOARD}" already exists in package "${PKG}" as ${state === 'draft' ? 'a pending draft' : 'a published item'}`,
         );
         expect(h.boards()).toEqual([{ state, label: 'Theirs' }]);
-        expect(h.audits()).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]);
+        expect(h.audits()).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]); // adr0112-ok: D6b persisted audit column
     });
 
     it('a draft edited after a publish judged it is not published, and survives', async () => {

@@ -23,7 +23,7 @@ import {
   assertEngineFindOnePredicate,
   assertEngineUpdateDispatch,
 } from '@objectstack/metadata-core';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
 
 type Row = Record<string, unknown>;
@@ -68,7 +68,8 @@ function makeEngine(stored: readonly Stored[], defaults: { type: string; name: s
     tables,
     registry: { isPackageDisabled: (id: string) => disabled.includes(id) },
     async find(table: string, query: { where: Row; orderBy?: EngineOrder; limit?: number }) {
-      const rows = inOrder((tables[table] ?? []).filter((row) => matches(row, query.where)), query.orderBy);
+      const rows = (tables[table] ?? []).filter((row) => matches(row, query.where));
+      sortAsAsked(rows, query.orderBy);
       return (typeof query.limit === 'number' ? rows.slice(0, query.limit) : rows).map((row) => ({ ...row }));
     },
     async findOne(table: string, query: { where: Row }) {

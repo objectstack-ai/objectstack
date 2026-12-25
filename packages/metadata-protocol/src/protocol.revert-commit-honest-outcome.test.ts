@@ -42,7 +42,7 @@ import { objectStorageSyncRefusedNotice } from './protocol-registry-hydration.js
 // here at module scope so the first load lands during collection, not inside a
 // clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/lint';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 const PKG = 'app.demo';
 const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([PKG]);
@@ -143,7 +143,9 @@ function makeStubEngine() {
                 return bound(commits.filter((c) => opts?.where?.package_id === undefined || c.package_id === opts.where.package_id));
             }
             if (table === 'sys_metadata_history') {
-                return bound(inOrder(historyRows.filter((h) => matchesHistory(h, opts?.where ?? {})), opts?.orderBy));
+                const hits = historyRows.filter((h) => matchesHistory(h, opts?.where ?? {}));
+                sortAsAsked(hits, opts?.orderBy);
+                return bound(hits);
             }
             if (table !== 'sys_metadata') return [];
             return bound(Array.from(rows.values()).filter((r) => matchesWhere(r, opts?.where ?? {})));

@@ -25,7 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 type Row = Record<string, unknown>;
 
@@ -85,7 +85,8 @@ function makeEngine(mode: TransactionMode) {
           if (gate.waiting === 0) gate.release();
           await gate.ready;
         }
-        found = inOrder(history.filter((h) => matches(h, opts.where)), opts.orderBy);
+        found = history.filter((h) => matches(h, opts.where));
+        sortAsAsked(found, opts.orderBy);
       } else {
         found = Array.from(rows.values()).filter((r) => {
           if (opts.where.type && r.type !== opts.where.type) return false;

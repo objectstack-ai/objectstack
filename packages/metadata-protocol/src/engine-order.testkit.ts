@@ -4,22 +4,24 @@
 export type EngineOrder = ReadonlyArray<{ field: string; order: 'asc' | 'desc' }>;
 
 /**
- * The rows in the order the caller asked for, by numeric keys.
+ * Sort `rows` in place into the order the caller asked for, by numeric keys.
  *
  * [#44844] The history counters ask for the newest row alone (`orderBy`
  * descending, `limit: 1`), so a stand-in that honours the bound and not the
  * order answers the oldest row and numbers every save alike. A key that is not
  * a number is refused, never guessed at.
+ *
+ * In place, so a stand-in still answers the rows IT filtered: what the
+ * `limit` gate (`check:objectql-double-limit`) drives, which cannot see through
+ * a value this module hands back.
  */
-export function inOrder<T extends object>(rows: readonly T[], orderBy: EngineOrder | undefined): T[] {
-    const valueOf = (row: T, field: string): number => {
+export function sortAsAsked(rows: object[], orderBy: EngineOrder | undefined): void {
+    const valueOf = (row: object, field: string): number => {
         const value = (row as Record<string, unknown>)[field];
         if (typeof value !== 'number') throw new Error(`stand-in engine: ordering by the non-numeric '${field}' is not implemented`);
         return value;
     };
-    const ordered = [...rows];
     for (const { field, order } of [...(orderBy ?? [])].reverse()) {
-        ordered.sort((a, b) => (valueOf(a, field) - valueOf(b, field)) * (order === 'desc' ? -1 : 1));
+        rows.sort((a, b) => (valueOf(a, field) - valueOf(b, field)) * (order === 'desc' ? -1 : 1));
     }
-    return ordered;
 }

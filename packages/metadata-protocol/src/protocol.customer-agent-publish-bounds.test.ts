@@ -27,7 +27,7 @@ import {
     resolveAgentSkillName,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 type Rec = Record<string, any>;
 
@@ -104,7 +104,8 @@ function harness(options: { canList?: boolean; skills?: Rec[]; storedRows?: Row[
         },
         async find(table: string, opts?: { where?: Rec; orderBy?: EngineOrder; limit?: number }) {
             if (table !== 'sys_metadata') {
-                const hits = inOrder(sideOf(table).filter((r) => matches(r as Row, opts?.where ?? {})), opts?.orderBy);
+                const hits = sideOf(table).filter((r) => matches(r as Row, opts?.where ?? {}));
+                sortAsAsked(hits, opts?.orderBy);
                 return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
             }
             const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));

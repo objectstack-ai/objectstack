@@ -45,7 +45,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import { namedBaseOverlayWriteRefusal } from './protocol-packaged-base-refusal.js';
 import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
-import { inOrder, type EngineOrder } from './engine-order.testkit.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 /** A booted code package: read-only, with the namespace and version its pair is ensured from. */
 const BASE = 'com.acme.crm';
@@ -130,7 +130,8 @@ function makeProtocol({ pairInstalled = true }: { pairInstalled?: boolean } = {}
         // A booted code package is read-only (`isWritablePackage` reads `manifests` first).
         manifests: new Map([[BASE, {}], [NO_PAIR_BASE, {}], [NO_PAIR_ID_BASE, {}], [NO_VERSION_BASE, {}]]),
         async find(t: string, q?: { where?: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
-            const rows = inOrder(table(t).filter((r) => matches(r, q?.where)), q?.orderBy);
+            const rows = table(t).filter((r) => matches(r, q?.where));
+            sortAsAsked(rows, q?.orderBy);
             return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
         },
         async findOne(t: string, q: { where: Record<string, unknown> }) {
