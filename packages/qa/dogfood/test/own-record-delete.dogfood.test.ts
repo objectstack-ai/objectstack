@@ -8,6 +8,10 @@
 // Every refusal here is read twice: by its answer, and by the tables and the
 // recycle bin after it. The second half also runs on a store that cannot roll
 // back, where only a judgement before the first row leaves nothing behind.
+//
+// authz-row: own-delete-owner-only
+// authz-row: own-delete-lines
+// authz-row: own-delete-not-a-line
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { AuditPlugin } from '@objectstack/plugin-audit';
