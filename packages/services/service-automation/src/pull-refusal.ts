@@ -80,6 +80,14 @@ export type ConnectorPullRefusalReason =
     | 'source_key_not_exact'
     | 'watermark_not_exact'
     | 'watermark_start_invalid'
+    /**
+     * [ADR-0153 D2] A `watermark` whose `rereadSeconds` / `rereadAmount` no pull
+     * could honour, of either source: both at once, one beside `full: true`, a
+     * value that is no positive whole number, or the one the type of the read
+     * position does not take. Refused before anything is read, with the
+     * sentence the build refuses it with.
+     */
+    | 'reread_unhonourable'
     // [ADR-0153 D1, D2, D8] The datasource source's binding, judged before the
     // first read (`./datasource-pull.ts`): the build's tokens where it has one.
     // `job_organization_missing` is a connector source's too, under a walled

@@ -108,6 +108,24 @@ export type GridColumn = InlineGridColumn;
 
 type Row = Record<string, any>;
 
+/**
+ * What the save does with the child fields of a line, answered by the host that
+ * knows who edits. It leaves out a field the person may not write, so a value
+ * the grid puts there, and an amount in the total, is one the line does not get
+ * (objectstack#45309). Asked by field NAME: a pick and a copy also write fields
+ * that have no column.
+ */
+export interface LineFieldAccess {
+  /** May this person write the field: on a `'new'` line the right to create, on a `'stored'` one the right to edit. */
+  mayWrite(fieldName: string, line: 'new' | 'stored'): boolean;
+  /** Does the server work the field out itself on every write, whoever saves? */
+  serverComputes(fieldName: string): boolean;
+}
+
+/** Does `line` hold after the save what the grid works out or copies into the field? */
+const lineGets = (access: LineFieldAccess | undefined, fieldName: string, line: 'new' | 'stored'): boolean =>
+  !access || access.mayWrite(fieldName, line) || access.serverComputes(fieldName);
+
 // ── Safe arithmetic evaluator for computed columns ──────────────────────────
 // A tiny recursive-descent parser over `+ - * / %`, parentheses, numeric
 // literals and field references (`record.qty` or bare `qty`). Deliberately NOT
@@ -255,25 +273,25 @@ function runArith(expr: string, refOf: (id: string) => number | null): { parsed:
  * puts the amount beside it in that code. Without it every value copies as
  * before.
  *
- * A column the host marked as one this person may not write
- * ({@link writeDenied}) is never filled, by the copy or by a declared pair: the
- * save leaves its value out, so a filled cell would show a value the line does
- * not get. It keeps what it holds (objectstack#44719).
+ * `declared.mayWrite` answers whether this person may write the field on the
+ * line picked on ({@link LineFieldAccess}). One they may not is never filled, by the copy or by a declared pair, drawn or not: it keeps what it
+ * holds (objectstack#44719, objectstack#45309).
  */
 export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row; mayWrite?: (fieldName: string) => boolean },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
+  const mayWrite = declared?.mayWrite ?? (() => true);
   const filled = declared?.filled;
   const earlierFill = (target: string, source: string) => (filled ? { [source]: filled[target] } : declared?.previous);
   const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
   if (col.autofill !== false && record && typeof record === 'object') {
     for (const other of columns) {
-      if (other.name === col.name || other.computed || other.type === 'lookup' || writeDenied(other)) continue;
+      if (other.name === col.name || other.computed || other.type === 'lookup' || !mayWrite(other.name)) continue;
       if (declaredTargets.has(other.name)) continue;
       const v = record[other.name];
       if (v === undefined) continue;
@@ -287,9 +305,8 @@ export function planLookupAutofill(
       if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
-  const denied = new Set(columns.filter(writeDenied).map((c) => c.name));
   for (const pair of declared?.pairs ?? []) {
-    if (denied.has(pair.target)) continue;
+    if (!mayWrite(pair.target)) continue;
     writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
   }
   const plan = judgePickWrites(writes, currency);
@@ -297,23 +314,15 @@ export function planLookupAutofill(
 }
 
 /**
- * Whether the host marked `col` as a field this person may not write. The mark
- * is an in-memory carry like the hand lock's `uiReadonly`, set by
- * `applyColumnPermissions` (`@object-ui/plugin-form`) and never an authored key.
- * It is not read off `readonlyWhen`: an author may lock a cell the person may
- * still write, and a pick fills that one.
+ * The cells a copy of `line` does not take from it, whether or not a column
+ * draws them. The copy is a new line, so in a field the save leaves out of a
+ * new line ({@link LineFieldAccess}) it holds what a new line holds there
+ * (`startsOn`) (objectstack#44719, objectstack#45309).
  */
-function writeDenied(col: GridColumn): boolean {
-  return (col as { writeDenied?: boolean }).writeDenied === true;
-}
-
-/**
- * The cells a copy of a line does not take from it: in a column this person may
- * not write ({@link writeDenied}) the copy holds what a new line holds there
- * (`startsOn`), because the save leaves the copied value out (objectstack#44719).
- */
-export function cellsNotCopied(columns: GridColumn[], startsOn?: Row): Row {
-  return Object.fromEntries(columns.filter(writeDenied).map((c) => [c.name, startsOn?.[c.name] ?? null]));
+export function cellsNotCopied(line: Row, access: LineFieldAccess | undefined, startsOn?: Row): Row {
+  return Object.fromEntries(
+    Object.keys({ ...startsOn, ...line }).filter((name) => !lineGets(access, name, 'new')).map((name) => [name, startsOn?.[name] ?? null]),
+  );
 }
 
 /**
@@ -447,12 +456,23 @@ function operandsFirst(computed: readonly GridColumn[]): GridColumn[] {
  * `columns` need not be drawn: an amount behind the column chooser or left out
  * of the grid is worked out the same (objectstack#45096).
  *
+ * A computed cell whose value the save leaves out ({@link LineFieldAccess})
+ * stays as it is, so the line, and every total over it, reads what is stored
+ * (objectstack#45309).
+ *
  * @param tenantCurrency the tenant's default currency (`useLocalization()`),
  *   the resolver's last step for a `currency` column — see
  *   {@link storedFractionScale}.
  */
-export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: string, columnCurrencies?: ColumnCurrencies): Row {
-  const computedCols = columns.filter((c) => c.computed && c.expr);
+export function computeRow(
+  columns: GridColumn[],
+  row: Row,
+  tenantCurrency?: string,
+  columnCurrencies?: ColumnCurrencies,
+  access?: LineFieldAccess,
+): Row {
+  const line = isStoredLine(row) ? 'stored' : 'new';
+  const computedCols = columns.filter((c) => c.computed && c.expr && lineGets(access, c.name, line));
   if (computedCols.length === 0) return row;
   const next = { ...row };
   for (const c of operandsFirst(computedCols)) {

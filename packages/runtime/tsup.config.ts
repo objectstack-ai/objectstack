@@ -45,7 +45,7 @@ const shared = {
  * import.meta.url)`, so it sits beside `index` in both formats.
  *
  * Every run starts one, so what it loads is time and memory each run pays. The
- * runner needs a few names of three packages whose entries load the engine, the
+ * runner needs a few names of four packages whose entries load the engine, the
  * linter, or `@objectstack/spec` with zod. The worker's build takes them from
  * the source files that define them instead. What those files import of
  * `@objectstack/spec` is for their other names, so it is left out with them
@@ -53,6 +53,7 @@ const shared = {
  * The build fails on a name none of these files has.
  */
 const workerSources: Record<string, string[]> = {
+  '@objectstack/core': ['core/src/lock-wait-limit.ts'],
   '@objectstack/objectql': ['objectql/src/transaction-errors.ts', 'objectql/src/summary-errors.ts'],
   '@objectstack/lint/runtime': ['lint/src/action-body-wrapper.ts'],
   '@objectstack/types': [

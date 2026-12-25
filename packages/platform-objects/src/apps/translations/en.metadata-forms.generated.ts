@@ -911,6 +911,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Max Size",
         helpText: "Maximum permitted file size in BYTES (positive integer). Enforced server-side on write against the stored file size — a file with no recorded size cannot fail it."
       },
+      requiredParts: {
+        label: "Required Parts",
+        helpText: "Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough."
+      },
       accept: {
         label: "Accept",
         helpText: "Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type."

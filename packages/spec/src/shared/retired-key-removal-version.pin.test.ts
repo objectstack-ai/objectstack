@@ -380,6 +380,8 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
     tombstone(SharingConfigSchema, 'form.sharing', 'password'),
     tombstone(SharingConfigSchema, 'form.sharing', 'allowedDomains'),
   ],
+  // ADR-0049: a page component's `events` map, tombstoned on the component node.
+  'page-component-events-removed': [tombstone(PageComponentSchema, 'page.components[]', 'events')],
   // objectstack#36495: a retired page-part location word is an enum VALUE, so
   // what an author meets is the enum's refusal of it, which names the release.
   'action-locations-acted-on': (['list_toolbar', 'list_item', 'record_header', 'record_more'] as const).map((word) =>
