@@ -20,6 +20,9 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin } from '@objectstack/service-automation';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
+// A package publish loads this on first use (`runBuildProbes`); loaded here, no
+// case's time limit pays for it.
+import '@objectstack/lint';
 
 const text = (name: string) => ({ name, type: 'text' as const });
 const statusField = {

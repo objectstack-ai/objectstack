@@ -728,6 +728,10 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         return () => { cancelled = true; };
     }, [dataSource, groupTargetsKey]);
     const heldTargetDefs = groupTargetDefs?.key === groupTargetsKey ? groupTargetDefs.defs : undefined;
+    // [#45140] The words the grid's group heading draws a yes/no value with. They
+    // are `grid.*` and not `common.*`: the two pairs differ in Korean.
+    const yesWord = t('grid.yes', { defaultValue: 'Yes' });
+    const noWord = t('grid.no', { defaultValue: 'No' });
 
     const groupedItems = useMemo(() => {
         if (!isGrouped || !groupingFields) return [];
@@ -753,6 +757,14 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // one; it sorts by `(empty)` either way, so naming it moves no section.
         const optionsOf: Record<string, Array<{ value: string; label: string }> | undefined> =
             Object.fromEntries(groupingFields.map((f) => [f.field, buildEnrichedField(f.field).options]));
+        // A yes/no value as the grid's group heading reads one: a real boolean,
+        // or its text on a boolean field.
+        const yesNoWord = (field: string, val: unknown): string | undefined => {
+            if (typeof val !== 'boolean' && objectDef?.fields?.[field]?.type !== 'boolean') return undefined;
+            if (val === true || val === 'true') return yesWord;
+            if (val === false || val === 'false') return noWord;
+            return undefined;
+        };
         const segment = (level: (typeof groupingFields)[number], val: unknown): { key: string; label: string; node?: React.ReactNode } => {
             const field = level.field;
             const r = ref(field, val);
@@ -765,11 +777,12 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 return { key: json, label: json, node: <CellRenderer value={val} field={enriched as CellRendererProps['field']} /> };
             }
             // [#44918] A choice is DRAWN by its option's label, translated as the
-            // card's cell draws it; a code the options do not list stays as it is.
-            // It keys and sorts by the stored code, so naming it moves no section.
+            // card's cell draws it, and a yes/no value by its word (#45140); a code
+            // the options do not list stays as it is. Both key and sort by the
+            // stored value, so naming it moves no section.
             const code = String(val);
             const option = optionsOf[level.field]?.find((o) => o.value === code);
-            return { key: code, label: code, node: option?.label };
+            return { key: code, label: code, node: option?.label ?? yesNoWord(field, val) };
         };
         for (const item of items) {
             const parts = groupingFields.map((f) => segment(f, item[f.field]));
@@ -816,7 +829,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             const collapsed = key in collapsedGroups ? collapsedGroups[key] : defaultCollapsed;
             return { key, segments: entry.segments, items: entry.items, collapsed };
         });
-    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale]);
+    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale, yesWord, noWord]);
     // Each level's own heading, drawn before its value in every section header;
     // `segments` holds one value per level, in this order.
     const groupCaptions = (groupingFields ?? []).map((level) => groupingLevelLabel(level, displayLocale));

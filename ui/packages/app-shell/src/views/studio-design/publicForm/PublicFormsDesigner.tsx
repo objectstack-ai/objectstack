@@ -563,7 +563,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           {open ? open.model.title || open.model.name : t('engine.studio.publicForms.newTitle', locale)}
         </h2>
         {open && <span className="truncate font-mono text-xs text-muted-foreground">{open.model.name}</span>}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {open && (
             <>
               {open.hasDraft && !open.dirty && (

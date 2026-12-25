@@ -84,7 +84,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
       data-comment-id={String(item.id)}
       data-comment-target={targeted ? 'true' : undefined}
     >
-      <div className="flex min-h-5 items-center gap-2 pr-1">
+      <div className="flex min-h-5 items-center gap-2 pe-1">
         <CommentAuthorAvatar name={item.actor} avatarUrl={item.actorAvatarUrl} />
         <span className="truncate text-sm font-medium text-foreground">{item.actor}</span>
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-comment-when="">
@@ -93,7 +93,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
         {item.edited && <span className="shrink-0 text-xs italic text-muted-foreground">{t('detail.edited')}</span>}
       </div>
       {actions}
-      <div className="pl-7">
+      <div className="ps-7">
         {editing && onSaveEdit ? (
           <CommentEditor
             initial={item.body ?? ''}

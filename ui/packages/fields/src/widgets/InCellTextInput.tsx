@@ -41,7 +41,7 @@ export const InCellTextInput = React.forwardRef<
         {leading != null && <span className="shrink-0 text-muted-foreground tabular-nums">{leading}</span>}
         <span className="relative min-w-0 flex-1 overflow-hidden">
           {/* Sizes the box: the text (or the placeholder) plus room for the caret. */}
-          <span aria-hidden="true" className={cn('invisible block whitespace-pre pr-1', align === 'end' && 'tabular-nums')}>
+          <span aria-hidden="true" className={cn('invisible block whitespace-pre pe-1', align === 'end' && 'tabular-nums')}>
             {text || placeholder || ' '}
           </span>
           <input
