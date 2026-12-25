@@ -160,9 +160,8 @@ What each piece does on this driver:
   property when its `ReferentialConstraint` is one property pair onto the target's key
   and the target is already imported on the same datasource. Every other navigation is
   left out and named in the review, so import the target first. The lookup reads the
-  related record by key, like any other lookup. These rules are what
-  `packages/services/service-datasource/src/__tests__/external-object-draft-odata-metadata.test.ts`
-  asserts, over a recorded Northwind `$metadata`.
+  related record by key, like any other lookup. These rules are
+  tested over a recorded Northwind `$metadata`.
 - **The service document is read lazily.** `connect()` asks the service nothing, and
   `$metadata` is read once, at the first request. A wrong `serviceRoot` or an unknown
   entity set shows up on the first read of the object, not at boot.

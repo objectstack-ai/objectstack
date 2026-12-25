@@ -111,6 +111,7 @@ import {
   useInlineEdit,
   usePredicateScope,
   useRecordContext,
+  useReportRecordChanges,
   useSafeFieldLabel,
 } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
@@ -240,6 +241,9 @@ export function useStageChange(
   const [target, setTarget] = React.useState<StageTarget | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [refusal, setRefusal] = React.useState<string[] | null>(null);
+  // A stage being written is a save of this page: its record actions wait for
+  // it (objectstack#44855).
+  useReportRecordChanges({ unsaved: false, saving: busy });
 
   const objectName = ctx?.objectName;
   const recordId = ctx?.recordId;

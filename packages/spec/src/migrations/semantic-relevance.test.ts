@@ -115,7 +115,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
   '19:field-rule-option-label-refused': ['objects', 'objectExtensions'],
-  '19:flow-cel-days-in-the-organization-zone': ['flows', 'agents'],
+  '19:flow-cel-days-in-the-organization-zone': ['flows'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
   '19:flow-condition-date-number-ordering-refused': ['flows'],
@@ -185,6 +185,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-summary-value-not-stored': ['data'],
   '19:sourced-mapping-judged-at-the-door': ['mappings'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:system-work-names-the-organization-day':
+    ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],

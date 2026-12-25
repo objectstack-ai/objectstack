@@ -23,6 +23,7 @@
  */
 
 import React from 'react';
+import { useReportRecordChanges } from './RecordChangesContext.js';
 
 /**
  * Server-computed decision aggregation of the record's pending approval node
@@ -285,7 +286,11 @@ export interface InlineEditContextValue {
   fieldErrors: Record<string, string> | null;
   /** Enter inline-edit mode, optionally focused on `field`. No-op when `!canEdit`. */
   enter: (field?: string) => void;
-  /** Stage a single field edit into the draft. */
+  /**
+   * Stage a single field edit into the draft of the session it was read in.
+   * That session's `cancel()` or `reset()` ends it: a value it hands over
+   * later, as an upload that finishes after Cancel does, is dropped.
+   */
   setField: (field: string, value: any) => void;
   /** Exit edit mode and discard the draft (Cancel). */
   cancel: () => void;
@@ -378,11 +383,19 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   // previous behavior with no code change.
   const pending = approvalPending ?? locked;
   const [editing, setEditing] = React.useState(false);
-  const [draft, setDraft] = React.useState<Record<string, any>>({});
+  // The draft and the session it belongs to, in one state so that they change
+  // together. A closed session's number is never used again.
+  const [{ session, draft }, setStaged] = React.useState<{ session: number; draft: Record<string, any> }>({
+    session: 0,
+    draft: {},
+  });
   const [autoFocusField, setAutoFocusField] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string> | null>(null);
+  // The page's record actions wait for this session's draft and its save
+  // (objectstack#44855). No `discard`: the page asks for this session itself.
+  useReportRecordChanges({ unsaved: Object.keys(draft).length > 0, saving });
 
   const enter = React.useCallback(
     (field?: string) => {
@@ -397,16 +410,25 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
     [canEdit],
   );
 
-  const setField = React.useCallback((field: string, value: any) => {
-    setDraft((prev) => ({ ...prev, [field]: value }));
-  }, []);
+  // A widget may hand its value over long after it was asked for: an upload
+  // keeps the `onChange` it was started with, past Cancel and past the next
+  // Edit. So each session has its own `setField`, and one that is over writes
+  // nothing (objectstack#44971).
+  const setField = React.useCallback(
+    (field: string, value: any) => {
+      setStaged((prev) =>
+        prev.session === session ? { session, draft: { ...prev.draft, [field]: value } } : prev,
+      );
+    },
+    [session],
+  );
 
   // Cancel and reset share the same teardown (clear draft, exit edit, clear
   // transient state). They are named separately so call sites read
   // intentionally — `cancel()` on the Cancel button, `reset()` after a
   // successful save — and so the two can diverge later without touching callers.
   const teardown = React.useCallback(() => {
-    setDraft({});
+    setStaged((prev) => ({ session: prev.session + 1, draft: {} }));
     setEditing(false);
     setAutoFocusField(null);
     setSaving(false);

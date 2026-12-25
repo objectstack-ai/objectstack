@@ -59,7 +59,7 @@ The one thing that is not a type: the **declarative single-record field write**.
   visible: 'record.status == "open"', undoable: true }
 ```
 
-`target` is the canonical binding for every non-`script` type, and since protocol 17 it is the **only** one. The deprecated `execute` alias was removed (#3855): authoring it is rejected with an error naming the replacement, not silently stripped. Run `os migrate meta --from 16` to list the mechanical edits for existing sources, then apply them by hand — the removal also ships in the machine-readable change manifest (`spec-changes.json`), which composes across however many majors you are jumping.
+`target` is the canonical binding for every non-`script` type, and since protocol 17 it is the **only** one. The deprecated `execute` alias was removed: authoring it is rejected with an error naming the replacement, not silently stripped. Run `os migrate meta --from 16` to list the mechanical edits for existing sources, then apply them by hand — the removal also ships in the machine-readable change manifest (`spec-changes.json`), which composes across however many majors you are jumping.
 
 ### Script Actions
 
@@ -118,13 +118,11 @@ dialog **collected**; a value you already know at authoring time belongs
 literally in the `target` string.
 
 Two url-side readings of an object-form `params` existed in the renderer and
-were **retired** by the 2026-08-10 ruling on
-[#6828](https://github.com/objectstack-ai/objectstack/issues/6828) rather than
+were **retired** rather than
 given a key: a statically authored `${param.X}` scope (say it in `target`), and
 `params.newTab` (say it with `openIn: 'new-tab'`). The refusal message names
 both replacements. Note the asymmetry with `type: 'api'`, where the object form
-*did* get a key — `bodyExtra`, per
-[#5777](https://github.com/objectstack-ai/objectstack/issues/5777) — because a
+*did* get a key — `bodyExtra` — because a
 request payload has no other spelling; a url interpolation scope does.
 </Callout>
 
@@ -176,7 +174,7 @@ target: customer_quick_edit
 
 #### What `type: 'form'` promises
 
-`type: 'form'` is the platform's first-class way to open an object's form — the shape that replaced the `type: 'modal'` object fallback — so its contract is stated here rather than left to each renderer to decide (ruled 2026-08-10 on [#7245](https://github.com/objectstack-ai/objectstack/issues/7245)):
+`type: 'form'` is the platform's first-class way to open an object's form — the shape that replaced the `type: 'modal'` object fallback — so its contract is stated here rather than left to each renderer to decide:
 
 1. **It renders in-shell.** The internal form route nests **inside** the console shell: sidebar, app navigation and breadcrumb stay. A form action never drops the operator onto an unchromed standalone page with the browser Back button as the only way home. The route survives too — `/_console/forms/:name` stays deep-linkable and bookmarkable, which is what a route buys you over a transient dialog.
 2. **A successful submit lands on the created record.** On the internal path the default post-submit behavior is a **redirect to the record that was just created**, not a confirmation panel. The `thank-you` panel is the default for the **public** `/_console/f/:slug` path only, where there is no record the anonymous submitter is allowed to see.
@@ -257,7 +255,7 @@ interface Action {
   // Bulk
   bulkEnabled?: boolean;        // Apply to multiple selected records
 
-  // AI (ADR-0011)
+  // AI
   ai?: ActionAi;                // Opt-in AI tool exposure
 }
 ```
@@ -426,7 +424,7 @@ visible: "has(record.disabled) && record.disabled != true"
 requiresFeature: oidcProvider
 ```
 
-This is how the platform keeps "form follows plugin" (#2874): the UI never advertises an input the default backend would reject.
+This is how the platform keeps "form follows plugin": the UI never advertises an input the default backend would reject.
 
 ## Confirmation & Feedback
 
@@ -445,7 +443,7 @@ successMessage: Customer deleted.
 refreshAfter: true
 ```
 
-- `confirmText` — message shown in a confirm dialog before the action runs. **Param-LESS actions only.** On a registered action, pairing it with a non-empty `params` is *refused* at authoring time (#7428): the runner chains confirmation *then* param collection, so the pair opens two dialogs for one decision and the first already reads as "the action ran" while nothing has been sent. When the action collects params, put the question on `description` instead — the param dialog renders it under its title, so the user gets one dialog with the question intact. Not `ai.description`, which is the LLM-facing tool contract. (A view's `bulkActionDefs` are a different surface, where the pair renders a single dialog and stays correct.)
+- `confirmText` — message shown in a confirm dialog before the action runs. **Param-LESS actions only.** On a registered action, pairing it with a non-empty `params` is *refused* at authoring time: the runner chains confirmation *then* param collection, so the pair opens two dialogs for one decision and the first already reads as "the action ran" while nothing has been sent. When the action collects params, put the question on `description` instead — the param dialog renders it under its title, so the user gets one dialog with the question intact. Not `ai.description`, which is the LLM-facing tool contract. (A view's `bulkActionDefs` are a different surface, where the pair renders a single dialog and stays correct.)
 - `successMessage` — toast shown after a successful run. When omitted the UI shows a generic "Action completed" toast, so set this for any action whose outcome isn't self-evident.
 - `errorMessage` — toast shown when the action fails; overrides the raw server error with author-controlled copy.
 - `undoable` — marks a single-record update action as offering an **Undo** affordance in the success toast, which restores the record's prior field values. The action runtime snapshots the record before the update and only builds the undo operation when this flag is set, so an action that omits it gets no Undo. Single-record updates only: there is nothing to snapshot when the action isn't scoped to one record.
@@ -487,7 +485,7 @@ Each `fields[].path` is a dot path into `result.data`. The per-field `format` (`
 
 #### ⚠️ That `target` is not interchangeable with the SDK's registration door
 
-`POST /api/v1/auth/sys-oauth-application/register` is an **ObjectStack mount written for this form**, and it is what keeps the YAML above this short. It accepts the application's display name as a plain `name` body key — the spelling an author writes as a param — and it splits a newline-separated redirect-URL **textarea** into the `redirect_uris` array the underlying provider schema requires. Both are form-shaped conveniences the mount performs on the action's behalf; the route ledger carries it as `disposition: server-only` (`packages/plugins/plugin-auth/src/auth-route-ledger.ts`) for exactly that reason, and [#17210](https://github.com/objectstack-ai/objectstack/issues/17210) ruled that it stays that way — no SDK method builds this URL.
+`POST /api/v1/auth/sys-oauth-application/register` is an **ObjectStack mount written for this form**, and it is what keeps the YAML above this short. It accepts the application's display name as a plain `name` body key — the spelling an author writes as a param — and it splits a newline-separated redirect-URL **textarea** into the `redirect_uris` array the underlying provider schema requires. Both are form-shaped conveniences the mount performs on the action's behalf; the route ledger carries it as `disposition: server-only` for exactly that reason, and it stays that way — no SDK method builds this URL.
 
 So do **not** re-point this `target` at the provider's own registration route, `/api/v1/auth/oauth2/create-client` (what `@objectstack/client`'s `oauth.applications.register` posts). Driven on a real socket, the two doors answer the same body differently: the mount above returned **200**, mapped `name` onto `client_name`, and set the `sys_oauth_application` row's `name`; the provider route returned **201** with the value **stripped** — absent from the response, from `oauth.applications.get`, from `oauth.applications.list`, and `null` in that column. An action retargeted there needs its name param renamed to `client_name`, and its redirect URLs split into an array before the post — the textarea param would arrive as one unsplit string.
 
@@ -630,7 +628,7 @@ preflight:
 - **Only where a param dialog opens.** An action with no `params` (or an empty list) is refused, as `submitText` is. So is an action with `execution: 'aggregate'`, because the grid's bulk dialog has no single record to read.
 - A preflight is UX, not authorization. The action's endpoint must still check what a seeded param carries.
 
-## AI Tool Exposure (ADR-0011)
+## AI Tool Exposure [#ai-tool-exposure-adr-0011]
 
 An action can be exposed as an AI-callable tool. Exposure is **opt-in and default off** — set `ai.exposed: true`, which then **requires** `ai.description` (≥ 40 chars, the LLM-facing contract). For the in-product assistant there is a second opt-in: a [tool record](/docs/ai/tools) bound to the action offers it there without this flag, unless the action is on a system object (`sys_*`), which always needs the flag. Over MCP this flag alone decides.
 
@@ -666,7 +664,7 @@ ai:
   method: POST
   target: /api/v1/auth/admin/oauth2/toggle-disabled
   # The confirm question rides `description`, not `confirmText`: this action
-  # collects params, and pairing the two keys is refused (#7428) because it
+  # collects params, and pairing the two keys is refused because it
   # would open two dialogs for one decision.
   description: Disable this OAuth application? Existing integrations will stop working immediately.
   params:
@@ -688,7 +686,7 @@ ai:
   # Three dialogs collapse to two, and the survivors are the two the user needs:
   # ONE param dialog (question + `client_id`), then the post-run `resultDialog`
   # that reveals the new secret. A post-run reveal is not a second pre-run
-  # decision, so it is not part of the pair `description` replaces (#7428).
+  # decision, so it is not part of the pair `description` replaces.
   description: Rotate this application's client secret? The current secret stops working immediately, and the new one is shown only once.
   params:
     - { name: client_id, field: client_id, defaultFromRow: true, required: true }

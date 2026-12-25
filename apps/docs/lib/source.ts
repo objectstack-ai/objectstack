@@ -3,6 +3,7 @@ import { type InferPageType, loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
 import { i18n } from '@/lib/i18n';
 import { navTitlePlugin } from '@/lib/nav-title';
+import { DOCS_VERSION, docsVersionSentence } from '@/lib/version';
 
 /**
  * The docs page tree.
@@ -64,6 +65,8 @@ export async function getLLMText(page: InferPageType<typeof source>) {
   const processed = await page.data.getText('processed');
 
   return `# ${page.data.title}
+
+> ${docsVersionSentence(DOCS_VERSION)}
 
 ${processed}`;
 }

@@ -72,6 +72,21 @@
       "types": "./dist/namespaces/settings-pages/index.d.ts",
       "import": "./dist/namespaces/settings-pages/index.js",
       "default": "./dist/namespaces/settings-pages/index.js"
+    },
+    "./namespaces/setup-access": {
+      "types": "./dist/namespaces/setup-access/index.d.ts",
+      "import": "./dist/namespaces/setup-access/index.js",
+      "default": "./dist/namespaces/setup-access/index.js"
+    },
+    "./namespaces/setup-access/en": {
+      "types": "./dist/namespaces/setup-access/en.d.ts",
+      "import": "./dist/namespaces/setup-access/en.js",
+      "default": "./dist/namespaces/setup-access/en.js"
+    },
+    "./namespaces/setup-access/zh-Hans": {
+      "types": "./dist/namespaces/setup-access/zh-Hans.d.ts",
+      "import": "./dist/namespaces/setup-access/zh-Hans.js",
+      "default": "./dist/namespaces/setup-access/zh-Hans.js"
     }
   },
   "scripts": {

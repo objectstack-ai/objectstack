@@ -178,6 +178,23 @@ describe('a bulk action over a phone\'s cards (objectstack#44583)', () => {
     expect(await screen.findByTestId('object-grid-empty-state')).toBeInTheDocument();
   });
 
+  it('the result stays when the read after the run fails, and the error is there once it is closed (objectstack#44673)', async () => {
+    const { button, find } = await selectBothCards();
+    fireEvent.click(button);
+    await press('Run');
+    const result = await screen.findByText('Succeeded 2 / 2');
+
+    find.mockRejectedValue(new Error('The server stopped.'));
+    const reads = find.mock.calls.length;
+    await act(async () => { notifyDataChanged({ objectName: OBJECT }); });
+    expect(find.mock.calls.length).toBeGreaterThan(reads);
+    expect(result).toBeInTheDocument();
+
+    await press('Done');
+    expect(await screen.findByText('The server stopped.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('a typed input stays when the phone is turned and the cards become the table', async () => {
     const { button } = await selectBothCards({ action: REASON });
     fireEvent.click(button);
