@@ -3827,7 +3827,7 @@ const STUDIO_ZH: Record<string, string> = {
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': '导出 {name} 的定制',
   'engine.studio.overview.history.note': '这个软件包的每一次整包发布，最新的在前；保存后立即生效的改动不列在这里。要撤回这类改动，请从「高级」下的「全部类型」打开那一项，在「历史」页签里回滚到之前的版本。在应用里打开的仪表盘和报表没有这个页签。',
-  'engine.studio.overview.history.noteCustomizations': '对 {name} 的全部定制的每一次发布，最新的在前；保存后立即生效的改动不列在这里。要撤回对原有流程、仪表盘或报表的修改，请打开那一项，点「覆盖 {name}」标记，再点「恢复软件包原版」。新增的字段，删除后保存即可。',
+  'engine.studio.overview.history.noteCustomizations': '对 {name} 的全部定制的每一次发布，最新的在前；保存后立即生效的改动不列在这里。要撤回对原有流程、仪表盘或报表的修改，请打开那一项，点「覆盖 {name}」标记，再点「恢复软件包原版」。要撤回新增的字段，请删除它再保存，记录里已填的值也会随之消失。',
   'engine.studio.overview.history.empty': '还没有发布过。',
   'engine.studio.overview.history.loading': '正在读取发布历史…',
   'engine.studio.overview.history.loadFailed': '无法读取发布历史：{error}',

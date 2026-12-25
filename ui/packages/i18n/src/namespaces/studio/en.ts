@@ -4298,7 +4298,7 @@ const STUDIO_EN: Record<string, string> = {
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
   'engine.studio.overview.history.note': 'Every publish of the whole package, newest first; changes saved live are not listed. To undo one, open the item from All types, under Advanced, and roll back to an earlier version on its History tab. A dashboard or report that opens in its app has no such tab.',
-  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first; changes saved live are not listed. To undo a change to a flow, dashboard or report it came with, open that item, press its “Overrides {name}” mark, then “Restore package original”. To undo a field you added, delete it and save.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first; changes saved live are not listed. To undo a change to a flow, dashboard or report it came with, open that item, press its “Overrides {name}” mark, then “Restore package original”. To undo a field you added, delete it and save; the values entered in it disappear from the records too.',
   'engine.studio.overview.history.empty': 'Nothing has been published yet.',
   'engine.studio.overview.history.loading': 'Reading the publish history…',
   'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
