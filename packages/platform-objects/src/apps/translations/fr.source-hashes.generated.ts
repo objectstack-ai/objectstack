@@ -372,4 +372,5 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_work_calendar_exception.fields.date.label": "767cabc93ccbdaa0",
   "objects.sys_work_calendar_exception.fields.id.label": "00b0385c9c152888",
   "objects.sys_work_calendar_exception.fields.note.label": "f78f61778f71bf68",
+  "objects.sys_write_receipt.fields.id.label": "00b0385c9c152888",
 };

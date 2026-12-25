@@ -2,7 +2,7 @@
 
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
+import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, reloadChangesOnlyDisplayMetadata, resolveUserAuthzGrants } from '@objectstack/core';
 import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
@@ -35,6 +35,8 @@ import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentia
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
 import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
+import { passedUnregisteredType } from './resume-judges.js';
+import type { SuspendedRun } from './engine-resume.js';
 import { resolveRunDataContext } from './runtime-identity.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
 import { SysFlowDispatch } from './sys-flow-dispatch.object.js';
@@ -3137,7 +3139,13 @@ export class AutomationServicePlugin implements Plugin {
         // re-binds its trigger idempotently — ScheduleTrigger.start cancels +
         // reschedules), leave the unchanged ones armed as they are, and unregister
         // flows that vanished so their jobs stop.
+        //
+        // A publish of display metadata alone (a dashboard, a page, a view) runs
+        // none of this: the flow re-sync and the connector reconcile read `flow`
+        // and `connector` items, their credentials and connections, and which
+        // package holds each. See `reloadChangesOnlyDisplayMetadata`.
         ctx.hook('metadata:reloaded', async (payload?: unknown) => {
+            if (reloadChangesOnlyDisplayMetadata(payload)) return;
             // [#21725] On the flow sync queue: a publish raises the metadata
             // mutation signal first, and this re-sync must see what that sync
             // armed (see {@link subscribeFlowMutations}).
@@ -3344,8 +3352,21 @@ export class AutomationServicePlugin implements Plugin {
         if (durableStore) {
             let job: IJobService | undefined;
             try { job = ctx.getService<IJobService>('job'); } catch { /* none */ }
+            const [engine, store] = [this.engine, durableStore];
+            // A run waits until every plugin has started where it, or a run
+            // that waits for it, passed a step of a node type no plugin has
+            // registered yet: that type may judge whether the run goes on
+            // (`judgeResume`). So does one of which that cannot be read.
+            const waiting = new Set<string>();
+            const judgeMissing = async (run: SuspendedRun): Promise<boolean> => {
+                const missing = await passedUnregisteredType(run, engine.getRegisteredNodeTypes(), (id) => store.load(id)).catch(() => true);
+                if (missing) waiting.add(run.runId);
+                return missing;
+            };
             try {
-                const rearmed = await rearmSuspendedWaitTimers(this.engine, durableStore, job, ctx.logger);
+                const rearmed = await rearmSuspendedWaitTimers(
+                    engine, store, job, ctx.logger, kernelDispatchesBootPhaseHooks(ctx) ? judgeMissing : undefined,
+                );
                 if (rearmed > 0) {
                     ctx.logger.info(`[Automation] Re-armed ${rearmed} suspended wait timer(s) after restart`);
                 }
@@ -3381,6 +3402,23 @@ export class AutomationServicePlugin implements Plugin {
                     undefined,
                     describeThrownForLog(err),
                 );
+            }
+            if (waiting.size > 0) {
+                ctx.hook('kernel:bootstrapped', async () => {
+                    try {
+                        await rearmSuspendedWaitTimers(engine, store, job, ctx.logger, (run) => !waiting.has(run.runId));
+                    } catch (err) {
+                        // The net the pass above has: what the re-arm did not model is told, and does not fail the boot.
+                        ctx.logger.error(
+                            `[Automation] suspended wait-timer re-arm FAILED once every plugin had started — ${waiting.size} suspended ` +
+                                `run(s) are still persisted in sys_automation_run, but their timers may not be re-armed. Fix the error ` +
+                                `in this record's meta and restart to re-attempt it; runs can also be resumed manually via the ` +
+                                `automation resume API.`,
+                            undefined,
+                            describeThrownForLog(err),
+                        );
+                    }
+                });
             }
         }
     }

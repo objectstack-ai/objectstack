@@ -17,6 +17,7 @@ import { AUTH_INVITATION_STATUSES, isAuthInvitationStatus } from './invitation-s
 import { clearSignOutRoundTrip, markSignOutReturnTo, markSignOutRoundTrip } from './signOutRoundTrip.js';
 import { linkedAccountsMethods } from './linkedAccounts.js';
 import { takeEarlyBootRead } from './earlyBootReads.js';
+import { isApiPath, stateConsoleLanguage } from './consoleLanguageHeader.js';
 
 const TOKEN_STORAGE_KEY = 'auth-session-token';
 
@@ -562,8 +563,8 @@ export function takePreflightSession(authUrl: string): PreflightSessionAnswer | 
 }
 
 /**
- * Create a fetch wrapper that injects Bearer token from localStorage
- * and captures updated tokens from the `set-auth-token` response header
+ * Create a fetch wrapper that injects Bearer token from localStorage, states
+ * the console's language (`stateConsoleLanguage`), and captures updated tokens from the `set-auth-token` response header
  * (provided by better-auth's server-side bearer plugin).
  */
 function createBearerFetch(baseFetch?: typeof fetch): typeof fetch {
@@ -574,9 +575,12 @@ function createBearerFetch(baseFetch?: typeof fetch): typeof fetch {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     // Only inject Bearer token for API paths to avoid triggering CORS preflight
     // on public endpoints like /.well-known/objectstack
-    if (token && /\/api\//i.test(url)) {
+    if (token && isApiPath(url)) {
       headers.set('Authorization', `Bearer ${token}`);
     }
+    // The server words a refused sign-in, password change or invitation in this
+    // language (objectstack#45074).
+    stateConsoleLanguage(headers, url);
     // A boot read `index.html` already asked, the same question to the header,
     // is adopted instead of asked again (objectstack#41808); `earlyBootReads.ts`
     // holds the rules, and the rotation capture below still reads it.
@@ -991,10 +995,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       if (TokenStorage.get() && !faulted) {
         try {
           const rawFetch = fetchFn || globalThis.fetch.bind(globalThis);
-          const resp = await rawFetch(`${origin}${basePath}/get-session`, {
+          const retryUrl = `${origin}${basePath}/get-session`;
+          const retryHeaders = new Headers({ 'Content-Type': 'application/json' });
+          stateConsoleLanguage(retryHeaders, retryUrl);
+          const resp = await rawFetch(retryUrl, {
             method: 'GET',
             credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
+            headers: retryHeaders,
             ...(signal ? { signal } : {}),
           });
           if (resp.ok) {

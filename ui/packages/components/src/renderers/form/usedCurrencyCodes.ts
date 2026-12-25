@@ -42,6 +42,23 @@ import { CURRENCY_CODE_VALUE_DOMAIN } from "../../custom/currency-code-picker"
 /** The metadata key the code field reads its used codes from. */
 export const USED_CURRENCY_CODES_KEY = "usedCurrencyCodes"
 
+/** The metadata key that says a code field takes a foreign currency only. */
+export const FOREIGN_CURRENCY_ONLY_KEY = "foreignCurrencyOnly"
+
+/** The object whose rates run from the home currency to a foreign one, so none is for the home currency. */
+const EXCHANGE_RATE_OBJECT = "sys_exchange_rate"
+
+/**
+ * `def` of a code field on the exchange-rate form, marked to leave the home
+ * currency out (objectstack#44741): the server refuses a rate for it. Any other
+ * `def` comes back as it is.
+ */
+export function withForeignCurrencyOnly<T>(def: T, objectName: string | undefined): T {
+  if (objectName !== EXCHANGE_RATE_OBJECT || def == null || typeof def !== "object") return def
+  if ((def as { valueDomain?: unknown }).valueDomain !== CURRENCY_CODE_VALUE_DOMAIN) return def
+  return { ...(def as object), [FOREIGN_CURRENCY_ONLY_KEY]: true } as T
+}
+
 /** Names of the fields in `fields` that are record-currency code fields. */
 export function currencyCodeFieldNames(fields: readonly unknown[]): string[] {
   const out: string[] = []

@@ -176,8 +176,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "Aplicación",
+        help: "La aplicación a la que pertenece una regla que vino con una aplicación. La plataforma lo rellena; queda vacío en las reglas creadas aquí."
       },
       customized: {
         label: "Personalizado",
@@ -302,22 +302,22 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_queue: {
     label: "Cola de trabajo",
     pluralLabel: "Colas de trabajo",
-    description: "A named group of people that unassigned records can wait in until one of them takes the record.",
+    description: "Un grupo de personas con nombre en el que los registros sin asignar esperan hasta que una de ellas toma el registro.",
     fields: {
       label: {
-        label: "Display Label"
+        label: "Nombre visible"
       },
       name: {
-        label: "API Name",
-        help: "Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing rules. Lowercase letters, digits and underscores only."
+        label: "Nombre de API",
+        help: "Identifica la cola en todos los lugares donde se usa: en registros, reglas de asignación, aprobaciones y reglas de compartición. Solo minúsculas, dígitos y guiones bajos."
       },
       description: {
-        label: "Description"
+        label: "Descripción"
       }
     },
     _views: {
       all_queues: {
-        label: "All",
+        label: "Todas",
         emptyState: {
           title: "Aún no hay colas",
           message: "Una cola es un grupo de personas que se reparten el trabajo entrante: un registro espera en la cola hasta que una de ellas lo toma. Cree una cola y después añada sus miembros."
@@ -326,26 +326,26 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       queue_name_shape: {
-        message: "The API name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as after_sales. Records, assignment rules, approvals and sharing rules refer to the queue by it."
+        message: "El nombre de API debe empezar por una letra minúscula y usar solo letras minúsculas, dígitos y guiones bajos, como after_sales. Los registros, las reglas de asignación, las aprobaciones y las reglas de compartición se refieren a la cola con él."
       }
     }
   },
   sys_queue_member: {
-    label: "Queue Member",
-    pluralLabel: "Queue Members",
-    description: "Who belongs to a queue: a user, a team, a position or a business unit.",
+    label: "Miembro de cola",
+    pluralLabel: "Miembros de cola",
+    description: "Quién pertenece a una cola: un usuario, un equipo, un puesto o una unidad de negocio.",
     fields: {
       queue: {
-        label: "Queue",
-        help: "The name of the queue this member belongs to."
+        label: "Cola",
+        help: "El nombre de la cola a la que pertenece este miembro."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "Aplicación de la cola",
+        help: "La aplicación de la que procede la cola. La plataforma lo rellena; queda vacío en las colas creadas aquí."
       },
       recipient_type: {
-        label: "Member Type",
-        help: "What kind of member this is. A team, position or business unit makes everyone in it a member. \"Business unit and subordinates\" also covers every unit below the one you pick.",
+        label: "Tipo de miembro",
+        help: "Qué clase de miembro es. Un equipo, un puesto o una unidad de negocio convierte en miembros a todas las personas que lo integran. «Unidad de negocio y subordinados» incluye además todas las unidades por debajo de la elegida.",
         options: {
           user: "Usuario",
           team: "Equipo",
@@ -355,13 +355,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       recipient_id: {
-        label: "Member",
-        help: "The specific user, team, position or business unit."
+        label: "Miembro",
+        help: "El usuario, equipo, puesto o unidad de negocio concreto."
       }
     },
     _views: {
       by_queue: {
-        label: "By Queue",
+        label: "Por cola",
         emptyState: {
           title: "Aún no hay miembros de cola",
           message: "Cada fila incorpora a una cola un usuario, un equipo, un puesto o una unidad de negocio; sus personas pueden ver, editar y tomar los registros que esperan allí. Cree primero una cola."
@@ -468,21 +468,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Concesión retroactiva de regla de compartición",
+    pluralLabel: "Concesiones retroactivas de reglas de compartición",
+    description: "La versión de cada regla de compartición declarada cuyos accesos se han concedido de forma retroactiva.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Regla de compartición",
+        help: "El nombre de la regla de compartición declarada."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "Versión",
+        help: "El hash de la declaración para la que se completó la concesión retroactiva."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Completada el",
+        help: "Cuándo se completó la concesión retroactiva de esta versión."
       }
     }
   },
