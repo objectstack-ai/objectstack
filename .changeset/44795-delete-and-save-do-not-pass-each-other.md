@@ -1,6 +1,7 @@
 ---
 "@objectstack/spec": patch
 "@objectstack/driver-sql": patch
+"@objectstack/driver-turso": patch
 "@objectstack/objectql": patch
 ---
 
