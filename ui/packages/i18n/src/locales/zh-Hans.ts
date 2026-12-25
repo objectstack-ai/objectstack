@@ -1889,6 +1889,10 @@ const zh = {
     totals: '汇总',
     subtotal: '小计',
     loading: '加载中…',
+    noMeasures: '这张报表还没有指标，请至少选择一个指标。',
+    chartTypeUnsupported: '无法绘制“{{type}}”类型的图表，数据请看报表里的表格。',
+    sourceUnsupported: '这个数据来源不支持报表。',
+    nothingToDisplay: '没有可显示的报表',
     forbiddenMessage: '你没有查看该报表数据的权限。',
     dateRange: {
       from: '开始',
@@ -1896,6 +1900,7 @@ const zh = {
       comparePrevious: '和上一期对比',
       datasetUnreadable: '该报表的时间范围未指定维度，且无法读取数据集“{{dataset}}”以确定其日期维度（{{reason}}）。',
       noSingleDateDimension: '该报表的时间范围未指定维度，而数据集“{{dataset}}”声明了 {{total}} 个日期维度（{{found}}），这里需要恰好一个。请在报表的 dateRange.dimension 中指定日期维度。',
+      dimensionWithoutField: '数据集“{{dataset}}”的日期维度“{{dimension}}”没有对应的字段，报表无法按这段时间筛选。',
     },
     aggregate: {
       count: '计数',

@@ -762,6 +762,8 @@ function useDatasetRows(
     drillScopes?: unknown;
     totals?: DatasetResultTotals[];
     error?: string;
+    /** The data source has no `queryDataset`: the sentence is chosen at render, in the reader's language. */
+    unsupported?: boolean;
     /** The query was refused because this viewer may not read the data (objectui#12330). */
     forbidden?: boolean;
     /**
@@ -774,6 +776,7 @@ function useDatasetRows(
     rows: [],
   });
 
+  const tt = useSafeTranslate();
   const scopedOrder = scopeOrder(order, dimensions, measures);
   const rfKey = JSON.stringify(runtimeFilter ?? null);
   const totalsKey = JSON.stringify(totalsGroupings ?? null);
@@ -821,7 +824,7 @@ function useDatasetRows(
   // The signature whose query last ran. A run for the SAME signature is a
   // re-read of the rows already on screen (the nonce moved), so it keeps them
   // and swaps them for the answer when it lands; it does not blank the block
-  // back to "Running report…". A new signature is another selection, whose
+  // back to its loading state. A new signature is another selection, whose
   // previous rows would be wrong under it, so it still starts from loading.
   const lastQueriedSignatureRef = React.useRef<string | null>(null);
 
@@ -830,7 +833,7 @@ function useDatasetRows(
     if (!src || typeof src.queryDataset !== 'function') {
       lastQueriedSignatureRef.current = null;
       setDatasetObject(undefined);
-      setState({ status: 'error', rows: [], error: 'This data source does not support dataset queries.', signature });
+      setState({ status: 'error', rows: [], unsupported: true, signature });
       return;
     }
     if (!dataset || measures.length === 0) {
@@ -920,6 +923,9 @@ function useDatasetRows(
   if (state.signature !== undefined && state.signature !== signature) {
     const stale: typeof state = STALE_SELECTION_STATE;
     return stale;
+  }
+  if (state.unsupported) {
+    return { ...state, error: tt('report.sourceUnsupported', 'This data source does not support reports.') };
   }
   return state;
 }
@@ -1112,10 +1118,11 @@ function measuredFieldsOf(scope: MeasureDrillScope): string[] {
     .map(([field]) => field);
 }
 
-function EmptyMeasures({ dataset }: { dataset: string }) {
+function EmptyMeasures() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex items-center justify-center rounded-md border border-dashed bg-muted/20 p-4 text-xs text-muted-foreground">
-      This report binds the “{dataset}” dataset — choose at least one measure (values) to render.
+      {tt('report.noMeasures', 'This report has no measures yet. Choose at least one measure to show it.')}
     </div>
   );
 }
@@ -1160,17 +1167,24 @@ function FetchStates({
       </div>
     );
   }
+  return <ReportLoading />;
+}
+
+function ReportLoading() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> Running report…
+      <Loader2 className="h-4 w-4 animate-spin" /> {tt('report.loading', 'Loading…')}
     </div>
   );
 }
 
+/** The query answered and there is nothing in it: not a failure, so two plain words (objectstack#42555). */
 function NoRows() {
+  const tt = useSafeTranslate();
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed bg-muted/20 p-6 text-xs text-muted-foreground">
-      <Table2 className="h-6 w-6" /> The dataset returned no rows for this report’s scope.
+      <Table2 className="h-6 w-6" /> {tt('common.noData', 'No data')}
     </div>
   );
 }
@@ -1262,7 +1276,7 @@ function DatasetReportTable({
   // objectstack#44687 — on a phone the same rows are drawn as lines.
   const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
-  if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
+  if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
   if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
   if (state.rows.length === 0) return <NoRows />;
@@ -1843,7 +1857,7 @@ function DatasetReportChart({
   // locale (ADR-0053) because it feeds `Intl` number formatting, and a workspace
   // formatting numbers as `de-DE` while its console runs zh must still read the
   // zh limb of a translated label.
-  const { language } = useObjectTranslation();
+  const { language, t } = useObjectTranslation();
   // objectui#4330 — the embedded chart plots the SAME dimension the table
   // beside it groups by, so it takes the same label map. Leaving it out would
   // put the two spellings of one value on one screen, which is the defect this
@@ -1945,7 +1959,10 @@ function DatasetReportChart({
         className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
         data-testid="dataset-report-chart-unsupported"
       >
-        Chart type &ldquo;{plan.type}&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.
+        {t('report.chartTypeUnsupported', {
+          type: plan.type,
+          defaultValue: 'This report can’t draw the chart type “{{type}}”. Its table has the numbers.',
+        })}
       </div>
     );
   }
@@ -1956,7 +1973,7 @@ function DatasetReportChart({
   if (state.status === 'loading' || state.status === 'idle') {
     return (
       <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading chart…
+        <Loader2 className="h-4 w-4 animate-spin" /> {tt('chart.loading', 'Loading chart…')}
       </div>
     );
   }
@@ -2713,7 +2730,7 @@ function DatasetMatrixTable({
   // objectstack#44687 — on a phone the cross-tab keeps its names in place.
   const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
-  if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
+  if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
   if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
   if (!pivot || pivot.rowHeaders.length === 0) return <NoRows />;

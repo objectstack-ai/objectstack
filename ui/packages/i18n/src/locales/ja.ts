@@ -4579,6 +4579,10 @@ const ja = {
     totals: "合計",
     subtotal: "小計",
     loading: "読み込み中…",
+    noMeasures: "このレポートにはまだ指標がありません。表示するには指標を 1 つ以上選択してください。",
+    chartTypeUnsupported: "このレポートではチャートの種類「{{type}}」を描画できません。数値は表で確認できます。",
+    sourceUnsupported: "このデータソースはレポートに対応していません。",
+    nothingToDisplay: "表示するレポートがありません",
     forbiddenMessage: "このレポートのデータを表示する権限がありません。",
     dateRange: {
       from: "開始",
@@ -4586,6 +4590,7 @@ const ja = {
       comparePrevious: "前期と比較",
       datasetUnreadable: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」を読み込んで日付ディメンションを特定できませんでした（{{reason}}）。",
       noSingleDateDimension: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」は日付ディメンションを {{total}} 個宣言しています（{{found}}）。ちょうど 1 個である必要があります。レポートの dateRange.dimension で日付ディメンションを指定してください。",
+      dimensionWithoutField: "データセット「{{dataset}}」の日付ディメンション「{{dimension}}」にはフィールドが指定されていないため、レポートをこの期間で絞り込めません。",
     },
     aggregate: {
       count: "件数",
