@@ -36,7 +36,7 @@ function makeServer({ versioned = true, bulk = true } = {}) {
   const stamp = () => (versioned ? { updated_at: `v${(clock += 1)}` } : {});
   const store = new Map<string, Row>(ROWS.map((row) => [String(row.id), { ...row, priority: `was-${row.id}`, ...stamp() }]));
   const refuse = new Map<string, string>();
-  const write = (id: string, patch: Row) => {
+  const write = (id: string, patch: Row): Row => {
     const record = { ...store.get(id)!, ...patch, ...stamp() };
     store.set(id, record);
     return { ...record };
@@ -53,7 +53,7 @@ function makeServer({ versioned = true, bulk = true } = {}) {
     return {
       succeeded: written.length,
       errors: ids.filter((id) => refuse.has(id)).map((id) => ({ id, error: refuse.get(id)! })),
-      ...(versioned ? { versions: Object.fromEntries(written.map((row) => [row.id, row.updated_at as string])) } : {}),
+      ...(versioned ? { versions: Object.fromEntries(written.map((row) => [String(row.id), String(row.updated_at)])) } : {}),
     };
   });
   const find = vi.fn(async () => ({ data: [...store.values()].map((row) => ({ id: row.id, priority: row.priority })) }));
