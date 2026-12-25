@@ -126,13 +126,10 @@ describe('prepareImportRequest — runAutomations default (#2922)', () => {
 
 describe('an import builder builds each row from its own columns', () => {
     it('a CSV header named like the reserved key, unmapped, is the row\'s own column on a plain row', () => {
-        const rows = parseCsvToRows('__proto__,name\npolluted,Acme');
+        const rows = parseCsvToRows('__proto__,name\nv,Acme');
         expect(rows).toHaveLength(1);
         const row = rows[0];
-        // The header becomes the row's own column on a plain-prototype row — the
-        // write door then names it, as it names any undeclared column on a plain
-        // create. (A bare assignment of that name would reach the prototype and
-        // leave the row without the column.)
+        // A header becomes the row's own column, on a plain-prototype row.
         expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
         expect(Object.prototype.hasOwnProperty.call(row, '__proto__')).toBe(true);
         expect(row.name).toBe('Acme');

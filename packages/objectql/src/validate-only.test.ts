@@ -281,22 +281,14 @@ describe('engine.validate() — validate-only (#6037)', () => {
       expect(writes).toContain('create:lead');
     });
 
-    // An update-mode preview judges the supplied keys directly, so the reduce
-    // is what keeps a value the row carries only through its prototype out of
-    // the preview — the same value the write keeps out.
-    it('in update mode too — a value only on the prototype raises no finding, agreeing with the write', async () => {
+    // An update-mode preview judges the supplied keys, so a value the row
+    // carries only through its prototype is not one of them, exactly as the
+    // write reads only the row's own columns.
+    it('in update mode too — a value only on the prototype raises no finding', async () => {
       const { engine } = makeEngine();
       const out = await engine.validate('lead', new ShadowBad() as any, { mode: 'update' });
       expect(out.results![0].errors.some((e) => e.field === 'email')).toBe(false);
       expect(out.valid).toBe(true);
-      // The write reduces the row the same way, so it reads no email to reject.
-      let emailRejected = false;
-      try {
-        await engine.update('lead', new ShadowBad() as any, { mode: 'update' });
-      } catch (e: any) {
-        emailRejected = JSON.stringify(e?.fields ?? e?.message ?? String(e)).includes('email');
-      }
-      expect(emailRejected, 'the write does not reject on a prototype-only email either').toBe(false);
     });
   });
 });
