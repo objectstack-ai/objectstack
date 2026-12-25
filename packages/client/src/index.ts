@@ -7133,11 +7133,11 @@ export class ObjectStackClient {
           flowName: string,
           runId: string,
           signal?: {
-              /** Screen input values, applied as bare flow variables. */
+              /** What the screen asks for, applied as bare flow variables; a step that asks for nothing takes none. */
               inputs?: Record<string, unknown>;
-              /** Node output, namespaced under the suspended node's id. */
+              /** Data for the step, namespaced under the suspended node's id. */
               output?: Record<string, unknown>;
-              /** Out-edge to follow (e.g. an approval's `approve` / `reject`). */
+              /** Out-edge to follow, where no out-edge of the step carries a condition. */
               branchLabel?: string;
           },
           address?: QualifiedAddressOptions,
