@@ -52,7 +52,9 @@ import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnv
  * failed batch its rows could be sent singly only if the database surely
  * stored none of them. A row it refuses fails with the usual reason; a row it
  * never confirmed fails as `IMPORT_ROW_OUTCOME_UNKNOWN`, whose sentence says
- * that it may be stored.
+ * that it may be stored. Rows that bring their own id are written before the
+ * others of their batch, so the database's numbers may not follow the order of
+ * the file.
  *
  * ## The dry run asks; it does not predict (#4633 ruling D)
  *
@@ -367,18 +369,31 @@ export interface RunImportOptions {
   translate?: ValidationMessageTranslator;
 }
 
-/** The lost connections of node-oracledb and Oracle, which {@link defaultIsTransientError} does not name. */
-const ORACLE_CONNECTION_LOST = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
+/**
+ * [#44981] The codes of a write whose answer never came: a dropped or timed-out
+ * socket, the drivers' own names for one (mysql2, tedious, node-oracledb), and
+ * a server that ended the session (PostgreSQL classes 08 and 57P0x, Oracle).
+ */
+const ANSWER_MISSING_CODES = /^(?:ECONN\w+|EPIPE|ETIMEDOUT|ETIMEOUT|ESOCKET|EHOSTUNREACH|ENETUNREACH|PROTOCOL_CONNECTION_LOST|08\w{3}|57P0[1-3]|NJS-5\d\d|ORA-0?31(?:13|14|35))$/i;
+/** node-oracledb and Oracle, where the code is only in the text. */
+const ORACLE_ANSWER_MISSING = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
 
 /**
  * [#44981] Did a write fail without the database's answer, so that the row may
  * be stored all the same? A lost connection or a timeout says so. A refusal the
  * create door recognises (any 4xx) is an answer, whatever words are in it.
+ *
+ * Only the database's own words are read. knex puts the statement and its bound
+ * values before them (`<statement> - <diagnostic>`), and a row that says
+ * "invalid" or "timeout" itself must not decide what happened to it.
  */
 function isAnswerMissing(err: unknown, objectName: string): boolean {
   if (mapDataError(err, objectName).status < 500) return false;
-  const e = err as { code?: unknown; message?: unknown } | null | undefined;
-  return defaultIsTransientError(err) || ORACLE_CONNECTION_LOST.test(`${String(e?.code)} ${String(e?.message)}`);
+  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  if (typeof code === 'string' && ANSWER_MISSING_CODES.test(code)) return true;
+  const text = String(message ?? err);
+  const diagnostic = looksLikeSql(text) ? text.slice(text.lastIndexOf(' - ') + 1) : text;
+  return ORACLE_ANSWER_MISSING.test(diagnostic) || defaultIsTransientError({ message: diagnostic });
 }
 
 /** Extracts a created/updated record's id regardless of which response shape the protocol returned. */
@@ -1325,7 +1340,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
 
   /** [#44981] The sentence of a row the database never confirmed (`validation.field.import_outcome_unknown`), read as its siblings above are. */
   const outcomeUnknownMessage = (): string =>
-    renderValidationMessage({ messageKey: 'import_outcome_unknown', label: objectName }, { locale: coerceCtx.locale, translate: coerceCtx.translate });
+    renderValidationMessage({ messageKey: 'import_outcome_unknown', label: fieldLabel('id'), field: 'id' }, { locale: coerceCtx.locale, translate: coerceCtx.translate });
 
   /**
    * [#26133] The rows of this import that share a match key, each mapped to

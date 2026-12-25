@@ -69,6 +69,11 @@ describe('[#44981] rows whose key the database makes', () => {
     ['stored', true, lost()],
     ['not stored', false, lost()],
     ['a dropped MySQL connection', true, Object.assign(new Error('Connection lost: The server closed the connection.'), { code: 'PROTOCOL_CONNECTION_LOST' })],
+    // knex puts the statement and its values before the diagnostic (#45487 review).
+    ['a row that says "invalid", through knex', true, new Error("insert into `order` (`name`) values ('an invalid - required, unique code') - Connection terminated unexpectedly")],
+    ['the same with a code alone', true, Object.assign(new Error('insert into "order" ("name") values (\'a duplicate\') - read ECONNRESET'), { code: 'ECONNRESET' })],
+    ['a dropped SQL Server connection', true, Object.assign(new Error('insert into [order] ([name]) values (@p0) - Connection lost - read ECONNRESET'), { code: 'ESOCKET' })],
+    ['a PostgreSQL session that was ended', true, Object.assign(new Error('insert into "order" ("name") values ($1) - terminating connection due to administrator command'), { code: '57P01' })],
     ['a dropped Oracle connection', true, new Error('NJS-500: connection to the Oracle Database was broken')],
     ['an Oracle session that ended', true, new Error('ORA-03113: end-of-file on communication channel')],
   ])('a lost answer (%s) is not sent again, and the row says it may be stored', async (_label, wasStored, error) => {
@@ -79,14 +84,14 @@ describe('[#44981] rows whose key the database makes', () => {
     expect(summary).toMatchObject({ created: 2, errors: 1 });
     expect(summary.results[1]).toEqual({
       row: 2, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN',
-      error: 'The database did not confirm that this row was stored, so it may be stored or not: look for the record before you import the row again',
+      error: 'The database makes the id of a new record itself, and it did not confirm that this row was stored, so it may be stored or not: look for the record before you import the row again',
     });
   });
 
   it('the sentence comes in the language of the import', async () => {
     const { p } = numbering({ fail: () => ({ stored: true, error: lost() }) });
     const summary = await run(p, [{ name: 'a' }], { context: { locale: 'zh-CN' } as never });
-    expect(summary.results[0]!.error).toContain('可能已经存入');
+    expect(summary.results[0]!.error).toContain('可能已经存入,也可能没有');
   });
 
   it('a refusal keeps its own reason, also one whose text speaks of a timeout', async () => {
@@ -95,6 +100,14 @@ describe('[#44981] rows whose key the database makes', () => {
     const summary = await run(p, [{ name: 'a' }]);
     expect(singles).toHaveLength(1);
     expect(summary.results[0]).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+  });
+
+  it('a failure of the statement is not a lost answer because the row speaks of a timeout', async () => {
+    const error = Object.assign(new Error("insert into `order` (`name`) values ('connection reset, timeout') - Unknown column 'name' in 'field list'"), { code: 'ER_BAD_FIELD_ERROR' });
+    const { p } = numbering({ fail: () => ({ stored: false, error }) });
+    const summary = await run(p, [{ name: 'connection reset, timeout' }]);
+    expect(summary.results[0]!.ok).toBe(false);
+    expect(summary.results[0]!.code).not.toBe('IMPORT_ROW_OUTCOME_UNKNOWN');
   });
 
   it('a row that brings its own id goes the usual way, beside the others', async () => {

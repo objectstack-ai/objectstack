@@ -99,14 +99,15 @@ for (const { label, config, made, given } of CELLS) {
       const create = driver.create.bind(driver);
       vi.spyOn(driver, 'create').mockImplementation(async (object, data, options) => {
         const row = await create(object, data, options);
-        if (data.title === 'b') throw new Error('Connection terminated unexpectedly');
+        // knex's own shape: the statement with its values, then the diagnostic.
+        if (data.title === 'b, not a unique one') throw new Error(`insert into "${T}" ("title") values ('${data.title}') - Connection terminated unexpectedly`);
         return row;
       });
-      const body = await importRows([{ title: 'a' }, { title: 'b' }, { title: 'c' }]);
+      const body = await importRows([{ title: 'a' }, { title: 'b, not a unique one' }, { title: 'c' }]);
       expect(body).toMatchObject({ created: 2, errors: 1 });
       expect(body.results[1]).toMatchObject({ row: 2, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN' });
       expect(body.results[1].error).toContain('it may be stored or not');
-      expect((await stored()).map(({ title }) => title)).toEqual(['a', 'b', 'c']);
+      expect((await stored()).map(({ title }) => title)).toEqual(['a', 'b, not a unique one', 'c']);
     });
 
     it('a row the database refuses fails with its reason, and the others are stored', async () => {
