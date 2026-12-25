@@ -3742,7 +3742,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages dans cet ordre",
-        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas. Si elle est vidée, ils servent à nouveau."
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas."
       },
       "groups.order": {
         label: "Ordre",
@@ -4423,7 +4423,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "Authentification",
-        helpText: "Comment le connecteur s’authentifie. Laissez vide si le système ne demande pas d’authentification."
+        helpText: "Comment le connecteur s’authentifie. Si le système ne demande pas d’authentification, choisissez none ou laissez tout vide."
       },
       "auth.type": {
         label: "Méthode",
@@ -4491,11 +4491,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "Adresse d’autorisation",
-        helpText: "Page où l’administrateur se connecte. Ne laissez vide que pour mcp, qui la trouve."
+        helpText: "Page où l’administrateur se connecte. Ne laissez vide que pour mcp en HTTP, qui la trouve."
       },
       "auth.tokenUrl": {
         label: "Adresse des jetons",
-        helpText: "Adresse qui délivre les jetons. Ne laissez vide que pour mcp, qui la trouve."
+        helpText: "Adresse qui délivre les jetons. Ne laissez vide que pour mcp en HTTP, qui la trouve."
       },
       "auth.scopes": {
         label: "Portées",
@@ -4573,7 +4573,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Codes de statut à réessayer",
-        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504."
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli pour les tentatives."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Réessayer après une erreur réseau",

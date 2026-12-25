@@ -57,7 +57,7 @@ export const connectorForm = defineMetadataForm({
           label: 'Sign-in',
           type: 'composite',
           visibleWhen: 'data.provider != null',
-          helpText: 'How the connector signs in. Leave it blank when the system asks for no sign-in.',
+          helpText: 'How the connector signs in. When the system asks for no sign-in, choose none or leave all of it blank.',
           fields: [
             { field: 'type', label: 'Method', required: true, helpText: 'none: no sign-in. bearer: a token. api-key: a key in a header or in the address. basic: a user name and password. oauth2: OAuth 2.0. app-credential: a Feishu, DingTalk or WeCom app. signed: each request is signed with a key.' },
             { field: 'grant', label: 'OAuth flow', type: 'select', required: true, visibleWhen: "data.type == 'oauth2'", helpText: 'Whether an administrator signs in once, or the connector signs in as itself.', options: [
@@ -81,8 +81,8 @@ export const connectorForm = defineMetadataForm({
             { field: 'vendorPublicKeyRef', label: 'Alipay public key name', type: 'text', required: true, visibleWhen: "data.type == 'signed' && data.scheme == 'alipay-v3'", helpText: 'The name the Alipay public key is stored under. It is used to check Alipay\'s answers.' },
             { field: 'headerName', label: 'Header', type: 'text', visibleWhen: "data.type == 'api-key'", helpText: 'HTTP header that carries the key. Blank: X-API-Key.' },
             { field: 'paramName', label: 'Address parameter', type: 'text', visibleWhen: "data.type == 'api-key'", helpText: 'Fill this in when the system takes the key as a query parameter instead of a header.' },
-            { field: 'authorizationUrl', label: 'Authorization address', type: 'text', visibleWhen: "data.type == 'oauth2' && data.grant == 'authorization_code'", helpText: 'Page where the administrator signs in. Leave it blank only for mcp, which finds it.' },
-            { field: 'tokenUrl', label: 'Token address', type: 'text', visibleWhen: "data.type == 'oauth2'", helpText: 'Address that issues tokens. Leave it blank only for mcp, which finds it.' },
+            { field: 'authorizationUrl', label: 'Authorization address', type: 'text', visibleWhen: "data.type == 'oauth2' && data.grant == 'authorization_code'", helpText: 'Page where the administrator signs in. Leave it blank only for mcp over HTTP, which finds it.' },
+            { field: 'tokenUrl', label: 'Token address', type: 'text', visibleWhen: "data.type == 'oauth2'", helpText: 'Address that issues tokens. Leave it blank only for mcp over HTTP, which finds it.' },
             { field: 'scopes', type: 'tags', visibleWhen: "data.type == 'oauth2'", helpText: 'The permissions to ask for, as the other system names them.' },
             { field: 'resource', type: 'text', visibleWhen: "data.type == 'oauth2'", helpText: 'Address of the API the token is for. Fill it in only when the other system asks for a resource or audience.' },
           ],
@@ -139,7 +139,7 @@ export const connectorForm = defineMetadataForm({
             { field: 'initialDelayMs', label: 'First wait (ms)', type: 'number', helpText: 'How long to wait before the first retry, in milliseconds.' },
             { field: 'maxDelayMs', label: 'Longest wait (ms)', type: 'number', helpText: 'No wait between two attempts is longer than this, in milliseconds.' },
             { field: 'backoffMultiplier', label: 'Wait multiplier', type: 'number', helpText: 'Each later wait is the one before it times this number. Used by the multiplied strategy only.' },
-            { field: 'retryableStatusCodes', label: 'Status codes to retry', type: 'tags', helpText: 'HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504.' },
+            { field: 'retryableStatusCodes', label: 'Status codes to retry', type: 'tags', helpText: 'HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504, or 429 and everything from 500 up when nothing under Retries is set.' },
             { field: 'retryOnNetworkError', label: 'Retry network errors', type: 'boolean', helpText: 'Also try again when the other system cannot be reached.' },
             { field: 'jitter', label: 'Vary the wait', type: 'boolean', helpText: 'Add a little random time to each wait, so that many requests do not retry at the same moment.' },
           ],

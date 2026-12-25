@@ -3742,7 +3742,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "この順に並べるドキュメント",
-        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。空にすると、上の名前による指定に戻ります。"
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。"
       },
       "groups.order": {
         label: "順序",
@@ -4423,7 +4423,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       auth: {
         label: "サインイン",
-        helpText: "コネクタがサインインする方法。相手のシステムがサインインを求めない場合は空欄にします。"
+        helpText: "コネクタがサインインする方法。相手のシステムがサインインを求めない場合は、none を選ぶか、すべて空欄にします。"
       },
       "auth.type": {
         label: "方法",
@@ -4475,7 +4475,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "シークレット名",
-        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「設定」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 公開鍵の名前",
@@ -4491,11 +4491,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.authorizationUrl": {
         label: "認可 URL",
-        helpText: "管理者がサインインするページ。空欄にできるのは、自動で見つける mcp だけです。"
+        helpText: "管理者がサインインするページ。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
       },
       "auth.tokenUrl": {
         label: "トークン URL",
-        helpText: "トークンを発行する URL。空欄にできるのは、自動で見つける mcp だけです。"
+        helpText: "トークンを発行する URL。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
       },
       "auth.scopes": {
         label: "スコープ",
@@ -4573,7 +4573,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "retryConfig.retryableStatusCodes": {
         label: "再試行するステータスコード",
-        helpText: "やり直す HTTP ステータスコード。空欄の場合は 408、429、500、502、503、504。"
+        helpText: "やり直す HTTP ステータスコード。空欄の場合は 408、429、500、502、503、504。再試行の欄がすべて空のときは、429 と 500 以上のすべて。"
       },
       "retryConfig.retryOnNetworkError": {
         label: "ネットワークエラーで再試行",

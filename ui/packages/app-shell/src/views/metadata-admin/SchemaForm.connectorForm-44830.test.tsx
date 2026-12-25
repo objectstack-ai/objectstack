@@ -29,6 +29,8 @@ import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 
 import { SchemaForm } from './SchemaForm';
+import { registerBuiltinAnchors } from './anchors';
+import { getMetadataResource } from './registry';
 
 afterEach(cleanup);
 
@@ -116,5 +118,13 @@ describe('the connector form over the served schema (objectstack#44830)', () => 
     cleanup();
     const auth = { type: 'oauth2', grant: 'client_credentials' };
     expect((typed('Scopes', '42', { auth }).auth as Json).scopes).toEqual(['42']);
+  });
+
+  it('⭐ New asks how the connector reaches the other system', () => {
+    registerBuiltinAnchors();
+    const { createFields } = getMetadataResource('connector')!;
+    expect(createFields).toEqual(expect.arrayContaining(['provider', 'providerConfig', 'auth']));
+    // Every key it lists is one the schema declares.
+    expect(Object.keys(SCHEMA.properties as Json)).toEqual(expect.arrayContaining(createFields!));
   });
 });

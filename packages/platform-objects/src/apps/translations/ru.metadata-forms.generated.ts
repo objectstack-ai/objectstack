@@ -3742,7 +3742,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Страницы в этом порядке",
-        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются. Если его очистить, они используются снова."
+        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются."
       },
       "groups.order": {
         label: "Порядок",
@@ -4423,7 +4423,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "Вход",
-        helpText: "Как коннектор входит в систему. Оставьте пустым, если система не требует входа."
+        helpText: "Как коннектор входит в систему. Если система не требует входа, выберите none или оставьте всё пустым."
       },
       "auth.type": {
         label: "Способ",
@@ -4491,11 +4491,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "Адрес авторизации",
-        helpText: "Страница, на которой входит администратор. Оставляйте пустым только для mcp: он находит её сам."
+        helpText: "Страница, на которой входит администратор. Оставляйте пустым только для mcp по HTTP: он находит её сам."
       },
       "auth.tokenUrl": {
         label: "Адрес токенов",
-        helpText: "Адрес, который выдаёт токены. Оставляйте пустым только для mcp: он находит его сам."
+        helpText: "Адрес, который выдаёт токены. Оставляйте пустым только для mcp по HTTP: он находит его сам."
       },
       "auth.scopes": {
         label: "Области доступа",
@@ -4573,7 +4573,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Коды состояния для повтора",
-        helpText: "Коды состояния HTTP, при которых стоит попробовать снова. Пусто: 408, 429, 500, 502, 503 и 504."
+        helpText: "Коды состояния HTTP, при которых стоит попробовать снова. Пусто: 408, 429, 500, 502, 503 и 504, а если в повторах не заполнено ничего, то 429 и все от 500."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Повторять при ошибках сети",

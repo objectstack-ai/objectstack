@@ -3742,7 +3742,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "Páginas en este orden",
-        helpText: "Nombres de las páginas en el orden en que se muestran. Si se rellena esta lista, no se usan los nombres de arriba. Si se vacía, vuelven a usarse."
+        helpText: "Nombres de las páginas en el orden en que se muestran. Si se rellena esta lista, no se usan los nombres de arriba."
       },
       "groups.order": {
         label: "Orden",
@@ -4423,7 +4423,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       auth: {
         label: "Inicio de sesión",
-        helpText: "Cómo inicia sesión el conector. Déjelo en blanco si el sistema no pide iniciar sesión."
+        helpText: "Cómo inicia sesión el conector. Si el sistema no pide iniciar sesión, elija none o déjelo todo en blanco."
       },
       "auth.type": {
         label: "Método",
@@ -4491,11 +4491,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.authorizationUrl": {
         label: "Dirección de autorización",
-        helpText: "Página en la que el administrador inicia sesión. Déjela en blanco solo para mcp, que la encuentra."
+        helpText: "Página en la que el administrador inicia sesión. Déjela en blanco solo para mcp por HTTP, que la encuentra."
       },
       "auth.tokenUrl": {
         label: "Dirección de tokens",
-        helpText: "Dirección que emite los tokens. Déjela en blanco solo para mcp, que la encuentra."
+        helpText: "Dirección que emite los tokens. Déjela en blanco solo para mcp por HTTP, que la encuentra."
       },
       "auth.scopes": {
         label: "Ámbitos",
@@ -4573,7 +4573,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "retryConfig.retryableStatusCodes": {
         label: "Códigos de estado que se reintentan",
-        helpText: "Códigos de estado HTTP con los que merece la pena volver a intentarlo. En blanco: 408, 429, 500, 502, 503 y 504."
+        helpText: "Códigos de estado HTTP con los que merece la pena volver a intentarlo. En blanco: 408, 429, 500, 502, 503 y 504, o bien 429 y todos desde el 500 si no se ha rellenado nada en los reintentos."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Reintentar tras errores de red",

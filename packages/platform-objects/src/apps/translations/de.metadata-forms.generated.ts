@@ -3742,7 +3742,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Seiten in dieser Reihenfolge",
-        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet. Wird sie geleert, gelten wieder die Namen oben."
+        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet."
       },
       "groups.order": {
         label: "Reihenfolge",
@@ -4423,7 +4423,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "Anmeldung",
-        helpText: "Wie sich der Konnektor anmeldet. Leer lassen, wenn das System keine Anmeldung verlangt."
+        helpText: "Wie sich der Konnektor anmeldet. Verlangt das System keine Anmeldung, none wählen oder alles leer lassen."
       },
       "auth.type": {
         label: "Verfahren",
@@ -4491,11 +4491,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "Autorisierungsadresse",
-        helpText: "Seite, auf der sich der Administrator anmeldet. Nur bei mcp leer lassen; dort wird sie gefunden."
+        helpText: "Seite, auf der sich der Administrator anmeldet. Nur bei mcp über HTTP leer lassen; dort wird sie gefunden."
       },
       "auth.tokenUrl": {
         label: "Token-Adresse",
-        helpText: "Adresse, die Token ausstellt. Nur bei mcp leer lassen; dort wird sie gefunden."
+        helpText: "Adresse, die Token ausstellt. Nur bei mcp über HTTP leer lassen; dort wird sie gefunden."
       },
       "auth.scopes": {
         label: "Berechtigungen",
@@ -4573,7 +4573,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Statuscodes für Wiederholungen",
-        helpText: "HTTP-Statuscodes, bei denen sich ein neuer Versuch lohnt. Leer: 408, 429, 500, 502, 503 und 504."
+        helpText: "HTTP-Statuscodes, bei denen sich ein neuer Versuch lohnt. Leer: 408, 429, 500, 502, 503 und 504; ist bei den Wiederholungen gar nichts ausgefüllt: 429 und alle ab 500."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Bei Netzwerkfehlern wiederholen",

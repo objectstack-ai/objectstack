@@ -3742,7 +3742,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "Páginas nesta ordem",
-        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados. Quando é esvaziada, eles voltam a ser usados."
+        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados."
       },
       "groups.order": {
         label: "Ordem",
@@ -4423,7 +4423,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       auth: {
         label: "Autenticação",
-        helpText: "Como o conector se autentica. Deixe em branco quando o sistema não pede autenticação."
+        helpText: "Como o conector se autentica. Quando o sistema não pede autenticação, escolha none ou deixe tudo em branco."
       },
       "auth.type": {
         label: "Método",
@@ -4491,11 +4491,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.authorizationUrl": {
         label: "Endereço de autorização",
-        helpText: "Página em que o administrador entra. Deixe em branco só para mcp, que a encontra."
+        helpText: "Página em que o administrador entra. Deixe em branco só para mcp por HTTP, que a encontra."
       },
       "auth.tokenUrl": {
         label: "Endereço dos tokens",
-        helpText: "Endereço que emite os tokens. Deixe em branco só para mcp, que o encontra."
+        helpText: "Endereço que emite os tokens. Deixe em branco só para mcp por HTTP, que o encontra."
       },
       "auth.scopes": {
         label: "Escopos",
@@ -4573,7 +4573,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "retryConfig.retryableStatusCodes": {
         label: "Códigos de status para tentar de novo",
-        helpText: "Códigos de status HTTP que valem outra tentativa. Em branco: 408, 429, 500, 502, 503 e 504."
+        helpText: "Códigos de status HTTP que valem outra tentativa. Em branco: 408, 429, 500, 502, 503 e 504, ou 429 e todos a partir de 500 quando nada está preenchido nas novas tentativas."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Tentar de novo após erros de rede",

@@ -3742,7 +3742,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "groups.pages": {
         label: "依此順序的文件",
-        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。清空後，恢復依上面的名稱收集。"
+        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。"
       },
       "groups.order": {
         label: "排序",
@@ -4423,7 +4423,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       auth: {
         label: "登入方式",
-        helpText: "連接器怎樣登入。對方系統不需要登入時，請留空。"
+        helpText: "連接器怎樣登入。對方系統不需要登入時，選 none，或整個留空。"
       },
       "auth.type": {
         label: "方式",
@@ -4475,7 +4475,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "auth.credentialRef": {
         label: "金鑰名稱",
-        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
+        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付寶公鑰名稱",
@@ -4491,11 +4491,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "auth.authorizationUrl": {
         label: "授權位址",
-        helpText: "管理員登入的頁面。只有 mcp 能自行找到，可以留空。"
+        helpText: "管理員登入的頁面。只有透過 HTTP 連線的 mcp 可以留空，它會自行找到。"
       },
       "auth.tokenUrl": {
         label: "權杖位址",
-        helpText: "簽發權杖的位址。只有 mcp 能自行找到，可以留空。"
+        helpText: "簽發權杖的位址。只有透過 HTTP 連線的 mcp 可以留空，它會自行找到。"
       },
       "auth.scopes": {
         label: "權限範圍",
@@ -4573,7 +4573,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "retryConfig.retryableStatusCodes": {
         label: "要重試的狀態碼",
-        helpText: "出現哪些 HTTP 狀態碼時值得再試。留空則為 408、429、500、502、503 和 504。"
+        helpText: "出現哪些 HTTP 狀態碼時值得再試。留空則為 408、429、500、502、503 和 504；整個重試部分都沒填時，則為 429 和 500 以上的全部。"
       },
       "retryConfig.retryOnNetworkError": {
         label: "網路錯誤時重試",

@@ -3742,7 +3742,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "按此顺序的文档",
-        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。清空后，恢复按上面的名称收集。"
+        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。"
       },
       "groups.order": {
         label: "排序",
@@ -4423,7 +4423,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       auth: {
         label: "登录方式",
-        helpText: "连接器怎样登录。对方系统不需要登录时，请留空。"
+        helpText: "连接器怎样登录。对方系统不需要登录时，选 none，或整个留空。"
       },
       "auth.type": {
         label: "方式",
@@ -4475,7 +4475,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "密钥名称",
-        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付宝公钥名称",
@@ -4491,11 +4491,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.authorizationUrl": {
         label: "授权地址",
-        helpText: "管理员登录的页面。只有 mcp 能自行找到，可以留空。"
+        helpText: "管理员登录的页面。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
       },
       "auth.tokenUrl": {
         label: "令牌地址",
-        helpText: "签发令牌的地址。只有 mcp 能自行找到，可以留空。"
+        helpText: "签发令牌的地址。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
       },
       "auth.scopes": {
         label: "权限范围",
@@ -4573,7 +4573,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "retryConfig.retryableStatusCodes": {
         label: "要重试的状态码",
-        helpText: "出现哪些 HTTP 状态码时值得再试。留空则为 408、429、500、502、503 和 504。"
+        helpText: "出现哪些 HTTP 状态码时值得再试。留空则为 408、429、500、502、503 和 504；整个重试部分都没填时，则为 429 和 500 以上的全部。"
       },
       "retryConfig.retryOnNetworkError": {
         label: "网络错误时重试",

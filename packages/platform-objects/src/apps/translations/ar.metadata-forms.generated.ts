@@ -3742,7 +3742,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "الصفحات بهذا الترتيب",
-        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه. وإذا أُفرغت عادت الأسماء أعلاه إلى الاستخدام."
+        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه."
       },
       "groups.order": {
         label: "الترتيب",
@@ -4423,7 +4423,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "تسجيل الدخول",
-        helpText: "كيف يسجّل الموصل الدخول. اتركه فارغًا إذا كان النظام لا يطلب تسجيل الدخول."
+        helpText: "كيف يسجّل الموصل الدخول. إذا كان النظام لا يطلب تسجيل الدخول، فاختر none أو اترك كل شيء فارغًا."
       },
       "auth.type": {
         label: "الطريقة",
@@ -4491,11 +4491,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "عنوان التفويض",
-        helpText: "الصفحة التي يسجّل فيها المسؤول الدخول. اتركه فارغًا مع mcp فقط، فهو يجده بنفسه."
+        helpText: "الصفحة التي يسجّل فيها المسؤول الدخول. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
       },
       "auth.tokenUrl": {
         label: "عنوان الرموز",
-        helpText: "العنوان الذي يصدر الرموز. اتركه فارغًا مع mcp فقط، فهو يجده بنفسه."
+        helpText: "العنوان الذي يصدر الرموز. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
       },
       "auth.scopes": {
         label: "النطاقات",
@@ -4573,7 +4573,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "رموز الحالة التي تُعاد",
-        helpText: "رموز حالة HTTP التي تستحق محاولة أخرى. إذا تُركت فارغة: 408 و429 و500 و502 و503 و504."
+        helpText: "رموز حالة HTTP التي تستحق محاولة أخرى. إذا تُركت فارغة: 408 و429 و500 و502 و503 و504، أو 429 وكل ما يبدأ من 500 إذا لم يُملأ شيء في إعادة المحاولة."
       },
       "retryConfig.retryOnNetworkError": {
         label: "الإعادة عند أخطاء الشبكة",

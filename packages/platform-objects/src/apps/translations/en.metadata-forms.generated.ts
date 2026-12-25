@@ -3742,7 +3742,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages in this order",
-        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used. Emptied, it gives way to them again."
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
       },
       "groups.order": {
         label: "Order",
@@ -4423,7 +4423,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "Sign-in",
-        helpText: "How the connector signs in. Leave it blank when the system asks for no sign-in."
+        helpText: "How the connector signs in. When the system asks for no sign-in, choose none or leave all of it blank."
       },
       "auth.type": {
         label: "Method",
@@ -4491,11 +4491,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "Authorization address",
-        helpText: "Page where the administrator signs in. Leave it blank only for mcp, which finds it."
+        helpText: "Page where the administrator signs in. Leave it blank only for mcp over HTTP, which finds it."
       },
       "auth.tokenUrl": {
         label: "Token address",
-        helpText: "Address that issues tokens. Leave it blank only for mcp, which finds it."
+        helpText: "Address that issues tokens. Leave it blank only for mcp over HTTP, which finds it."
       },
       "auth.scopes": {
         label: "Scopes",
@@ -4573,7 +4573,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Status codes to retry",
-        helpText: "HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504."
+        helpText: "HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504, or 429 and everything from 500 up when nothing under Retries is set."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Retry network errors",

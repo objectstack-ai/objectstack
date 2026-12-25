@@ -3742,7 +3742,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "이 순서로 표시할 페이지",
-        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다. 비우면 위의 이름 조건을 다시 씁니다."
+        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다."
       },
       "groups.order": {
         label: "순서",
@@ -4423,7 +4423,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       auth: {
         label: "로그인",
-        helpText: "커넥터가 로그인하는 방법입니다. 상대 시스템이 로그인을 요구하지 않으면 비워 둡니다."
+        helpText: "커넥터가 로그인하는 방법입니다. 상대 시스템이 로그인을 요구하지 않으면 none을 고르거나 모두 비워 둡니다."
       },
       "auth.type": {
         label: "방법",
@@ -4491,11 +4491,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.authorizationUrl": {
         label: "인증 주소",
-        helpText: "관리자가 로그인하는 페이지입니다. 스스로 찾는 mcp만 비워 둘 수 있습니다."
+        helpText: "관리자가 로그인하는 페이지입니다. 스스로 찾는 HTTP 방식의 mcp만 비워 둘 수 있습니다."
       },
       "auth.tokenUrl": {
         label: "토큰 주소",
-        helpText: "토큰을 발급하는 주소입니다. 스스로 찾는 mcp만 비워 둘 수 있습니다."
+        helpText: "토큰을 발급하는 주소입니다. 스스로 찾는 HTTP 방식의 mcp만 비워 둘 수 있습니다."
       },
       "auth.scopes": {
         label: "권한 범위",
@@ -4573,7 +4573,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "재시도할 상태 코드",
-        helpText: "다시 시도할 HTTP 상태 코드입니다. 비워 두면 408, 429, 500, 502, 503, 504입니다."
+        helpText: "다시 시도할 HTTP 상태 코드입니다. 비워 두면 408, 429, 500, 502, 503, 504이고, 재시도 항목을 하나도 채우지 않으면 429와 500 이상 전부입니다."
       },
       "retryConfig.retryOnNetworkError": {
         label: "네트워크 오류 시 재시도",
