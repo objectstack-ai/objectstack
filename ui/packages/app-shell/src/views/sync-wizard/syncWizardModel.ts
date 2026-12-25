@@ -56,6 +56,15 @@ export interface SourceProposal {
 const PLATFORM_FIELDS = new Set(['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'organization_id', 'owner_id']);
 const CHANGE_NAMES = ['updated_at', 'modified_at', 'last_modified', 'last_updated', 'update_time', 'modify_time', 'gmt_modified', 'updated_on'];
 const DELETED_NAMES = ['is_deleted', 'deleted', 'deleted_at', 'del_flag', 'is_removed'];
+/** The same two in Chinese, simplified and traditional: read off the source's own column name, since a drafted name is romanised. */
+const CHANGE_NAMES_HAN = [
+  '更新时间', '修改时间', '最后更新时间', '最后修改时间', '更新日期', '修改日期', '最后更新日期', '最后修改日期',
+  '更新時間', '修改時間', '最後更新時間', '最後修改時間', '最後更新日期', '最後修改日期',
+];
+const DELETED_NAMES_HAN = [
+  '是否删除', '已删除', '是否已删除', '删除标记', '删除标志', '删除标识', '删除时间',
+  '是否刪除', '已刪除', '是否已刪除', '刪除標記', '刪除標誌', '刪除標識', '刪除時間',
+];
 
 /** Where a drafted object reads from: the draft's `definition.external`, column names included. */
 export interface RemoteBinding {
@@ -111,17 +120,19 @@ function fieldNames(columns: SourceColumn[]): string[] {
 export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[]): SourceProposal {
   const changes = columns.filter(canBeChange);
   const names = fieldNames(columns);
-  const byName = (wanted: string[], from: SourceColumn[]) =>
-    wanted.map((n) => from.find((c) => c.column.toLowerCase() === n)).find(Boolean)?.column ?? null;
+  const byName = (english: string[], han: string[], from: SourceColumn[]) => [
+    ...english.map((n) => from.find((c) => c.column.toLowerCase() === n)),
+    ...han.map((n) => from.find((c) => c.remote === n)),
+  ].find(Boolean)?.column ?? null;
   const key = primaryKey.length === 1 ? columns.find((c) => c.column === primaryKey[0] && canBeKey(c)) : undefined;
   return {
     fields: columns.map((c, i) => ({ ...c, field: names[i], include: true })),
     keyColumn: key?.column ?? null,
     // By name only: a sole date may say when a record was made, and a sync cut on it never copies a change.
-    changeColumn: byName(CHANGE_NAMES, changes),
+    changeColumn: byName(CHANGE_NAMES, CHANGE_NAMES_HAN, changes),
     full: changes.length === 0,
     steadyColumn: key && canBeSteady(key) ? key.column : null,
-    deletedColumn: byName(DELETED_NAMES, columns.filter(canBeDeleted)),
+    deletedColumn: byName(DELETED_NAMES, DELETED_NAMES_HAN, columns.filter(canBeDeleted)),
   };
 }
 
