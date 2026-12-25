@@ -551,6 +551,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-variable-name-unreadable-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
+      'revise-window-way-back-label-refused',
       'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
       'system-work-names-the-organization-day',

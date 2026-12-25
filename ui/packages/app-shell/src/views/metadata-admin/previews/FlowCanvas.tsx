@@ -1543,12 +1543,12 @@ const APPROVAL_OUTCOME_KEYS: Readonly<Record<keyof typeof APPROVAL_BRANCH_LABELS
  * The words for an edge the engine routes by an approval keyword, or `undefined`
  * for any other edge. `resubmit` is the keyword out of a revise window; the
  * others are the keywords out of an approval. Anywhere else the same text is
- * the author's own label.
+ * the author's own label. The label is matched exactly, as the engine matches
+ * it: `Resubmit` is no branch, so it is drawn as it was typed (objectstack#45339).
  */
 function approvalOutcomeWord(edge: FlowDesignerEdge, { sources, windows, locale }: ApprovalWords): string | undefined {
-  const label = typeof edge.label === 'string' ? edge.label.trim().toLowerCase() : '';
   const keywords = Object.keys(APPROVAL_OUTCOME_KEYS) as Array<keyof typeof APPROVAL_OUTCOME_KEYS>;
-  const keyword = keywords.find((k) => k === label);
+  const keyword = keywords.find((k) => APPROVAL_BRANCH_LABELS[k] === edge.label);
   if (!keyword) return undefined;
   const from = keyword === APPROVAL_BRANCH_LABELS.resubmit ? windows : sources;
   return from.has(edge.source) ? tr(APPROVAL_OUTCOME_KEYS[keyword], locale) : undefined;
