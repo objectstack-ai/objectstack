@@ -33,6 +33,8 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+// Pay the lazily loaded chain's first load during collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const barProps: Array<Record<string, unknown>> = [];
 vi.mock('../DeclaredActionsBar.js', () => ({
