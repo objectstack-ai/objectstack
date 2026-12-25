@@ -1149,7 +1149,7 @@ const PER_APP_SETTINGS_PLATFORM_ONLY =
   + 'application\'s own copy use the groups this bundle does declare, in the order it '
   + "declares them — 'objects', 'picklists', 'apps', 'messages', 'globalActions', 'dashboards', "
   + "'datasets', 'reports', 'pages', 'forms', 'flows', 'hooks', 'positions', 'permissions', 'queues', 'books', "
-  + "'mappings', 'metadataForms', 'settingsCommon'. "
+  + "'mappings', 'packages', 'metadataForms', 'settingsCommon'. "
   + "Note the last one: 'settingsCommon' IS "
   + 'on this face, so the Settings UI shell strings an application may translate (the source '
   + 'badges, under `settingsCommon.sourceLabels`) are NOT what is being refused here — only the '

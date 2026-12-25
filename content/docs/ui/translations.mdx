@@ -112,9 +112,9 @@ export default defineStack({
 | A label written as an inline locale map (`label: { en: 'Members', 'zh-CN': '成员' }`) | Nowhere — it is written on the metadata and resolved at render time; see **Current boundaries** below |
 
 The metadata types resolved per request are **object, view, action, app,
-dashboard, dataset, report, page, picklist, position, permission, queue, book and mapping** — a field's labels are translated as part of
-its object document, and so are the labels of any actions the object declares
-inline.
+dashboard, dataset, report, page, form, picklist, position, permission, queue,
+book and mapping** — a field's labels are translated as part of its object
+document, and so are the labels of any actions the object declares inline.
 Before that, an object document went out with its authored action
 labels untouched: `sys_approval_request`'s Approve / Reject rendered in English
 in a zh-CN workspace for every consumer except the Console, which happened to
