@@ -139,16 +139,20 @@ import type { ExecutionContext } from '../kernel/execution-context.zod.js';
  * Recipient categories a `sys_record_share` ROW may carry — mirrors the
  * `recipient_type` select on `SysRecordShare`
  * (`@objectstack/plugin-sharing`), which is the storage-side gate on what a
- * row can actually contain. Only `user` is enforced (and written) today:
+ * row can actually contain. Only `user` is written today:
  * {@link ISharingService.grant} refuses every other value rather than
  * persisting it inert (ADR-0078), and the rule evaluator materialises grants
- * as expanded `user` rows. The remaining members are persisted-for-forward-
- * compatibility vocabulary, kept in lockstep with the select.
+ * as expanded `user` rows. `group` and `position` are read by no gate:
+ * persisted-for-forward-compatibility vocabulary, kept in lockstep with the
+ * select.
  *
  * Two members name a business unit, and the word is the width (ADR-0170 D1):
  * `business_unit` is that unit alone, `unit_and_subordinates` the unit and
  * every unit below it. `recipient_id` is the unit's id in both. Such a row is a
- * sharing rule's to write, never `grant()`'s, and no gate reads one yet.
+ * sharing rule's to write, never `grant()`'s. One a rule wrote (`source` is
+ * `rule`) is read by the read scope, the update scope and the edit check, each
+ * matching it to the units the caller has in the organization the row carries;
+ * one with any other `source` admits nobody.
  *
  * `guest` is NOT a member: it was removed (ADR-0138 D8). A record share to the
  * anonymous principal was declared and never honoured — the grant refused it,
@@ -200,8 +204,10 @@ export interface RecordShare {
   /**
    * The name of the sharing rule that wrote the row, on the rows of
    * {@link ISharingService.listShares} whose `source` is `rule`. It is read with
-   * the list, never stored. Absent on every other row, and when the rules could
-   * not be read.
+   * the list, never stored. It is the row's `source_id` where no stored rule has
+   * that id: a declared rule's rows carry its name there, and a row whose stored
+   * rule is gone keeps that rule's id until a start removes the row. Absent on
+   * every other row, and when the rules could not be read.
    */
   rule_name?: string;
   granted_by?: string;
@@ -562,8 +568,8 @@ export interface ISharingService {
 
   /**
    * List all share rows attached to `(object, recordId)`. A share with a
-   * business unit is one row, for the unit and its width: the people in it are
-   * not listed. A row a sharing rule wrote carries the rule's `rule_name`.
+   * business unit is one row for each rule that gives it, for the unit and its
+   * width: the people in it are not listed. A row a sharing rule wrote carries the rule's `rule_name`.
    *
    * [ADR-0111 D5] For non-system callers this is MANAGEMENT-gated: an
    * invisible/missing record throws `NOT_FOUND`, a visible record without

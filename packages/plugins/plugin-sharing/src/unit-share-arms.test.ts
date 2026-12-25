@@ -268,8 +268,8 @@ describe('[ADR-0170 D2, D3] when the units cannot be read, or the storage cannot
     const says = (engine: Partial<SharingEngine>) => unitGrantsCount(engine as SharingEngine, DEAL);
     const yes = { fixedReadLeafClassOf: () => null, getDriverForObject: () => driver };
     expect(says(yes)).toBe(true);
-    const boom = () => { throw new Error('no answer'); };
-    for (const [why, part] of Object.entries({
+    const boom = (): never => { throw new Error('no answer'); };
+    for (const [why, part] of Object.entries<Partial<SharingEngine>>({
       'an engine that cannot class a leaf': { fixedReadLeafClassOf: undefined },
       'one that throws': { fixedReadLeafClassOf: boom },
       'the grant table on another datasource': { fixedReadLeafClassOf: () => ({ class: 'other-datasource' }) as never },
