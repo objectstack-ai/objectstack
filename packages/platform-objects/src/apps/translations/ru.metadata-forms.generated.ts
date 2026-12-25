@@ -3742,7 +3742,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Страницы в этом порядке",
-        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются."
+        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются. Если его очистить, они используются снова."
       },
       "groups.order": {
         label: "Порядок",
@@ -4355,6 +4355,237 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется коннектор и используется ли он."
+      },
+      connection: {
+        label: "Подключение",
+        description: "Как коннектор обращается к другой системе и входит в неё."
+      },
+      actions: {
+        label: "Действия",
+        description: "Что поток может поручить коннектору."
+      },
+      limits: {
+        label: "Лимит времени и повторы",
+        description: "Сколько ждать другую систему и когда пробовать снова."
+      },
+      notes: {
+        label: "Заметки"
+      }
+    },
+    fields: {
+      label: {
+        label: "Метка",
+        helpText: "Имя, которое видят люди, например «API выставления счетов»."
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case. По нему потоки вызывают коннектор; после создания коннектора его нельзя изменить."
+      },
+      type: {
+        label: "Вид системы",
+        helpText: "К чему подключается коннектор.",
+        options: {
+          saas: "Бизнес-приложение",
+          database: "База данных",
+          file_storage: "Хранилище файлов",
+          message_queue: "Очередь сообщений",
+          api: "Веб-сервис (API)",
+          custom: "Другое"
+        }
+      },
+      icon: {
+        label: "Значок",
+        helpText: "Показывается рядом с именем."
+      },
+      description: {
+        label: "Описание",
+        helpText: "Для чего нужен коннектор."
+      },
+      enabled: {
+        label: "Включено",
+        helpText: "Выключите, чтобы сохранить коннектор, но не использовать его."
+      },
+      provider: {
+        label: "Поставщик",
+        helpText: "Что выполняет вызовы: rest, openapi, mcp или поставщик, добавленный плагином. Пусто: запись только описывает систему, вызвать её нельзя."
+      },
+      providerConfig: {
+        label: "Настройки поставщика",
+        helpText: "Настройки поставщика в формате JSON. Для rest — базовый адрес: {\"baseUrl\": \"https://api.example.com\"}. Для openapi добавьте \"spec\" с адресом описания API. Для mcp — \"transport\". Никогда не указывайте здесь пароль или ключ."
+      },
+      auth: {
+        label: "Вход",
+        helpText: "Как коннектор входит в систему. Оставьте пустым, если система не требует входа."
+      },
+      "auth.type": {
+        label: "Способ",
+        helpText: "none: без входа. bearer: токен. api-key: ключ в заголовке или в адресе. basic: имя пользователя и пароль. oauth2: OAuth 2.0. app-credential: приложение Feishu, DingTalk или WeCom. signed: каждый запрос подписывается ключом."
+      },
+      "auth.grant": {
+        label: "Сценарий OAuth",
+        helpText: "Входит ли один раз администратор или коннектор входит сам.",
+        options: {
+          authorization_code: "Входит администратор",
+          client_credentials: "Коннектор входит сам"
+        }
+      },
+      "auth.vendor": {
+        label: "Платформа",
+        helpText: "Платформа, к которой относится приложение.",
+        options: {
+          feishu: "Приложение Feishu",
+          dingtalk: "Приложение DingTalk",
+          wecom: "Приложение WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Способ подписи",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: платёжная система Alipay."
+      },
+      "auth.username": {
+        label: "Имя пользователя",
+        helpText: "Имя пользователя для входа."
+      },
+      "auth.appId": {
+        label: "ID приложения",
+        helpText: "Feishu: App ID. DingTalk: AppKey. WeCom: ID организации."
+      },
+      "auth.keyId": {
+        label: "ID ключа",
+        helpText: "Alibaba Cloud: AccessKey ID. Tencent Cloud: SecretId. Alipay: ID приложения."
+      },
+      "auth.clientSource": {
+        label: "Откуда берётся клиент",
+        helpText: "Выберите, если администратор каждой установки сам регистрирует клиент OAuth и вводит его в подключении. Тогда ID клиента и имя секрета здесь не запрашиваются.",
+        options: {
+          installer: "Администратор, который создаёт подключение"
+        }
+      },
+      "auth.clientId": {
+        label: "ID клиента",
+        helpText: "ID клиента OAuth, зарегистрированного в другой системе."
+      },
+      "auth.credentialRef": {
+        label: "Имя секрета",
+        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в настройках, в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Имя открытого ключа Alipay",
+        helpText: "Имя, под которым сохранён открытый ключ Alipay. Им проверяются ответы Alipay."
+      },
+      "auth.headerName": {
+        label: "Заголовок",
+        helpText: "Заголовок HTTP, в котором передаётся ключ. Пусто: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Параметр адреса",
+        helpText: "Заполните, если система принимает ключ в параметре запроса, а не в заголовке."
+      },
+      "auth.authorizationUrl": {
+        label: "Адрес авторизации",
+        helpText: "Страница, на которой входит администратор. Оставляйте пустым только для mcp: он находит её сам."
+      },
+      "auth.tokenUrl": {
+        label: "Адрес токенов",
+        helpText: "Адрес, который выдаёт токены. Оставляйте пустым только для mcp: он находит его сам."
+      },
+      "auth.scopes": {
+        label: "Области доступа",
+        helpText: "Запрашиваемые разрешения, как их называет другая система."
+      },
+      "auth.resource": {
+        label: "Ресурс",
+        helpText: "Адрес API, для которого нужен токен. Заполните, только если другая система требует resource или audience."
+      },
+      actions: {
+        label: "Действия",
+        helpText: "По записи на каждое действие. Если задан поставщик, действия берутся у него и здесь не показываются."
+      },
+      "actions.label": {
+        label: "Метка",
+        helpText: "Имя, которое видят люди."
+      },
+      "actions.key": {
+        label: "Ключ",
+        helpText: "Идентификатор действия, уникальный в этом коннекторе."
+      },
+      "actions.description": {
+        label: "Описание",
+        helpText: "Что делает действие."
+      },
+      "actions.effect": {
+        label: "Эффект",
+        helpText: "Меняет ли действие что-либо в другой системе. Пусто: неизвестно.",
+        options: {
+          read: "Только читает",
+          write: "Вносит изменения"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Вход",
+        helpText: "Что действие принимает, в виде JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Выход",
+        helpText: "Что действие возвращает, в виде JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Лимит времени (мс)",
+        helpText: "Сколько ждать ответа, в миллисекундах, от 1000 до 300000."
+      },
+      retryConfig: {
+        label: "Повторы",
+        helpText: "Когда повторять неудавшийся запрос."
+      },
+      "retryConfig.strategy": {
+        label: "Стратегия",
+        helpText: "Как меняется пауза от попытки к попытке. Постоянная: каждая пауза равна первой.",
+        options: {
+          exponential_backoff: "Растёт с умножением",
+          linear_backoff: "Растёт с одинаковым шагом",
+          fixed_delay: "Постоянная",
+          no_retry: "Не повторять"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Попытки",
+        helpText: "Сколько раз всего отправить запрос, считая первый, не более 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Первая пауза (мс)",
+        helpText: "Пауза перед первым повтором в миллисекундах."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Самая долгая пауза (мс)",
+        helpText: "Пауза между двумя попытками не превышает этого значения в миллисекундах."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Множитель паузы",
+        helpText: "Каждая следующая пауза равна предыдущей, умноженной на это число. Используется только стратегией с умножением."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Коды состояния для повтора",
+        helpText: "Коды состояния HTTP, при которых стоит попробовать снова. Пусто: 408, 429, 500, 502, 503 и 504."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Повторять при ошибках сети",
+        helpText: "Пробовать снова и тогда, когда другая система недоступна."
+      },
+      "retryConfig.jitter": {
+        label: "Менять паузу",
+        helpText: "Добавляет к каждой паузе немного случайного времени, чтобы множество запросов не повторялось в один момент."
+      },
+      metadata: {
+        label: "Дополнительные сведения",
+        helpText: "Ваши заметки в формате JSON. На работу коннектора они не влияют."
       }
     }
   }

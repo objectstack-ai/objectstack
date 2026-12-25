@@ -3742,7 +3742,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Seiten in dieser Reihenfolge",
-        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet."
+        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet. Wird sie geleert, gelten wieder die Namen oben."
       },
       "groups.order": {
         label: "Reihenfolge",
@@ -4355,6 +4355,237 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie der Konnektor heißt und ob er verwendet wird."
+      },
+      connection: {
+        label: "Verbindung",
+        description: "Wie der Konnektor das andere System erreicht und sich dort anmeldet."
+      },
+      actions: {
+        label: "Aktionen",
+        description: "Was ein Flow vom Konnektor verlangen kann."
+      },
+      limits: {
+        label: "Zeitlimit und Wiederholungen",
+        description: "Wie lange auf das andere System gewartet und wann es erneut versucht wird."
+      },
+      notes: {
+        label: "Notizen"
+      }
+    },
+    fields: {
+      label: {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen, zum Beispiel „Abrechnungs-API“."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case. Flows rufen den Konnektor darüber auf; nach dem Anlegen nicht mehr änderbar."
+      },
+      type: {
+        label: "Art des Systems",
+        helpText: "Womit sich der Konnektor verbindet.",
+        options: {
+          saas: "Geschäftsanwendung",
+          database: "Datenbank",
+          file_storage: "Dateispeicher",
+          message_queue: "Nachrichtenwarteschlange",
+          api: "Webdienst (API)",
+          custom: "Anderes"
+        }
+      },
+      icon: {
+        label: "Symbol",
+        helpText: "Wird neben dem Namen angezeigt."
+      },
+      description: {
+        label: "Beschreibung",
+        helpText: "Wofür der Konnektor da ist."
+      },
+      enabled: {
+        label: "Aktiviert",
+        helpText: "Ausschalten, um den Konnektor zu behalten, ohne ihn zu verwenden."
+      },
+      provider: {
+        label: "Anbieter",
+        helpText: "Was die Aufrufe ausführt: rest, openapi oder mcp oder ein Anbieter aus einem Plugin. Leer: Der Eintrag beschreibt ein System nur und kann nicht aufgerufen werden."
+      },
+      providerConfig: {
+        label: "Anbietereinstellungen",
+        helpText: "Einstellungen des Anbieters als JSON. Für rest die Basisadresse: {\"baseUrl\": \"https://api.example.com\"}. Für openapi zusätzlich \"spec\" mit der Adresse der API-Beschreibung. Für mcp \"transport\". Tragen Sie hier nie ein Passwort oder einen Schlüssel ein."
+      },
+      auth: {
+        label: "Anmeldung",
+        helpText: "Wie sich der Konnektor anmeldet. Leer lassen, wenn das System keine Anmeldung verlangt."
+      },
+      "auth.type": {
+        label: "Verfahren",
+        helpText: "none: keine Anmeldung. bearer: ein Token. api-key: ein Schlüssel im Header oder in der Adresse. basic: Benutzername und Passwort. oauth2: OAuth 2.0. app-credential: eine Feishu-, DingTalk- oder WeCom-App. signed: Jede Anfrage wird mit einem Schlüssel signiert."
+      },
+      "auth.grant": {
+        label: "OAuth-Ablauf",
+        helpText: "Ob sich ein Administrator einmal anmeldet oder der Konnektor sich selbst anmeldet.",
+        options: {
+          authorization_code: "Ein Administrator meldet sich an",
+          client_credentials: "Der Konnektor meldet sich selbst an"
+        }
+      },
+      "auth.vendor": {
+        label: "Plattform",
+        helpText: "Die Plattform, zu der die App gehört.",
+        options: {
+          feishu: "Feishu-App",
+          dingtalk: "DingTalk-App",
+          wecom: "WeCom-App"
+        }
+      },
+      "auth.scheme": {
+        label: "Signaturverfahren",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay, die Zahlungsplattform."
+      },
+      "auth.username": {
+        label: "Benutzername",
+        helpText: "Der Benutzername für die Anmeldung."
+      },
+      "auth.appId": {
+        label: "App-ID",
+        helpText: "Feishu: die App ID. DingTalk: der AppKey. WeCom: die Unternehmens-ID."
+      },
+      "auth.keyId": {
+        label: "Schlüssel-ID",
+        helpText: "Alibaba Cloud: die AccessKey ID. Tencent Cloud: die SecretId. Alipay: die App-ID."
+      },
+      "auth.clientSource": {
+        label: "Herkunft des Clients",
+        helpText: "Auswählen, wenn der Administrator jeder Installation einen eigenen OAuth-Client registriert und an der Verbindung einträgt. Client-ID und Name des Geheimnisses werden dann hier nicht abgefragt.",
+        options: {
+          installer: "Der Administrator, der die Verbindung herstellt"
+        }
+      },
+      "auth.clientId": {
+        label: "Client-ID",
+        helpText: "ID des OAuth-Clients, der beim anderen System registriert ist."
+      },
+      "auth.credentialRef": {
+        label: "Name des Geheimnisses",
+        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable fest."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Name des öffentlichen Alipay-Schlüssels",
+        helpText: "Der Name, unter dem der öffentliche Schlüssel von Alipay gespeichert ist. Damit werden die Antworten von Alipay geprüft."
+      },
+      "auth.headerName": {
+        label: "HTTP-Header",
+        helpText: "HTTP-Header, der den Schlüssel überträgt. Leer: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Adressparameter",
+        helpText: "Ausfüllen, wenn das System den Schlüssel als Abfrageparameter statt im Header erwartet."
+      },
+      "auth.authorizationUrl": {
+        label: "Autorisierungsadresse",
+        helpText: "Seite, auf der sich der Administrator anmeldet. Nur bei mcp leer lassen; dort wird sie gefunden."
+      },
+      "auth.tokenUrl": {
+        label: "Token-Adresse",
+        helpText: "Adresse, die Token ausstellt. Nur bei mcp leer lassen; dort wird sie gefunden."
+      },
+      "auth.scopes": {
+        label: "Berechtigungen",
+        helpText: "Die anzufordernden Berechtigungen, so wie das andere System sie benennt."
+      },
+      "auth.resource": {
+        label: "Ressource",
+        helpText: "Adresse der API, für die das Token gilt. Nur ausfüllen, wenn das andere System resource oder audience verlangt."
+      },
+      actions: {
+        label: "Aktionen",
+        helpText: "Ein Eintrag pro Aktion. Mit einem Anbieter kommen die Aktionen vom Anbieter und stehen nicht hier."
+      },
+      "actions.label": {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen."
+      },
+      "actions.key": {
+        label: "Schlüssel",
+        helpText: "Bezeichner der Aktion, eindeutig in diesem Konnektor."
+      },
+      "actions.description": {
+        label: "Beschreibung",
+        helpText: "Was die Aktion tut."
+      },
+      "actions.effect": {
+        label: "Wirkung",
+        helpText: "Ob die Aktion im anderen System etwas ändert. Leer: nicht bekannt.",
+        options: {
+          read: "Liest nur",
+          write: "Ändert etwas"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Eingabe",
+        helpText: "Was die Aktion entgegennimmt, als JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Ausgabe",
+        helpText: "Was die Aktion zurückgibt, als JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Zeitlimit (ms)",
+        helpText: "Wie lange auf eine Antwort gewartet wird, in Millisekunden, von 1000 bis 300000."
+      },
+      retryConfig: {
+        label: "Wiederholungen",
+        helpText: "Wann eine fehlgeschlagene Anfrage erneut versucht wird."
+      },
+      "retryConfig.strategy": {
+        label: "Strategie",
+        helpText: "Wie sich die Wartezeit von Versuch zu Versuch ändert. Fest: Jede Wartezeit entspricht der ersten.",
+        options: {
+          exponential_backoff: "Jedes Mal länger, multipliziert",
+          linear_backoff: "Jedes Mal um denselben Betrag länger",
+          fixed_delay: "Fest",
+          no_retry: "Nicht wiederholen"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Versuche",
+        helpText: "Wie oft die Anfrage insgesamt gesendet wird, die erste mitgezählt, höchstens 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Versuchen ist länger als dieser Wert in Millisekunden."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Nur für die multiplizierende Strategie."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Statuscodes für Wiederholungen",
+        helpText: "HTTP-Statuscodes, bei denen sich ein neuer Versuch lohnt. Leer: 408, 429, 500, 502, 503 und 504."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Bei Netzwerkfehlern wiederholen",
+        helpText: "Auch erneut versuchen, wenn das andere System nicht erreichbar ist."
+      },
+      "retryConfig.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Verlängert jede Wartezeit zufällig um einen kleinen Betrag, damit viele Anfragen nicht im selben Moment wiederholt werden."
+      },
+      metadata: {
+        label: "Zusätzliche Angaben",
+        helpText: "Eigene Notizen als JSON. Sie ändern nicht, wie der Konnektor arbeitet."
       }
     }
   }
