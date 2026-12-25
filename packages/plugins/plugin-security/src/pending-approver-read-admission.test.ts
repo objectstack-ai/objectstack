@@ -114,14 +114,14 @@ const seedOrders = async (engine: ObjectQL) => {
     for (const id of ROWS) await engine.insert(object, { id, name: `${object} ${id}`, owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
   }
 };
-interface Fixture { permissions: any[]; objects: any[]; seed: (engine: ObjectQL) => Promise<void> }
+interface Fixture { permissions: any[]; objects: any[]; seed: (engine: ObjectQL) => Promise<void>; posture: 'single' | 'isolated' }
 
 /**
  * A real ObjectQL over SQLite with the real `SecurityPlugin`, and an
  * `approvals` stand-in vouching for `vouched` (object → record id → request
  * ids) for the approver alone, as the service does for a person on the slate.
  */
-async function boot({ permissions = PERMISSIONS, objects = ORDERS, seed = seedOrders }: Partial<Fixture> = {}) {
+async function boot({ permissions = PERMISSIONS, objects = ORDERS, seed = seedOrders, posture = 'single' }: Partial<Fixture> = {}) {
   const engine = new ObjectQL();
   engine.registerDriver(
     new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
@@ -154,6 +154,7 @@ async function boot({ permissions = PERMISSIONS, objects = ORDERS, seed = seedOr
     manifest: { register: vi.fn() },
     objectql: engine,
     approvals,
+    ...(posture === 'isolated' ? { 'org-scoping': { name: 'com.objectstack.org-scoping' }, tenancy: { posture } } : {}),
     // The real sharing service, which ORs the same vouched ids into its read
     // filter (#26180): the composition a real stack runs.
     get sharing() { return sharing; },
@@ -301,7 +302,7 @@ const REQUEST = 'qa_pa_request';
 const LINE = 'qa_pa_line';
 const MEMO = 'qa_pa_memo';
 const TASK = 'qa_pa_task';
-const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true };
 
 /** Every right on the request and what hangs off it, and read and edit on accounts: what hides or locks a row is its master. */
 const HOLDER = { name: 'qa_pa_holder', label: 'Holder', objects: { [ACCOUNT]: { allowRead: true, allowEdit: true }, [REQUEST]: CRUD, [LINE]: CRUD, [MEMO]: CRUD, [TASK]: CRUD } };
@@ -311,7 +312,7 @@ const REQUEST_VIEW_ALL = { name: 'qa_pa_request_view_all', label: 'Request View 
 const ALL_VIEW_ALL = { name: 'qa_pa_all_view_all', label: 'All View All', objects: { [ACCOUNT]: { allowRead: true, viewAllRecords: true }, [REQUEST]: { ...CRUD, viewAllRecords: true } } };
 
 const master = (name: string, reference: string) => ({ name, type: 'master_detail', required: true, reference });
-const REVIEW_FIXTURE: Fixture = {
+const REVIEW_FIXTURE: Partial<Fixture> = {
   permissions: [...PERMISSIONS, HOLDER, REQUEST_VIEW_ALL, ALL_VIEW_ALL],
   objects: [
     SysRecordShare,
@@ -336,8 +337,8 @@ const REVIEW_FIXTURE: Fixture = {
     }
   },
 };
-const bootReview = async (pending = true) => {
-  const h = await boot(REVIEW_FIXTURE);
+const bootReview = async (pending = true, over: Partial<Fixture> = {}) => {
+  const h = await boot({ ...REVIEW_FIXTURE, ...over });
   if (pending) h.vouched[REQUEST] = grantsOf([['r_review', ['req_review']]]);
   return h;
 };
@@ -353,6 +354,8 @@ async function rowsByDoor(h: Harness, object: string, context: any) {
     underFilter: await outcome(async () => ids(await h.engine.find(object, { where: (filter ?? {}) as FilterCondition, context }))),
   };
 }
+/** The two approvers every pin is asked of: one whose sets grant the object, and one whose sets do not name it. */
+const APPROVER_SETS = [HOLDER.name, NO_ORDER.name] as const;
 const reads = (...ids: string[]) => ({
   find: { status: 200, value: ids }, count: { status: 200, value: ids.length }, underFilter: { status: 200, value: ids },
 });
@@ -417,50 +420,90 @@ describe('[#44501] the record under review is read through a master the approver
     }
   });
 
-  it('nobody else gains a row: a person no step waits on, and an agent acting for the approver', async () => {
+  it('nobody else gains a row: a person no step waits on, an agent acting for the approver, and the approver acting for someone else', async () => {
     const h = await bootReview();
-    expect(await rowsByDoor(h, REQUEST, holding(HOLDER.name, 'u_stranger'))).toEqual(reads());
-    const agent = { ...holding(HOLDER.name, 'u_agent'), onBehalfOf: { userId: 'u_approver' } };
-    expect((await outcome(async () => (await h.engine.find(REQUEST, { context: agent })).map((r: any) => r.id))).value ?? []).not.toContain('r_review');
+    const sees = async (context: any) => {
+      const { find, underFilter } = await rowsByDoor(h, REQUEST, context);
+      return { find: (find.value ?? []).includes('r_review'), underFilter: (underFilter.value ?? []).includes('r_review') };
+    };
+    for (const set of APPROVER_SETS) {
+      expect(await sees(holding(set)), `${set}: the control`).toEqual({ find: true, underFilter: true });
+      expect(await sees(holding(set, 'u_stranger')), set).toEqual({ find: false, underFilter: false });
+      expect(await sees({ ...holding(set, 'u_agent'), onBehalfOf: { userId: 'u_approver' } }), `${set}: an agent for the approver`).toEqual({ find: false, underFilter: false });
+      expect(await sees({ ...holding(set), onBehalfOf: { userId: 'u_stranger' } }), `${set}: the approver for someone else`).toEqual({ find: false, underFilter: false });
+    }
+  });
+
+  it('the organization wall and the object\'s own row rules still bound the vouched record', async () => {
+    const OTHER_ORG = 'org_other';
+    const walled = await bootReview(true, {
+      posture: 'isolated',
+      seed: async (engine) => {
+        for (const [id, organization_id] of [['r_review', DEFAULT_ORGANIZATION_ID], ['r_there', OTHER_ORG]]) {
+          await engine.getDriverForObject(REQUEST)!.create(REQUEST, { id, name: id, account: 'a_gone', owner_id: 'u_submitter', organization_id });
+        }
+      },
+    });
+    // Were the approvals service to vouch across organizations (it does not), the wall would still refuse the row.
+    walled.vouched[REQUEST] = grantsOf([['r_review', ['req_review']], ['r_there', ['req_there']]]);
+    for (const set of APPROVER_SETS) {
+      expect(await rowsByDoor(walled, REQUEST, holding(set)), set).toEqual(reads('r_review'));
+      expect(await rowsByDoor(walled, REQUEST, { ...holding(set), tenantId: OTHER_ORG }), `${set}, in the other organization`).toEqual(reads('r_there'));
+    }
+    const ruled = { ...HOLDER, name: 'qa_pa_ruled', rowLevelSecurity: [{ name: 'own_rows', object: REQUEST, operation: 'select', using: "name == 'r_own'" }] };
+    const h = await bootReview(true, { permissions: [...REVIEW_FIXTURE.permissions!, ruled] });
+    expect(await rowsByDoor(h, REQUEST, holding(ruled.name)), 'a row rule that leaves the record out').toEqual(reads('r_own'));
   });
 
   it('the step ends, or the approvals service fails, and the read goes with it', async () => {
     const h = await bootReview();
     expect(await rowsByDoor(h, REQUEST, holding(HOLDER.name))).toEqual(reads('r_own', 'r_review'));
+    expect(await rowsByDoor(h, REQUEST, holding(NO_ORDER.name))).toEqual(reads('r_review'));
     h.vouched[REQUEST] = new Map();
     expect(await rowsByDoor(h, REQUEST, holding(HOLDER.name))).toEqual(reads('r_own'));
+    expect((await outcome(() => h.engine.find(REQUEST, { context: holding(NO_ORDER.name) }))).status).toBe(403);
     h.approvals.pendingApproverReadGrants.mockImplementation(async () => { throw new Error('approver index unavailable'); });
     expect(await rowsByDoor(h, REQUEST, holding(HOLDER.name))).toEqual(reads('r_own'));
     expect((await outcome(() => h.engine.find(REQUEST, { context: holding(NO_ORDER.name) }))).status).toBe(403);
   });
 
-  it('reads only: while the step is pending every write is answered as when none is', async () => {
-    const ctx = holding(HOLDER.name);
-    const attempts = async (h: Harness) => {
-      const write = async (run: () => Promise<unknown>) => { const o = await outcome(run); return o.status === 200 ? 'landed' : o.status; };
-      return {
-        'delete the record': await write(() => h.engine.delete(REQUEST, { where: { id: 'r_review' }, context: ctx })),
-        'edit its line': await write(() => h.engine.update(LINE, { id: 'l_r_review', name: 'edited' }, { where: { id: 'l_r_review' }, context: ctx })),
-        'add a line to it': await write(() => h.engine.insert(LINE, { id: 'l_new', name: 'new', request: 'r_review' }, { context: ctx })),
-        'add a memo to it, a write that needs READ on the record': await write(() => h.engine.insert(MEMO, { id: 'm_new', name: 'new', request: 'r_review' }, { context: ctx })),
-        'edit a task they own under it, which needs READ on the record': await write(() => h.engine.update(TASK, { id: 't_r_review', name: 'edited' }, { where: { id: 't_r_review' }, context: ctx })),
-        'edit in bulk by the approver field': await write(() => h.engine.update(REQUEST, { name: 'bulk' }, { where: { approver: 'u_approver' }, multi: true, context: ctx } as any)),
+  for (const set of APPROVER_SETS) {
+    it(`reads only, for ${set}: every write that lands nothing with no step waiting lands nothing while one waits`, async () => {
+      const ctx = holding(set);
+      const writes: Record<string, (h: Harness) => Promise<unknown>> = {
+        'edit the record': (h) => h.engine.update(REQUEST, { id: 'r_review', name: 'x' }, { context: ctx }),
+        'transfer the record': (h) => h.engine.update(REQUEST, { id: 'r_review', owner_id: 'u_approver' }, { context: ctx }),
+        'delete the record': (h) => h.engine.delete(REQUEST, { where: { id: 'r_review' }, context: ctx }),
+        'edit a line of it': (h) => h.engine.update(LINE, { id: 'l_r_review', name: 'x' }, { context: ctx }),
+        'edit a memo of it, which needs READ on the record': (h) => h.engine.update(MEMO, { id: 'm_r_review', name: 'x' }, { context: ctx }),
+        'edit a task they own under it, which needs READ on the record': (h) => h.engine.update(TASK, { id: 't_r_review', name: 'x' }, { context: ctx }),
+        'add a line to it': (h) => h.engine.insert(LINE, { id: 'l_new', name: 'x', request: 'r_review' }, { context: ctx }),
+        'add a memo to it, which needs READ on the record': (h) => h.engine.insert(MEMO, { id: 'm_new', name: 'x', request: 'r_review' }, { context: ctx }),
+        'edit by a condition that matches it': (h) => h.engine.update(REQUEST, { name: 'x' }, { where: { name: 'r_review' }, multi: true, context: ctx } as any),
+        'delete by a condition that matches it': (h) => h.engine.delete(REQUEST, { where: { name: 'r_review' }, multi: true, context: ctx } as any),
+        'edit its lines by condition': (h) => h.engine.update(LINE, { name: 'x' }, { where: { request: 'r_review' }, multi: true, context: ctx } as any),
       };
-    };
-    const stored = async (h: Harness) => Object.fromEntries(await Promise.all([REQUEST, LINE, MEMO, TASK].map(async (object) =>
-      [object, (await h.engine.find(object, { context: SYS })).map((r: any) => `${r.id}=${r.name}`).sort()])));
-    const pending = await bootReview();
-    const none = await bootReview(false);
-    // By id the refusal is one the caller of a readable record gets: refused, not "not found".
-    const edit = await outcome(() => pending.engine.update(REQUEST, { id: 'r_review', name: 'edited' }, { where: { id: 'r_review' }, context: ctx }));
-    expect([edit.status, edit.code]).toEqual([403, 'PERMISSION_DENIED']);
-    const [a, b] = [await attempts(pending), await attempts(none)];
-    const refused = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === 'landed' ? v : 'refused']));
-    expect(refused(a)).toEqual(refused(b));
-    expect(refused(a)).toMatchObject({ 'delete the record': 'refused', 'edit its line': 'refused', 'add a line to it': 'refused', 'add a memo to it, a write that needs READ on the record': 'refused', 'edit a task they own under it, which needs READ on the record': 'refused' });
-    expect(await stored(pending)).toEqual(await stored(none));
-    expect((await stored(pending))[REQUEST]).toEqual(['r_own=bulk', 'r_review=r_review', 'r_sibling=r_sibling']);
-  });
+      const stored = async (h: Harness) => Object.fromEntries(await Promise.all([REQUEST, LINE, MEMO, TASK].map(async (object) =>
+        [object, (await h.engine.find(object, { context: SYS })).map((r: any) => `${r.id}=${r.name}/${r.owner_id}`).sort()])));
+      const [pending, none] = [await bootReview(), await bootReview(false)];
+      const before = await stored(pending);
+      for (const [what, write] of Object.entries(writes)) {
+        const [a, b] = [await outcome(() => write(pending)), await outcome(() => write(none))];
+        // By id, a holder's refusal turns from "not found" into "refused": the row is one they now read.
+        if (b.status === 404) expect([a.status, a.code], what).toEqual([403, 'PERMISSION_DENIED']);
+        else expect(a, what).toEqual(b);
+        expect(await stored(pending), what).toEqual(before);
+      }
+      expect(await pending.plugin.canExport(REQUEST, ctx)).toBe(await none.plugin.canExport(REQUEST, ctx));
+      // The control: a write that lands with no step waiting lands on the same rows while one waits.
+      if (set === HOLDER.name) {
+        const bulk = (h: Harness) => h.engine.update(REQUEST, { name: 'bulk' }, { where: { approver: 'u_approver' }, multi: true, context: ctx } as any);
+        await Promise.all([bulk(pending), bulk(none)]);
+        expect(await stored(pending)).toEqual(await stored(none));
+        expect((await stored(pending))[REQUEST].map((r: string) => r.split('/')[0])).toEqual(['r_own=bulk', 'r_review=r_review', 'r_sibling=r_sibling']);
+      }
+    });
+  }
 
   it('a View All reader on the slate loses no row to it: with a hidden master they gain the record, with every master open they still read a record whose master is gone', async () => {
     const h = await bootReview();
