@@ -73,7 +73,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
-import { findOrphanedRuleGrants, type ServedRules } from './orphaned-rule-grants.js';
+import { findOrphanedRuleGrants, type OrphanedRuleGrantPort } from './orphaned-rule-grants.js';
 
 /** Rows per keyset page, set through the service's test seam. */
 const PAGE = 10;
@@ -265,6 +265,8 @@ interface Bench {
   sweep(served?: { declared?: string[]; organizations?: string[] | null; refused?: string }): Promise<number>;
   /** Gives a stored rule another name than the one {@link store} gave it. */
   name(ruleId: string, name: string): Promise<void>;
+  /** The engine's own read. */
+  find: OrphanedRuleGrantPort['find'];
   /** The ids of the grants still stored. */
   left(): Promise<string[]>;
   /** The statements sent and the rows they returned, since the last store. */
@@ -329,6 +331,7 @@ async function openBench(columns = 'text'): Promise<Bench> {
       return service.sweepOrphanedRuleGrants();
     },
     name: async (id, name) => { await knex('sys_sharing_rule').where({ id }).update({ name }); },
+    find: (object, options) => engine.find(object, options as never),
     left: async () => (await knex('sys_record_share').select('id').orderBy('id')).map((r: { id: string }) => r.id),
     cost: () => ({ statements, rows }),
     failOnReads: (...which) => { failing = which; },
@@ -476,27 +479,29 @@ describe.each([
 });
 
 /**
- * The folds SQLite has no collation for, as MySQL applies them: the search is
- * asked directly, over a list that groups and matches by the fold.
+ * The folds MySQL applies and SQLite has no collation for: the grouped reads are
+ * answered as such a database groups and matches, the pages by the real engine.
  */
 describe.each<[string, (text: string) => string, string, string]>([
   ['accents and case', (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), 'resume', 'r\u00e9sum\u00e9'],
   ['case, the Turkish way', (text) => text.toLocaleLowerCase('tr'), 'division', 'DIVISION'.replaceAll('I', '\u0130')],
   ['full-width digits', (text) => text.normalize('NFKC').toLowerCase(), '123', '\uff11\uff12\uff13'],
 ])('a database that folds %s', (_folds, fold, live, lookalike) => {
-  const served: ServedRules = { everywhere: new Set([live]), inOrganizations: new Map() };
+  let bench: Bench;
+  beforeAll(async () => { bench = await openBench(); });
+  afterAll(async () => { await bench.close(); });
 
   it.each([['first', [lookalike, live]], ['last', [live, lookalike]]])('the look-alike stored %s is the one orphan', async (_where, ids) => {
-    const rows = ids.map((source_id, i) => ({ id: `g_${i}`, source: 'rule', source_id, organization_id: ORG }));
-    const named = (where: any) => rows.filter((row) =>
-      !where.source_id || where.source_id.$in.some((id: string) => fold(id) === fold(row.source_id)));
-    const orphans = await findOrphanedRuleGrants({
-      find: async (_object, options: any) => {
-        const [where, after] = options.filter.$and ?? [options.filter];
-        return named(where).filter((row) => !after || row.id > after.id.$gt);
-      },
-      aggregate: async (query: any) => [...new Map(named(query.where).reverse().map((row) => [fold(row.source_id), row])).values()],
-    }, served);
+    await bench.store([], ids.map((id, i) => inOrg(`g_${i}`, id)));
+    const groups = (named?: string[]) => {
+      const first = new Map<string, string>();
+      for (const id of ids) if (!first.has(fold(id)) && (!named || named.some((name) => fold(name) === fold(id)))) first.set(fold(id), id);
+      return [...first.values()].map((source_id) => ({ source_id }));
+    };
+    const orphans = await findOrphanedRuleGrants(
+      { find: bench.find, aggregate: async (query: any) => groups(query.where.source_id?.$in) },
+      { everywhere: new Set([live]), inOrganizations: new Map() },
+    );
     expect(orphans).toEqual([{ id: `g_${ids.indexOf(lookalike)}`, sourceId: lookalike }]);
   });
 });
