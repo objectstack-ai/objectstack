@@ -408,12 +408,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       register_service_account: {
         label: "註冊 AI 服務帳號",
-        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧代理提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
+        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧體提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
         successMessage: "AI 服務帳號已註冊",
         params: {
           name: {
             label: "名稱",
-            helpText: "說明這個智慧代理是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
+            helpText: "說明這個智慧體是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
           },
           ownerId: {
             label: "負責人",
@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "僅用於分類和報表，不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "用於分類和報表。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
+      },
+      legal_name: {
+        label: "公司全名",
+        help: "公司的登記全名，合約和發票上依此列印。"
+      },
+      tax_id: {
+        label: "稅號",
+        help: "公司的稅號，發票上依此列印。"
+      },
+      registered_address: {
+        label: "註冊地址",
+        help: "公司的註冊地址，依列印時的樣子填寫。"
+      },
+      bank_name: {
+        label: "開戶銀行",
+        help: "公司收款帳戶的開戶銀行和分行。"
+      },
+      bank_account: {
+        label: "銀行帳號",
+        help: "客戶付款的收款帳號。預設所有內部成員都能看到，只有管理員能修改。"
+      },
+      logo: {
+        label: "徽標",
+        help: "列印在公司單據上的徽標。"
       },
       parent_business_unit_id: {
         label: "上級業務單位",
@@ -1398,7 +1422,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任職",
-        help: "當使用者屬於多個業務單位時，用於標記報表上的主業務單位。"
+        help: "此人的主業務單位，每人在一個組織內最多一個。此人在該組織加入的第一個業務單位就是主業務單位。在這裡開啟後，此人在該組織其他業務單位的這一項會自動關閉。"
       },
       effective_from: {
         label: "生效時間",
@@ -4985,6 +5009,37 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "寫入時間",
         help: "種子載入器首次在本組織中記錄該鍵的時間。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "儲存回執",
+    pluralLabel: "儲存回執",
+    description: "一次儲存是否已存入，每次儲存一列：用同一個鍵再次送出的儲存由它作答，不會重複存入。鍵中的使用者是寫入授權所依據的使用者：API 金鑰的擁有者，或智慧體所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "組織、使用者與儲存鍵的雜湊值。"
+      },
+      state: {
+        label: "狀態",
+        help: "該次儲存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "內容指紋",
+        help: "所送出內容的雜湊值。同一個鍵配上不同內容會被拒絕。"
+      },
+      result: {
+        label: "結果",
+        help: "該次儲存寫入的記錄，依物件、ID 與操作以 JSON 列出，不含欄位值。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "該次儲存開始的時間。"
       }
     }
   },

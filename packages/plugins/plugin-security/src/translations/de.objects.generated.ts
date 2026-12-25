@@ -41,8 +41,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Die Organisation, zu der diese Gewährung gehört."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "App des Berechtigungssatzes",
+        help: "Die App, aus der der Berechtigungssatz stammt. Eine Gewährung nennt sie, um zwischen Apps zu wählen, die einen Satz gleichen Namens bereitstellen; andernfalls füllt die Plattform das Feld aus. Leer, wenn der Satz hier erstellt wurde oder wenn mehrere Apps einen Satz dieses Namens bereitstellen und die Gewährung keine nennt."
       },
       granted_by: {
         label: "Gewährt von",

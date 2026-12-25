@@ -57,7 +57,7 @@ import {
 } from '@objectstack/driver-sql';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import type { DriverIncrementChange, DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverIncrementChange, DriverQuery, SaveReceipt } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Client } from '@libsql/client';
@@ -66,6 +66,7 @@ import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
 import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
+import { REPORT_MISSING_MS, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
 import { waitingWriteLimit } from './remote-write-gate.js';
 import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
 import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
@@ -2022,7 +2023,8 @@ export class TursoDriver extends SqlDriver {
       // [#44542] The one transaction this transport does have, for the three
       // callers of ADR-0119 D4-R3 and only when it is switched on. It does not
       // change the bit above: nothing else may open one.
-      ...(this.transportMode === 'remote' && this.tursoConfig.shortTransactions === true && { shortTransactions: true }),
+      // [#44543] And only while the table of its receipts is there.
+      ...(this.transportMode === 'remote' && this.tursoConfig.shortTransactions === true && this.writeReceipts !== 'missing' && { shortTransactions: true }),
 
       // [#33698] The remote transport compiles no measure filter: remote mode
       // delegates `aggregate()` to `RemoteTransport.aggregate`, which refuses a
@@ -2549,6 +2551,7 @@ export class TursoDriver extends SqlDriver {
     if (this.isRemote) {
       // Remote mode: initialize @libsql/client only
       this.remoteTransport!.setClient(await this.remoteClientForTransport());
+      await this.lookForWriteReceipts();
       return;
     }
 
@@ -2607,6 +2610,7 @@ export class TursoDriver extends SqlDriver {
     }
 
     if (this.isRemote) {
+      clearTimeout(this.writeReceiptsReport);
       // [#44244] Nothing of an open short transaction may be stored after this.
       await Promise.all([...this.openShortTransactions].map((unit) => unit.disconnect()));
       // Remote mode: only clean up remoteTransport / libsqlClient
@@ -4024,6 +4028,10 @@ export class TursoDriver extends SqlDriver {
   ): Promise<void> {
     if (objects.length === 0) return;
     for (const obj of objects) this.registerRemoteFieldMetadata(obj);
+    if (objects.some((obj) => obj.name === WRITE_RECEIPT_TABLE)) {
+      this.writeReceipts = 'there';
+      clearTimeout(this.writeReceiptsReport);
+    }
     await this.backfillRemoteCanonicalTemporalQuietly();
     // [#19868] Then the `date` / `json` cells the pre-#19844 batch door stored
     // without the write codec. Same registration, one probe round-trip of its own.
@@ -4475,6 +4483,41 @@ export class TursoDriver extends SqlDriver {
   /** [#44244] Why the counters' table could not be ensured before a short transaction opened, by its transport. */
   private readonly shortTransactionCounterFaults = new WeakMap<RemoteTransport, unknown>();
 
+  /** [#44543] Is the table of the receipts in the database? `undefined` until it was looked for. */
+  private writeReceipts: 'there' | 'missing' | undefined;
+  private writeReceiptsReport: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * [#44543] Look for the table of the receipts, once per connection and only
+   * with short transactions switched on. No table can be made inside one, and a
+   * save without a receipt could not be told from one that was lost, so without
+   * the table `supports.shortTransactions` is off.
+   *
+   * On a new database, and on one made before the table existed, it is missing
+   * here and made by the schema sync that follows ({@link completeRemoteSchemaSync}).
+   * Nothing tells a driver that no such sync will come, so the error is logged
+   * when the table is still missing a while later.
+   */
+  private async lookForWriteReceipts(): Promise<void> {
+    if (this.tursoConfig.shortTransactions !== true) return;
+    try {
+      const rows = await this.remoteTransport!.execute(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, [WRITE_RECEIPT_TABLE]);
+      this.writeReceipts = (rows as unknown[]).length > 0 ? 'there' : 'missing';
+    } catch {
+      // The database could not be asked. The next short transaction asks again.
+      return;
+    }
+    if (this.writeReceipts === 'there') return;
+    clearTimeout(this.writeReceiptsReport);
+    this.writeReceiptsReport = setTimeout(() => {
+      this.logDurabilityFailure(
+        `[TursoDriver] \`shortTransactions\` is on, but the table \`${WRITE_RECEIPT_TABLE}\` is missing, so saves run without a transaction or are refused. `
+          + 'It belongs to the platform objects: run the schema sync of this database.',
+      );
+    }, REPORT_MISSING_MS);
+    this.writeReceiptsReport.unref?.();
+  }
+
   private shortTransactionOf(handle: unknown): { unit: RemoteUnit; transport: RemoteTransport } | undefined {
     return typeof handle === 'object' && handle !== null ? this.shortTransactions.get(handle) : undefined;
   }
@@ -4493,8 +4536,14 @@ export class TursoDriver extends SqlDriver {
    * Nothing is locked before the first statement. Nothing is sent before it
    * either, except by the first call of a process, which makes sure that the
    * table of the record-number counters exists.
+   *
+   * [#44543] With a `receipt` it claims the caller's key at once, and so waits
+   * for the lock here. It throws when a save is stored under that key: a
+   * {@link SaveAlreadyStoredError}, or `ERR_IDEMPOTENCY_KEY_REUSED` (422) when
+   * its content was different. Without one it writes a receipt under a key of
+   * its own with the COMMIT, so that a lost answer can be settled.
    */
-  async beginShortTransaction(options?: ShortTransactionOptions): Promise<ShortTransaction> {
+  async beginShortTransaction(options?: ShortTransactionOptions & { receipt?: SaveReceipt }): Promise<ShortTransaction> {
     if (!this.isRemote) {
       const err = new Error(
         '`beginShortTransaction()` is for the remote transport. A local or embedded-replica database has ordinary '
@@ -4505,11 +4554,13 @@ export class TursoDriver extends SqlDriver {
       throw err;
     }
     const root = this.remoteTransport!;
+    if (this.writeReceipts === undefined) await this.lookForWriteReceipts();
     // On the root connection, before the lock is held: no DDL runs in a unit. If
     // it fails, only a save that needs a record number is refused, with this error.
     const counterFault = await this.ensureRemoteSequencesTable(root).then(() => undefined, (error: unknown) => ({ error }));
-    const unit = new RemoteUnit({
+    const unit: RemoteUnit = new RemoteUnit({
       open: () => root.openStream(),
+      write: (statements) => root.batch(statements, 'write') as Promise<Array<Array<Record<string, unknown>>>>,
       takePlace: () => this.shortTransactionPlaces.take(),
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
@@ -4518,8 +4569,9 @@ export class TursoDriver extends SqlDriver {
         if (counterFault) this.shortTransactionCounterFaults.set(transport, counterFault.error);
         this.shortTransactions.set(handle, { unit: owner, transport });
       },
-    }, options);
+    }, options, this.writeReceipts === 'there' || options?.receipt ? new WriteReceipt(options?.receipt) : undefined);
     this.openShortTransactions.add(unit);
+    await unit.claimKey();
     return unit.handle;
   }
 
