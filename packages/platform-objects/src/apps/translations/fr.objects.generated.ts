@@ -861,7 +861,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Quitter l’organisation",
-        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à son système et à ses membres.",
+        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à son système et à ses membres. Vos clés API, vos liens d’agenda et vos applications connectées pour cette organisation cessent définitivement de fonctionner : si vous la rejoignez de nouveau, vous devrez les reconfigurer.",
         successMessage: "Vous avez quitté l’organisation"
       }
     },
@@ -982,7 +982,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Retirer le membre",
-        confirmText: "Retirer ce membre de l’organisation ? Il perdra l’accès à toutes les ressources de l’organisation.",
+        confirmText: "Retirer ce membre de l’organisation ? Il perdra l’accès à toutes les ressources de l’organisation. Ses clés API, ses liens d’agenda et ses applications connectées pour cette organisation cessent définitivement de fonctionner : s’il est ajouté de nouveau, il devra les reconfigurer.",
         successMessage: "Membre retiré"
       },
       transfer_ownership: {

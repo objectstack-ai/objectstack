@@ -186,18 +186,18 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                             <span className="font-medium">{positionLabelOf(p)}</span>
                             {adjustmentOf(p)?.adjusted && <AdjustedBadge testId="setup-position-adjusted" />}
                           </div>
-                          {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{note}</div>}
+                          {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground"><span dir="auto">{note}</span></div>}
                           {/* A narrow screen reads the row as one column: source, count and sets below the name. */}
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
                             <SourceBadge source={sourceOfItem.position(p)} className="whitespace-normal" testId="position-source-compact" />
-                            {holderCountOf(p) !== null && <span>{c('page.people', { n: holderCountOf(p) ?? 0 })}</span>}
+                            {holderCountOf(p) !== null && <span>{c('page.people', { count: holderCountOf(p) ?? 0 })}</span>}
                             {sets.map((s) => (
                               <Badge key={s} variant="outline" className="font-normal">
                                 {setLabelOf(data.setsByName, s)}
                               </Badge>
                             ))}
                             {isEveryone(p.name) && pendingCount > 0 && (
-                              <span className="text-amber-800 dark:text-amber-300">{c('list.pending', { n: pendingCount })}</span>
+                              <span className="text-amber-800 dark:text-amber-300">{c('list.pending', { count: pendingCount })}</span>
                             )}
                           </div>
                         </TableCell>
@@ -224,7 +224,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                                 className="border-transparent bg-amber-50 font-normal text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                                 data-testid="setup-position-pending"
                               >
-                                {c('list.pending', { n: pendingCount })}
+                                {c('list.pending', { count: pendingCount })}
                               </Badge>
                             )}
                           </div>
