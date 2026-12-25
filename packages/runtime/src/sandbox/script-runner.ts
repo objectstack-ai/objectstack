@@ -217,10 +217,15 @@ export interface ScriptContext {
    * [#44366] The effective time zone of the organization the body runs for, an
    * IANA name: the environment's pin, the organization's Localization setting,
    * the deployment's, `UTC`. Every hook, action and job body has it
-   * (`bodyTimezone`, `body-runner.ts`); a plain string the body can only read:
+   * (`bodyLocalization`, `body-runner.ts`); a plain string the body can only read:
    * nothing it assigns here leaves the VM.
    */
   timezone?: string;
+  /**
+   * [#45099] The default currency of that organization, an ISO 4217 code read
+   * with the time zone. Absent when nobody set one.
+   */
+  currency?: string;
   /**
    * The engine's dispatch marker, marshalled for the HOOK face (#11552) — how
    * this hook call relates to the caller's write. `'per-row'` means one of N

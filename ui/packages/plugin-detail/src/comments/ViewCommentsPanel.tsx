@@ -338,7 +338,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
           </span>
         </span>
         {comment.body && (
-          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words pl-7 text-sm leading-5 text-foreground" data-comment-body="">
+          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words ps-7 text-sm leading-5 text-foreground" data-comment-body="">
             <CommentText text={comment.body ?? ''} mentionLabels={mentionLabels} inline />
           </span>
         )}

@@ -96,6 +96,7 @@ import {
   getMarketplacePackage,
   readMarketplaceInstalls,
   type LocalInstallEntry,
+  type MarketplaceInstall,
   type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
 import { updateTarget } from '../../console/marketplace/installState.js';
@@ -349,7 +350,7 @@ interface PackageListRow {
   id: string;
   pkg: InstalledPackageRow | null;
   source: PackageSource;
-  install: LocalInstallEntry | null;
+  install: MarketplaceInstall | null;
 }
 
 /**
@@ -358,7 +359,7 @@ interface PackageListRow {
  * row actions. The Actions header reads this same answer over the rows in view
  * (objectui#13166), so a header never stands over a column of empty cells.
  */
-function rowActionEntry(row: PackageListRow): LocalInstallEntry | null {
+function rowActionEntry(row: PackageListRow): MarketplaceInstall | null {
   return row.source === 'marketplace' ? row.install : null;
 }
 
@@ -1031,7 +1032,9 @@ export function PackagesPage() {
   // the row's served `source`, and the marketplace slice's list only supplies
   // the row actions and the installs the runtime did not load.
   const [rows, setRows] = React.useState<PackageListRow[]>([]);
-  const [marketplaceList, setMarketplaceList] = React.useState<'cloud' | 'local'>('local');
+  // objectstack#45138 — a cloud-connected environment whose own install list
+  // could not be read: its local installs draw no actions, and the page says so.
+  const [localListUnread, setLocalListUnread] = React.useState(false);
   const [marketplaceMsg, setMarketplaceMsg] = React.useState<{ ok: boolean; message: string } | null>(null);
   // The marketplace capability is the install-local plugin, which the runtime
   // reports as `features.installLocal` — the signal the marketplace package
@@ -1108,7 +1111,7 @@ export function PackagesPage() {
       }
       setPackages(list);
       setRows(next);
-      setMarketplaceList(marketplace?.source ?? 'local');
+      setLocalListUnread(marketplace?.localListUnread ?? false);
     } catch (e: any) {
       setError(
         e instanceof PackageSourceRefusal
@@ -1238,8 +1241,7 @@ export function PackagesPage() {
   // runtime's install list, to the reader the row actions are drawn for.
   const selectedUninstallable =
     showMarketplaceActions &&
-    marketplaceList === 'local' &&
-    groupInstalledApps(rows).some((g) => g.row.id === selected?.manifest.id && rowActionEntry(g.row) !== null);
+    groupInstalledApps(rows).some((g) => g.row.id === selected?.manifest.id && rowActionEntry(g.row)?.listSource === 'local');
   const [expandedApps, setExpandedApps] = React.useState<ReadonlySet<string>>(() => new Set());
   const moduleIdBase = React.useId();
   const toggleApp = (id: string) =>
@@ -1411,6 +1413,12 @@ export function PackagesPage() {
         <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-updates-unavailable">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {t('engine.packages.installedApps.updatesUnavailable', locale)}
+        </p>
+      )}
+      {!loading && !error && showMarketplaceActions && localListUnread && (
+        <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-local-list-unread">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('engine.packages.installedApps.localListUnread', locale)}
         </p>
       )}
 
@@ -1639,7 +1647,6 @@ export function PackagesPage() {
                             <MarketplaceRowActions
                               entry={actionEntry}
                               displayName={p ? packageName({ id: rowId, name: p.manifest.name }) : undefined}
-                              listSource={marketplaceList}
                               basePath={appBase}
                               onResult={setMarketplaceMsg}
                               onChanged={() => void load()}

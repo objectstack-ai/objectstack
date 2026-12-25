@@ -111,6 +111,7 @@ import {
   unprovisionedAnchorFix,
 } from './system-fields.js';
 import { walkFlowNodes, type WalkedFlowNode } from './flow-walk.js';
+import { collectFlowVariableNames, collectScreenFieldNames, createRecordItemNames } from './flow-variable-scope.js';
 import { objectsAsServed, recordsOf } from './object-graph.js';
 import type { UserTextParams } from './finding-user-text.js';
 
@@ -136,6 +137,11 @@ export interface FlowTemplatePathFinding {
 export const FLOW_TEMPLATE_UNKNOWN_FIELD = 'flow-template-unknown-field';
 export const FLOW_TEMPLATE_LOOKUP_TRAVERSAL = 'flow-template-lookup-traversal';
 export const FLOW_TEMPLATE_FIELD_UNPROVISIONED = 'flow-template-field-unprovisioned';
+/** A hole reads the one record of a `create_record` that creates a list. */
+export const FLOW_TEMPLATE_LIST_CREATE_RECORD = 'flow-template-list-create-record';
+
+/** The outputs only the one-record form of `create_record` answers. */
+const ONE_RECORD_OUTPUTS: ReadonlySet<string> = new Set(['id', 'record']);
 
 type AnyRec = Record<string, unknown>;
 
@@ -617,7 +623,19 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
       });
     }
 
-    if (roots.size === 0) return;
+    // The nodes that create a list: they answer counts under their id, no record.
+    // An id that something else in the run also binds may well hold one, so it is
+    // left out, as an ambiguous root is above.
+    // (The ids themselves are taken off first: the collector counts them too.)
+    const graph = [{ nodes: walked.map(({ node }) => ({ ...node, id: undefined })) }];
+    const boundNames = new Set([...collectFlowVariableNames(flow, graph), ...collectScreenFieldNames(graph), ...triggerScope]);
+    const listCreates = new Set(
+      walked
+        .filter(({ node }) => createRecordItemNames(node).length > 0 && !boundNames.has(String(node.id)))
+        .map(({ node }) => node.id),
+    );
+
+    if (roots.size === 0 && listCreates.size === 0) return;
 
     walked.forEach(({ node, path: nodePath, regionTrail, localConfig }, walkIndex) => {
       const nodeLabel =
@@ -646,9 +664,31 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
       const seenUnknown = new Set<string>();
       const seenTraversal = new Set<string>();
       const seenUnprovisioned = new Set<string>();
+      const seenListCreate = new Set<string>();
+      // Bound for this node's own values, over whatever else holds the name.
+      const itemNames = createRecordItemNames(node);
 
       for (const leaf of leaves) {
         for (const { root: rootName, rest } of templateRefsIn(leaf)) {
+          if (itemNames.includes(rootName)) continue;
+          if (listCreates.has(rootName) && ONE_RECORD_OUTPUTS.has(rest[0]!)) {
+            const token = `${rootName}.${rest.join('.')}`;
+            if (seenListCreate.has(token)) continue;
+            seenListCreate.add(token);
+            findings.push({
+              severity: 'error',
+              rule: FLOW_TEMPLATE_LIST_CREATE_RECORD,
+              where,
+              path: nodePath,
+              message:
+                `template references '{{ ${token} }}', but '${rootName}' creates one record per item of its ` +
+                `'collection', so it answers no single record and the hole renders an empty string (silently).`,
+              hint:
+                `Read '{{ ${rootName}.created }}', '{{ ${rootName}.refused }}' or '{{ ${rootName}.total }}', or name ` +
+                `an 'outputVariable' on '${rootName}' and read its 'ids'.`,
+            });
+            continue;
+          }
           const root = roots.get(rootName);
           // An unresolvable root — a flow variable nothing binds statically, an
           // ambiguous one, `{{ record.… }}` on a flow with no record trigger.

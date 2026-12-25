@@ -34,7 +34,7 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { beginShortUnit, opensShortUnit } from './short-unit.js';
+import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
@@ -139,7 +139,8 @@ export class TransactionsSectionFacet {
       // is no longer true once this rollback has run: `rolledBackRefusal`.
       // [#29421] Nor is "rolled back" once the rollback threw:
       // `rollbackFailedRefusal`.
-      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(err) : rolledBackRefusal(err));
+      const cause = endedEarly(trx) ?? err;
+      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(cause) : rolledBackRefusal(cause));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
     // does may reach the rollback path. Each run is started, never awaited,
