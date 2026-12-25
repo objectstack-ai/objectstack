@@ -3487,7 +3487,8 @@ function MetadataResourceEditPageImpl({
       <DraftVerdictContext.Provider value={serverDiagnostics}>
         {renderFrame(
           <div className="p-6 text-sm text-muted-foreground flex items-center gap-2">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading {type}/{name}…
+            <Loader2 className="h-4 w-4 animate-spin" />{' '}
+            {tFormat('engine.edit.loadingItem', locale, { type, name })}
           </div>,
         )}
       </DraftVerdictContext.Provider>

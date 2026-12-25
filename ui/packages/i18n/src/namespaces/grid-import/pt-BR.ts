@@ -197,6 +197,7 @@ const pt = {
       rowsCorrected_many: "{{count}} de linhas corrigidas",
       rowsCorrected_other: "{{count}} linhas corrigidas",
       clickToFix: "— clique em uma célula destacada para editar em linha.",
+      cellForRow: '{{field}} da linha {{row}}',
       showingRows: "Mostrando {{shown}} de {{total}} linhas",
       importing: "Importando… {{progress}}%",
       importComplete: "Importação concluída",
