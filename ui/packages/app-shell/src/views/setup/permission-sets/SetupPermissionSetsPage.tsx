@@ -47,28 +47,27 @@ export function SetupPermissionSetsPage(): React.ReactElement {
   const data = useSetupPermissionSets();
   const value = React.useMemo<PermissionSetsContextValue>(() => ({ data, canWrite }), [data, canWrite]);
   const list = (creatingAtStart: boolean) => (
-    <SetupAccessFrame>
-      <Screen canWrite={canWrite}>
-        <PermissionSetsListPage creatingAtStart={creatingAtStart} />
-      </Screen>
-    </SetupAccessFrame>
+    <Screen canWrite={canWrite}>
+      <PermissionSetsListPage creatingAtStart={creatingAtStart} />
+    </Screen>
   );
   return (
     <PermissionSetsContext.Provider value={value}>
       <div className="h-full" data-testid="setup-permission-sets-page">
-        <Routes>
-          <Route index element={list(false)} />
-          <Route path={NEW_SET_SEGMENT} element={list(true)} />
-          {/* A set's own page has two-language words left (`permissionSetsCopy.ts`), so it stands under no frame yet. */}
-          <Route
-            path=":name/*"
-            element={
-              <Screen canWrite={canWrite}>
-                <PermissionSetPage />
-              </Screen>
-            }
-          />
-        </Routes>
+        <SetupAccessFrame>
+          <Routes>
+            <Route index element={list(false)} />
+            <Route path={NEW_SET_SEGMENT} element={list(true)} />
+            <Route
+              path=":name/*"
+              element={
+                <Screen canWrite={canWrite}>
+                  <PermissionSetPage />
+                </Screen>
+              }
+            />
+          </Routes>
+        </SetupAccessFrame>
       </div>
     </PermissionSetsContext.Provider>
   );
