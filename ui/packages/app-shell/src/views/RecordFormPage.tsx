@@ -265,7 +265,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     };
   }, [dataSource, mode, objectName, recordId]);
 
-  const handleSuccess = useCallback((saved?: any) => {
+  const handleSuccess = useCallback((saved?: any, outcome?: { openSaved?: boolean }) => {
     const feedback = answerWarningClaim.current?.take(saved);
     toastRecordSave(toast, recordSaveMessage(t, {
       label,
@@ -275,8 +275,9 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     }), feedback);
     // objectstack#43804 — a copy opens as the new record, in the form's place:
     // going back would show the source again, as if nothing had been made.
+    // So does 「Open saved version」 (objectstack#44545).
     const savedId = saved?.id ?? saved?._id;
-    if (duplicateOf && savedId != null && savedId !== '') {
+    if ((duplicateOf || outcome?.openSaved) && savedId != null && savedId !== '') {
       navigate(`${objectListUrl}/record/${encodeURIComponent(String(savedId))}`, {
         replace: true,
         state: { from: { pathname: objectListUrl, label: listLabel } },

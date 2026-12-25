@@ -2025,10 +2025,15 @@ function StringTagsWidget({
   value,
   onChange,
   readOnly,
+  schema,
 }: WidgetProps) {
   const locale = useMetadataLocale();
-  const tags = Array.isArray(value) ? (value as string[]) : [];
+  const tags = Array.isArray(value) ? (value as unknown[]) : [];
   const [draft, setDraft] = React.useState('');
+  // A list of numbers (a connector's retried status codes) takes numbers; text
+  // that is no number is written as typed, so the refusal can name it.
+  const numeric = ['number', 'integer'].includes((schema as { items?: { type?: string } } | undefined)?.items?.type ?? '');
+  const entry = (raw: string): unknown => (numeric && Number.isFinite(Number(raw)) ? Number(raw) : raw);
 
   function add(raw: string) {
     const parts = raw
@@ -2037,7 +2042,7 @@ function StringTagsWidget({
       .filter(Boolean);
     if (parts.length === 0) return;
     const next = [...tags];
-    for (const p of parts) if (!next.includes(p)) next.push(p);
+    for (const p of parts.map(entry)) if (!next.includes(p)) next.push(p);
     onChange(next);
     setDraft('');
   }
@@ -2055,11 +2060,11 @@ function StringTagsWidget({
             key={i}
             className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs"
           >
-            <span className="font-mono">{t}</span>
+            <span className="font-mono">{String(t)}</span>
             {!readOnly && (
               <button
                 type="button"
-                aria-label={tFormat('engine.form.removeNamed', locale, { name: t })}
+                aria-label={tFormat('engine.form.removeNamed', locale, { name: String(t) })}
                 onClick={() => remove(i)}
                 className="text-muted-foreground hover:text-destructive"
               >

@@ -42,7 +42,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 import { CharacterCount } from '../../custom/character-count';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -67,8 +67,8 @@ function refusalContent(refusal: string | string[]): React.ReactNode {
   );
 }
 
-/** The warning tone of a banner that says a save was not submitted (objectstack#43218). */
-const NOT_EXECUTED_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
+/** The warning tone of a banner that asks to try again: nothing entered is wrong. */
+const NOTICE_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
 
 /**
  * Whether a `section-divider` row draws anything: a heading, a blurb, or both.
@@ -2150,11 +2150,13 @@ ComponentRegistry.register('form',
     /** One string, or one line per reason the refusal could not mark inline. */
     const [submitError, setSubmitError] = React.useState<string | string[] | null>(null);
     /**
-     * The banner above says "not submitted, try again" instead of a failure: the
-     * environment was starting and executed nothing (objectstack#43218). Drawn
-     * as a warning. Read only beside `submitError`, set with it by `raiseRefusal`.
+     * The banner above says "try again" instead of a failure, and is drawn as a
+     * warning: the environment was starting and executed nothing
+     * (`notExecuted`, objectstack#43218), or what was entered is fine and the
+     * save itself did not come through (`outcome`, objectstack#44545). Read only
+     * beside `submitError`, set with it by `raiseRefusal`.
      */
-    const [submitNotExecuted, setSubmitNotExecuted] = React.useState(false);
+    const [submitNotice, setSubmitNotice] = React.useState<'notExecuted' | 'outcome' | undefined>();
     /**
      * The sonner id every OUTCOME toast of THIS form is published under.
      *
@@ -2198,10 +2200,10 @@ ComponentRegistry.register('form',
      */
     const submitBannerRef = React.useRef<HTMLDivElement>(null);
     const [refusalRaised, setRefusalRaised] = React.useState(0);
-    const raiseRefusal = (message: string | string[], notExecuted = false) => {
+    const raiseRefusal = (message: string | string[], notice?: 'notExecuted' | 'outcome') => {
       toast.dismiss(outcomeToastId);
       setSubmitError(message);
-      setSubmitNotExecuted(notExecuted);
+      setSubmitNotice(notice);
       setRefusalRaised((n) => n + 1);
     };
     React.useEffect(() => {
@@ -3756,7 +3758,7 @@ ComponentRegistry.register('form',
           button: submitLabel ?? (showSubmit ? t('common.submit') : null),
         });
         if (notExecuted) {
-          raiseRefusal(notExecuted, true);
+          raiseRefusal(notExecuted, 'notExecuted');
           return;
         }
         // The record and its lines are more changes than one save takes, so
@@ -3764,6 +3766,13 @@ ComponentRegistry.register('form',
         const tooLarge = saveTooLargeMessage(error, t);
         if (tooLarge) {
           raiseRefusal(tooLarge);
+          return;
+        }
+        // Not known yet, stored by an earlier attempt, others are saving, or too
+        // much for one save (objectstack#44545): nothing entered here is wrong.
+        const outcome = saveOutcomeMessage(error, t, { inForm: true });
+        if (outcome) {
+          raiseRefusal(outcome, 'outcome');
           return;
         }
         // The server can reject field-by-field: `@objectstack/objectql`'s
@@ -5057,9 +5066,9 @@ ComponentRegistry.register('form',
           {submitError && (
             <Alert
               ref={submitBannerRef}
-              variant={submitNotExecuted ? 'default' : 'destructive'}
-              className={cn('mb-4', submitNotExecuted && NOT_EXECUTED_TONE)}
-              data-form-not-executed={submitNotExecuted ? '' : undefined}
+              variant={submitNotice ? 'default' : 'destructive'}
+              className={cn('mb-4', submitNotice && NOTICE_TONE)}
+              data-form-not-executed={submitNotice === 'notExecuted' ? '' : undefined}
             >
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>{refusalContent(submitError)}</AlertDescription>

@@ -1604,10 +1604,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#27365 — the inline cells ask the same `update` question about
   // the same rows, so an editable grid whose kebab offers no Edit still asks
   // it: one batched probe, read by both, never a second one.
+  // objectstack#45546 — so does a view's bulk field update, offered and run by
+  // the selected records' answers, on a grid that may wire no row Edit at all.
+  const offersBulkUpdate = rowEditVerdict.allowed
+    && Array.isArray(schema.bulkActionDefs)
+    && schema.bulkActionDefs.some((def: BulkActionDef) => def?.operation === 'update');
   const recordVerdict = useRecordCrudVerdicts({
     objectName,
     recordIds: pageRecordIds,
-    update: canEdit || inlineEditable,
+    update: canEdit || inlineEditable || offersBulkUpdate,
     delete: canDelete && !deletesThroughOwnDoor,
     // objectstack#35684 — select-first cells read `update` only when the
     // reader acts on one, so they ask when a cell is first selected
@@ -3206,9 +3211,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // selection the bar could see: "select all N matching" pulls in records
       // the button's own eligibility check never evaluated, and running the
       // action on those would defeat the gate the author wrote.
+      // objectstack#45546 — a field update leaves out the records the caller
+      // may not edit; an answer still on the wire is waited for, so a press
+      // that outruns it does not write to them.
+      if (def.operation === 'update') await recordVerdict.settling();
       const { eligible, skipped } = partitionBulkRows(def, expanded, {
         scope: predicateScope,
         fields: objectSchema?.fields,
+        recordVerdict: recordVerdict.current,
       });
       setActiveBulkDef(await resolveDialogParams(def));
       setActiveBulkRows(eligible);
@@ -3957,6 +3967,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           actions={effectiveBulkActions ?? []}
           actionDefs={bulkActionDefs}
           objectFields={objectSchema?.fields}
+          recordVerdicts={recordVerdict}
           allMatchingSelected={selectAllMatching}
           totalMatching={canOfferSelectAllMatching ? resolvedTotalMatching : undefined}
           onAction={dispatchBulkAction}
@@ -4043,6 +4054,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       actionDefs={bulkActionDefs}
       pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
+      recordVerdicts={recordVerdict}
       onAction={dispatchBulkAction}
       onActionDef={dispatchBulkActionDef}
       onClearSelection={resetSelection}
