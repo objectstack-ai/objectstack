@@ -132,7 +132,7 @@ import type { FieldErrorCode } from '@objectstack/spec/api';
 // [#24131] `isMissing` / `isEmptyForRequired` — the emptiness rule `required`
 // is judged by — live in core, so the public-form submit door in
 // `@objectstack/rest` judges a form's `required` by the same rule.
-import { SUPPORTED_TEMPORAL_YEARS, isOutsideTemporalYearRange, isUninterpretableTemporalComparand, multiValueStorageForm, isMissing, isEmptyForRequired, ENGINE_LIFECYCLE_COLUMNS, blankAsNullColumns, blankStorageForm, type BlankAsNullReach } from '@objectstack/core';
+import { SUPPORTED_TEMPORAL_YEARS, isOutsideTemporalYearRange, isUninterpretableTemporalComparand, multiValueStorageForm, isMissing, isEmptyForRequired, missingRequiredParts, ENGINE_LIFECYCLE_COLUMNS, blankAsNullColumns, blankStorageForm, type BlankAsNullReach } from '@objectstack/core';
 import { isValueDomainMember, type ValueDomain } from '@objectstack/spec/shared';
 import {
   renderValidationMessage,
@@ -305,6 +305,8 @@ interface FieldDef {
    * field's `required` against its visibility (ADR-0113 D1 as amended)?
    */
   visibleWhen?: unknown;
+  /** The parts a filled-in `address` value must carry. See `missingRequiredParts`. */
+  requiredParts?: readonly string[];
   multiple?: boolean;
   maxLength?: number;
   minLength?: number;
@@ -610,6 +612,14 @@ export function buildFieldError(
     ...(args.value !== undefined ? { value: args.value } : {}),
     ...(args.options ? { options: args.options } : {}),
   };
+}
+
+/** An address part as the address form names it, in the caller's language. */
+function addressPartName(part: string, ctx?: ValidationMessageContext): string {
+  return renderValidationMessage(
+    { messageKey: `address_part_${part}`, label: part },
+    { locale: ctx?.locale, translate: ctx?.translate },
+  );
 }
 
 function optionValues(options: FieldDef['options']): string[] {
@@ -2033,6 +2043,19 @@ function validateOne(
   // Two flags rather than one, because they attest two different facts; a
   // deployment can legitimately have passed either without the other.
   if (isValueShapeJudgedType(t)) {
+    // The parts an address leaves out, refused under `required` whatever the
+    // field's own `required` says. A strict shape refusal comes first: it names
+    // the misspelt key that left the part empty. The warn-first path below
+    // comes after, because it records a value as stored.
+    const missingParts = shapeOnly ? [] : missingRequiredParts(def, value);
+    const refuseMissingParts = () => fail(
+      'required',
+      { missingParts },
+      'required_parts',
+      undefined,
+      undefined,
+      { parts: missingParts.map((part) => addressPartName(part, ctx)).join(', ') },
+    );
     const parsed = shapeSchemaFor(def).safeParse(value);
     if (!parsed.success) {
       const detail = valueShapeDetail(def, parsed.error);
@@ -2040,6 +2063,7 @@ function validateOne(
       if (isMedia ? mediaStrictEffective(mediaStrict) : valueShapeStrictEffective(valueStrict)) {
         return fail('invalid_type', { type: t, detail }, 'invalid_value_shape');
       }
+      if (missingParts.length > 0) return refuseMissingParts();
       // [#4769] The write is about to be ADMITTED: this deployment will hold a
       // value that the same contract, once enforced, rejects. Report it before
       // the log line, and unconditionally — `warnOnce` dedupes by field, and a
@@ -2064,7 +2088,7 @@ function validateOne(
           ' --apply` to migrate this deployment and enforce)',
       );
     }
-    return null;
+    return missingParts.length > 0 ? refuseMissingParts() : null;
   }
 
   // Remaining types (formula/summary/autonumber outputs, json/code payloads)

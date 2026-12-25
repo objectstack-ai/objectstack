@@ -174,6 +174,15 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
   en: {
     required: '{{label}} is required',
     required_cleared: '{{label}} is required and cannot be cleared',
+    // `required`'s sentence for an address that lacks parts its field's
+    // `requiredParts` lists. `{{parts}}` is those parts by the names below, the
+    // words the address form labels their inputs with.
+    required_parts: '{{label}} must include {{parts}}',
+    address_part_street: 'Street Address',
+    address_part_city: 'City',
+    address_part_state: 'State / Province',
+    address_part_postalCode: 'ZIP / Postal Code',
+    address_part_country: 'Country',
     min_length: '{{label}} must be ≥ {{minLength}} characters (got {{actual}})',
     max_length: '{{label}} must be ≤ {{maxLength}} characters (got {{actual}})',
     min_value: '{{label}} must be ≥ {{min}}',
@@ -254,6 +263,12 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
   'zh-CN': {
     required: '{{label}}不能为空',
     required_cleared: '{{label}}是必填项,不能清空',
+    required_parts: '{{label}}必须填写{{parts}}',
+    address_part_street: '街道地址',
+    address_part_city: '城市',
+    address_part_state: '省 / 州',
+    address_part_postalCode: '邮政编码',
+    address_part_country: '国家 / 地区',
     min_length: '{{label}}长度不能少于 {{minLength}} 个字符(当前 {{actual}} 个)',
     max_length: '{{label}}长度不能超过 {{maxLength}} 个字符(当前 {{actual}} 个)',
     // Wording mirrors the browser's native range message ("值必须大于或等于 0。")
@@ -316,6 +331,12 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
   'ja-JP': {
     required: '{{label}}は必須です',
     required_cleared: '{{label}}は必須項目のため、空にできません',
+    required_parts: '{{label}}には{{parts}}の入力が必要です',
+    address_part_street: '番地・建物名',
+    address_part_city: '市区町村',
+    address_part_state: '都道府県',
+    address_part_postalCode: '郵便番号',
+    address_part_country: '国',
     min_length: '{{label}}は {{minLength}} 文字以上で入力してください(現在 {{actual}} 文字)',
     max_length: '{{label}}は {{maxLength}} 文字以内で入力してください(現在 {{actual}} 文字)',
     min_value: '{{label}}は {{min}} 以上で入力してください',
@@ -375,6 +396,12 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
   'es-ES': {
     required: '{{label}} es obligatorio',
     required_cleared: '{{label}} es obligatorio y no puede vaciarse',
+    required_parts: '{{label}} debe incluir {{parts}}',
+    address_part_street: 'Dirección (calle)',
+    address_part_city: 'Ciudad',
+    address_part_state: 'Estado / Provincia',
+    address_part_postalCode: 'Código postal',
+    address_part_country: 'País',
     min_length: '{{label}} debe tener al menos {{minLength}} caracteres (actual: {{actual}})',
     max_length: '{{label}} no debe superar {{maxLength}} caracteres (actual: {{actual}})',
     min_value: '{{label}} debe ser mayor o igual que {{min}}',

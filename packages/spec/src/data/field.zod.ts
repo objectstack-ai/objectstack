@@ -768,6 +768,16 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
  */
 export { AddressSchema };
 
+/** One member of a field's `requiredParts`: a part of {@link AddressSchema} that the address form has an input for. */
+const addressRequiredPartSchema = () => AddressSchema.keyof().exclude(['countryCode', 'formatted'], {
+  error: (iss) => {
+    const offered = "Write one of `street`, `city`, `state`, `postalCode`, `country`.";
+    return iss.input === 'countryCode' || iss.input === 'formatted'
+      ? `\`${iss.input}\` cannot be a required part: the address form has no input for it, so nobody could save the form. ${offered}`
+      : `${JSON.stringify(iss.input)} is not a part of an address that can be required. ${offered}`;
+  },
+});
+
 /**
  * Field Schema - Best Practice Enterprise Pattern
  */
@@ -1989,6 +1999,33 @@ export const FieldSchema = lazySchema(() => {
    * ruling date (#22093).
    */
   required: z.boolean().default(false).describe('Write-time contract (ADR-0113): an insert must provide a non-null value, and an update may not null it out. With the field\'s own `visibleWhen` it is required WHEN SHOWN: a write whose record the predicate hides does not need it, a write that reveals the field empty is refused, and a predicate the server cannot evaluate counts as shown. On a multi-value lookup (`multiple: true`) required means NON-EMPTY array — an emptied required set fails validation loudly; `[]` does not satisfy it. NOT a column constraint — the physical NOT NULL is a separate explicit opt-in (`storage.notNull`), so tightening this on a deployed object is safe: existing null rows stay readable, and editable as long as the write does not touch this field.'),
+
+  /**
+   * The parts an `address` value must have filled in (`address` fields only).
+   *
+   * Judged on the value a write carries, beside `required` and by the same
+   * error code. An address with no filled part is `required`'s question alone:
+   * an optional address may stay empty. Once any part is filled, every part
+   * listed here must be filled too, on an optional address as on a required
+   * one. One rule for create, update, import and the public form
+   * (`missingRequiredParts`, `@objectstack/core`); an update that leaves the
+   * address out is not judged, so a stored row that already lacks a part stays
+   * editable (ADR-0113).
+   *
+   * The members are `AddressSchema`'s parts, less `countryCode` and
+   * `formatted`: the address form has no input for those two, so requiring one
+   * would leave a form nobody could save. Refused on every other type, and an
+   * empty or repeating list is refused, by this schema's superRefine.
+   */
+  requiredParts: z.array(addressRequiredPartSchema()).min(1, {
+    error: '`requiredParts` lists no part, so it requires nothing: name at least one part of the address, or drop the key.',
+  }).optional().describe(
+    'Parts of the address that must be filled in (`address` fields only): any of `street`, `city`, `state`, '
+    + '`postalCode`, `country`. An address with no filled part is still allowed unless the field is `required`; once '
+    + 'any part is filled, or when the field is required, every listed part must be filled. A create, an update that '
+    + 'sends the address, an import or a public form submission that leaves one blank is refused with the field code '
+    + '`required`, naming the part. An update that leaves the address out is not judged. Refused on any other type.'
+  ),
 
   /**
    * Physical storage constraints (ADR-0113). Deliberately separate from the
@@ -3658,6 +3695,25 @@ export const FieldSchema = lazySchema(() => {
         'show, or drop the key.',
     });
   }
+  // `requiredParts` names parts of an address, and only an `address` value has
+  // parts. On any other type the list would parse and require nothing.
+  if (field.requiredParts !== undefined && field.type !== 'address') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts'],
+      message:
+        `\`requiredParts\` is only valid on \`type: 'address'\` (this field is \`${field.type}\`): it lists the ` +
+        'parts of an address that must be filled in. To require a value in this field use `required`, or drop the key.',
+    });
+  }
+  field.requiredParts?.forEach((part, at, parts) => {
+    if (parts.indexOf(part) === at) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts', at],
+      message: `\`requiredParts\` lists \`${part}\` twice. List each part once.`,
+    });
+  });
   // [#22870] `mailAssociation` marks a field as holding a correspondent's
   // address, matched against the participant addresses of inbound mail — and
   // only an `email` column stores an address to match. On any other type the
