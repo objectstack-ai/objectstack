@@ -1112,7 +1112,7 @@ describe('#44788 AgentBackgroundPanel — a name two packages hold', () => {
   /** The tab of one of the two, once whatever it reads has answered. */
   async function open(over: Partial<AiAgentBackground>, locale: string) {
     renderPanel(ready(background(over)), { packageId: 'app.sales', listAccounts: async () => ACCOUNTS, locale });
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => {});
   }
 
   const UNBOUND = { account: null, switch: { enabled: false }, notRunningReason: 'no_account' } as const;
