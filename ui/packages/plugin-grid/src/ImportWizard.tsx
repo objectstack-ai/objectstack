@@ -2753,7 +2753,10 @@ const ImportHistoryPanel: React.FC<{
                       {t('grid.import.reverted')}
                     </span>
                   )}
-                  <ImportUndoState job={job} t={t} testId={`import-history-undo-state-${job.jobId}`} />
+                  {/* A narrow column of its own: the sentence wraps, not the job's time and counts. */}
+                  <div className="ml-auto max-w-44">
+                    <ImportUndoState job={job} t={t} testId={`import-history-undo-state-${job.jobId}`} />
+                  </div>
                   {isImportJobUndoable(job, canUndo) && (
                     <Button
                       variant="ghost"
