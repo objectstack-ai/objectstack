@@ -144,10 +144,10 @@
  *     dataset dimension or measure, and `checkReportOrder` already refines that
  *     against what the report selects. So there is no authored `query.orderBy`
  *     for a stack rule to reach.
- *   - **Flow node sort config.** Verified: none exists.
- *     `automation/builtin-node-config.zod.ts`'s record-reading node declares
- *     `limit` and no ordering key at all, and no schema under
- *     `packages/spec/src/automation/` declares `sort` or `orderBy`.
+ *   - **A flow's `get_record` node `sort`.** Judged by
+ *     `validate-flow-read-sorts.ts` under its own ids: it reaches the engine,
+ *     not the list door, so an unknown name there is dropped rather than
+ *     refused and `sortable: false` does not apply.
  *   - **Dashboard widget sort config.** Verified present but out of this
  *     predicate's domain: `DashboardWidgetOptionsSchema.sortBy`
  *     (`ui/dashboard.zod.ts`) names "a dimension or measure this widget

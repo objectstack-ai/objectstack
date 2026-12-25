@@ -58,8 +58,10 @@ function unknownKeyMessage(schema: Parseable, value: unknown): string | undefine
 describe('CRUD config contracts — an unknown key is refused, not stripped', () => {
   it('accepts every declared key on each of the four', () => {
     expect(GetRecordConfigSchema.parse({
-      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], limit: 5, outputVariable: 'leads',
-    })).toEqual({ objectName: 'lead', filter: { status: 'new' }, fields: ['id'], limit: 5, outputVariable: 'leads' });
+      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], sort: [{ field: 'name', order: 'desc' }], limit: 5, outputVariable: 'leads',
+    })).toEqual({
+      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], sort: [{ field: 'name', order: 'desc' }], limit: 5, outputVariable: 'leads',
+    });
     expect(CreateRecordConfigSchema.parse({ objectName: 'task', fields: { subject: 'hi' }, outputVariable: 'task' }).objectName).toBe('task');
     expect(UpdateRecordConfigSchema.parse({ objectName: 'lead', filter: { id: '1' }, fields: { status: 'won' } }).objectName).toBe('lead');
     expect(DeleteRecordConfigSchema.parse({ objectName: 'lead', filter: { status: 'stale' } }).objectName).toBe('lead');
@@ -207,6 +209,48 @@ describe('CRUD config contracts — an unknown key is refused, not stripped', ()
     // the #3528 shape (a declared key nothing reads).
     expect(GetRecordConfigSchema.safeParse({ objectName: 'lead', multi: true }).success).toBe(false);
     expect(CreateRecordConfigSchema.safeParse({ objectName: 'task', multi: true }).success).toBe(false);
+  });
+});
+
+describe('GetRecordConfigSchema — `sort` is the query\'s own order', () => {
+  const parse = (sort: unknown) => GetRecordConfigSchema.safeParse({ objectName: 'line', sort });
+  const pathsOf = (sort: unknown) => parse(sort).error?.issues.map((i) => i.path.join('.'));
+
+  it('takes one or more `{ field, order }` entries, and `order` defaults to `asc`', () => {
+    expect(parse([{ field: 'line_no' }, { field: 'name', order: 'desc' }]).data?.sort).toEqual([
+      { field: 'line_no', order: 'asc' },
+      { field: 'name', order: 'desc' },
+    ]);
+  });
+
+  it('is absent when it is not authored — no order is invented', () => {
+    expect(GetRecordConfigSchema.parse({ objectName: 'line' })).toEqual({ objectName: 'line' });
+  });
+
+  it('refuses an empty list, an entry with no field, and a direction that is not one', () => {
+    expect(pathsOf([])).toEqual(['sort']);
+    expect(pathsOf([{ order: 'asc' }])).toEqual(['sort.0.field']);
+    expect(pathsOf([{ field: 'line_no', order: 'up' }])).toEqual(['sort.0.order']);
+    expect(pathsOf('line_no')).toEqual(['sort']);
+  });
+
+  it('names `order` for the `direction` spelling, inside the entry', () => {
+    const issue = parse([{ field: 'line_no', direction: 'desc' }]).error!.issues.find((i) => i.code === 'unrecognized_keys')!;
+    expect(issue.path).toEqual(['sort', 0]);
+    expect(issue.message).toContain('`order`');
+  });
+
+  it.each(['orderBy', 'sortBy'])('names `sort` for the `%s` spelling', (key) => {
+    const message = unknownKeyMessage(GetRecordConfigSchema, { objectName: 'line', [key]: [{ field: 'line_no', order: 'asc' }] })!;
+    expect(message).toContain('orders its records with `sort`');
+    expect(message, 'a prescription names no tracker id').not.toMatch(/#\d{3,5}/);
+  });
+
+  it('only the reading node declares it', () => {
+    const sort = [{ field: 'line_no', order: 'asc' }];
+    expect(CreateRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
+    expect(UpdateRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
+    expect(DeleteRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
   });
 });
 

@@ -278,6 +278,7 @@
     "automation/GetRecordConfig:limit",
     "automation/GetRecordConfig:objectName",
     "automation/GetRecordConfig:outputVariable",
+    "automation/GetRecordConfig:sort",
     "automation/HttpConfig:body",
     "automation/HttpConfig:durable",
     "automation/HttpConfig:headers",

@@ -1371,6 +1371,17 @@ export type {
   FlowWriteNodeDeferral,
 } from './validate-flow-node-writes.js';
 
+// A flow `get_record` node's `sort`, against the fields of the object it reads:
+// the engine drops a sort by a name the object lacks and the run succeeds, so
+// the save is where it is refused.
+export {
+  validateFlowReadSorts,
+  FLOW_READ_SORT_FIELD_UNKNOWN,
+  FLOW_READ_SORT_FIELD_UNSORTABLE,
+  FLOW_READ_SORT_FIELD_UNPROVISIONED,
+} from './validate-flow-read-sorts.js';
+export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-read-sorts.js';
+
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.
 export {

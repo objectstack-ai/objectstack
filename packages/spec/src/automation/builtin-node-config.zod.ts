@@ -100,6 +100,7 @@ import { EvaluatedExpressionSchema } from '../shared/expression.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { dependentRequired } from '../shared/refinement-projection';
+import { SortNodeSchema } from '../data/query.zod';
 import { transportProjectionArray } from '../data/projection-names-a-field';
 import { refuseCatchallProtoKey, refuseRecordProtoKey } from '../shared/record-proto-key-guard';
 import { flowFilterOperands, isExpressionEnvelopeShaped, isFlowTextEnvelopeShaped } from './flow-node-expression-paths';
@@ -697,6 +698,15 @@ const FILTER_OPERAND_DESCRIPTION =
   + 'flow `{…}` template token is refused';
 
 /**
+ * The query's own name for the order, and the spelling next to it, on the one
+ * node that reads rows. The node pairs `filter` with `sort`, as a page data
+ * source does; `orderBy` is what the executor hands the data engine.
+ */
+const GET_RECORD_SORT_GUIDANCE =
+  'A `get_record` node orders its records with `sort`: `sort: [{ field: \'line_no\', order: \'asc\' }]`. '
+  + 'Rename the key; the list of `{ field, order }` entries is the same.';
+
+/**
  * `get_record` node config — what the executor reads.
  *
  * `objectName` is execute-time required (the step is refused without it).
@@ -710,7 +720,12 @@ const FILTER_OPERAND_DESCRIPTION =
 export const GetRecordConfigSchema = lazySchema(() => strictObject({
   surface: 'this get_record node config',
   history: BUILTIN_NODE_CONFIG_HISTORY,
-  guidance: { ...CRUD_ALIAS_GUIDANCE, recordId: CRUD_RECORD_ID_GUIDANCE },
+  guidance: {
+    ...CRUD_ALIAS_GUIDANCE,
+    recordId: CRUD_RECORD_ID_GUIDANCE,
+    orderBy: GET_RECORD_SORT_GUIDANCE,
+    sortBy: GET_RECORD_SORT_GUIDANCE,
+  },
 }, {
   /** Object to query (execute-time required). */
   objectName: z.string().describe('Object to query'),
@@ -724,6 +739,22 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
    */
   fields: transportProjectionArray(z.string()).optional()
     .describe('Field projection — only these fields are read; omit it to read all. An empty list or a blank name is refused'),
+  /**
+   * The order the records are read in: the query's own sort entries
+   * ({@link SortNodeSchema}), the first entry first and each later one deciding
+   * the ties before it. The executor hands it to `data.find` / `findOne` as
+   * `orderBy`, so it is applied BEFORE `limit` cuts and before a single-record
+   * read takes its row. Without it the order is the data engine's. At least one
+   * entry: an empty list orders nothing. That each name is a field of the
+   * object is judged where the object is known (`@objectstack/lint`,
+   * `flow-read-sort-field-unknown`), at every door that saves a flow.
+   */
+  sort: z.array(SortNodeSchema).min(1).optional()
+    .describe(
+      'The order the records are read in: `{ field, order }` entries on the object\'s own stored fields, `order` `asc` (the '
+      + 'default) or `desc`, each later entry deciding the ties before it. Applied before `limit`, and it decides which '
+      + 'record a single-record read returns. Omit it for no particular order. An empty list is refused',
+    ),
   /**
    * Max records — a positive integer; >1 returns a `records` list, otherwise a
    * single `record`. The executor hands it to `data.find` as the query's LIMIT

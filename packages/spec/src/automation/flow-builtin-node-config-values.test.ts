@@ -44,7 +44,7 @@ const REGION = region('inner');
 
 /** A config each builtin's contract accepts — the accept controls, and the base every probe edits. */
 const VALID: Readonly<Record<string, Config>> = {
-  get_record: { objectName: 'account', filter: { status: 'open' }, fields: ['name'], limit: 10, outputVariable: 'rows' },
+  get_record: { objectName: 'account', filter: { status: 'open' }, fields: ['name'], sort: [{ field: 'name', order: 'asc' }], limit: 10, outputVariable: 'rows' },
   create_record: { objectName: 'task', fields: { title: 'X' }, outputVariable: 'taskId' },
   update_record: { objectName: 'task', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { status: 'done' }, multi: false },
   delete_record: { objectName: 'task', filter: { id: { dialect: 'cel', source: 'record.id' } }, multi: false },
@@ -149,6 +149,9 @@ describe('one refusal per judged builtin, at each typed key', () => {
     ['get_record', { limit: 0 }, 'limit'],
     ['get_record', { limit: -1 }, 'limit'],
     ['get_record', { fields: 'name' }, 'fields'],
+    ['get_record', { sort: [] }, 'sort'],
+    ['get_record', { sort: 'name' }, 'sort'],
+    ['get_record', { sort: [{ field: 'name', order: 'up' }] }, 'sort[0].order'],
     ['create_record', { objectName: 5 }, 'objectName'],
     ['update_record', { multi: 'true' }, 'multi'],
     ['delete_record', { multi: 1 }, 'multi'],
@@ -191,6 +194,13 @@ describe('one refusal per judged builtin, at each typed key', () => {
       expect(issuesOf(flowWith(type, config)).map(({ path }) => path)).toHaveLength(1);
     });
   }
+
+  it('get_record sort: an entry with no field and an entry\'s undeclared key are refused at the entry', () => {
+    const refusalsOf = (sort: unknown) =>
+      flowNodeConfigRefusals('get_record', { ...VALID.get_record, sort }).map(({ code, path }) => ({ code, path }));
+    expect(refusalsOf([{ order: 'asc' }])).toEqual([{ code: 'node-config-key-missing', path: 'sort[0].field' }]);
+    expect(refusalsOf([{ field: 'name', direction: 'desc' }]).map(({ path }) => path)).toEqual(['sort[0].direction']);
+  });
 
   it('a rule finding carries the rule\'s own words and no closing instruction', () => {
     const config = { ...VALID.notify, template: 'crm.deal_won' };
