@@ -275,6 +275,28 @@ function declareCell(cell: Cell): void {
             expect(await h.ql.count('order_copy', { context: SYS })).toBe(49);
         });
 
+        it('a re-read stretch: both sources start below the position to the millisecond, and leave it where it is', async () => {
+            const h = await rig(cell, DATASOURCE({ watermark: { field: 'updated_at', start: '2026-01-01', rereadSeconds: 2 } }));
+            await h.put('A', 5000);
+            await h.put('B', 2999); // One millisecond past the stretch.
+            await h.pull();
+            await h.remote('delete from ERP_ORDERS where ORDER_NO = ?', ['A']);
+            await h.put('C', 3000);
+            const second = await h.pull();
+            expect(second.source === 'datasource' && [second.pulled, second.watermark.from, second.watermark.committed]).toEqual([1, at(3000), undefined]);
+            expect(Object.keys(await h.copies())).toEqual(['A', 'B', 'C']);
+            const third = await h.pull();
+            expect(third.source === 'datasource' && [third.watermark.from, third.summary.updated]).toEqual([at(3000), 1]);
+
+            const record = (no: string, ms: number) => ({ no, amount: 1, updated_at: at(ms) });
+            h.state.mapping = CONNECTOR({ watermark: { field: 'updated_at', param: 'since', rereadSeconds: 2 }, deletePolicy: 'ignore' });
+            h.state.answers = [[record('D', 5000)], [record('E', 3000)], []];
+            await h.pull();
+            expect((await h.pull()).summary.created).toBe(1);
+            await h.pull();
+            expect(h.state.asked.map((input) => input.query?.since)).toEqual([undefined, at(3000), at(3000)]);
+        });
+
         it('connector: the position is stored and sent, and a full pull marks what the answer left out', async () => {
             const record = (no: string, ms: number) => ({ no, amount: 1, updated_at: at(ms) });
             const h = await rig(cell, CONNECTOR({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' }));

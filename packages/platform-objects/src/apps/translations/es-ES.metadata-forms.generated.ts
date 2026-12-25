@@ -911,6 +911,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tamaño máximo",
         helpText: "Tamaño máximo permitido en BYTES (entero positivo). Se aplica en el servidor al escribir, contra el tamaño registrado del archivo; un archivo sin tamaño registrado no puede incumplirlo."
       },
+      requiredParts: {
+        label: "Partes obligatorias",
+        helpText: "Partes de la dirección que deben rellenarse: calle, ciudad, estado o provincia, código postal, país. Una dirección sin ninguna parte rellena sigue permitida salvo que el campo sea obligatorio; en cuanto se rellena una parte, o si el campo es obligatorio, deben rellenarse todas las partes elegidas aquí. Sin definir: basta con una parte cualquiera."
+      },
       accept: {
         label: "Tipos aceptados",
         helpText: "Tipos de archivo permitidos, como tipos MIME, comodines type/* o sufijos .ext (p. ej., image/*, .pdf). Se pasan al selector de archivos y se vuelven a comprobar en el servidor al escribir, contra el archivo almacenado. Sin definir: cualquier tipo."

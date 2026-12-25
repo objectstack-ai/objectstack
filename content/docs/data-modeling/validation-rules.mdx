@@ -423,7 +423,11 @@ columns is a child object with a `master_detail` field — see
 
 ### `address`
 
-**Default constraints:** Stored as structured object with `street`, `city`, `state`, `postalCode`, `country`, `countryCode`, `formatted` (all parts optional). No per-type config properties.
+**Default constraints:** Stored as structured object with `street`, `city`, `state`, `postalCode`, `country`, `countryCode`, `formatted` (all parts optional unless `requiredParts` lists them).
+
+| Property | Type | Default | Validation Behavior |
+|:---|:---|:---|:---|
+| `requiredParts` | `string[]` | — | Parts that must be filled in once any part is, or when the field is `required`: `street`, `city`, `state`, `postalCode`, `country`. See [Field Types](/docs/data-modeling/field-types#address) |
 
 ### `code`
 
@@ -565,7 +569,7 @@ section above). See the
 | `repeater` | — | Embedded sub-object array; stored as a JSON array of object maps |
 | `record` | — | Name-keyed map of embedded sub-objects |
 | `location` | — | Lat: -90–90, Lng: -180–180 |
-| `address` | — | Structured object (street, city, …) |
+| `address` | — | Structured object (street, city, …), `requiredParts` |
 | `code` | — | Plain text, `language` for highlighting |
 | `json` | — | Must be valid JSON |
 | `color` | — | Stored as a string |

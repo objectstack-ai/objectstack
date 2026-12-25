@@ -512,11 +512,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Read From",
-        help: "Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
+        help: "Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again (`rereadSeconds` or `rereadAmount`), if any. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
       },
       watermark_committed: {
         label: "Committed Position",
-        help: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker."
+        help: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, less the stretch the mapping declares to read again, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, or only rows below the position it resumed from, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker."
       },
       committed_at: {
         label: "Committed At",

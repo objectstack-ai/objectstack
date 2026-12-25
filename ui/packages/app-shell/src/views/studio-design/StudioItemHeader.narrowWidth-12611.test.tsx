@@ -94,6 +94,9 @@ describe('the item header gives way in order on a narrow column (objectui#12611)
     expect(STUDIO_ITEM_META_FOLD).toContain('@min-[640px]:block');
     // A zero basis: the meta never puts the row short, so the title never shrinks for it.
     expect(meta).toHaveClass('basis-0', 'grow', 'min-w-0', 'truncate');
+    // objectstack#42846 — unless its content marks an item to keep.
+    expect(meta).toHaveClass('has-[[data-studio-meta-keep]]:min-w-min');
+    expect(meta.querySelector('[data-studio-meta-keep]')).toBeNull();
   });
 
   it('the status chip keeps its pencil; its text folds into the accessible name and the tooltip', async () => {
