@@ -1168,6 +1168,7 @@ describe('a record that names another takes over the rate that one stored (`home
       ['its currency', { currency_code: 'GBP' }, 'currency_code'],
       ['the record it takes its own rate from', { reverses: 'r1' }, 'reverses'],
       ['its amount, where that would convert it at another rate', { amount: 200 }, 'amount'],
+      ['its amount to blank, which would leave it no rate', { amount: null }, 'amount'],
     ])('refuses a change of %s', async (_what, patch, field) => {
       t.rate('GBP', '2026-01-01', 0.7);
       const before = { ...stored('b1') };
@@ -1201,6 +1202,12 @@ describe('a record that names another takes over the rate that one stored (`home
         expect(err?.fields).toEqual([expect.objectContaining({ field: 'bill_date', message: expect.stringContaining("converts 'amount' at the rate in force now") })]);
         expect(money('b1')).toEqual([166.66, 0.8]);
       }
+    });
+
+    it('says a cleared amount would leave the two apart, not that it converts at another rate', async () => {
+      const err = await refusalOf(t.engine.update('fx_bill', { id: 'b1', amount: null }));
+      expect(err?.message).toContain('the two would no longer cancel');
+      expect(err?.message).not.toContain('at the rate in force now');
     });
 
     it('names both objects to recompute where the reversals are an object of their own', async () => {

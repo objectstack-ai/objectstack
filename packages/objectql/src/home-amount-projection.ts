@@ -511,10 +511,14 @@ export function takesOverRate(entry: HomeAmountPlanEntry, image: Record<string, 
   return entry.rateFrom !== undefined && !isRecordCurrencyBlank(image[entry.rateFrom.via]);
 }
 
+/** How many named records one read asks for: a driver refuses an IN list past its bind ceiling. */
+const RATE_SOURCE_READ_SIZE = 500;
+
 /**
  * Read the records a batch of images takes a rate from through `serving`, one
- * read per lookup, so projecting the images one by one reads none of them
- * again. Only a saving: {@link projectHomeAmounts} reads what is not read yet.
+ * read per lookup and {@link RATE_SOURCE_READ_SIZE} records, so projecting the
+ * images one by one reads none of them again. Only a saving:
+ * {@link projectHomeAmounts} reads what is not read yet.
  */
 export async function readRateSources(
   plan: readonly HomeAmountPlanEntry[],
@@ -524,10 +528,12 @@ export async function readRateSources(
   for (const { rateFrom } of plan) {
     if (!rateFrom || rateFrom.target === undefined || !serving.parentRows) continue;
     const named = serving.amountOf?.(rateFrom.target, rateFrom.amount);
-    const ids = new Set(images.flatMap((image) => rowIdOf(image?.[rateFrom.via]) ?? []));
-    if (!named || ids.size === 0) continue;
-    const rows = await serving.parentRows(rateFrom.target, [...ids], named.columns);
-    await followParentCurrencyCodes([named.entry], [...rows.values()].flatMap((row) => (row === PARENT_CODE_UNREAD ? [] : [row])), serving.parentRows);
+    if (!named) continue;
+    const ids = [...new Set(images.flatMap((image) => rowIdOf(image?.[rateFrom.via]) ?? []))];
+    for (let at = 0; at < ids.length; at += RATE_SOURCE_READ_SIZE) {
+      const rows = await serving.parentRows(rateFrom.target, ids.slice(at, at + RATE_SOURCE_READ_SIZE), named.columns);
+      await followParentCurrencyCodes([named.entry], [...rows.values()].flatMap((row) => (row === PARENT_CODE_UNREAD ? [] : [row])), serving.parentRows);
+    }
   }
 }
 
@@ -577,7 +583,11 @@ async function takeOverRate(
     return refuse('that record stores none: its amount is empty, or was never converted. Give it an amount, or have its home amounts recomputed');
   }
   const held = (await followParentCurrencyCodes([named.entry], [row], serving.parentRows))(row)[named.entry.codeField];
-  if (typeof held !== 'string' || held.trim() !== code) {
+  // One answer for a currency that is blank and one the writer cannot read.
+  if (typeof held !== 'string' || held.trim() === '') {
+    return refuse('the currency of that record cannot be read. Clear the field to convert the amount at the rate of its own date');
+  }
+  if (held.trim() !== code) {
     return refuse('that record is in another currency. Write the amount in the same currency, or clear the field to convert it at the rate of its own date');
   }
   return { rate, amount: toScaledDecimal(row[named.entry.amountField]), home: toScaledDecimal(row[named.entry.homeField]) };

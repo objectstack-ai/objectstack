@@ -348,7 +348,7 @@ function movedRateInput(
   // The payload is final here: the rate in it is the one this write converted at.
   if (recomputed || rateOf(row[entry.rateField]) === undefined || !moved(entry.rateField, rateOf)) return undefined;
   const field = rateInputsOf(entry).find(carries);
-  return field === undefined ? undefined : { field, converts: true };
+  return field === undefined ? undefined : { field, converts: rateOf(payload[entry.rateField]) !== undefined };
 }
 
 /** {@link assertFollowedCurrencyCodesUnchanged}, for a record whose exchange rate other rows took over. */

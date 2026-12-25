@@ -1196,6 +1196,17 @@ describe('a single-object save is refused when the currency it follows is not th
       expect(taken?.message).toContain("'rf_note.amount' is added to 'rf_note' by package 'com.extra'");
     });
 
+    it('a reload that takes the stored rate from the named amount is refused and keeps the definitions that served; CONTROL: one that keeps it passes', async () => {
+      const { engine } = await bootSealed();
+      for (const object of [BILL, credit('reverses.amount')]) engine.registry.registerObject(object as any);
+      const reload = (def: unknown) => engine.registry.restoringOnRefusal(() => engine.registry.registerObject(def as any));
+      expect(() => reload({ ...BILL, label: 'Bill' })).not.toThrow();
+      const bare = { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } };
+      const err = await refusalOf(() => reload({ ...BILL, fields: { ...FIELDS, amount: bare } }));
+      expect([err?.name, err?.objectName, err?.fieldName]).toEqual([FOLLOW_REFUSED, 'rf_credit', 'amount']);
+      expect((engine.registry.getObject('rf_bill')?.fields as any).amount.currencyConfig.homeAmount).toMatchObject({ rateField: 'amount_rate' });
+    });
+
     it('CONTROL: the honest pair registers in either order, and an unregistered object is no verdict', async () => {
       for (const pair of [[BILL, credit('reverses.amount')], [credit('reverses.amount'), BILL]]) {
         const { engine } = await bootSealed();
