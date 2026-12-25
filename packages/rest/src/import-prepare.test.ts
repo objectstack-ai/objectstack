@@ -151,6 +151,12 @@ describe('prepareImportRequest — a blank key field the object fills (#44912)',
         { p: { getMetaItem: served }, objectName: 'task', maxRows: 10 } as any,
       );
       expect(prep).toMatchObject({ ok: false, status: 400, code: 'INVALID_REQUEST', error: expect.stringContaining('"status" (by its default)') });
+      // An update creates no record, and one that is blank there may exist.
+      const update = await prepareImportRequest(
+        { format: 'json', rows: [{ title: 'a', status: null }], mappingName: 'tasks', writeMode: 'update' },
+        { p: { getMetaItem: served }, objectName: 'task', maxRows: 10 } as any,
+      );
+      expect(update).toMatchObject({ ok: true, prepared: { writeMode: 'update', blankKeyFields: ['status'] } });
     }
   });
 });

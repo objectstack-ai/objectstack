@@ -365,7 +365,7 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'to a shared picklist that did not resolve is still refused.',
     ),
   skipBlankMatchKey: z.boolean().default(false)
-    .describe('Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row blank only in fields that a named mapping\'s `blankKeyFields` lists has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error.'),
+    .describe('Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row that holds a value in at least one key field, and is blank only in fields that a named mapping\'s `blankKeyFields` lists, has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error.'),
 }).refine((body) => !(body.mappingName && body.mapping), {
   // Same exclusion the route enforces (400 CONFLICTING_MAPPING in
   // `packages/rest/src/import-prepare.ts`) — surfaced at authoring time for

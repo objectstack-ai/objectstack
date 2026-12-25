@@ -22,12 +22,13 @@
  * and read back as `true`.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { MetadataManager } from '@objectstack/metadata';
+import { SecurityPlugin } from '@objectstack/plugin-security';
 import { RestServer } from './rest-server';
 import { templateText } from './import-template.js';
 import { loadExcelJs } from './xlsx-module.js';
@@ -1795,6 +1796,25 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
     } as any, res);
     return res;
   };
+  /** The audit columns and the owner, written by the two plugins that write them on a server. */
+  const stampAsTheServerDoes = async () => {
+    const everything = { name: 'member_default', label: 'Member', objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } } };
+    const services: Record<string, unknown> = {
+      manifest: { register: vi.fn() }, objectql: engine,
+      metadata: { get: async (type: string, name: string) => (type === 'permission' ? everything : engine.getSchema(name)) ?? null, list: async () => [everything] },
+    };
+    const ctx = {
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }, registerService: vi.fn(),
+      getService: (name: string) => {
+        if (!(name in services)) throw new Error(`service not registered: ${name}`);
+        return services[name];
+      },
+    };
+    (new ObjectQLPlugin(engine) as any).registerAuditHooks(ctx);
+    const security = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+    await security.init(ctx as never);
+    await security.start(ctx as never);
+  };
   const stored = async () => (await engine.find('price', { where: {} }))
     .map((r: any) => [r.customer ?? null, r.region ?? null, r.amount]).sort((a: any[], b: any[]) => a[2] - b[2]);
 
@@ -1880,10 +1900,10 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
     const lines = (fn: string) => ({ type: 'summary', summaryOperations: { object: 'tier_line', function: fn, ...(fn === 'count' ? {} : { field: 'qty' }) } });
     const options = [{ label: 'Low', value: 'low' }, { label: 'High', value: 'high', default: true }];
     engine.registry.registerObject({
-      name: 'tier', label: 'Tier', systemFields: false,
+      name: 'tier', label: 'Tier',
       fields: {
         id: { name: 'id', type: 'text', primaryKey: true }, code: { type: 'text' },
-        preset: { type: 'text', defaultValue: 'x' }, marked: { type: 'select', options }, no: { type: 'autonumber', autonumberFormat: 'T-{0000}' },
+        tenant_id: { type: 'text' }, preset: { type: 'text', defaultValue: 'x' }, marked: { type: 'select', options }, no: { type: 'autonumber', autonumberFormat: 'T-{0000}' },
         line_count: lines('count'), line_sum: lines('sum'),
         // CONTROL: these are blank on the record a create makes.
         line_min: lines('min'), empty_text: { type: 'text', defaultValue: '' }, plain: { type: 'text' },
@@ -1898,9 +1918,11 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
       },
     } as any);
     await engine.syncSchemas();
-    await engine.insert('tier', { id: 't1', code: 'A' });
-    const created = await engine.findOne('tier', { where: { id: 't1' } });
-    const fields = ['preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked'];
+    await stampAsTheServerDoes();
+    const { id } = await engine.insert('tier', { code: 'A' }, { context: { userId: 'u1', tenantId: 'org_default', positions: [], permissions: [], posture: 'MEMBER' } });
+    const created = await engine.findOne('tier', { where: { id }, context: { isSystem: true } });
+    const stamped = ['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'tenant_id'];
+    const fields = [...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked', 'queue', 'owning_business_unit_id'];
     const refused: string[] = [];
     for (const field of fields) {
       engine.registry.registerItem('mapping', {
@@ -1914,7 +1936,7 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
         refused.push(field);
       }
     }
-    expect(refused).toEqual(['preset', 'marked', 'no', 'line_count', 'line_sum']);
+    expect(refused).toEqual([...stamped, 'preset', 'marked', 'no', 'line_count', 'line_sum']);
     expect(refused).toEqual(fields.filter((field) => (created[field] ?? '') !== ''));
   });
 });

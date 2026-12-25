@@ -18,9 +18,12 @@ import {
 } from './import-mapping.js';
 import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import {
+    assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal, resolveTenantFieldName,
+} from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
-import { indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { AUDIT_PROVENANCE_FIELDS, indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
  * [#44370] The refusal of a match key that names a declared part of a compound
@@ -50,14 +53,28 @@ function partMatchKeyRefusal(
 }
 
 /**
+ * The columns the platform writes itself on a create, whatever their
+ * definitions declare: the record id, the audit columns and `tenant_id` (the
+ * engine plugin's `sys_stamp_audit_insert`) and an empty `owner_id` (the
+ * security plugin's `stampEmptyOwner`). The owner stamp has exceptions this door
+ * cannot see (no security plugin, a record parked in a queue); it is counted as
+ * made, because a wrong guess the other way repeats the record on each import.
+ */
+const STAMPED_ON_CREATE: ReadonlySet<string> = new Set<string>([
+    SystemFieldName.ID, ...AUDIT_PROVENANCE_FIELDS, SystemFieldName.OWNER_ID, 'tenant_id',
+]);
+
+/**
  * How a create fills this field when the row leaves it blank, or `undefined`
- * when the record it makes is blank there: a declared default
+ * when the record it makes is blank there: a platform stamp
+ * ({@link STAMPED_ON_CREATE}), a declared default
  * ({@link templateInsertDefault}, held to the engine by its own test), an
  * `autonumber`, or the 0 a `count` or `sum` roll-up starts at (the engine's
  * `summaryEmptySetValue`; `min`, `max` and `avg` start blank). A default of `''`
  * leaves the field blank.
  */
-function createFillsBlank(def: TemplateFieldDef | undefined): string | undefined {
+function createFillsBlank(name: string, def: TemplateFieldDef | undefined): string | undefined {
+    if (STAMPED_ON_CREATE.has(name)) return 'set by the platform';
     if (!def) return undefined;
     if (def.type === 'autonumber') return 'an autonumber';
     const fn = (def as { summaryOperations?: { function?: unknown } }).summaryOperations?.function;
@@ -70,15 +87,19 @@ function createFillsBlank(def: TemplateFieldDef | undefined): string | undefined
  * [#44912] The refusal of an import whose mapping lets a key field be blank
  * where a blank cannot be the key, or `undefined` when it can.
  *
- * - The object fills the field itself when a record is created without it
- *   ({@link createFillsBlank}). A record the import creates is then never blank
- *   there, and each upsert would create the row once more.
+ * - An upsert, and the object fills the field itself when a record is created
+ *   without it ({@link createFillsBlank}). A record the import creates is then
+ *   never blank there, and each upsert would create the row once more. An
+ *   update creates nothing, and a record that is blank there may exist. The
+ *   tenant column is not judged: left blank, the lookup asks for the caller's
+ *   organization, which is what a create stamps.
  * - No row has the column. Every row would read as the general one, so a
  *   misspelt heading would write one customer's price over the price for
  *   everybody. A JSON row states a blank with `null`.
  */
 function blankKeyFieldsRefusal(
     blankKeyFields: readonly string[],
+    writeMode: 'insert' | 'update' | 'upsert',
     artifact: MappingArtifactLike,
     rows: ReadonlyArray<Record<string, unknown>>,
     objectSchema: unknown,
@@ -89,8 +110,9 @@ function blankKeyFieldsRefusal(
         error: `Mapping "${artifact.name}" lets a row leave a key field blank (blankKeyFields), but ${why}`,
     });
     const defs = templateFieldDefs(objectSchema);
-    const filled = blankKeyFields.flatMap((f) => {
-        const how = createFillsBlank(defs.get(f));
+    const tenantField = resolveTenantFieldName(objectSchema);
+    const filled = (writeMode === 'upsert' ? blankKeyFields : []).flatMap((f) => {
+        const how = f === tenantField ? undefined : createFillsBlank(f, defs.get(f));
         return how ? [`"${f}" (${how})`] : [];
     });
     if (filled.length > 0) {
@@ -103,7 +125,7 @@ function blankKeyFieldsRefusal(
             ? `read from ${sources.map((source) => `"${source}"`).join(', ')}`
             : 'the mapping writes no column to it'})`);
         return refuse(`no row has a column for ${named.join(', ')}, so every row would match the records that are blank there. `
-            + 'Add the column, with empty cells where the field is blank (null in a JSON row).');
+            + 'The field needs an entry in the mapping and a column in the file, with empty cells where it is blank (null in a JSON row).');
     }
     return undefined;
 }
@@ -831,7 +853,7 @@ export async function prepareImportRequest(
         // above; an unresolved or field-less one is judged by nobody.
         const refused = refuseUnknownMappingTargets(mappingArtifact, objectName, schema);
         if (refused) return refused;
-        const refusedBlank = blankKeyFieldsRefusal(blankKeyFields, mappingArtifact, rows, schema);
+        const refusedBlank = blankKeyFieldsRefusal(blankKeyFields, writeMode, mappingArtifact, rows, schema);
         if (refusedBlank) return refusedBlank;
 
         // Apply the named mapping's fieldMapping pipeline (rename + transforms;

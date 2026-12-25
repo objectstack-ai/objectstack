@@ -329,14 +329,19 @@ changes that record. A row with a customer matches as before.
 
 The import is refused with `400 INVALID_REQUEST` before any row in two cases:
 
-- **The object fills the field itself** when a record is created without it: a `defaultValue`, an
-  option marked `default: true`, an `autonumber`, or a `count` or `sum` roll-up, which starts at 0.
-  A record the import creates is then never blank there, and each upsert would create the row
-  again. A hook that fills the field on create has the same effect, and the import cannot see it:
-  do not list such a field.
+- **An upsert, and the object fills the field itself** when a record is created without it: a
+  `defaultValue`, an option marked `default: true`, an `autonumber`, a `count` or `sum` roll-up,
+  which starts at 0, or a column the platform sets, such as `owner_id`, `created_by` or
+  `created_at`. A record the import creates is then never blank there, and each upsert would create
+  the row again. `owner_id` is refused in every app, also where a record can stay without an owner,
+  such as one that waits in a queue. An `update` import creates nothing, so it accepts these fields.
 - **No row has the column.** Every row would match the blank record, for example after a misspelt
   heading. In JSON rows, write `null`; a JSON row that leaves the column out is blank when another
   row has it.
+
+Two things can fill the field that the import cannot see: a hook that runs on create, and the
+`expression` of a [stored computed field](/docs/data-modeling/field-types#expression-on-a-stored-field), which may or may not give
+a value. Do not list such a field: each upsert would create the row again, with no message.
 
 Before the first import with `blankKeyFields`, remove the copies that earlier imports made: a row
 that matches two blank records fails with `AMBIGUOUS_MATCH`. A unique index does not prevent such
@@ -384,7 +389,7 @@ These are whole-request failures — nothing is written, and there is no per-row
 | 400 | `UNSUPPORTED_TRANSFORM` | Some artifact entry declares `javascript`, or a transform name the pipeline does not implement; or an inline entry declares `date_format` (it carries no format to apply) or a name outside `none`, `lookup`, `trim`, `uppercase`, `lowercase`. |
 | 400 | `MISSING_REQUIRED_FIELD` | An inline entry is marked `required: true` and some row leaves its column blank after its `defaultValue`. The error names the column and the rows; it applies to the dry run and the commit alike. |
 | 400 | `CONFLICTING_MAPPING` | Both `mappingName` and an inline `mapping` were supplied. |
-| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); a match key naming no such field but a part of an address field, refused the same way, naming the first such part; `skipBlankMatchKey: true` with key sets; an inline entry's `applyOn` outside `create` / `always`; or entries that write one address field, whole or by part, with a different `applyOn`; or a mapping whose [`blankKeyFields`](#a-key-field-left-blank-blankkeyfields) names a field the object fills itself, or one no row has a column for. |
+| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); a match key naming no such field but a part of an address field, refused the same way, naming the first such part; `skipBlankMatchKey: true` with key sets; an inline entry's `applyOn` outside `create` / `always`; or entries that write one address field, whole or by part, with a different `applyOn`; or a mapping whose [`blankKeyFields`](#a-key-field-left-blank-blankkeyfields) names a field the object fills itself on an upsert, or one no row has a column for. |
 | 413 | `PAYLOAD_TOO_LARGE` | More than 5,000 rows on the synchronous route. |
 
 ---

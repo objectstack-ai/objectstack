@@ -55,7 +55,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **trimWhitespace** | `boolean` | optional (default: `true`) | Trim leading/trailing whitespace from string cells |
 | **nullValues** | `string[]` | optional | Strings treated as null/blank (besides empty string) |
 | **createMissingOptions** | `boolean` | optional (default: `false`) | Keep a select / radio / multiselect cell that matches none of the field's options instead of failing the row. The cell is stored as written (trimmed; for a multi-value cell, each unmatched item), and the engine's option check admits exactly the values this import kept, on this import's writes (dry run included). The field's option list is not changed: a later write that sends the field is judged against the options again, while one that leaves the field out is not affected. A field bound to a shared picklist that did not resolve is still refused. |
-| **skipBlankMatchKey** | `boolean` | optional (default: `false`) | Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row blank only in fields that a named mapping's `blankKeyFields` lists has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error. |
+| **skipBlankMatchKey** | `boolean` | optional (default: `false`) | Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row that holds a value in at least one key field, and is blank only in fields that a named mapping's `blankKeyFields` lists, has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error. |
 
 ### Nested Shape: `CreateImportJobRequest.mapping[number]`
 
@@ -315,7 +315,7 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **trimWhitespace** | `boolean` | optional (default: `true`) | Trim leading/trailing whitespace from string cells |
 | **nullValues** | `string[]` | optional | Strings treated as null/blank (besides empty string) |
 | **createMissingOptions** | `boolean` | optional (default: `false`) | Keep a select / radio / multiselect cell that matches none of the field's options instead of failing the row. The cell is stored as written (trimmed; for a multi-value cell, each unmatched item), and the engine's option check admits exactly the values this import kept, on this import's writes (dry run included). The field's option list is not changed: a later write that sends the field is judged against the options again, while one that leaves the field out is not affected. A field bound to a shared picklist that did not resolve is still refused. |
-| **skipBlankMatchKey** | `boolean` | optional (default: `false`) | Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row blank only in fields that a named mapping's `blankKeyFields` lists has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error. |
+| **skipBlankMatchKey** | `boolean` | optional (default: `false`) | Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row that holds a value in at least one key field, and is blank only in fields that a named mapping's `blankKeyFields` lists, has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error. |
 
 ### Nested Shape: `ImportRequest.mapping[number]`
 
