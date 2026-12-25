@@ -221,14 +221,14 @@ const keyText = (job: PullJobTarget): string => job.upsertKey.map((field) => `\`
 /** What the developer or agent that made the write reads. */
 const DEVELOPER_TEXT: Readonly<Record<SharedSyncRule, (job: PullJobTarget, others: string) => { message: string; hint: string }>> = {
     [SYNC_RECORDS_SHARED]: (job, others) => ({
-        message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}, and so do ${others} through another mapping. `
+        message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}. Doing the same through another mapping: ${others}. `
             + 'They write the same records: no record is doubled, and each run stamps the records it writes as its own.',
         hint: 'Nothing to change if this is meant. Before one of them is switched off or its records are purged, '
-            + 'know that records the other also uses can be left out of date or be removed.',
+            + 'know that records still in use can be left out of date or be removed.',
     }),
     [SYNC_RECORDS_OVERWRITTEN]: (job, others) => ({
-        message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}, and so do ${others} through a mapping `
-            + 'whose source is set up differently. Where both answer a record with the same key, each run overwrites what was there.',
+        message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}. Doing the same through a mapping `
+            + `whose source is set up differently: ${others}. Where they answer a record with the same key, each run overwrites what was there.`,
         hint: `If the sources do not hold the same records, give one mapping its own \`targetObject\`, or an \`upsertKey\` that tells them apart (with \`_sync_source\` and \`_sync_source_package\` in both).`,
     }),
     [SYNC_RECORDS_LEFT_SHARED]: (job, others) => ({
