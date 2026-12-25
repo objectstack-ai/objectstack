@@ -59,6 +59,9 @@ const earlier = (turnEnd?: Row): Row => ({ id: 'r2', role: 'assistant', content:
 /** The rows once the resumed answer is stored: the turn's end is on the new row alone. */
 const ANSWERED = [QUESTION, earlier(), { id: 'r3', role: 'assistant', content: STORED, turnId: TURN, turnEnd: end({ reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 1 }) }];
 
+/** `stream.ends` of a turn the service answers from its store. */
+const REPLAYED: Row = {};
+
 /** The stub AI service: its rows, how the running stream ends (`ends`: at once, with this turn end), and whether it serves the stop route. */
 let rows: Row[];
 let onChat: (turnId: string) => void;
@@ -69,6 +72,10 @@ let reads: number;
 let down: boolean;
 /** The turn each chat request named, and whether it was a resume. */
 let sentTurns: { turnId?: string; resume?: { turnId: string } }[];
+/** The thread each chat request sent: the id and the texts of each message. */
+let sentThreads: [id: string, text: string][][];
+/** Set for a request the service holds back: its answer starts once this has settled. */
+let held: Promise<void> | undefined;
 
 const enc = new TextEncoder();
 const sse = (chunk: unknown) => enc.encode(`data: ${JSON.stringify(chunk)}\n\n`);
@@ -82,6 +89,8 @@ beforeEach(() => {
   servesStop = false;
   down = false;
   sentTurns = [];
+  sentThreads = [];
+  held = undefined;
   rows = [QUESTION, earlier(end())];
   onChat = () => {};
   stream = { breaks: () => {}, words: STREAMED };
@@ -96,21 +105,29 @@ beforeEach(() => {
       return json({ success: true, data: { conversationId: 'conv-1', turnId: TURN, outcome: 'stopped' } });
     }
     if (url.endsWith('/agents/ask/chat')) {
-      const sent = JSON.parse(String(init?.body)) as { turnId?: string; resume?: { turnId: string } };
+      const sent = JSON.parse(String(init?.body)) as {
+        turnId?: string;
+        resume?: { turnId: string };
+        messages: { id: string; parts: { type: string; text?: string }[] }[];
+      };
       sentTurns.push({ turnId: sent.turnId, resume: sent.resume });
+      sentThreads.push(sent.messages.map(({ id, parts }) => [id, parts.map((part) => part.text ?? '').join('')]));
       onChat(sent.resume?.turnId ?? sent.turnId ?? '');
       const body = new ReadableStream<Uint8Array>({
-        start(controller) {
+        async start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.error(new DOMException('stopped', 'AbortError')));
+          stream.breaks = () => controller.error(new Error('connection lost'));
+          if (held) await held;
+          if (init?.signal?.aborted) return;
           for (const chunk of [{ type: 'start' }, { type: 'text-start', id: 'x' }, { type: 'text-delta', id: 'x', delta: stream.words }]) {
             controller.enqueue(sse(chunk));
           }
           if (stream.ends) {
-            for (const chunk of [{ type: TURN_END_PART_TYPE, data: stream.ends }, { type: 'finish' }]) controller.enqueue(sse(chunk));
+            // A turn answered from the store streams no turn end: nothing ran.
+            const last = stream.ends === REPLAYED ? [] : [{ type: TURN_END_PART_TYPE, data: stream.ends }];
+            for (const chunk of [...last, { type: 'finish' }]) controller.enqueue(sse(chunk));
             controller.close();
-            return;
           }
-          stream.breaks = () => controller.error(new Error('connection lost'));
-          init?.signal?.addEventListener('abort', () => controller.error(new DOMException('stopped', 'AbortError')));
         },
       });
       return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } });
@@ -373,6 +390,155 @@ describe('a turn opened from the store runs again under its own id, never its ro
     await waitFor(() => expect(sentTurns).toHaveLength(2));
     expect(turnId).toBeTruthy();
     expect(sentTurns[1]).toEqual({ turnId });
+  });
+});
+
+describe('Retry and Regenerate of a turn that Continue carried on (objectstack#44342)', () => {
+  const press = (name: 'Retry' | 'Regenerate') => fireEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${name}`) }).pop()!);
+  /** The service answers a known turn from its store: the turn's last answer alone, once it no longer runs. */
+  function answersFromStore() {
+    let answer = () => {};
+    held = new Promise<void>((resolve) => {
+      answer = () => {
+        stream.words = String(rows[rows.length - 1].content);
+        stream.ends = REPLAYED;
+        resolve();
+      };
+    });
+    return () => act(async () => answer());
+  }
+  const idle = () => waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
+  const running = (requests: number) => waitFor(() => expect(sentThreads).toHaveLength(requests));
+  const THE_QUESTION = [['r1', QUESTION.content]];
+
+  /** Continue, a stream that broke off, Retry: the service still runs the resume. */
+  async function retry(taken?: Row[]) {
+    await pressContinue(taken);
+    await breakOff();
+    await waitFor(() => expect(retryButton()).toBeInTheDocument());
+    const answer = answersFromStore();
+    press('Retry');
+    await running(2);
+    return answer;
+  }
+
+  it('Retry after a Continue that broke off: the earlier answer stays, and the new one follows it', async () => {
+    const answer = await retry();
+    expect(sentThreads[1]).toEqual(THE_QUESTION);
+    expectText(EARLIER);
+    rows = ANSWERED;
+    await answer();
+    await idle();
+    expectText(EARLIER, STORED);
+    expect(retryButton()).toBeNull();
+    await everyLook();
+    expectText(EARLIER, STORED);
+  });
+
+  it('the same with a look at the store that falls while Retry waits', async () => {
+    const answer = await retry();
+    await everyLook();
+    expectText(EARLIER);
+    rows = ANSWERED;
+    await answer();
+    await idle();
+    expectText(EARLIER, STORED);
+  });
+
+  it('Retry after a Continue that broke off before its first word', async () => {
+    stream.words = '';
+    await open();
+    onChat = () => {
+      rows = [QUESTION, earlier(TAKEN)];
+    };
+    fireEvent.click(await screen.findByRole('button', { name: /^Continue/ }));
+    await running(1);
+    await breakOff();
+    await waitFor(() => expect(retryButton()).toBeInTheDocument());
+    const answer = answersFromStore();
+    press('Retry');
+    await running(2);
+    expectText(EARLIER);
+    rows = ANSWERED;
+    await answer();
+    await idle();
+    expectText(EARLIER, STORED);
+  });
+
+  it('the resume stored no answer: the earlier one is drawn once, and can be continued again', async () => {
+    const answer = await retry([QUESTION, earlier(end())]);
+    await answer();
+    await idle();
+    expectText(EARLIER);
+    expect(screen.queryByText(STREAMED)).toBeNull();
+    expect(continueButton()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Stop', pressStop],
+    ['a stream that breaks off', breakOff],
+  ])('Retry, then %s: the earlier answer stays, and the stored answer still arrives', async (_what, leave) => {
+    await retry();
+    await leave();
+    await looks(1);
+    expectText(EARLIER);
+    expect(continueButton()).toBeNull();
+    rows = ANSWERED;
+    await looks(1);
+    expectText(EARLIER, STORED);
+    expect(retryButton()).toBeNull();
+  });
+
+  it.each(['Regenerate', 'Retry'] as const)('%s of a turn stored as two answers sends its question alone', async (name) => {
+    if (name === 'Retry') {
+      // The second answer ended on a limit too, and its Continue broke off.
+      rows = [QUESTION, earlier(), { ...ANSWERED[2], turnEnd: end({ resumesLeft: 1 }) }];
+      await pressContinue(rows);
+      await breakOff();
+      await waitFor(() => expect(retryButton()).toBeInTheDocument());
+    } else {
+      rows = ANSWERED;
+      await open();
+      await screen.findByText(STORED);
+    }
+    const before = sentThreads.length;
+    const answer = answersFromStore();
+    press(name);
+    await running(before + 1);
+    expect(sentThreads[before]).toEqual(THE_QUESTION);
+    expect(sentTurns[before]).toEqual({ turnId: TURN });
+    expectText(EARLIER);
+    await answer();
+    await idle();
+    expectText(EARLIER, STORED);
+  });
+
+  it('Regenerate after a Continue that finished in this chat', async () => {
+    stream = { breaks: () => {}, words: STORED, ends: end({ reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 1 }) };
+    await pressContinue();
+    await idle();
+    const answer = answersFromStore();
+    press('Regenerate');
+    await running(2);
+    rows = ANSWERED;
+    expect(sentThreads[1]).toEqual(THE_QUESTION);
+    expectText(EARLIER);
+    expect(screen.queryByText(STORED)).toBeNull();
+    await answer();
+    await idle();
+    expectText(EARLIER, STORED);
+  });
+
+  it('CONTROL: Regenerate of a turn with one answer takes that answer off the screen', async () => {
+    await open();
+    const answer = answersFromStore();
+    press('Regenerate');
+    await running(1);
+    expect(sentThreads[0]).toEqual(THE_QUESTION);
+    expect(screen.queryByText(EARLIER)).toBeNull();
+    await answer();
+    await idle();
+    expectText(EARLIER);
   });
 });
 

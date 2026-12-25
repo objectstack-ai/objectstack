@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TURN_END_PART_TYPE } from '@objectstack/spec/ai';
-import { holdsTurnEnd, type ResumedAnswer, type SentTurn } from './conversationWindow';
+import { holdsTurnEnd, resumeSentOf, type ResumedAnswer, type SentTurn } from './conversationWindow';
 
 /**
  * objectstack#40046 — tell the host which turn the person's Stop ended, so it
@@ -41,22 +41,27 @@ export interface StoppedTurn {
    */
   turnId: string | null;
   /**
-   * Set when the request was a resume (Continue): whether `messages`, the
-   * conversation as read from the store, hold the answer THIS resume gave. A
-   * resumed turn keeps its turn id and its earlier answer, so the turn id
-   * alone finds the answer the person had before pressing Continue.
+   * Set when the request was a resume (Continue), or a Retry or Regenerate
+   * after one: whether `messages`, the conversation as read from the store,
+   * hold the answer THAT resume gave. A resumed turn keeps its turn id and its
+   * earlier answer, so the turn id alone finds the answer the person had before
+   * pressing Continue.
    */
   resumedAnswerIn?: (messages: readonly StoredMessage[]) => boolean;
 }
 
 /** A message of the conversation as read from the store, in the chat runtime's parts. */
-interface StoredMessage {
+export interface StoredMessage {
   turnId?: string | null;
   parts: ReadonlyArray<{ type: string; text?: unknown; data?: unknown }>;
 }
 
 /** Text to compare: the live stream and the store space and split one answer differently. */
 const wordsOf = (text: unknown): string => String(text ?? '').replace(/\s+/g, '');
+
+/** The words of the messages' text parts, one after the other. */
+export const answerWords = (messages: readonly StoredMessage[]): string =>
+  messages.flatMap((message) => message.parts.map((part) => (part.type === 'text' ? wordsOf(part.text) : ''))).join('');
 
 /** The answer a request carries on, or `undefined` for one that is no resume. */
 export function resumedAnswerOf(
@@ -150,9 +155,10 @@ export function useStoppedTurn(
   onStoppedRef.current = onStopped;
 
   const recordSent = useCallback((sent: SentTurn) => {
+    const resume = resumeSentOf(sent);
     sentTurnRef.current = {
       turnId: sent.turnId,
-      ...(sent.resumed ? { resumedAnswerIn: (messages) => holdsResumedAnswer(messages, sent) } : {}),
+      ...(resume ? { resumedAnswerIn: (messages) => holdsResumedAnswer(messages, resume) } : {}),
     };
     // A new request: a Stop pressed before an earlier one left (which never
     // reaches `onFinish`) is not this request's, and a Stop still waiting to

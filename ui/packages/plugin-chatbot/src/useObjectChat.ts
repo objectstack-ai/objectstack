@@ -23,12 +23,14 @@ import { withoutNarration } from './chat/roundNarration';
 import {
   holdsTurnEnd,
   markWindowStart,
+  resumeSentOf,
   takeRowIds,
   useStreamedWindow,
   windowInForce,
   type ConversationRead,
 } from './chat/conversationWindow';
 import { resumedAnswerOf, sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import { repeatsKeptAnswer, rerunOf, type TurnRerun } from './chat/rerunTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -302,9 +304,9 @@ export interface UseObjectChatOptions {
   body?: Record<string, unknown>;
   /**
    * Error callback. API mode also names the turn the failed request was sent
-   * for, as {@link UseObjectChatOptions.onStopped} does: after a Continue whose
-   * stream broke off, a host takes a stored answer only when the turn's
-   * `resumedAnswerIn` says that it is the one this Continue gave.
+   * for, as {@link UseObjectChatOptions.onStopped} does: after a Continue (or a
+   * Retry of one) whose stream broke off, a host takes a stored answer only when
+   * the turn's `resumedAnswerIn` says that it is the one the Continue gave.
    */
   onError?: (error: Error, turn?: StoppedTurn) => void;
   /**
@@ -392,7 +394,11 @@ export interface UseObjectChatReturn {
    * the server is told to stop the turn first (objectstack#40047).
    */
   stop: () => void;
-  /** Reload / retry the last assistant message */
+  /**
+   * Retry or regenerate the last answer. The request ends on its question. The
+   * earlier answers of a turn that Continue carried on stay on the screen: the
+   * server answers such a turn with its last answer alone.
+   */
   reload: () => void;
   /**
    * Carry a stopped turn on (API mode only; undefined in local mode): sends
@@ -974,6 +980,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // objectstack#40046 — which turn the person's Stop ended (see chat/stoppedTurn):
   // the transport records each request's turn, `onFinish` hears the abort.
   const stoppedTurn = useStoppedTurn(chatRef, onStopped);
+  // objectstack#44342 — the Retry or Regenerate that is running, when the turn has earlier answers.
+  const rerunRef = useRef<TurnRerun<SdkChatMessage> | undefined>(undefined);
 
   // Build a transport for API mode that posts to the configured endpoint and
   // forwards conversation/system/model metadata in the request body.
@@ -1061,7 +1069,14 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // object: a mismatch belongs at the producer above, where the branch that
     // caused it is named.
     messages: isApiMode && aiInitialMessages.length > 0 ? aiInitialMessages : undefined,
-    onFinish: isApiMode ? stoppedTurn.onFinish : undefined,
+    onFinish: isApiMode
+      ? (event) => {
+          stoppedTurn.onFinish(event);
+          const rerun = rerunRef.current;
+          rerunRef.current = undefined;
+          if (rerun && repeatsKeptAnswer(rerun, event.message)) chatRef.current?.setMessages(rerun.thread);
+        }
+      : undefined,
     onData: isApiMode ? onStreamedData : undefined,
     onError: isApiMode
       ? (err: Error) => {
@@ -1223,10 +1238,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // Nor while the end on that answer is from before a resume whose stream gave
   // none, and the store has a newer one: the server's word is not this end's.
   const lastAnswer = apiMessages[apiMessages.length - 1];
-  const resumeOvertaken =
-    sentTurn?.resumed !== undefined &&
-    holdsTurnEnd(conversationRead?.messages, sentTurn) &&
-    !holdsTurnEnd([{ turnId: sentTurn.turnId, turnEnd: lastAnswer?.turnEnd }], sentTurn);
+  const resumeSent = resumeSentOf(sentTurn);
+  const endIsFromBefore =
+    resumeSent !== undefined && !holdsTurnEnd([{ turnId: resumeSent.turnId, turnEnd: lastAnswer?.turnEnd }], resumeSent);
+  const resumeOvertaken = endIsFromBefore && holdsTurnEnd(conversationRead?.messages, resumeSent);
   const resumeAvailable = resumeAddressesLastAnswer(aiMessages) && !resumeOvertaken;
   const resumeTurn = useCallback(
     (turnId: string) => {
@@ -1234,6 +1249,21 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     },
     [aiSendMessage],
   );
+
+  // Retry and Regenerate. The runtime cuts the thread back to the question for
+  // the request (synchronously, see `AbstractChat.regenerate`); the earlier
+  // answers go back on the screen right after, and the new one follows them.
+  const awaitsResumed = endIsFromBefore && lastAnswer?.turnEnd !== undefined;
+  const rerunTurn = useCallback(() => {
+    const rerun = rerunOf(aiMessages, awaitsResumed);
+    rerunRef.current = rerun;
+    if (!rerun) {
+      void regenerate();
+      return;
+    }
+    void regenerate({ messageId: rerun.questionId });
+    aiSetMessages(rerun.thread);
+  }, [aiMessages, awaitsResumed, regenerate, aiSetMessages]);
 
   // objectui#8342 — the honest half of the deliberately-loose surface. The
   // published member takes `unknown[]`; the SDK's own `setMessages` takes only
@@ -1347,7 +1377,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       // The person's Stop: tells the server first (objectstack#40047), then
       // the SDK stop that reports the turn it ended (objectstack#40046).
       stop: stopTurn,
-      reload: regenerate,
+      reload: rerunTurn,
       resumeTurn: resumeAvailable ? resumeTurn : undefined,
       clear,
       // ADR-0013 D2: let the host re-hydrate the thread from the server after

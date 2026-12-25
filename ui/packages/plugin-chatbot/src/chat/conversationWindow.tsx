@@ -63,7 +63,12 @@ export interface SentTurn {
   endsBefore: ReadonlySet<string>;
   /** On a resume: the answer it carries on, as it read when Continue was pressed. Absent on any other request. */
   resumed?: ResumedAnswer;
+  /** On a Retry or Regenerate: the last resume of this turn, when one was sent right before it. */
+  resume?: SentTurn;
 }
+
+/** The resume whose answer the turn waits for: the request itself, or the one a Retry followed. */
+export const resumeSentOf = (sent: SentTurn | undefined): SentTurn | undefined => (sent?.resumed ? sent : sent?.resume);
 
 /** The answer a resume carries on, as it was when Continue was pressed. */
 export interface ResumedAnswer {
@@ -146,10 +151,12 @@ export function useStreamedWindow(): {
   const recordSent = React.useCallback((turnId: string | null, resumed?: ResumedAnswer) => {
     // The end on the resumed answer is one the turn had, whatever turn id the thread gives that message.
     noteTurnEnds(resumed && [{ turnId, turnEnd: resumed.turnEnd }]);
+    const resume = !resumed && turnId !== null && sentRef.current.turnId === turnId ? resumeSentOf(sentRef.current) : undefined;
     const turn: SentTurn = {
       turnId,
       endsBefore: new Set(turnId ? endsRef.current.get(turnId) : undefined),
       ...(resumed ? { resumed } : {}),
+      ...(resume ? { resume } : {}),
     };
     sentRef.current = turn;
     setSent(turn);
