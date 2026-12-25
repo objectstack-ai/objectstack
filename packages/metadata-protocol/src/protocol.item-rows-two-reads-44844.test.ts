@@ -161,14 +161,15 @@ describe('[#44844] the item\'s rows are read once before the write and once insi
         { title: 'the first draft over a published item', rows: [LIVE], save: { mode: 'draft' } },
         { title: 'a draft saved again', rows: [LIVE, PENDING], save: { mode: 'draft' } },
         { title: 'a draft saved again, its version pinned as none', rows: [LIVE], save: { mode: 'draft', parentVersion: null } },
-        { title: 'a published save', rows: [LIVE], save: { mode: 'publish' } },
-    ])('$title', async ({ rows, save }) => {
+        // It is written at a key it states whole, so its write asks for that row alone.
+        { title: 'a published save', rows: [LIVE], save: { mode: 'publish' }, judges: { ...ITEM, state: 'active', package_id: PKG } },
+    ])('$title', async ({ rows, save, judges = ITEM }) => {
         const h = setup({ rows });
         await h.protocol.saveMetaItem({ ...REQUEST, item: board('Mine'), ...save });
         expect(h.boards()).toContainEqual({ state: save.mode === 'draft' ? 'draft' : 'active', label: 'Mine' });
         expect(h.reads.filter((read) => read.of === 'rows').slice(0, 2)).toEqual([
             { of: 'rows', where: ITEM, inside: false },
-            { of: 'rows', where: ITEM, inside: true },
+            { of: 'rows', where: judges, inside: true },
         ]);
         expect(h.reads.filter((read) => read.of === 'rows' && read.inside)).toHaveLength(1);
         expect(h.reads.filter((read) => read.of === 'rows' && !read.inside && read.where.state !== 'active')).toHaveLength(1);

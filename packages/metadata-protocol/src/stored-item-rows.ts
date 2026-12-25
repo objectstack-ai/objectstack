@@ -70,7 +70,7 @@ export interface HeldItemRows {
  * the type's other spelling (the tolerance for rows older than that rule).
  */
 export function holdItemRows(
-    host: Pick<ProtocolHost, 'facade' | 'getOverlayRepo' | 'overlayLockLayerAt'>,
+    host: Pick<ProtocolHost, 'facade' | 'findEnvironmentRows' | 'getOverlayRepo' | 'overlayLockLayerAt'>,
     type: string,
     name: string,
 ): HeldItemRows {
@@ -78,7 +78,10 @@ export function holdItemRows(
     const holds = (at: { type: string; name: string }) => at.type === type && at.name === name;
     let held: Promise<StoredItemRow[]> | undefined;
     const rows = async (): Promise<StoredItemRow[]> => {
-        const read = held ??= store.itemRows({ type, name });
+        // [#21911] The explicit system opt-in, as every read of the rows makes.
+        const read = held ??= Promise.resolve(
+            host.findEnvironmentRows('sys_metadata', { where: { type, name }, context: { isSystem: true } }),
+        ).then((found) => found ?? []);
         try {
             return await read;
         } catch (error) {

@@ -399,7 +399,7 @@ export class DraftConflictError extends ConflictError {}
 export interface SysMetadataEngine {
   find(
     table: string,
-    options: { where: Record<string, unknown>; limit?: number; orderBy?: any; context?: any },
+    options: { where: Record<string, unknown>; fields?: string[]; limit?: number; orderBy?: any; context?: any },
   ): Promise<any[]>;
   findOne(
     table: string,
@@ -1149,13 +1149,32 @@ export class SysMetadataRepository implements MetadataRepository {
    *
    * @throws The driver's error, unchanged.
    */
-  async itemRows(ref: { type: string; name: string }, ctx?: Record<string, unknown>): Promise<StoredItemRow[]> {
+  private async itemRows(ref: { type: string; name: string }, ctx?: Record<string, unknown>): Promise<StoredItemRow[]> {
     this.assertOpen();
     const context = { ...ctx, isSystem: true };
     return this.withoutLegacyOrganizationRows<StoredItemRow>(
       await this.engine.find('sys_metadata', { where: { type: ref.type, name: ref.name }, context }),
       context,
     );
+  }
+
+  /**
+   * [#44844] The rows an address that states its whole key is resolved from:
+   * the one row stored at it, or none. One statement, as {@link itemRows} is,
+   * for a question no other row of the item bears on.
+   */
+  private async rowsAtKey(
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    state: OverlayState,
+    packageId: string | null | undefined,
+    member: string | null | undefined,
+    ctx?: Record<string, unknown>,
+  ): Promise<StoredItemRow[]> {
+    const row = await this.findEnvironmentRow({
+      where: this.whereFor(ref, state, packageId ?? null, member),
+      context: { ...ctx, isSystem: true },
+    });
+    return row ? [row] : [];
   }
 
   /**
@@ -1204,20 +1223,12 @@ export class SysMetadataRepository implements MetadataRepository {
     this.assertOpen();
     const state = opts.state ?? 'active';
     const member = overlayMemberValue(ref.type, opts.member);
-    const inherits = state === 'draft' && opts.packageId == null;
-    if (!opts.rows && !inherits) {
-      // The caller stated the whole key, so there is one row to ask for and
-      // nothing to pick: {@link resolveWriteHead} answers this same address.
-      const packageId = opts.packageId ?? null;
-      const stored = await this.findEnvironmentRow({
-        where: this.whereFor(ref, state, packageId, member),
-        context: { isSystem: true },
-      });
-      return { head: stored ? this.rowToItem(ref, stored) : null, packageId };
-    }
-    const { row, targetPackageId } = this.resolveWriteHead(
-      ref, opts.rows ?? await this.itemRows(ref), state, opts.packageId, member, opts.body,
-    );
+    // A caller that states the whole key asks for that one row; a draft naming
+    // no package takes its package from the item's other rows.
+    const rows = opts.rows ?? (state === 'draft' && opts.packageId == null
+      ? await this.itemRows(ref)
+      : await this.rowsAtKey(ref, state, opts.packageId, member));
+    const { row, targetPackageId } = this.resolveWriteHead(ref, rows, state, opts.packageId, member, opts.body);
     return { head: row ? this.rowToItem(ref, row) : null, packageId: targetPackageId };
   }
 
@@ -1529,7 +1540,14 @@ export class SysMetadataRepository implements MetadataRepository {
     // named no base", which is the ordinary env-local overlay and must keep the
     // type-door codes; `?? null` there is a ROW-KEY default, a different fact.
     this.assertAllowed(ref, 'save', opts.intent, opts.packageId);
-    return this.write(ref, () => ({ spec, opts }));
+    // [#44844] A published row is written at the key its caller stated, so
+    // that row is all this write judges. A draft weighs the item's other rows
+    // (its package, the published row it edits), and so does a caller's own
+    // question (`refusalAt`).
+    const key = opts.state !== 'draft' && !opts.refusalAt
+      ? { packageId: opts.packageId, member: overlayMemberOfBody(ref.type, (spec ?? {}) as Record<string, unknown>) }
+      : undefined;
+    return this.write(ref, () => ({ spec, opts }), key);
   }
 
   /**
@@ -1539,10 +1557,14 @@ export class SysMetadataRepository implements MetadataRepository {
    * it was handed it; {@link promoteDraft} takes the draft it promotes, and the
    * published row it replaces, from the rows read here, so what it judges and
    * what the write locks are one read. A `prepare` that throws writes nothing.
+   *
+   * @param key - The published row the write judges, when it judges no other;
+   *        omitted, every row of the item is read.
    */
   private async write(
     ref: MetaRef,
     prepare: (rows: readonly StoredItemRow[]) => { spec: unknown; opts: OverlayPutOptions },
+    key?: { packageId: string | null | undefined; member: string | null | undefined },
   ): Promise<PutResult> {
     // Run all reads + writes inside one transaction so the optimistic
     // lock, the parent-row mutation, and the history append are atomic.
@@ -1567,7 +1589,9 @@ export class SysMetadataRepository implements MetadataRepository {
       // reads neither, and says nothing of a history it did not need.
       counters?.version.catch(() => undefined);
       counters?.eventSeq.catch(() => undefined);
-      const rows = await this.itemRows(ref, ctx);
+      const rows = key
+        ? await this.rowsAtKey(ref, 'active', key.packageId, key.member, ctx)
+        : await this.itemRows(ref, ctx);
       const { spec, opts } = prepare(rows);
       const state: OverlayState = opts.state ?? 'active';
       const body = (spec ?? {}) as Record<string, unknown>;
@@ -3734,9 +3758,9 @@ export class SysMetadataRepository implements MetadataRepository {
    * [#44844] The highest `event_seq`, or the highest `version` of one item,
    * the history table holds; `0` when it holds no row under `where`.
    *
-   * One row is asked for, newest first, which every engine answers from the
-   * unique index the history object declares on exactly these columns
-   * (`event_seq`; `type, name, version`). It used to be every row under
+   * One number of one row is asked for, newest first, which every engine
+   * answers from the unique index the history object declares on exactly these
+   * columns (`event_seq`; `type, name, version`). It used to be every row under
    * `where`, each with the body it recorded, to keep one number of them: the
    * whole history of the environment for `event_seq`, on every save.
    *
@@ -3762,12 +3786,13 @@ export class SysMetadataRepository implements MetadataRepository {
       }, 0);
     const newest: Array<Record<string, unknown>> = await this.engine.find(this.historyTable, {
       where,
+      fields: [counter],
       orderBy: [{ field: counter, order: 'desc' }],
       limit: 1,
       context,
     });
     if (newest.every((row) => typeof row[counter] === 'number')) return highest(newest);
-    return highest(await this.engine.find(this.historyTable, { where, context }));
+    return highest(await this.engine.find(this.historyTable, { where, fields: [counter], context }));
   }
 
   /**

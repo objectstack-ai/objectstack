@@ -28,6 +28,7 @@ import { SysMetadataRepository } from './sys-metadata-repository.js';
 type Row = Record<string, unknown>;
 type Query = {
   where: Record<string, unknown>;
+  fields?: string[];
   orderBy?: Array<{ field: string; order: 'asc' | 'desc' }>;
   limit?: number;
 };
@@ -103,15 +104,16 @@ const save = async (engine: ReturnType<typeof makeEngine>) => {
 };
 
 describe('[#44844] the history counters read the newest row only', () => {
-  it('asks for one row, newest first, for each counter, and reads the history no other way', async () => {
+  it('asks for one number, newest first, for each counter, and reads the history no other way', async () => {
     const engine = makeEngine(HISTORY_ROWS());
     await save(engine);
 
-    expect(engine.historyReads.map(({ where, orderBy, limit }) => ({ where, orderBy, limit }))).toEqual(
+    expect(engine.historyReads.map(({ where, fields, orderBy, limit }) => ({ where, fields, orderBy, limit }))).toEqual(
       expect.arrayContaining([
-        { where: {}, orderBy: [{ field: 'event_seq', order: 'desc' }], limit: 1 },
+        { where: {}, fields: ['event_seq'], orderBy: [{ field: 'event_seq', order: 'desc' }], limit: 1 },
         {
           where: { type: 'view', name: 'case_grid' },
+          fields: ['version'],
           orderBy: [{ field: 'version', order: 'desc' }],
           limit: 1,
         },
