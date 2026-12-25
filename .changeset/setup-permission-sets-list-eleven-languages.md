@@ -13,5 +13,3 @@ The Permission Sets list in Setup and its dialog for a new permission set answer
 On the pages of permission sets, English and Chinese now say "system" (系统) where they said "environment" (环境), as the rest of the console does. In German and Russian, the source of a position or a permission set your organization made is named as your organization, because the old word fitted only one of the two.
 
 The words are a new group of the namespace `@object-ui/i18n/namespaces/setup-access`, `setupAccess.permissionSets`, loaded when a page opens and not with the console's first download.
-
-Still in English outside Chinese: the datasource pages in Setup.
