@@ -74,13 +74,18 @@ describe('writesSameRecords', () => {
     expect(target('com.b', mapping({ connectorSource: { connector: 'erp', action: 'request', input: { method: 'GET', path: '/b' } } }))!.source).not.toBe(a.source);
   });
 
-  it('reads two sources where one answer is read at two paths, or one connector name is two instances', () => {
+  it('reads two sources where one answer is read at two paths, or through two connectors set up differently', () => {
     const at = (recordsPath: string) => target('com.b', mapping({ connectorSource: { connector: 'erp', action: 'request', input: {}, recordsPath } }))!.source;
     expect(at('body.open')).toBe(at('body.open'));
     expect(at('body.open')).not.toBe(at('body.closed'));
-    const through = (pkg: string, connectorPackage: string) =>
-      pullJobTargets([{ name: 'j', pull: { mapping: 'm' }, _packageId: pkg }], () => ({ item: mapping(), packageId: pkg, connectorPackage }))[0]!.source;
-    expect(through('com.a', 'com.host')).toBe(through('com.b', 'com.host'));
-    expect(through('com.a', 'com.a')).not.toBe(through('com.b', 'com.b'));
+    expect(at('body'), 'an omitted path is `body`').toBe(target('com.b', mapping({ connectorSource: { connector: 'erp', action: 'request' } }))!.source);
+    const erp = { name: 'erp', provider: 'rest', providerConfig: { baseUrl: 'https://a.test' }, auth: { type: 'bearer', credentialRef: 'erp_key' } };
+    const through = (connector: Record<string, unknown>) => pullJobTargets([{ name: 'j', pull: { mapping: 'm' } }], () => ({
+      item: mapping({ connectorSource: { connector: connector.name, action: 'request' } }), connector,
+    }))[0]!.source;
+    expect(through({ ...erp, name: 'copy_erp', _packageId: 'com.copy' }), 'a copy under its own name').toBe(through(erp));
+    expect(through({ ...erp, providerConfig: { baseUrl: 'https://b.test' } })).not.toBe(through(erp));
+    expect(through({ ...erp, auth: { type: 'bearer', credentialRef: 'other_key' } })).not.toBe(through(erp));
+    expect(through({ name: 'erp' }), 'nothing to compare but the name').not.toBe(through({ name: 'erp_2' }));
   });
 });

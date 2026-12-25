@@ -18,7 +18,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 
 const HOST = 'com.dogfood.shared';
 const [ORIGINAL, COPY, HAND] = ['com.dogfood.sync', 'com.dogfood.synccopy', 'com.dogfood.hand'] as const;
-const ORDER = 'shared_order';
+const [ORDER, INVOICE] = ['shared_order', 'shared_invoice'] as const;
 
 let upstream: Server;
 let stack: VerifyStack;
@@ -32,10 +32,10 @@ beforeAll(async () => {
   await new Promise<void>((done) => upstream.listen(0, '127.0.0.1', done));
   stack = await bootStack(defineStack({
     manifest: { id: HOST, namespace: 'shared', version: '0.0.0', type: 'app', name: 'Shared sync' },
-    objects: [{
-      name: ORDER, label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced',
+    objects: [[ORDER, 'Order'], [INVOICE, 'Invoice']].map(([name, label]) => ({
+      name, label, sharingModel: 'public_read_write', managedBy: 'synced',
       fields: { external_id: { type: 'text', label: 'External id' }, name: { type: 'text', label: 'Name' } },
-    }],
+    })),
     connectors: [{
       name: 'shared_api', label: 'Orders API', type: 'api', provider: 'rest',
       providerConfig: { baseUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}` },
@@ -164,6 +164,30 @@ describe('two pull jobs that fill one object by one key', () => {
       ['job', 'hand_one_job', 'sync-records-shared'],
       ['job', 'hand_two_job', 'sync-records-overwritten'],
     ]);
+  }, 60_000);
+
+  it('a copied connector is the original\'s source, until it is pointed elsewhere', async () => {
+    const [OWN, OWN_COPY] = ['com.dogfood.own', 'com.dogfood.owncopy'] as const;
+    const connector = (name: string, baseUrl: string) => ({ name, label: 'Own API', type: 'api', provider: 'rest', providerConfig: { baseUrl } });
+    await ok('POST', '/packages', module(OWN, 'Own connector'));
+    await ok('PUT', `/meta/connector/own_api?package=${OWN}`, connector('own_api', 'http://127.0.0.1:9'));
+    const invoices = (name: string, through: string) => {
+      const pulls = mapping(name);
+      return { ...pulls, targetObject: INVOICE, connectorSource: { ...pulls.connectorSource, connector: through } };
+    };
+    await ok('PUT', `/meta/mapping/own_invoices?package=${OWN}`, invoices('own_invoices', 'own_api'));
+    await ok('PUT', `/meta/job/own_hourly?package=${OWN}`, job('own_hourly', 'own_invoices'));
+    const { copied } = await ok('POST', `/packages/${OWN}/duplicate`, { targetPackageId: OWN_COPY }) as { copied: Array<{ type: string; name: string }> };
+    const copiedConnector = copied.find(({ type }) => type === 'connector')!.name;
+    const names = await jobAndMappingOf(OWN_COPY);
+    // The copy's pull goes through the copy's own connector.
+    await ok('PUT', `/meta/mapping/${names.mapping}?package=${OWN_COPY}`, invoices(names.mapping, copiedConnector));
+    const switchTo = async (enabled: boolean) =>
+      said(await ok('PUT', `/meta/job/${names.job}?package=${OWN_COPY}`, job(names.job, names.mapping, { enabled }))).map(({ rule }) => rule);
+    expect(await switchTo(true)).toEqual(['sync-records-shared']);
+    expect(await switchTo(false)).toEqual(['sync-records-left-shared']);
+    await ok('PUT', `/meta/connector/${copiedConnector}?package=${OWN_COPY}`, connector(copiedConnector, 'http://127.0.0.1:10'));
+    expect(await switchTo(true)).toEqual(['sync-records-overwritten']);
   }, 60_000);
 });
 

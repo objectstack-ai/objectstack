@@ -18,10 +18,11 @@
  * compared is what the registry serves. The doors are `saveMetaItem` in
  * publish mode, `publishMetaItem`, `publishPackageDrafts` and
  * `deletePackage`. Deleting one job, the history doors (rollback, revert,
- * undo), enabling, disabling or installing a package, and the uninstall door of
- * a package installed from a file or the marketplace say nothing. Nor does a
- * pair that ends because an `upsertKey` changed or a job moved to another
- * organization: that job still writes to the object.
+ * undo), deleting a mapping, changing a connector, enabling, disabling or
+ * installing a package, and the uninstall door of a package installed from a
+ * file or the marketplace say nothing. Nor does a pair that ends because an
+ * `upsertKey` changed or a job moved to another organization: that job still
+ * writes to the object.
  *
  * Which jobs share records is `writesSameRecords` (`@objectstack/core`), which
  * the purge asks too. Two jobs on one mapping share its read position and are
@@ -75,29 +76,23 @@ function sharedSyncRegistryOf(engine: unknown): SharedSyncRegistry | undefined {
 
 function targetsOf(registry: SharedSyncRegistry, jobs: readonly unknown[] = registry.listItems('job')): PullJobTarget[] {
     return pullJobTargets(jobs, (name, packageId) => {
-        let item: unknown;
         try {
-            item = registry.resolveItem('mapping', name, packageId);
+            const item = registry.resolveItem('mapping', name, packageId);
+            if (item === undefined) return undefined;
+            const holder = declaringPackageOf(item);
+            return { item, packageId: holder, connector: connectorOf(registry, item, holder) };
         } catch {
-            // The name is refused for this job, so its pull is refused too and writes nothing.
+            // The mapping's name is refused for this job, or its connector's
+            // name for the mapping: the pull is refused too and writes nothing.
             return undefined;
         }
-        if (item === undefined) return undefined;
-        const holder = declaringPackageOf(item);
-        return { item, packageId: holder, connectorPackage: connectorPackageOf(registry, item, holder) };
     });
 }
 
-/** The package whose connector instance a mapping's `connector` names, by the rule a pull resolves it by (ADR-0150 D9): from the mapping's holder. */
-function connectorPackageOf(registry: SharedSyncRegistry, mapping: unknown, holder: string | undefined): string | undefined {
+/** The connector definition a mapping's `connector` names, by the rule a pull resolves it by (ADR-0150 D9): from the mapping's holder. */
+function connectorOf(registry: SharedSyncRegistry, mapping: unknown, holder: string | undefined): unknown {
     const name = (mapping as { connectorSource?: { connector?: unknown } }).connectorSource?.connector;
-    if (typeof name !== 'string') return undefined;
-    try {
-        return declaringPackageOf(registry.resolveItem('connector', name, holder));
-    } catch {
-        // The name is refused for this holder: it names no one instance.
-        return undefined;
-    }
+    return typeof name === 'string' ? registry.resolveItem('connector', name, holder) : undefined;
 }
 
 const keyOf = (job: PullJobTarget): string => JSON.stringify([job.packageId ?? null, job.name]);

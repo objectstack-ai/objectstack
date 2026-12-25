@@ -424,10 +424,11 @@ export const OrdersPullJob = defineJob({
     wrote last can keep an old value, or stay after the source deleted it. Two
     jobs on one mapping, and two jobs that name different organizations, are no
     such pair.
-  - **Some changes say nothing about such a pair**: deleting one job; a rollback;
-    enabling, disabling or installing a package; uninstalling a package that was
-    installed from a file or the marketplace; and changing a mapping's
-    `upsertKey` or a job's organization so that the pair ends.
+  - **Some changes say nothing about such a pair**: deleting one job or a
+    mapping; changing a connector; a rollback; enabling, disabling or installing a
+    package; uninstalling a package that was installed from a file or the
+    marketplace; and changing a mapping's `upsertKey` or a job's organization so
+    that the pair ends.
   - **A duplicated package** makes such a pair when its mapping fills an object
     outside the package: the copied job arrives switched off, and the answer's
     note names the object in `sharedObject`. To keep the copy's rows apart, give

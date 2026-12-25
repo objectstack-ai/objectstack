@@ -31,12 +31,8 @@ function engineOf(jobs: Item[], mappings: Item[]) {
     state,
     registry: {
       listItems: (type: string) => (type === 'job' ? state.jobs : state.mappings),
-      // A connector is found in the caller's own package first, then in the one package that declares it.
-      resolveItem: (type: string, name: string, pkg?: string | null) => {
-        const held = (type === 'connector' ? state.connectors : state.mappings).filter((item) => item.name === name);
-        const own = held.find((item) => item._packageId === (pkg ?? undefined));
-        return own ?? (type === 'connector' && held.length === 1 ? held[0] : undefined);
-      },
+      resolveItem: (type: string, name: string, pkg?: string | null) =>
+        (type === 'connector' ? state.connectors : state.mappings).find((item) => item.name === name && item._packageId === (pkg ?? undefined)),
       getObject: (name: string) => state.objects.get(name),
       getPackage: (id: string) => (names[id] ? { manifest: { name: names[id] } } : undefined),
     },
@@ -92,16 +88,28 @@ describe('a job that starts to share its records', () => {
     expect(said({ jobs: [job(A), job(B)], mappings: [mapping(A), elsewhere] }, 'mapping', (s) => { s.mappings = both; })).toEqual([]);
   });
 
-  it('compares the connector instance each name resolves to: a copy that pulls through the original\'s is no overwrite', () => {
-    const told = (...declaredBy: string[]) => {
+  it('compares how each package\'s connector is set up: a copied connector is no overwrite, one pointed elsewhere is', () => {
+    const told = (copied: string) => {
       const engine = engineOf([job(A)], both);
-      engine.state.connectors = declaredBy.map((pkg) => ({ name: 'erp', _packageId: pkg }));
+      engine.state.connectors = [[A, 'https://erp.test'], [B, copied]].map(([pkg, baseUrl]) => ({ name: 'erp', provider: 'rest', providerConfig: { baseUrl }, _packageId: pkg }));
       const capture = captureSharedSyncs(engine, 'job');
       engine.state.jobs = [job(A), job(B)];
       return capture.notices(['en']).map(({ issue }) => issue.rule);
     };
-    expect(told(A)).toEqual(['sync-records-shared']);
-    expect(told(A, B)).toEqual(['sync-records-overwritten']);
+    expect(told('https://erp.test')).toEqual(['sync-records-shared']);
+    expect(told('https://test.erp.test')).toEqual(['sync-records-overwritten']);
+  });
+
+  it('says nothing of a job whose connector its mapping may not reach: that pull is refused and writes nothing', () => {
+    const engine = engineOf([job(A)], both);
+    const { resolveItem } = engine.registry;
+    engine.registry.resolveItem = (type, name, pkg) => {
+      if (type === 'connector' && pkg === B) throw new Error('held outside the declared dependency closure');
+      return resolveItem(type, name, pkg);
+    };
+    const capture = captureSharedSyncs(engine, 'job');
+    engine.state.jobs = [job(A), job(B)];
+    expect(capture.notices(['en'])).toEqual([]);
   });
 });
 

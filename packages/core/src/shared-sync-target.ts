@@ -31,11 +31,10 @@ export interface ResolvedPullMapping {
   readonly item: unknown;
   readonly packageId?: string;
   /**
-   * The package that declares the connector instance the mapping's `connector`
-   * name resolves to for that holder: two packages may each declare one of the
-   * same name. Only a caller that compares `source` answers it.
+   * The connector definition the mapping's `connector` name resolves to for
+   * that holder. Only a caller that compares `source` answers it.
    */
-  readonly connectorPackage?: string;
+  readonly connector?: unknown;
 }
 
 /** One switched-on pull job, and the records it writes. */
@@ -55,9 +54,11 @@ export interface PullJobTarget {
   /** The fields the rows are matched by, sorted: the order does not change which row matches. */
   readonly upsertKey: readonly string[];
   /**
-   * The source as one comparable text; equal texts read the same records. It
-   * tells two connector instances of one name apart only where the caller
-   * answers {@link ResolvedPullMapping.connectorPackage}.
+   * The source as one comparable text: two sources that are set up alike have
+   * equal texts. A connector instance is compared by how it is set up where the
+   * caller answers {@link ResolvedPullMapping.connector}, and by its name
+   * otherwise. Two instances set up alike can still be signed in to two
+   * accounts, and this does not tell those apart.
    */
   readonly source: string;
 }
@@ -83,14 +84,19 @@ function canonical(value: unknown): string {
 /**
  * What a mapping reads, without how it reads it: `watermark`, `paging` and the
  * delete policy are left out, so an incremental job and a full one over one
- * endpoint read the same source. The mapping's own package is no part of it: a
- * duplicated package reads the original's source.
+ * endpoint read the same source. No package and no connector name is part of it
+ * where the connector is known: a duplicated package copies the connector too,
+ * under a name of its own, and reads the original's source. An omitted
+ * `recordsPath` is `body`, as a pull reads it.
  */
-function sourceOf(mapping: Rec, connectorPackage: string | undefined): string | undefined {
+function sourceOf(mapping: Rec, instance: unknown): string | undefined {
   const { connectorSource, datasourceSource } = mapping;
   if (isRecord(connectorSource)) {
     const { connector, action, input, recordsPath } = connectorSource;
-    return canonical({ connector, connectorPackage, action, input: input ?? {}, recordsPath });
+    const through = isRecord(instance) && typeof instance.provider === 'string'
+      ? { provider: instance.provider, providerConfig: instance.providerConfig ?? {}, auth: instance.auth }
+      : { connector };
+    return canonical({ ...through, action, input: input ?? {}, recordsPath: typeof recordsPath === 'string' ? recordsPath : 'body' });
   }
   return isRecord(datasourceSource) ? canonical({ object: datasourceSource.object }) : undefined;
 }
@@ -122,7 +128,7 @@ export function pullJobTargets(
     const packageId = declaringPackageOf(job);
     const resolved = resolveMapping(mapping, packageId);
     const matched = matchedTargetOf(resolved?.item);
-    const source = isRecord(resolved?.item) ? sourceOf(resolved.item, resolved.connectorPackage) : undefined;
+    const source = isRecord(resolved?.item) ? sourceOf(resolved.item, resolved.connector) : undefined;
     if (!resolved || !matched || source === undefined) continue;
     targets.push({
       name: job.name,
