@@ -28,6 +28,8 @@ import {
 import { MANIFEST_ID_PATTERN, NAMESPACE_PATTERN, validateNamespaceNotAddressLiteral } from './address-grammar';
 import { ManifestSchema } from './manifest.zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from './metadata-plugin.zod';
+import { entry as kernelObjectEntry } from '../migrations/entries/semantic/19.object-extension-kernel-object-refused';
+import { EXTENSIBLE_IDENTITY_OBJECTS } from '../system/constants/system-names';
 import { deriveNamespaceFromPackageId } from './namespace-prefix';
 import { hasPlatformObjectPrefix } from '../system/constants/platform-object-names';
 
@@ -131,5 +133,11 @@ describe('organization customization package — the types it takes (merge quest
     [undefined, false],
   ])('isCustomerLayerPackage(%s) is %s: a pair or this package', (id, expected) => {
     expect(isCustomerLayerPackage(id)).toBe(expected);
+  });
+
+  it('[#44453] the upgrade entry names this package and every object it extends: an entry is bundled without its imports, so it spells them out', () => {
+    const names = EXTENSIBLE_IDENTITY_OBJECTS.map((name) => `\`${name}\``).join(' and ');
+    expect(kernelObjectEntry.replacement).toContain(`For ${names}, save the extension into the organization customization package`);
+    expect(kernelObjectEntry.replacement).toContain(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
   });
 });
