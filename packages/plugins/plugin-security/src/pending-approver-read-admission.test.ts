@@ -395,6 +395,28 @@ describe('[#44501] the record under review is read through a master the approver
     }
   });
 
+  it('a derivation refused whole stays refused, the vouched record too: a master cycle, and an object with no master', async () => {
+    const [LEFT, RIGHT, LOOSE] = ['qa_pa_left', 'qa_pa_right', 'qa_pa_loose'];
+    const names = [LEFT, RIGHT, LOOSE];
+    const set = { name: 'qa_pa_broken', label: 'Broken', objects: Object.fromEntries(names.map((n) => [n, CRUD])) };
+    const h = await boot({
+      permissions: [...PERMISSIONS, set],
+      objects: [
+        { name: LEFT, label: 'Left', sharingModel: 'controlled_by_parent', fields: { name: textField('name'), up: master('up', RIGHT) } },
+        { name: RIGHT, label: 'Right', sharingModel: 'controlled_by_parent', fields: { name: textField('name'), up: master('up', LEFT) } },
+        { name: LOOSE, label: 'Loose', sharingModel: 'controlled_by_parent', fields: { name: textField('name') } },
+      ],
+      seed: async (engine) => {
+        for (const n of names) await engine.getDriverForObject(n)!.create(n, { id: 'x1', name: 'x1', ...(n === LOOSE ? {} : { up: 'x1' }), organization_id: DEFAULT_ORGANIZATION_ID });
+      },
+    });
+    for (const n of names) {
+      h.vouched[n] = grantsOf([['x1', ['req_x']]]);
+      expect((await h.engine.find(n, { context: SYS })).length, `${n} holds the row`).toBe(1);
+      expect(await rowsByDoor(h, n, holding(set.name)), n).toEqual(reads());
+    }
+  });
+
   it('nobody else gains a row: a person no step waits on, and an agent acting for the approver', async () => {
     const h = await bootReview();
     expect(await rowsByDoor(h, REQUEST, holding(HOLDER.name, 'u_stranger'))).toEqual(reads());
