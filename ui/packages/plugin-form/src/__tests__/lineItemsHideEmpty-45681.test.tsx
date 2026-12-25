@@ -16,9 +16,9 @@
  * flight, a failed read, no parent. None of them may read as "no lines".
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor, screen } from '@testing-library/react';
+import { render, cleanup, waitFor, screen, act } from '@testing-library/react';
 import React from 'react';
-import { SchemaRenderer, SchemaRendererProvider, PrintPageProvider } from '@object-ui/react';
+import { SchemaRenderer, SchemaRendererProvider, PrintPageProvider, notifyDataChanged } from '@object-ui/react';
 import { preloadGridField } from '@object-ui/fields';
 // Registers `record:line_items`.
 import '../index';
@@ -48,6 +48,8 @@ function adapterOf(find: () => Promise<unknown>) {
     getObjectSchema: vi.fn().mockResolvedValue({
       name: 'invoice_line',
       fields: { qty: { name: 'qty', type: 'number', label: 'Qty' } },
+      // A field that a disabled package withholds.
+      _withheldFields: { grade: { packageId: 'com.example.grading' } },
     }),
   };
 }
@@ -56,14 +58,18 @@ const NONE = () => Promise.resolve({ data: [] });
 
 function draw(find: () => Promise<unknown>, over: Record<string, unknown> = {}, print = false) {
   const adapter = adapterOf(find);
-  const tree = (
+  const treeOf = (keys: Record<string, unknown>) => (
     <SchemaRendererProvider dataSource={adapter as never}>
-      <SchemaRenderer schema={{ ...panel, ...over } as never} />
+      <SchemaRenderer schema={{ ...panel, ...keys } as never} />
     </SchemaRendererProvider>
   );
-  render(print ? <PrintPageProvider value={{ paperSize: 'A4' }}>{tree}</PrintPageProvider> : tree);
-  return adapter;
+  const tree = treeOf(over);
+  const view = render(print ? <PrintPageProvider value={{ paperSize: 'A4' }}>{tree}</PrintPageProvider> : tree);
+  return Object.assign(adapter, { redraw: (keys: Record<string, unknown>) => view.rerender(treeOf(keys)) });
 }
+
+const leftOut = () => waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+const testId = (id: string) => document.querySelector(`[data-testid="${id}"]`);
 
 afterEach(() => {
   cleanup();
@@ -103,6 +109,38 @@ describe('record:line_items with hideEmpty', () => {
   it('draws the block when there is no record to read the lines of', async () => {
     draw(NONE, { parentId: undefined });
     await screen.findByText(/save the record/i);
+    expect(screen.getByText(TITLE)).toBeTruthy();
+  });
+
+  it('draws the block again when a later read fails', async () => {
+    let failing = false;
+    draw(() => (failing ? Promise.reject(new Error('The server is away')) : NONE()));
+    await leftOut();
+    failing = true;
+    act(() => notifyDataChanged({ objectName: 'invoice_line' }));
+    expect(await screen.findByText(TITLE)).toBeTruthy();
+  });
+
+  it('draws the block when its filter becomes one that is refused', async () => {
+    const adapter = draw(NONE);
+    await leftOut();
+    adapter.redraw({ filter: { qty: { $regex: '1' } } });
+    await waitFor(() => expect(testId('line-items-malformed-filter')).not.toBeNull());
+    expect(screen.getByText(TITLE)).toBeTruthy();
+  });
+
+  it('draws the block when its relationship field becomes a withheld one', async () => {
+    const adapter = draw(NONE);
+    await leftOut();
+    adapter.redraw({ relationshipField: 'grade' });
+    await waitFor(() => expect(testId('view-withheld-fields-notice')).not.toBeNull());
+    expect(screen.getByText(TITLE)).toBeTruthy();
+  });
+
+  it('draws the block, with its notice, when the filter was read without a withheld field', async () => {
+    const adapter = draw(NONE, { filter: [{ field: 'grade', operator: 'equals', value: 'C' }] });
+    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
+    await waitFor(() => expect(testId('view-withheld-fields-notice')).not.toBeNull());
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 

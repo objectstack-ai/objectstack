@@ -19,8 +19,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import * as React from 'react';
 import type { DetailViewSection } from '@object-ui/types';
-import { PrintPageProvider } from '@object-ui/react';
+import { PrintPageProvider, RecordContextProvider } from '@object-ui/react';
 import { DetailSection } from '../DetailSection';
+import { RecordDetailsRenderer } from '../renderers/record-details';
 
 afterEach(() => cleanup());
 
@@ -131,5 +132,30 @@ describe('CONTROL: a section without it, and with `small`', () => {
   it('leaves a single picture in its one cell', () => {
     draw(sectionOf(['number', 'reason', 'cover']));
     expect(cellOf('cover').className.split(/\s+/)).not.toContain('md:col-span-2');
+  });
+});
+
+describe('record:details with a section that names a field group', () => {
+  const grouped = {
+    name: 'complaint',
+    fields: { ...objectSchema.fields, pictures: { ...objectSchema.fields.pictures, group: 'damage' } },
+    fieldGroups: [{ key: 'damage', label: 'Damage' }],
+  };
+  const drawGroup = (section: Record<string, unknown>) =>
+    render(
+      <RecordContextProvider objectName="complaint" recordId="c-1" data={{ id: 'c-1', ...data }} objectSchema={grouped}>
+        <RecordDetailsRenderer schema={{ type: 'record:details', sections: [section] } as never} />
+      </RecordContextProvider>,
+    );
+
+  it('draws the pictures of the group large', () => {
+    drawGroup({ group: 'damage', imageSize: 'large' });
+    expect(largeIn('pictures')).toHaveLength(4);
+  });
+
+  it('CONTROL: draws them small without the key', () => {
+    drawGroup({ group: 'damage' });
+    expect(cellOf('pictures')).not.toBeNull();
+    expect(largeIn('pictures')).toHaveLength(0);
   });
 });
