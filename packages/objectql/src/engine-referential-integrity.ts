@@ -60,6 +60,7 @@ import { ValidationError, buildFieldError } from './validation/record-validator.
 import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
+import { carriesOwningCompany } from './owning-company-stamp.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -353,7 +354,13 @@ export async function assertReferencesResolve(
     // `sys_` object or a platform-internal `managedBy` bucket. There the
     // value is the caller's and is stored as sent, so it is judged like any
     // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
-    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)) continue;
+    //
+    // [ADR-0117] The other one is the owning company on a create, which the
+    // create-side strip leaves to the caller: judged like any lookup too
+    // ({@link suppliedOwningCompanyKeptOnCreate}).
+    if (fields[name]?.readonly === true
+      && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)
+      && !suppliedOwningCompanyKeptOnCreate(schema, name, data, supplied, systemWrite, storedRows !== undefined)) continue;
     // Only a value the CALLER actually supplied is theirs to answer for.
     //
     // Key presence is not enough: a form serializes an unpicked control as
@@ -527,6 +534,28 @@ function suppliedTenantColumnKeptOnCreate(
   if (kept === null || kept === undefined || typeof kept === 'object') return false;
   if (sent === null || sent === undefined || typeof sent === 'object') return false;
   return String(kept) === String(sent);
+}
+
+/**
+ * [ADR-0117] Whether `name` is the platform's owning company column holding the
+ * value a non-system caller supplied on a create. The create-side strip leaves
+ * it on the row ({@link carriesOwningCompany}), so it is the caller's to answer
+ * for: a unit that does not exist and one the caller cannot read answer the same
+ * `reference_not_found`, before the write says anything about the unit's kind
+ * or place (`owning-company-stamp.ts`). On an update the strip has taken the
+ * caller's value. A row holding another value than the caller's was written by
+ * a hook, which is not the caller's to answer for.
+ */
+function suppliedOwningCompanyKeptOnCreate(
+  schema: unknown,
+  name: string,
+  data: Record<string, unknown>,
+  supplied: Record<string, unknown> | null | undefined,
+  systemWrite: boolean,
+  update: boolean,
+): boolean {
+  if (name !== SystemFieldName.OWNING_BUSINESS_UNIT_ID || systemWrite || update) return false;
+  return carriesOwningCompany(schema) && data[name] === supplied?.[name];
 }
 
 /**

@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Nur zur Gruppierung und für Berichte; ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Ein neuer Datensatz gehört zu einer Einheit der Art „Unternehmen“, in der Regel zur nächsten oberhalb seines Eigentümers; eine oberste Einheit, unter der es Unternehmen gibt, wird nie verwendet. Die anderen Arten dienen der Gruppierung und den Berichten. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",

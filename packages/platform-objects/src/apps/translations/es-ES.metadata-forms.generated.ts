@@ -547,6 +547,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }
       },
+      owningBusinessUnit: {
+        label: "Origen de la empresa",
+        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Se lee una sola vez, al crear el registro."
+      },
       sharingModel: {
         label: "Modelo de uso compartido",
         helpText: "Visibilidad predeterminada de la organización (OWD) para usuarios internos. Un objeto personalizado que lo omita se resuelve como private en tiempo de ejecución (ADR-0090 D1).",

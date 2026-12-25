@@ -168,6 +168,13 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
         expect(named.membershipKeys).toEqual({ secret_score: readable });
     });
 
+    it('filters the lookups a new record takes its company from, and drops an emptied declaration', () => {
+        const declared = (inheritFrom: string[]) =>
+            mask({ name: 'thing', fields: fieldsWith(), owningBusinessUnit: { inheritFrom } });
+        expect(declared(['secret_score', 'title']).owningBusinessUnit).toEqual({ inheritFrom: ['title'] });
+        expect(declared(['secret_score'])).not.toHaveProperty('owningBusinessUnit');
+    });
+
     it('scrubs the nested policy blocks: tenancy, lifecycle, publicSharing, external, userActions', () => {
         const served = mask({
             name: 'thing',

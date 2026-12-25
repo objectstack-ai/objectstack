@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Pista de categorización; no cambia la semántica del grafo.",
+        help: "Un registro nuevo pertenece a una unidad de tipo Empresa, normalmente la más cercana por encima de su propietario; una unidad superior que tiene empresas por debajo nunca se usa. Los demás tipos sirven para agrupar y para los informes. El tipo no cambia la posición de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",

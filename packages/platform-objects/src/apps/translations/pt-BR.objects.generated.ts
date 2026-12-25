@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Apenas para agrupamento e relatórios; não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Um registro novo pertence a uma unidade do tipo Empresa, normalmente a mais próxima acima do proprietário; uma unidade de topo que tem empresas abaixo dela nunca é usada. Os outros tipos servem para agrupamento e relatórios. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",

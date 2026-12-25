@@ -1292,7 +1292,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "类型",
-        help: "仅用于分类和报表，不会改变该单元在组织中的位置和覆盖范围。",
+        help: "新记录归属于类型为「公司」的业务单元，通常是负责人往上最近的一个；下面还有公司的顶层单元不会被使用。其他类型用于分类和报表。类型不会改变该单元在组织中的位置和覆盖范围。",
         options: {
           company: "公司",
           division: "事业部",

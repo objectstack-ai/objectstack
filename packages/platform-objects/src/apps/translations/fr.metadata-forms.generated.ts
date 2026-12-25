@@ -547,6 +547,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
       },
+      owningBusinessUnit: {
+        label: "Origine de l’entreprise",
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+      },
       sharingModel: {
         label: "Modèle de partage",
         helpText: "Visibilité par défaut des enregistrements à l’échelle de l’organisation pour les utilisateurs internes. Un objet personnalisé qui l’omet est résolu en private à l’exécution (ADR-0090 D1).",

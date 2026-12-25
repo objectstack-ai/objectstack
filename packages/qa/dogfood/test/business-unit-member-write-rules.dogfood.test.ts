@@ -91,7 +91,7 @@ describe('department membership rules and unit deletion over HTTP', () => {
     expect(withMembers.status, JSON.stringify(withMembers.body)).toBe(409);
     expect(JSON.stringify(withMembers.body)).toContain('DELETE_RESTRICTED');
 
-    const owner = await call('POST', UNIT, { name: 'Rules Owner', kind: 'department' });
+    const owner = await call('POST', UNIT, { name: 'Rules Owner', kind: 'company' });
     const ownerId = created(owner);
     const account = await ql.insert('showcase_account', { name: 'Owned by a unit', owning_business_unit_id: ownerId }, { context: SYS });
     const owning = async () =>

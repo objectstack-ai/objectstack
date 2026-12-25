@@ -817,6 +817,7 @@ export {
   carryAppAutomationElevation,
   withoutAppAutomationElevation,
   type AppAutomationElevation,
+  isActionBodyElevation,
 } from './app-automation-elevation.js';
 
 // #44280 — whose app-authored body a context runs, beside the mark above.

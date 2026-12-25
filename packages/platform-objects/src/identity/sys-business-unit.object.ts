@@ -9,9 +9,11 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * `sys_team`** (which is the flat better-auth collaboration grouping).
  *
  * A single tenant typically has one `kind='company'` root, then nested
- * `division` / `department` / `office` nodes underneath. The
- * `kind` enum is purely a display/categorisation hint — the recursive
- * structure works identically regardless of value.
+ * `division` / `department` / `office` nodes underneath; a group has a
+ * `company` unit per company below its top unit. The recursive structure works
+ * identically regardless of `kind`. One value is read: `company` marks the units
+ * a record can belong to (`owning_business_unit_id`, ADR-0117; the rule is
+ * `resolveOwningCompanies` in `@objectstack/core`).
  *
  * Drives:
  *   - `recipient_type='unit_and_subordinates'` sharing rules (subtree walk);
@@ -138,7 +140,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       label: 'Kind',
       required: true,
       defaultValue: 'department',
-      description: 'For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.',
+      description: 'A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.',
       group: 'Identity',
       options: [
         { value: 'company', label: 'Company' },

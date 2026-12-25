@@ -469,6 +469,50 @@ const READERS: Record<string, Row> = {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
+  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_business_unit_id': {
+    disposition: 'row-value',
+    why: 'compares the value on the row in hand with the one the caller sent, and only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'engine-top-level.ts#insertStaticReadonlySubject :: owning_business_unit_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the create-side read-only strip where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'owning-company-declaration.ts#<module> :: owning_business_unit_id': {
+    disposition: 'not-a-read',
+    why: 'names the column whose own declaration is refused; reads the definition, no row',
+  },
+  'owning-company-declaration.ts#currentOwningCompanyColumn :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: 'gives the platform column definition of a schema in hand, and none on a federated object',
+  },
+  'owning-company-declaration.ts#withoutExtensionOwningCompanyColumn :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: "drops an extension field of a schema in hand, and none over a federated object, whose columns are the remote's",
+  },
+  'owning-company-stamp.ts#<module> :: owning_business_unit_id': {
+    disposition: 'writer',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
+  },
+  'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
+    disposition: 'excludes',
+    why: "the condition of every read and write of the mark: `injected-provisioned`, which a federated object's column is not",
+  },
+  'owning-company-stamp.ts#derive :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the new row in hand',
+  },
+  'owning-company-stamp.ts#judgeNamedOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand',
+  },
+  'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningBusinessUnit.inheritFrom` names",
+  },
+  'owning-company-stamp.ts#unitsWhere :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
+  },
   'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
     disposition: 'writer',
     why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",

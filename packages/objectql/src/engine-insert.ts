@@ -54,6 +54,7 @@ import { ASSIGNMENT_RULE_TYPE, AssignmentRuleEvaluator, OWNERSHIP_QUEUE_SOURCE_S
 import type { AssignmentQueueService } from './assignment-rules.js';
 import { fillSeedOwner, markSeedOwnerRefusal, seedOwnerFillOf } from './seed-owner-fill.js';
 import { tellStoredRows } from './stored-rows.js';
+import { stampOwningCompanies } from './owning-company-stamp.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
@@ -538,7 +539,7 @@ export class InsertFacet {
           if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
           const hidden = withholdInsertReadonlyFromHooks(
             hideSchema, row as Record<string, unknown>, suppliedPerRow[i] ?? {}, preserveAuditForHide,
-            wallJudgesOrganization,
+            wallJudgesOrganization, opCtx.context,
           );
           insertWithheld[i] = hidden.withheld;
           hookViewSource[i] = hidden.row;
@@ -989,7 +990,7 @@ export class InsertFacet {
         // by the wall, never taken here and replaced by the active organization.
         // So it is not reported or refused under `strictReadonlyWrites` either:
         // strict refuses exactly what this strip takes.
-        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganization);
+        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganization, opCtx.context);
         if (readonlySubject) {
           const preserveAuditIgnored: string[] = [];
           for (let i = 0; i < rows.length; i++) {
@@ -1082,6 +1083,9 @@ export class InsertFacet {
       //  - [#44126] right after it, the seed-owner fill writes `owner_id` and
       //    `created_by` where they are still empty, for the seed
       //    loader's own system writes alone (`seed-owner-fill.ts`).
+      //  - [ADR-0117] after both, the owning company is written onto a row that
+      //    names none: read from the record's source document, master or owner,
+      //    never a value the caller sent (`owning-company-stamp.ts`).
       //
       // So the invariant this seam buys is stated to its real edge: a stored row
       // satisfies the insert `check` on every field the CALLER can steer. ⛔ It
@@ -1164,6 +1168,20 @@ export class InsertFacet {
       // above gave one: see `seed-owner-fill.ts`. A no-op for every other write.
       const seedOwner = seedOwnerFillOf(options, opCtx.context);
       if (seedOwner) fillSeedOwner(object, schemaForValidation, rows.filter((_, i) => rowErrors[i] === undefined), seedOwner);
+      // [ADR-0117] The owning company, once every producer of the owner has run:
+      // see `owning-company-stamp.ts`. A company the write names is judged here
+      // too, and refused per row after the row's reference check below.
+      const refuseOwningCompany = await stampOwningCompanies(
+        { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never) },
+        schemaForValidation,
+        rows.map((row, i) => rowErrors[i] === undefined && row !== null && typeof row === 'object'
+          ? {
+            row,
+            organizationId: String(row.organization_id || derivedOrganizationId || '') || undefined,
+          }
+          : undefined),
+        opCtx.context,
+      );
       // A refusal from here on may be the owner's, and one raised before the
       // driver has answered left no row: `markSeedOwnerRefusal` says so on it.
       let answered = false;
@@ -1494,6 +1512,7 @@ export class InsertFacet {
                 schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
               );
               await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
+              refuseOwningCompany?.(i, msgCtx);
             };
             if (referencesFirst) await checkReferences();
             emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);

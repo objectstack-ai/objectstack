@@ -547,6 +547,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
       },
+      owningBusinessUnit: {
+        label: "소속 회사 출처",
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+      },
       sharingModel: {
         label: "공유 모델",
         helpText: "내부 사용자에 대한 조직 전체 기본 레코드 가시성입니다. 이를 생략한 사용자 지정 객체는 런타임에 private로 해석됩니다(ADR-0090 D1).",

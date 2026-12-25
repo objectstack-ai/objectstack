@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "僅用於分類和報表，不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "新記錄歸屬於類型為「公司」的業務單位，通常是負責人往上最近的一個；下面還有公司的頂層單位不會被使用。其他類型用於分類和報表。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",

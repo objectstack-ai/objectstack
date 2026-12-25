@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Sert uniquement au regroupement et au reporting ; ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",

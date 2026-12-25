@@ -211,12 +211,11 @@ export const SystemFieldName = {
    * `owner_id` — the inverse of what it means. Both directions of that sequence
    * are pinned in `packages/spec/src/data/object.test.ts`.
    *
-   * The column is still provisioned but **inert**: it is shaped after
-   * `organization_id` (`readonly`, `hidden`), not after `owner_id`, because it
-   * is a server-stamped scope anchor — and the stamping middleware (ADR-0117
-   * D2/D4) has not landed, so nothing writes a value yet. See
-   * `applySystemFields`' injection site (`packages/objectql/src/registry.ts`)
-   * for why that shape presumes nothing about the undecided D2 policy.
+   * The column is shaped after `organization_id` (`readonly`, `hidden`), not
+   * after `owner_id`, because it
+   * is a server-stamped scope anchor: on a user-owned object the engine writes
+   * the company a new record belongs to (`packages/objectql/src/owning-company-stamp.ts`).
+   * On an `ownership: 'business_unit'` object nothing writes it yet.
    *
    * The NAME was reserved here by ADR-0117 (Accepted, D1/D3 scoped) ahead of the
    * injection so the canonical spelling had one reference from the start, and so

@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.",
+        help: "A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",

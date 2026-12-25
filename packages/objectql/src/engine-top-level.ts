@@ -49,6 +49,7 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
+import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
  * One read of a `sys_migration` flag row: the verdict, plus whether the ledger
@@ -2538,15 +2539,27 @@ function staticReadonlySparesOrganization(schema: unknown, wallJudgesOrganizatio
  * platform-internal `managedBy` bucket stay outside the subject. `isSystem`
  * (seed loads, package installs, historical imports, the recompute) runs none
  * of these passes and keeps the value it sends.
+ *
+ * [ADR-0117] ...and without the platform's owning company
+ * (`owning_business_unit_id`, {@link callerMayNameOwningCompany}): whoever may
+ * create a record may choose its company, and the insert judges the choice
+ * (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
+ * does not change the company of an existing record this way.
  */
 export function insertStaticReadonlySubject(
   schema: unknown,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): ReturnType<typeof staticReadonlyInsertSubject> {
   const subject = staticReadonlyInsertSubject(withSummaryRollUpsReadonly(schema) as any);
-  if (!subject || !staticReadonlySparesOrganization(schema, wallJudgesOrganization)) return subject;
+  if (!subject) return subject;
+  const spared = [
+    ...(staticReadonlySparesOrganization(schema, wallJudgesOrganization) ? [SystemFieldName.ORGANIZATION_ID] : []),
+    ...(callerMayNameOwningCompany(schema, context) ? [SystemFieldName.OWNING_BUSINESS_UNIT_ID] : []),
+  ];
+  if (spared.length === 0) return subject;
   const fields = { ...subject.fields };
-  delete fields[SystemFieldName.ORGANIZATION_ID];
+  for (const name of spared) delete fields[name];
   return Object.keys(fields).length > 0 ? { name: subject.name, fields } : null;
 }
 
@@ -2712,8 +2725,9 @@ function withholdInsertReadonlyFromHooks(
   supplied: Readonly<Record<string, unknown>>,
   preserveAudit: boolean,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): { row: Record<string, unknown>; withheld: Record<string, unknown> | undefined } {
-  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization);
+  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization, context);
   if (subject && preserveAudit) {
     const fields = { ...subject.fields };
     for (const name of AUDIT_PROVENANCE_FIELDS) delete fields[name];

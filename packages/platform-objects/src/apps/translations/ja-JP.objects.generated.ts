@@ -1292,7 +1292,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "種別",
-        help: "分類ヒント — グラフのセマンティクスを変更しません。",
+        help: "新しいレコードは種別が「会社」のユニットに属します。通常は所有者の上位で最も近い会社です。配下に会社を持つ最上位のユニットは使われません。その他の種別は分類とレポートのためのものです。種別によって、組織内でのユニットの位置や対象範囲は変わりません。",
         options: {
           company: "会社",
           division: "事業部",

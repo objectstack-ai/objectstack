@@ -37,6 +37,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import { provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, syncProvenanceColumnAdditions } from './sync-provenance-index.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
+import { currentOwningCompanyColumn } from './owning-company-declaration.js';
 import { ObjectStackManifest, InstalledPackage, type InstalledPackageSource, customizationBasePackageId, type NamespaceObjectNameClash } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 // [ADR-0130 D1] The ONE derivation of the key a package is installed under
@@ -379,10 +380,10 @@ export const REGISTRY_LOG_LEVELS: readonly RegistryLogLevel[] = [
  *     has an owning unit but deliberately no owning person (inventory, asset
  *     ledgers, departmental budgets). Withheld for `org` / `none` exactly like
  *     `owner_id`. Shaped like `organization_id`, not like `owner_id`
- *     (`readonly: true`, `hidden: true`): it is a SERVER-STAMPED scope anchor,
- *     and the stamping middleware (ADR-0117 D2/D4) has not landed — so the
- *     column is provisioned but inert. See {@link applySystemFields}' injection
- *     site for why that shape presumes nothing about the undecided D2 policy.
+ *     (`readonly: true`, `hidden: true`): it is a SERVER-STAMPED scope anchor.
+ *     The insert writes the owning company there (`owning-company-stamp.ts`);
+ *     on the `business_unit` tier nothing writes it yet. See the injection site
+ *     in {@link applySystemFields} for that shape.
  */
 /**
  * [#6562] The column-definition tables — `AUDIT_FIELD_DEFS` and the three
@@ -662,39 +663,27 @@ export function applySystemFields(
     additions.owner_id = { ...OWNER_FIELD_DEF };
   }
 
-  // [ADR-0117 D1] Record-level business-unit ownership. Shaped after
-  // `organization_id` (server-stamped scope anchor), NOT after `owner_id`
-  // (a user-assignable business field) — the two differ in exactly the keys
-  // that decide who may write and whether it renders:
+  // [ADR-0117 D1] The company a record belongs to. Shaped after
+  // `organization_id` (a server-stamped scope anchor), NOT after `owner_id` (a
+  // user-assignable business field):
   //
-  //   • `readonly: true` — D3 requires the value to be derived and validated
-  //     server-side (`record.organization_id` must equal the unit's org), so a
-  //     client-supplied value is overwritten, never trusted. Reassignment is a
-  //     TRANSFER-class operation gated on `allowTransfer` (D4), which has not
-  //     landed; until it does, no client write path may set this column.
-  //   • `hidden: true` — nothing stamps the column yet (D2's policy is
-  //     undecided, D8's backfill unwritten), so it is provisioned-but-inert.
-  //     Surfacing a permanently-NULL lookup on every business object's layout
-  //     would advertise a capability the runtime does not deliver (Prime
-  //     Directive #10). Presentation is a one-key flip for the PR that lands
-  //     stamping — a capability grant is not.
-  //   • `required: false` — nullable, like every other injected column.
+  //   • `readonly: true` — the engine writes the value at insert
+  //     (`owning-company-stamp.ts`). A create may name a company, which the
+  //     insert judges; a caller's update never sets it. Moving a record to
+  //     another company is a TRANSFER-class operation (D4), which has not landed.
+  //   • `hidden: true` — no default layout shows it. Presentation, not a grant.
+  //   • `required: false` — a record no company answers for keeps it empty.
   //
-  // ⚠️ None of the three presumes ADR-0117 D2 (`pinned`/`follow_owner`/
-  // `transferable`), which is NOT YET RULED. They are the fail-closed shape:
-  // they grant no capability, so every D2 outcome remains reachable. D2's
-  // `owningBusinessUnit.required` is an INSERT-time rejection rule, not column
-  // nullability — it cannot be read off this definition either. `system: true`
-  // writes (the future stamping middleware, seeds) are checked downstream of
-  // `readonly`, so the flag blocks clients without blocking the platform —
-  // exactly how `organization_id` is stamped today.
+  // On an `ownership: 'business_unit'` object nothing writes it yet.
   //
-  // No index: the hierarchical predicate that would use one (`… IN (units)`,
-  // D6) ships with the enterprise scope resolver. An index on a column nothing
-  // writes and nothing filters is dead weight — the same reasoning that gates
-  // `organization_id`'s index on `multiTenant`.
-  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) {
-    additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
+  // No index: nothing this package ships filters by it.
+  //
+  // A field of the author's own under this name never reaches this line
+  // ({@link objectOwningCompanyColumnRefusal}); the platform's own coming back on
+  // a stored document gives way to the current definition.
+  if (wantOwningBusinessUnit) {
+    if (!schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
+    else Object.assign(overrides, currentOwningCompanyColumn(schema));
   }
 
   // [ADR-0142 D3] The ownership-queue column: the queue machine name a record
