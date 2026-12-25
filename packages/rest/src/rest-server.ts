@@ -2935,7 +2935,7 @@ export class RestServer {
      * own result), which turns a 10k-id body into 10k sequential engine
      * round-trips inside one request instead of one statement.
      *
-     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 200),
+     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 501),
      * so it lives here and the schemas carry shape only: one place decides it,
      * and it is the place that holds the constructed config.
      *
@@ -2951,7 +2951,7 @@ export class RestServer {
      * (`api.enableProjectScoping`, `api.projectResolution`), and the dev plugin
      * (`packages/plugins/plugin-dev/src/dev-plugin.ts`) calls
      * `createRestApiPlugin()` with no config at all. ⇒ A CLI-started
-     * deployment always gets the schema default of 200, and no flag, config
+     * deployment always gets the schema default of 501, and no flag, config
      * file or CLI option moves it.
      *
      * This is the recorded posture, not a gap awaiting a fix, and it is written

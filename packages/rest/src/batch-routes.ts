@@ -262,7 +262,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
     // [#3939] One cap, read once, applied by every bulk route below via
     // {@link enforceBatchSize} — see that method for why it lives here and
     // not in the Zod schemas.
-    const maxBatch = batch.maxBatchSize ?? 200;
+    const maxBatch = batch.maxBatchSize;
 
     // POST /batch — cross-object transactional batch (issue #1604 / ADR-0034).
     // Runs heterogeneous create/update/delete across objects in ONE engine

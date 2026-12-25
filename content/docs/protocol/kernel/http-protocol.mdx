@@ -955,10 +955,10 @@ Content-Type: application/json
 ```
 
 **Behavior:**
-- Maximum batch size: **200** operations. The cap is `batch.maxBatchSize`, and it
+- Maximum batch size: **501** operations, one record and 500 lines. The cap is `batch.maxBatchSize`, and it
   is **embedder-only**: it is written only by a host that constructs the
   `RestServerConfig` itself, never by `os serve` or the dev plugin, so a
-  CLI-started deployment always gets the default of 200. Over the cap is
+  CLI-started deployment always gets the default of 501. Over the cap is
   `400 BATCH_TOO_LARGE`, carrying the `count` sent and the `max` allowed. The
   same cap and the same code apply to every bulk write route (`createMany` /
   `updateMany` / `deleteMany` / per-object `batch`)

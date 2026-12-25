@@ -178,7 +178,7 @@ export type MatchFields = z.input<typeof MatchFieldsSchema>;
 export const BatchUpdateRequestSchema = lazySchema(() => z.object({
   operation: BatchOperationType.describe('Type of batch operation'),
   // [#3939] No `.max()` here: the batch-size cap is
-  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 200), enforced at
+  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 501), enforced at
   // the route so one place decides it. A hardcoded bound in the spec was a
   // second source of truth that never matched — it said 200 while the routes
   // enforced nothing at all. `.min(1)` is gone too: an empty batch is a no-op
