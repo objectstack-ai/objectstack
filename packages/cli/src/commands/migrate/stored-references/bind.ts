@@ -5,6 +5,10 @@ import { createInterface } from 'node:readline';
 import chalk from 'chalk';
 import { printHeader, printSuccess, printWarning, printError, printInfo, emitJson, errorCodeFields, isExitSignal } from '../../../utils/format.js';
 import { bootSchemaStack } from '../../../utils/schema-migrate.js';
+import {
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../../utils/installed-packages-reading.js';
 import { describeUnloadableHostConfig } from '../../../utils/schema-migration-plugins.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../../utils/sqlite-occupancy.js';
@@ -105,6 +109,8 @@ export default class MigrateStoredReferencesBind extends Command {
         composeHostStack: true,
         composeServedPlatform: true,
         composeAuthGatedSecurity: true,
+        // [#44990] An INSTALLED package is a candidate too.
+        composeInstalledPackages: true,
         // Composed in full, so the bind's write leaves its `sys_audit_log` row;
         // its sealer is not armed, as on every one-shot boot [ADR-0154 D3].
         extraPlugins: [new AuditPlugin({ armSealer: false })],
@@ -125,6 +131,7 @@ export default class MigrateStoredReferencesBind extends Command {
           throw new Error('No ObjectQL engine on this stack, so the stored references cannot be read. '
             + 'Run this from the project root whose stack registers the ObjectQL engine.');
         }
+        if (!json) printInstalledPackages(stack.composition, 'It is no candidate for this reference here.');
         const operator = operatorName();
         const outcome = await bindStoredPackageReference(engine, engine.registry, {
           table: flags.table, id: flags.id, packageId: flags.package,
@@ -136,7 +143,7 @@ export default class MigrateStoredReferencesBind extends Command {
         });
         exitCode = outcome.outcome === 'refused' ? 1 : 0;
         if (json) {
-          await emitJson({ database: stack.dbLabel, written: outcome.outcome === 'bound' ? 1 : 0, ...outcome });
+          await emitJson({ database: stack.dbLabel, installedPackages: installedPackagesOf(stack.composition), written: outcome.outcome === 'bound' ? 1 : 0, ...outcome });
         } else if (outcome.outcome === 'bound') {
           printSuccess(`${outcome.d8} ${outcome.table} "${outcome.id}": ${outcome.packageColumn} = "${outcome.packageId}" `
             + `(the reference to "${outcome.name}"). One row written; its sys_audit_log row records the change.`);

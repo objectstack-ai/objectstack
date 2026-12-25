@@ -136,21 +136,21 @@ const changes = (id: string) => (person(id)?.changes ?? []).map((c) => ({
 const EAST = ['East', 'East One', 'East Two'];
 
 describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () => {
-  it('names what is lost, per access, and the second position to use there', () => {
-    const repairs = [['use_second_position', 'rr_lead']];
+  it('names what is lost, per access, and to assign the position there as well', () => {
+    const repairs = [['assign_in_second_unit', 'rr_lead']];
     expect(changes('pat')).toEqual([
       { access: 'read', objects: [DEAL, QUOTE], before: [...EAST, 'West', 'West One'], after: [...EAST, 'West'], gained: [], lost: ['West One'], repairs },
       { access: 'write', objects: [DEAL, OPEN, QUOTE], before: [...EAST, 'West', 'West One'], after: EAST, gained: [], lost: ['West', 'West One'], repairs },
     ]);
     // The unit a repair names is the top of the lost ones: the ones below it follow.
     const text = person('pat')!.changes[1]!.repairs[0]!.text;
-    expect(text).toContain("If the person is to reach 'West' too, assign a second position there");
-    expect(text).toContain("'rr_lead' itself cannot be assigned in two units");
+    expect(text).toContain("If the person is to reach 'West' too, assign position 'rr_lead' there as well");
+    expect(text).toContain('to prepare before the upgrade, assign a second position there');
   });
 
   it('names the common parent an assignment can be anchored at, where there is one', () => {
     expect(changes('cam').find((c) => c.access === 'write')).toMatchObject({
-      after: ['East One'], lost: ['East Two'], repairs: [['anchor_at_common_parent', 'rr_lead'], ['use_second_position', 'rr_lead']],
+      after: ['East One'], lost: ['East Two'], repairs: [['anchor_at_common_parent', 'rr_lead'], ['assign_in_second_unit', 'rr_lead']],
     });
     expect(person('cam')!.changes.at(-1)!.repairs[0]!.text).toContain("anchor that assignment at 'East'");
   });

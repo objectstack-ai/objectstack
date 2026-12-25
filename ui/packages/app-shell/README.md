@@ -637,7 +637,7 @@ and value: its menu entry is drawn in the destructive colour and its
 asks. `danger` is the one value taken — every row action is a menu entry, so
 the button styles (`primary`, `secondary`, `ghost`, `link`) would draw nothing
 different. A key an action does not read, or a value it
-cannot use, draws the error panel naming it:
+cannot use, draws the error panel, its developer's line naming the key:
 
 ```json
 {
@@ -764,7 +764,11 @@ colour the letters by the name, on the launcher tiles' palette. Avatars are
 round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
 corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
-binding's error panel, never the empty state:
+binding's error panel, never the empty state. That panel tells the person using
+the page only that the data could not be read, in the page's language; the line
+naming the key is a `console.warn`, and design and preview surfaces
+(`PreviewModeProvider`) also draw it. The same holds for every `row-table`
+refusal above:
 
 ```json
 {

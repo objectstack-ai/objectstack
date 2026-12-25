@@ -17,7 +17,7 @@ import type { IDataEngine, WriteObservabilityOptions } from '@objectstack/spec/c
 // data path", and the engine's read path OMITS it. The ledger is a second exit
 // for the same value, so it honours the same declaration the same way — the
 // producer's declaration consumed, not a masking rule of this package's own.
-import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi, storedHookRow } from '@objectstack/objectql/core';
+import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, openTransactionKind, platformSystemApi, storedHookRow } from '@objectstack/objectql/core';
 import { runCallerOf } from '@objectstack/core';
 // [#44245] The rows of one unit of work, held and written together.
 import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
@@ -2280,7 +2280,7 @@ export function installAuditWriters(
   /** `sys_user`'s profile-image column (ADR-0092 Tier 1: "`image` — avatar URL"). */
   const USER_AVATAR_FIELD = 'image';
   const ACTOR_SNAPSHOT_TTL_MS = 30_000;
-  const actorSnapshotCache = new Map<string, { value: Promise<ActorSnapshot>; expires: number }>();
+  const actorSnapshotCache = new Map<string, KeptRead<ActorSnapshot>>();
   const readActorSnapshot = async (api: any, userId: string): Promise<ActorSnapshot> => {
     const titleField = titleFieldOf(SystemObjectName.USER);
     const avatarField = objectHasField(SystemObjectName.USER, USER_AVATAR_FIELD) ? USER_AVATAR_FIELD : undefined;
@@ -2298,14 +2298,24 @@ export function installAuditWriters(
       avatarUrl: typeof avatar === 'string' && avatar.trim() ? avatar : null,
     };
   };
-  const resolveActorSnapshot = (api: any, userId: string): Promise<ActorSnapshot> => {
+  /**
+   * One read of a display snapshot, kept for {@link ACTOR_SNAPSHOT_TTL_MS}.
+   * [#45454] A caller inside a transaction waits for no read of another's: that
+   * read may be waiting for the connection the caller holds. It takes a read
+   * that has answered, else makes its own.
+   */
+  interface KeptRead<T> { value: Promise<T>; expires: number; answered: boolean }
+  const keptRead = <T>(cache: Map<string, KeptRead<T>>, key: string, read: () => Promise<T>): Promise<T> => {
     const now = Date.now();
-    const hit = actorSnapshotCache.get(userId);
-    if (hit && hit.expires > now) return hit.value;
-    const value = readActorSnapshot(api, userId).catch(() => NO_ACTOR_SNAPSHOT);
-    actorSnapshotCache.set(userId, { value, expires: now + ACTOR_SNAPSHOT_TTL_MS });
-    return value;
+    const hit = cache.get(key);
+    if (hit && hit.expires > now && (hit.answered || openTransactionKind(engine) === 'none')) return hit.value;
+    const kept: KeptRead<T> = { value: read(), expires: now + ACTOR_SNAPSHOT_TTL_MS, answered: false };
+    cache.set(key, kept);
+    void kept.value.then(() => { kept.answered = true; });
+    return kept.value;
   };
+  const resolveActorSnapshot = (api: any, userId: string): Promise<ActorSnapshot> =>
+    keptRead(actorSnapshotCache, userId, () => readActorSnapshot(api, userId).catch(() => NO_ACTOR_SNAPSHOT));
 
   /**
    * [#42850] The name of the OAuth application a client id was issued to
@@ -2321,7 +2331,7 @@ export function installAuditWriters(
    * carries the client id alone, exactly as before. Never the id in its place,
    * and never a failed write: the name is a display snapshot beside the fact.
    */
-  const clientNameCache = new Map<string, { value: Promise<string | undefined>; expires: number }>();
+  const clientNameCache = new Map<string, KeptRead<string | undefined>>();
   const readOAuthClientName = async (api: any, clientId: string): Promise<string | undefined> => {
     if (!getObjectDef(SystemObjectName.OAUTH_APPLICATION)) return undefined;
     const rows: any[] = await api.sudo().object(SystemObjectName.OAUTH_APPLICATION).find({
@@ -2332,14 +2342,8 @@ export function installAuditWriters(
     const row = (rows ?? []).find((r) => typeof r?.client_id === 'string' && r.client_id === clientId);
     return attributionMark(row?.name);
   };
-  const resolveOAuthClientName = (api: any, clientId: string): Promise<string | undefined> => {
-    const now = Date.now();
-    const hit = clientNameCache.get(clientId);
-    if (hit && hit.expires > now) return hit.value;
-    const value = readOAuthClientName(api, clientId).catch(() => undefined);
-    clientNameCache.set(clientId, { value, expires: now + ACTOR_SNAPSHOT_TTL_MS });
-    return value;
-  };
+  const resolveOAuthClientName = (api: any, clientId: string): Promise<string | undefined> =>
+    keptRead(clientNameCache, clientId, () => readOAuthClientName(api, clientId).catch(() => undefined));
 
   /**
    * [#6656, Option A+] The view the ledger records for one record.

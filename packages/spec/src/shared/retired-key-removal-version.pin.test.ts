@@ -380,6 +380,8 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
     tombstone(SharingConfigSchema, 'form.sharing', 'password'),
     tombstone(SharingConfigSchema, 'form.sharing', 'allowedDomains'),
   ],
+  // ADR-0049: a page component's `events` map, tombstoned on the component node.
+  'page-component-events-removed': [tombstone(PageComponentSchema, 'page.components[]', 'events')],
   // objectstack#36495: a retired page-part location word is an enum VALUE, so
   // what an author meets is the enum's refusal of it, which names the release.
   'action-locations-acted-on': (['list_toolbar', 'list_item', 'record_header', 'record_more'] as const).map((word) =>
@@ -881,7 +883,7 @@ const byId = new Map(RETIRED.map((c) => [c.id, c]));
  * NO `os migrate meta` start, with why. A start nobody is told cannot be a
  * wrong one, so the start cases below judge only that each row still names
  * none: a row that gains a sentence leaves this list and is held to the start
- * the registry derives. All four retired on the 18.x line; no row is added for
+ * the registry derives. All retired on the 18.x line; no row is added for
  * a later one.
  */
 const NAMES_NO_START: Readonly<Record<string, string>> = {
@@ -889,8 +891,6 @@ const NAMES_NO_START: Readonly<Record<string, string>> = {
     'the refusal is a `fixed` config with no code; the conversion strips the code beside `dynamic`, so the tool has no edit for it',
   'permission-modify-all-allow-delete-false-to-true':
     'the pair can mean "delete every record" or "delete none", and the text gives the route for each',
-  'translation-locale-tag-canonicalized':
-    'the text says how to spell the tag by hand',
   'translation-locale-tag-case-folded':
     'two keys that fold onto one tag are merged by hand; the conversion leaves them as stored',
 };

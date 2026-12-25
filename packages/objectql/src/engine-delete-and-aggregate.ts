@@ -81,6 +81,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
+import { readBeforeDelete } from './reference-row-lock.js';
 import { storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { summaryKeyRows } from './summary-batch-accumulation.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
@@ -764,8 +765,10 @@ export class DeleteAndAggregateFacet {
               // cross-datasource cascade and would refuse it outright.
               const plan = this.planCascadeAtomicity(object);
               const runByIdDelete = async (writeContext?: ExecutionContext) => {
-                // [#42745] With a cascade to walk, the precondition is settled
-                // HERE and not on the final statement: the walk's own writes can
+                // [#44795] With a cascade to walk, the row is held before the
+                // walk looks for what refers to it, where the driver can.
+                // [#42745] The precondition is settled by the same read, and not
+                // on the final statement: the walk's own writes can
                 // move the row (deleting a child recomputes this row's roll-up,
                 // and with it `updated_at`), which would lose the compare to
                 // this very delete. The read locks the row for the unit where
@@ -773,14 +776,14 @@ export class DeleteAndAggregateFacet {
                 // below), so no other writer changes it before it is removed.
                 // With no transaction or no such driver, a write landing during
                 // the walk is not seen.
-                if (callerPrecondition && plan !== 'none') {
-                  const readOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
-                  const held = await driver.find(
-                    object,
+                if (plan !== 'none') {
+                  const held = await readBeforeDelete(
+                    driver, deleteSchema,
                     { object, where: { ...callerPrecondition, id: hookContext.input.id }, fields: ['id'], limit: 1 } as QueryAST,
-                    readOptions?.transaction != null && driver.supports?.lockRows === true ? { ...readOptions, lockRows: true } : readOptions,
+                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
+                    Boolean(callerPrecondition),
                   );
-                  if (!held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
+                  if (callerPrecondition && !held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                 }
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
                 await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
@@ -942,12 +945,10 @@ export class DeleteAndAggregateFacet {
                  // unlocked and keeps that window (`DriverCapabilities.lockRows`).
                  const runPredicateDelete = async (writeContext?: ExecutionContext): Promise<unknown> => {
                    const writeOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
-                   const readOptions = writeOptions?.transaction != null && driver.supports?.lockRows === true
-                     ? { ...writeOptions, lockRows: true }
-                     : writeOptions;
                    // [#27581] The same read carries the secret columns, so the
                    // handles released are those of the rows deleted.
-                   const matched = ((await driver.find(object, { ...opCtx.ast!, fields: ['id', ...summaryKeyColumns, ...secretColumns] }, readOptions)) ?? []) as Array<Record<string, unknown>>;
+                   // [#44795] It holds the rows before the walk looks for what refers to them.
+                   const matched = (await readBeforeDelete(driver, deleteSchema, { ...opCtx.ast!, object, fields: ['id', ...summaryKeyColumns, ...secretColumns] }, writeOptions, true))!;
                    const matchedIds = matched.map((row) => row?.id).filter((v): v is string | number => v != null);
                    if (summaryKeyColumns.length > 0) summaryPriorRows = withoutDeletedSelfParents(object, matched, matchedIds, this.getSummaryDescriptors(object));
                    deletedSecrets = deletedSecretSlots(deleteSchema, matched);

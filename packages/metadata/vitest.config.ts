@@ -50,6 +50,7 @@ export default defineConfig({
       // the root export deliberately excludes), so the bare entry would resolve it to
       // `…/types/src/index.ts/node`. Same published-subpath rule pins it.
       { find: /^@objectstack\/types\/node$/, replacement: path.resolve(__dirname, '../types/src/node.ts') },
+      { find: /^@objectstack\/types\/slug-han$/, replacement: path.resolve(__dirname, '../types/src/slug-han.ts') },
       { find: '@objectstack/types', replacement: path.resolve(__dirname, '../types/src/index.ts') },
     ],
   },

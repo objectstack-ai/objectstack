@@ -1586,6 +1586,14 @@ export interface SyncPurgeJob {
     packageId?: string;
 }
 
+/** A job that writes the same records as the purged mapping, through another one. */
+export interface SyncPurgeSharingJob extends SyncPurgeJob {
+    /** The mapping it pulls. */
+    mapping: string;
+    /** The package that holds that mapping; absent for one the environment holds. */
+    mappingPackage?: string;
+}
+
 /** A purge that started: nothing refused it, and it now removes the rows in the background. */
 export interface SyncPurgeStarted {
     /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
@@ -1605,6 +1613,13 @@ export interface SyncPurgeStarted {
     /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
     withoutSource: number;
     jobs: SyncPurgeJob[];
+    /**
+     * [ADR-0153 D3] The enabled jobs that write the same records through
+     * another mapping. Records of theirs can be among the removed rows, and
+     * their mapping's read position stays, so an incremental pull does not
+     * bring those back. Absent when there is none, and when no row is removed.
+     */
+    sharedWith?: SyncPurgeSharingJob[];
 }
 
 /**
@@ -1730,7 +1745,8 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
      * declared: `from` is the starting point sent as `query[param]` (the
      * position the latest committed pull of the mapping stored: the highest
      * value it wrote to `target`, or on a date or datetime target the start of
-     * its read when that is earlier), `undefined` when none is stored.
+     * its read when that is earlier), less the stretch the mapping reads again
+     * (`rereadSeconds` / `rereadAmount`), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }
@@ -1753,9 +1769,9 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
     readPath: 'builtin' | 'floored';
     /**
      * The window field, the position the read started from, and the position
-     * this run committed at a window's end (absent when the run wrote no row),
-     * each in the field's storage form: an ISO date-time, an ISO date or an
-     * integer.
+     * this run committed at a window's end (absent when the run wrote no row,
+     * or reached no position at or above the one it resumed from), each in the
+     * field's storage form: an ISO date-time, an ISO date or an integer.
      */
     watermark: { field: string; from: string | number; committed?: string | number };
 }

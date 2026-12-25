@@ -45,7 +45,8 @@ export interface CommentPress {
  * tap outside the comment's own controls is `onTap`, and so is Enter on a
  * focused comment. Each of these first calls `onPressStart`, so the host can
  * begin asking what the comment's actions take before the hold completes. One
- * press at a time, so one record serves every comment.
+ * press at a time, so one record serves every comment: `fired` belongs to the
+ * hold that set it, and the next press or key ends it.
  */
 export function useCommentPress({ onLongPress, onTap, onPressStart }: CommentPressOptions): CommentPress {
   const press = React.useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; fired: boolean }>({
@@ -71,11 +72,11 @@ export function useCommentPress({ onLongPress, onTap, onPressStart }: CommentPre
         // Focusable, so the keyboard reaches the actions (its menu key) and the tap (Enter).
         tabIndex: 0,
         onPointerDown: (e) => {
+          const p = press.current;
+          p.fired = false;
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           latest.current.onPressStart?.();
           cancel();
-          const p = press.current;
-          p.fired = false;
           p.x = e.clientX;
           p.y = e.clientY;
           p.timer = setTimeout(() => {
@@ -96,10 +97,13 @@ export function useCommentPress({ onLongPress, onTap, onPressStart }: CommentPre
           e.preventDefault();
           latest.current.onPressStart?.();
           const p = press.current;
-          const alreadyOpen = p.fired;
+          // The menu of a hold that opened the actions already.
+          if (p.fired) return;
+          // Under a held finger the menu is the hold, and its click is still to
+          // come. The menu key and a right click bring no click.
+          p.fired = p.timer !== null;
           cancel();
-          p.fired = true;
-          if (!alreadyOpen) latest.current.onLongPress(actions);
+          latest.current.onLongPress(actions);
         },
         onClickCapture: (e) => {
           const p = press.current;
@@ -118,6 +122,7 @@ export function useCommentPress({ onLongPress, onTap, onPressStart }: CommentPre
           tap(actions);
         },
         onKeyDown: (e) => {
+          press.current.fired = false;
           if (e.target !== e.currentTarget || !latest.current.onTap) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

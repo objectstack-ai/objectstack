@@ -105,3 +105,51 @@ describe('[#42994] findExisting: a key value its number field cannot hold exactl
     expect(inexactKeyFields(SETS, { order_no: '12', line: { $gt: 1 } }, fields)).toEqual([]);
   });
 });
+
+describe('[#44912] blankKeyFields: a key field a row may leave blank', () => {
+  const PRICE_KEY = [['item', 'customer']];
+  const lookup = async (
+    data: Record<string, unknown>,
+    blankKeyFields?: string[],
+    scope: { field: string; organization: string } | null = null,
+    keySets = PRICE_KEY,
+  ) => {
+    const read = vi.fn(async () => [] as Record<string, any>[]);
+    const { match } = await findExisting({ keySets, data, scope, blankKeyFields, read });
+    return { match, where: (read.mock.calls as unknown[][])[0]?.[0] };
+  };
+
+  it.each([['absent', {}], ['null', { customer: null }], ['an empty text', { customer: '' }]])(
+    '%s: matches the records where the field is empty, and has no key without the list', async (_label, blank) => {
+      const data = { item: 'A', ...blank };
+      expect(await lookup(data, ['customer'])).toEqual({ match: 'none', where: { item: 'A', customer: { $empty: true } } });
+      expect(await lookup(data)).toEqual({ match: 'blank', where: undefined });
+    });
+
+  it('a row blank in a field the list does not name, or in every field, has no key', async () => {
+    expect((await lookup({ customer: 'c1' }, ['customer'])).match).toBe('blank');
+    expect((await lookup({ customer: '' }, ['item', 'customer'])).match).toBe('blank');
+  });
+
+  it('a filled field is matched by its value, listed or not; 0 and false are values', async () => {
+    expect((await lookup({ item: 'A', customer: 'c1' }, ['customer'])).where).toEqual({ item: 'A', customer: 'c1' });
+    expect((await lookup({ item: 0, customer: false }, ['customer'])).where).toEqual({ item: 0, customer: false });
+  });
+
+  it('where the lookup is scoped, a blank tenant column in the key is the caller\'s organization', async () => {
+    const scope = { field: 'organization_id', organization: 'org1' };
+    expect((await lookup({ item: 'A' }, ['organization_id'], scope, [['item', 'organization_id']])).where)
+      .toEqual({ item: 'A', organization_id: 'org1' });
+    expect((await lookup({ item: 'A' }, ['organization_id'], null, [['item', 'organization_id']])).where)
+      .toEqual({ item: 'A', organization_id: { $empty: true } });
+  });
+
+  it('rowsSharingKey: a blank is one value of the key, and none without the list', () => {
+    const rows = [{ item: 'A' }, { item: 'A', customer: '' }, { item: 'A', customer: 'c1' }, { item: 'B' }];
+    expect([...rowsSharingKey(rows, PRICE_KEY, [], ['customer'])]).toEqual([
+      [0, { rowNos: [1, 2], keySet: ['item', 'customer'] }],
+      [1, { rowNos: [1, 2], keySet: ['item', 'customer'] }],
+    ]);
+    expect(rowsSharingKey(rows, PRICE_KEY).size).toBe(0);
+  });
+});

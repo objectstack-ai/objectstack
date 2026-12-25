@@ -21,6 +21,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { lockWaitLimit, runWithLockWaitLimit } from '@objectstack/core';
 import type { Hook } from '@objectstack/spec/data';
 import { ObjectQL, ScopedContext } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
@@ -729,6 +730,13 @@ describe('#37705 — work started inside a unit and not awaited runs outside it 
     expect(seen).toEqual([undefined]);
     open();
     await expect(late).resolves.toEqual([]);
+  });
+
+  it('nor does it keep the time its starter gives a lock wait: nobody waits for it (#44798)', async () => {
+    const { engine } = await heldReads();
+    const limit = Date.now() + 60_000;
+    const seen = await runWithLockWaitLimit(limit, async () => [lockWaitLimit(), engine.runOutsideOpenUnits(lockWaitLimit)]);
+    expect(seen).toEqual([limit, undefined]);
   });
 
   it('a unit the detached body opens itself is its own, and the caller\'s unit is untouched by it', async () => {

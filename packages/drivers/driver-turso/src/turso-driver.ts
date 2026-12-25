@@ -32,6 +32,7 @@ import {
   assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
+  databaseMakesKey,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -65,7 +66,7 @@ import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
-import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { REPORT_MISSING_MS, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
 import { waitingWriteLimit } from './remote-write-gate.js';
@@ -297,6 +298,13 @@ export interface TursoDriverConfig {
    * datasource does not take the key.
    */
   shortTransactions?: boolean;
+
+  /**
+   * [#45232] Called when a short transaction has ended, with how long it waited
+   * for the database and how long it held the write lock. For the host's log.
+   * Nothing waits for it. An error it throws is logged and goes nowhere else.
+   */
+  onShortTransaction?: (reading: ShortTransactionReading) => void;
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -1148,6 +1156,8 @@ export const REMOTE_FACE_ANSWERS = {
   // face's own `getNextSequenceValue`, `autoNumberValueExists` and
   // `resyncSequenceToDataMax` (see "Autonumber on the remote face" above).
   issueAutonumbers: 'inherited',
+  // [#44981] Who makes a new row's key, read from the remote catalog.
+  databaseMakesKey: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -1254,6 +1264,10 @@ export const REMOTE_FACE_ANSWERS = {
   // reads `'single-value-media'` here on every deployment, as it does locally
   // inside the ADR-0104 window.
   jsonColumnFieldClass: 'inherited',
+  // [#44795] `undefined`: this face has no row locks (`supports.lockRows` is
+  // off), and the inherited body reads that bit before anything else could
+  // reach a connection. The engine then saves and deletes without a hold.
+  rowHoldFor: 'inherited',
 } as const satisfies Record<keyof SqlDriver, RemoteFaceAnswer>;
 
 // ── Remote operation timeout ─────────────────────────────────────────────────
@@ -2522,6 +2536,21 @@ export class TursoDriver extends SqlDriver {
       throw this.backendStatementFault(object, error);
     }
     return true;
+  }
+
+  /**
+   * [#44981] Whether the database makes the key of a new row of `object`. The
+   * remote arm reads the remote catalog, as {@link assignRemoteKeys} does for
+   * the write itself: the inherited read goes through Knex.
+   */
+  override async databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    if (!this.isRemote) return super.databaseMakesKey(object, options);
+    const transport = this.transportFor(options, 'databaseMakesKey');
+    try {
+      return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
@@ -4593,6 +4622,18 @@ export class TursoDriver extends SqlDriver {
       takePlace: () => this.shortTransactionPlaces.take(),
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
+      onReading: (reading) => {
+        const failed = (error: unknown) => {
+          this.logger.warn(`[TursoDriver] \`onShortTransaction\` failed. ${error instanceof Error ? error.message : String(error)}`);
+        };
+        try {
+          // An async function fits the type too.
+          const told: unknown = this.tursoConfig.onShortTransaction?.(reading);
+          if (told instanceof Promise) told.catch(failed);
+        } catch (error) {
+          failed(error);
+        }
+      },
       onHandle: (handle, owner) => {
         const transport = root.forUnit(owner, handle);
         if (counterFault) this.shortTransactionCounterFaults.set(transport, counterFault.error);

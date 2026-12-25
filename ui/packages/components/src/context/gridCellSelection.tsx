@@ -68,6 +68,12 @@ export interface GridCellFacts {
    */
   fromText?: (text: string) => unknown;
   /**
+   * What copying this cell puts on the clipboard for a value (objectstack#45404):
+   * the text a spreadsheet reads it as, and the text `fromText` reads back.
+   * Absent ⇒ the value as a string.
+   */
+  toText?: (value: unknown) => string;
+  /**
    * Where this cell's editor draws: `below` opens it as a panel under the
    * cell, which keeps showing its value (a picker: a list, a calendar); absent
    * or `cover`, the editor is a layer over the cell itself (typed input).

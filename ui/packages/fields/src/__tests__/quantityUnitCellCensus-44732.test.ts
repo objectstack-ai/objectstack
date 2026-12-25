@@ -101,6 +101,10 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
     calls: 1,
     carries: noQuantity('people only: the lookup cell'),
   },
+  'packages/fields/src/widgets/grid-field/GridObjectValue.tsx': {
+    calls: 1,
+    carries: noQuantity('values stored as an object only (address, location, composite, repeater, json), and files with no cell of their own'),
+  },
   'packages/plugin-detail/src/LongContentEditorPanel.tsx': {
     calls: 1,
     carries: noQuantity('long text only'),
@@ -118,7 +122,7 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
     carries: noQuantity('a record\'s name, drawn by the name field\'s declared widget face'),
   },
   'packages/plugin-grid/src/objectGridPhoneCardFace.tsx': {
-    calls: 3,
+    calls: 4,
     carries: noQuantity('reads the renderer\'s name; the values are drawn by the column\'s own cell'),
   },
   'packages/plugin-grid/src/temporalCellFace.ts': {
