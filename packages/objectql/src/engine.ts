@@ -331,7 +331,7 @@ import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 // [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
 // [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
-import { SecurityResolversFacet } from './engine-security-resolvers.js';
+import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
 // [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 // [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
@@ -1508,10 +1508,10 @@ export class ObjectQL implements IObjectQLEngine {
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
    */
-  private _effectiveObjectPermissionsResolver?: (context: unknown) => Promise<unknown>;
+  private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
   /** Wire the effective object-permission source (#18783). Last registration wins. */
-  registerEffectiveObjectPermissionsResolver(fn: (context: unknown) => Promise<unknown>): void {
+  registerEffectiveObjectPermissionsResolver(fn: EffectiveObjectPermissionsResolver): void {
     // [#29986 codemod] The body moved to `engine-security-resolvers.ts` (see `SecurityResolversHost`).
     return SecurityResolversFacet.registerEffectiveObjectPermissionsResolver.call(securityResolversHost.of(this), fn);
   }
@@ -2836,18 +2836,19 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   private async resolvePredicateRelated(
-    schema: any,
-    rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
-    context: unknown,
+    ...args: Parameters<typeof resolvePredicateRelated>
   ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
     // [#25522 cut 14] The body moved to `engine-master-detail-related.ts`, its docblock with it (see `MasterDetailRelatedHost`).
     const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
     const host: ThisParameterType<typeof resolvePredicateRelated> = {
       buildReferentialFieldClear: (...a) => this.buildReferentialFieldClear(...a),
       get _registry() { return readRegistry(); },
       resolveOneHopRelated: (...a) => this.resolveOneHopRelated(...a),
+      find: (...a) => this.find(...a),
+      get logger() { return readLogger(); },
     };
-    return resolvePredicateRelated.call(host, schema, rows, context);
+    return resolvePredicateRelated.call(host, ...args);
   }
 
   private async resolveOneHopRelated(
@@ -6215,7 +6216,6 @@ export class ObjectQL implements IObjectQLEngine {
       buildHookApi: (...a) => engine.buildHookApi(...a),
       buildPerRowAfterContexts: (...a) => engine.buildPerRowAfterContexts(...a),
       buildProvenance: (...a) => engine.buildProvenance(...a),
-      buildReferentialFieldClear: (...a) => engine.buildReferentialFieldClear(...a),
       buildSession: (...a) => engine.buildSession(...a),
       buildUser: (...a) => engine.buildUser(...a),
       dispatchPerRowBeforeHooks: (...a) => engine.dispatchPerRowBeforeHooks(...a),

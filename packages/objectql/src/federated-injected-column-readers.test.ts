@@ -626,6 +626,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'names the related object in refusal text',
   },
+  'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
+    disposition: 'not-a-read',
+    why: 'leaves the tenant column out of the columns a filter may compare with one another, when a declaration is judged; it reads no row',
+  },
   'registry.ts#<module> :: organization_id': {
     disposition: 'not-a-read',
     why: 'the tenant index the registry declares on a provisioned tenant column',

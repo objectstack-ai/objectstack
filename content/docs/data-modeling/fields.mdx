@@ -361,6 +361,10 @@ applies to it. When the delete is first, the save is refused with
 `reference_not_found`, as any link to a missing record is. The later of the two
 waits until the other is done.
 
+When two records that one multi-value link names are deleted at the same moment,
+PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
+that delete is stored; send it again.
+
 A link to a deleted record can still be stored in these cases:
 
 - The data is on MySQL, SQL Server, Oracle, MongoDB, in memory, or on a remote

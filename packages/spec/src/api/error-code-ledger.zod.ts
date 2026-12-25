@@ -2079,6 +2079,9 @@ export const ERROR_CODE_LEDGER = {
     'ERR_TRANSACTION_TIME_LIMIT',
     'ERR_TRANSACTION_ENDED',
     'ERR_TRANSACTION_OUTCOME_UNKNOWN',
+    // [#44543] 422: another save, with other content, is stored under the key
+    // the caller sent. Nothing of this one was stored.
+    'ERR_IDEMPOTENCY_KEY_REUSED',
     // [#14287] Provenance for the Turso REMOTE transport's unsafe-identifier
     // refusal. Identifiers are INLINED into that transport's SQL (SQLite
     // cannot bind one), so `object`, `field`, the `groupBy` output key, DDL

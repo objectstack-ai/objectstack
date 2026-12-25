@@ -59,6 +59,7 @@ import { usePredicateScope } from '@object-ui/react';
 import { resolveSectionGroupReferences } from '@object-ui/plugin-form/core';
 import { evaluatePredicate, buildPredicateCtx, visibleOptions } from './predicate.js';
 import { isUnsetFieldValue } from './storedValue.js';
+import type { CelRefusalRow } from './celRefusalWords.js';
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec, VisibilityPredicate } from './form-spec.js';
 import {
   WIDGETS,
@@ -1329,6 +1330,8 @@ export interface SchemaFormIssue {
    * by. Absent on server diagnostics and lint findings.
    */
   detail?: SchemaIssueDetail;
+  /** A CEL refusal's catalogue rows, by which `translateSchemaIssue` says it in the reader's locale. */
+  refusal?: readonly CelRefusalRow[];
 }
 
 export interface SchemaFormProps {

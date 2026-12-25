@@ -111,6 +111,8 @@ const OBJECTS = [
         name: `zs_${deleteBehavior}`, label: deleteBehavior, ...plain,
         fields: { name, order: Field.lookup('zs_order', { label: 'Order', deleteBehavior }) },
     })),
+    // One link that names several records; a delete takes its own out and writes the others back.
+    ObjectSchema.create({ name: 'zs_tagged', label: 'Tagged', ...plain, fields: { name, orders: Field.lookup('zs_order', { label: 'Orders', multiple: true }) } }),
     // Two levels: deleting the document deletes its lines and their lots.
     ObjectSchema.create({ name: 'zs_document', label: 'Document', ...plain, fields: { name } }),
     ObjectSchema.create({ name: 'zs_line', label: 'Line', ...plain, fields: { name, document: Field.masterDetail('zs_document', { label: 'Document' }) } }),
@@ -415,6 +417,22 @@ function declareCell(cell: DialectCell): void {
             () => ql.delete('zs_header', { where: { id: header }, ...USER } as any));
         expect([refusalOf(edit), refusalOf(removal)]).toEqual([null, null]);
         expect(await stored('zs_item', {})).toHaveLength(0);
+    });
+
+    it('two records that one link names, deleted at once: the link keeps neither of the deleted ones', async () => {
+        const ql = await rig();
+        for (let i = 0; i < 3; i++) {
+            const orders = [await add(ql, 'zs_order', { name: 'x' }), await add(ql, 'zs_order', { name: 'y' })];
+            const id = await add(ql, 'zs_tagged', { name: 't', orders });
+            const settled = await Promise.allSettled(orders.map((order) => ql.delete('zs_order', { where: { id: order }, ...USER } as any)));
+            // Each delete writes the other record back, so on PostgreSQL the two can wait for each other and one is refused.
+            const refused = settled.map(refusalOf).filter((refusal) => refusal !== null);
+            expect(refused.length).toBeLessThanOrEqual(cell.id === 'pg' ? 1 : 0);
+            for (const refusal of refused) expect(refusal).toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+            const left = (await stored('zs_order', { id: { $in: orders } })).map((row) => row.id);
+            expect(left).toHaveLength(refused.length);
+            expect((await stored('zs_tagged', { id }))[0]!.orders ?? []).toEqual(left);
+        }
     });
 
     describe('two saves at once both succeed', () => {
