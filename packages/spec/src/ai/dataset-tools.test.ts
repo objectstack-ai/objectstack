@@ -362,6 +362,32 @@ describe('query_dataset output', () => {
     }
   });
 
+  it('carries `notAnOption` and `ifNotAnOption`: optional, each list never empty', () => {
+    const known = { value: 'Closed Won', storedValue: 'closed_won' };
+    const options = [{ value: 'closed_won', label: 'Closed Won' }];
+    const noted = {
+      ...answer,
+      notAnOption: [{ field: 'stage', values: [known] }, { field: 'account.tier', values: [{ value: 7 }], options, truncated: true }],
+      ifNotAnOption: 'a sentence the executor wrote',
+    };
+    expect(QueryDatasetOutputSchema.parse(noted)).toEqual(noted);
+    for (const key of ['notAnOption', 'ifNotAnOption']) expect(Object.keys(QueryDatasetOutputSchema.parse(answer))).not.toContain(key);
+
+    const refused: ReadonlyArray<[Record<string, unknown>, Array<string | number>]> = [
+      [{ notAnOption: [] }, ['notAnOption']],
+      [{ notAnOption: [{ values: [known] }] }, ['notAnOption', 0, 'field']],
+      [{ notAnOption: [{ field: 'stage', values: [] }] }, ['notAnOption', 0, 'values']],
+      [{ notAnOption: [{ field: 'stage', values: [known], options: [] }] }, ['notAnOption', 0, 'options']],
+      [{ notAnOption: [{ field: 'stage', values: [known], truncated: false }] }, ['notAnOption', 0, 'truncated']],
+      [{ ifNotAnOption: '' }, ['ifNotAnOption']],
+    ];
+    for (const [members, path] of refused) {
+      const parsed = QueryDatasetOutputSchema.safeParse({ ...answer, ...members });
+      expect(parsed.success, JSON.stringify(members)).toBe(false);
+      expect(parsed.error?.issues[0]?.path, JSON.stringify(members)).toEqual(path);
+    }
+  });
+
   it('`sourceLine` is the tool\'s member: the REST door\'s answer does not gain it', () => {
     expect(Object.keys(QueryDatasetOutputSchema.shape)).toContain('sourceLine');
     expect(Object.keys(AnalyticsResultResponseSchema.shape.data.shape)).not.toContain('sourceLine');
