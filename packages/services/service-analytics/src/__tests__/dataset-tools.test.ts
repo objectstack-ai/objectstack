@@ -321,7 +321,7 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
       { term: '营收', member: 'measures.revenue', matchedOn: 'label' },
       { term: 'Phase', member: 'dimensions.stage', matchedOn: 'synonym' },
       { term: 'deal_count', member: 'measures.deal_count', matchedOn: 'name' },
-      // Case-folded, `Revenue` is the member's NAME too: one member answers once, name first.
+      // Case-grouped, `Revenue` is the member's NAME too: one member answers once, name first.
       { term: 'Revenue', member: 'measures.revenue', matchedOn: 'name' },
     ]);
   });
@@ -2355,11 +2355,53 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     expect(named.shown).toEqual({ priority: 'p_high', note: 'vip' });
   });
 
-  it('[#45539] where the host judges no field (no security service), every field of the filter is named', async () => {
-    const open = await wired({});
-    const { shown, count } = await ask({ priority: 'p_high', 'account.segment': 'smb' }, EN, open);
-    expect(shown).toEqual({ Priority: 'High', 'Customer.Segment': 'Small business' });
-    expect(count).toBe(1);
+  it('[#45539] where no answer comes about the fields a caller may read, a field of the filter stays as sent', async () => {
+    const silent = await wired({});
+    const filter = { priority: 'p_high', 'account.segment': 'smb' };
+    const { fields, shown, count } = await ask(filter, EN, silent);
+    expect([fields, shown, count]).toEqual([undefined, filter, 1]);
+    // A dimension's label is the dataset's own; the option's is the field's.
+    expect((await ask({ stage: 'needs_analysis' }, EN, silent)).shown).toEqual({ Stage: 'needs_analysis' });
+  });
+
+  describe('[#45539] a filter names a field only to a caller the field readers admit to it', () => {
+    const WRITTEN: Record<string, unknown> = {
+      // No dimension reads these.
+      channels: { $contains: 'web' }, priority: 'p_high', note: { $contains: 'vip' }, 'account.segment': 'smb',
+      // A dimension reads these.
+      regions: { $contains: 'emea' }, stage: 'needs_analysis', title: { $contains: 'x' }, 'account.tier': 'key_account',
+    };
+    const GROUPS: Array<(condition: Record<string, unknown>) => Record<string, unknown>> = [
+      (condition) => ({ $or: [{}, condition] }),
+      (condition) => ({ $or: [{ $and: [] }, condition] }),
+      (condition) => ({ $not: { $or: [{}, condition] } }),
+    ];
+    const all = async (object: string) => names(object);
+    /** The service of a caller from whom `hidden` is kept, by both field readers or by one. */
+    const keeping = (hidden: string, by: 'both' | 'readable' | 'queryable') => {
+      const some = async (object: string) => names(object).filter((n) => n !== hidden);
+      return wired({ security: { ...openSecurity, getReadableFields: by === 'queryable' ? all : some, getQueryableFields: by === 'readable' ? all : some } });
+    };
+    const cases = Object.keys(WRITTEN).flatMap((field) => field.split('.').map((hidden) => [field, hidden] as const));
+
+    it.each(cases)('%s, with %s kept from the caller, stays as sent on both kinds of host', async (field, hidden) => {
+      for (const by of ['both', 'readable', 'queryable'] as const) {
+        const analytics = await keeping(hidden, by);
+        for (const grouped of GROUPS) {
+          const filter = grouped({ [field]: WRITTEN[field] });
+          for (const host of [{ readFieldLabel }, {}]) {
+            const { fields, shown } = await ask(filter, EN, analytics, host);
+            expect([by, fields, shown]).toEqual([by, undefined, filter]);
+          }
+        }
+      }
+    });
+
+    it('a caller admitted to every field has each of them named', async () => {
+      for (const [field, value] of Object.entries(WRITTEN)) {
+        for (const grouped of GROUPS) expect((await ask(grouped({ [field]: value }))).fields).toMatchObject([{ name: field }]);
+      }
+    });
   });
 
   it('[#45369] a caller who may not read the field is refused the query, and told neither its label nor its options', async () => {
@@ -2368,7 +2410,7 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     for (const filter of [
       { channels: { $contains: 'web' } }, { regions: { $contains: 'emea' } }, { priority: 'p_high' }, { note: 'vip' }, { 'account.segment': 'smb' },
     ]) {
-      // [#45539] The second host reads no label, so the query's own refusal alone keeps the declared options back.
+      // [#45539] The second host reads no label.
       for (const host of [{ readFieldLabel: read }, {}]) {
         const refused = await ask(filter, narrow, service, host).then(() => undefined, (e: unknown) => e as Error & { code?: string; status?: number });
         expect([refused?.code, refused?.status]).toEqual(['PERMISSION_DENIED', 403]);
@@ -2429,9 +2471,9 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   it('a fault in reading the labels leaves the slot unset, and the answer stands without them', async () => {
     const warn = vi.fn();
     const request: FilterOptionLabelRequest = { fields: ['stage'], locale: 'en' };
-    answerFilterOptionLabels(request, DEAL, () => DEAL, {
+    await answerFilterOptionLabels(request, DEAL, () => DEAL, {
       getObjectFields: () => { throw new Error('registry down'); },
-    } as never, { warn });
+    } as never, async () => true, { warn });
     expect([request.labels, request.multiValue]).toEqual([undefined, undefined]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry down'));
 

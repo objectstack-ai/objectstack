@@ -3945,7 +3945,7 @@ export class AnalyticsService implements IAnalyticsService {
    *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
-   * query ran, so under the field admission it passed. [#45413] So does
+   * query ran, for the fields this caller may be told of. [#45413] So does
    * `options.notAnOption`, for the filter's values that are none of their field's options.
    */
   async queryDataset(
@@ -4531,16 +4531,16 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    const mayTell = mayTellOfField(
+      (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
+      [this.readableFieldsProvider, this.queryableFieldsProvider],
+      context,
+      this.logger,
+    );
     if (labelDeps && options?.filterOptionLabels) {
-      answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, this.logger);
+      await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
     if (labelDeps && options?.notAnOption) {
-      const mayTell = mayTellOfField(
-        (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
-        [this.readableFieldsProvider, this.queryableFieldsProvider],
-        context,
-        this.logger,
-      );
       await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
 

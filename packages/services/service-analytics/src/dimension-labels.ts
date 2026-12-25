@@ -275,8 +275,8 @@ function optionLabelsOf(
  * for a column of the dataset's object and one a hop for a relationship path,
  * by the object that declares each. It says where a field's own label is read.
  *
- * Every slot stays unset where no query ran against the live source, or no label
- * could be read.
+ * No slot holds a field this caller may not be told of. Every slot stays unset
+ * where no query ran against the live source, or no label could be read.
  */
 export interface FilterOptionLabelRequest {
   readonly fields: readonly string[];
@@ -289,19 +289,23 @@ export interface FilterOptionLabelRequest {
 /**
  * Answer `request`. A field is read as a dimension over it is
  * ({@link LabelDimension}), so a value in the filter and the same value in a row
- * are named alike. No record is read. A label is decoration: a fault leaves the
+ * are named alike. A field is answered for only where `mayTell` lets this caller
+ * be told of it. No record is read. A label is decoration: a fault leaves the
  * slots unset and is logged, and the answer stands.
  */
-export function answerFilterOptionLabels(
+export async function answerFilterOptionLabels(
   request: FilterOptionLabelRequest,
   baseObject: string,
   columnObjectOfField: (field: string) => string,
   deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
   logger?: { warn?(message: string): void },
-): void {
+): Promise<void> {
   try {
+    const told: string[] = [];
+    for (const field of request.fields) if (await mayTell(field)) told.push(field);
     const multiValue = new Set<string>();
-    request.labels = new Map(request.fields.flatMap((field) => {
+    request.labels = new Map(told.flatMap((field) => {
       const col = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
       const labels = optionLabelsOf(col, deps, request.locale);
       if (!labels) return [];
@@ -310,7 +314,7 @@ export function answerFilterOptionLabels(
       return [[field, labels] as const];
     }));
     request.multiValue = multiValue;
-    request.steps = new Map(request.fields.map((field) => [field, field.split('.').map((_, hop, names) => {
+    request.steps = new Map(told.map((field) => [field, field.split('.').map((_, hop, names) => {
       const path = names.slice(0, hop + 1).join('.');
       const { object, column } = dimensionColumn(baseObject, { name: path, field: path, columnObject: columnObjectOfField(path) });
       return { object, field: column };

@@ -585,8 +585,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
    * sent, for a field this caller is not served and on a fault, which is logged.
    *
    * A host that reads no label, or whose read leaves the options out, has them
-   * from `declared`, the service's own reading. The query ran, so the caller
-   * passed the field admission either way.
+   * from `declared`, the service's own reading. The service gives neither
+   * `steps` nor `declared` for a field this caller may not be told of.
    */
   async function ownFieldNaming(
     steps: ReadonlyArray<{ readonly object: string; readonly field: string }>,
