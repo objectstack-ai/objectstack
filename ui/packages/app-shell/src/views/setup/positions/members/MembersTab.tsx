@@ -21,8 +21,8 @@
  *    rows only at the business units their report lets them place people in, and
  *    is offered Edit, Move and Add again only on rows there. Remove follows
  *    what the report says they may take away, row by row (`reportedRemoval`):
- *    a switched-off business unit too, where nothing is given. Move needs both,
- *    since it takes the row away and gives another. A server that does not
+ *    a switched-off business unit too, where nothing is given. Move and Add
+ *    again need both, since each takes the row away and gives another. A server that does not
  *    serve that list leaves Remove where the other changes are.
  *    The server decides every write regardless, and its refusal is shown in
  *    its own words, never swallowed.
@@ -282,8 +282,6 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   };
   const canAdd = !!adapter && !outsideScope && resolveAffordance('relatedNew', holdingSource).allowed;
   const canDelete = !!adapter && resolveAffordance('relatedRowDelete', holdingSource).allowed;
-  /** Is any row of the position one the caller may remove? Which rows: `removable` in `rowActions`. */
-  const canRemove = canDelete && (reportedRemovalOf(delegable, name) ?? !outsideScope);
   /** An edit is one update of the row, and only for a caller the gate admits one from (`editsInPlace`). */
   const canEdit =
     !!adapter && !outsideScope && editsInPlace(delegable) && resolveAffordance('relatedRowEdit', holdingSource).allowed;
@@ -498,7 +496,15 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     () => new Set(unitsRegistered ? [] : rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
     [rows, nowMs, unitsRegistered],
   );
-  const readOnly = !canAdd && !canRemove;
+  /** May the caller take this row away: by the report, or where it does not say, where the other changes are. */
+  const removable = (row: MemberRow): boolean =>
+    canDelete &&
+    (reportedRemoval(delegable, { position: name, businessUnitId: row.businessUnitId }) ??
+      (rowInDelegateScope(row, placeable) && !outsideScope));
+  /** Nothing to add, and no row to take away. With no row read yet, or none held, the position answers for them. */
+  const readOnly =
+    !canAdd &&
+    !(rows.length > 0 ? rows.some(removable) : canDelete && (reportedRemovalOf(delegable, name) ?? !outsideScope));
 
   /** What a row offers, by its kind (current, ended, delegation) and the caller's grants. */
   const rowActions = (v: RowView): RowActionsProps => {
@@ -507,8 +513,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     // A delegated administrator gives only on a row in a business unit their report lists (`rowInDelegateScope`),
     // and takes away where the report says so, which reaches a switched-off one too.
     const mine = rowInDelegateScope(v.row, placeable);
-    const removable =
-      canDelete && (reportedRemoval(delegable, { position: name, businessUnitId: v.row.businessUnitId }) ?? (mine && !outsideScope));
+    const takes = removable(v.row);
     const open = (set: (view: RowView) => void) => () => {
       // The dialog's day arithmetic reads the clock as of opening it, never during a render.
       setNowMs(Date.now());
@@ -518,9 +523,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       view: v,
       c,
       onEdit: mine && !delegation && !ended && canEdit ? open(setEditing) : null,
-      onReAdd: mine && !delegation && ended && canReplace ? open(setEditing) : null,
-      onMove: mine && removable && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
-      onRemove: removable && !ended ? open(setPendingRemove) : null,
+      onReAdd: mine && takes && !delegation && ended && canReplace ? open(setEditing) : null,
+      onMove: mine && takes && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
+      onRemove: takes && !ended ? open(setPendingRemove) : null,
     };
   };
   /** The departments an edit or a move may anchor at, or `undefined` where the composition has none. */

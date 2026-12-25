@@ -27,6 +27,19 @@ export interface RemovableRow {
 }
 
 /**
+ * The report's entries, or `null` where it has no answer. An answer of another
+ * shape is none: the list is what a server sent, and an entry that names no
+ * list of positions, or no list of units, admits nothing.
+ */
+function entriesOf(report: DelegableScope | null | undefined): NonNullable<DelegableScope['removableAssignments']> | null {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
+  if (!Array.isArray(report.removableAssignments)) return null;
+  return report.removableAssignments.filter(
+    (entry) => Array.isArray(entry?.positions) && (entry.businessUnitIds === null || Array.isArray(entry.businessUnitIds)),
+  );
+}
+
+/**
  * May the caller be offered Remove on `row`, by the report? `null` where the
  * report has no answer, so the caller of this function keeps the rule it had:
  * no report (in flight, not served, or failed), a tenant-level administrator,
@@ -34,10 +47,10 @@ export interface RemovableRow {
  * `removableAssignments`. An absent list is not an empty one.
  */
 export function reportedRemoval(report: DelegableScope | null | undefined, row: RemovableRow): boolean | null {
-  if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
-  if (!report.removableAssignments) return null;
+  const entries = entriesOf(report);
+  if (!entries) return null;
   // One entry has to name both: a unit of one scope and a position of another is no one's to remove.
-  return report.removableAssignments.some(
+  return entries.some(
     (entry) =>
       entry.positions.includes(row.position) &&
       (entry.businessUnitIds === null ||
@@ -47,6 +60,5 @@ export function reportedRemoval(report: DelegableScope | null | undefined, row: 
 
 /** Does the report name any assignment of `position` the caller may remove? `null` as for {@link reportedRemoval}. */
 export function reportedRemovalOf(report: DelegableScope | null | undefined, position: string): boolean | null {
-  if (!report || report.isTenantAdmin || report.scopes.length === 0 || !report.removableAssignments) return null;
-  return report.removableAssignments.some((entry) => entry.positions.includes(position));
+  return entriesOf(report)?.some((entry) => entry.positions.includes(position)) ?? null;
 }

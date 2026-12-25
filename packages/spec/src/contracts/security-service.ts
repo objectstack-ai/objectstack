@@ -152,8 +152,9 @@ export interface DelegableScope {
    * none); and one, naming no unit, for an administrator of the whole
    * organization. A removal is judged on every recorded unit of the subtree, so
    * this may name units and positions the lists above leave out. It is the
-   * delegated-administration gate's answer alone: the caller's object
-   * permission and record access are judged on the write besides.
+   * delegated-administration gate's answer alone, and no more than that gate
+   * admits: the caller's object permission and record access are judged on the
+   * write besides.
    *
    * Absent where the runtime does not say, which is not "nothing": a consumer
    * then has the lists above alone. A tenant admin is unconstrained whatever

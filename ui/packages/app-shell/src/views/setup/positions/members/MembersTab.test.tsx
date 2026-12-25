@@ -961,6 +961,42 @@ describe('a delegated administrator is offered Remove by what the report says ma
     expect(await offered('u_2')).toEqual(['Remove']);
   });
 
+  it('Add again takes the ended row away too: offered only where that row may be removed', async () => {
+    seedUnits();
+    rows = rows.map((r) => ({ ...r, valid_until: '2020-01-01T00:00:00Z' }));
+    const readd = async () => {
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      return offered('u_1');
+    };
+    delegableRead = async () => report();
+    await mount();
+    expect(await readd()).toEqual(['Add']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await readd()).toEqual([]);
+  });
+
+  it('no Add, and no listed row to remove: the line says so, though an entry names the position', async () => {
+    seedUnits();
+    delegableRead = async () =>
+      report({ placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [{ businessUnitIds: ['bu_other'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await screen.findByTestId('position-members-read-only')).toBeInTheDocument();
+    expect(await offered('u_1')).toEqual([]);
+  });
+
+  it('a list of another shape is no answer, and an entry of another shape admits nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: 'all' as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_east'] }, null, { positions: ['sales_mgr'] }] as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+  });
+
   it('a server that does not serve the list: Remove stays where the other changes are', async () => {
     seedUnits();
     delegableRead = async () => report({ removableAssignments: undefined });

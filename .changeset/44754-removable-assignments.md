@@ -1,6 +1,8 @@
 ---
 '@objectstack/spec': patch
 '@objectstack/plugin-security': patch
+'@objectstack/rest': patch
+'@objectstack/client': patch
 '@object-ui/app-shell': patch
 ---
 

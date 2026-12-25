@@ -7395,8 +7395,9 @@ export class ObjectStackClient {
       /**
        * ADR-0090 D12 / ADR-0105 D8 — what the CALLER may delegate: the
        * business units they may place people into (`placeableBusinessUnitIds`)
-       * and the positions they may assign (`assignablePositions`), plus the
-       * `adminScope`s those derive from.
+       * and the positions they may assign (`assignablePositions`), which
+       * assignments they may take away (`removableAssignments`, absent from a
+       * server that does not serve it), plus the `adminScope`s those derive from.
        *
        * Shaped for a picker: a scoped-invitation form narrows its options with
        * this rather than offering the whole tree and letting the user find the
