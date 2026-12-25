@@ -7310,6 +7310,12 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#45350 — what the person reads under `apiUnreadable`, by why the
+      // read failed, when the server marked no sentence for them.
+      apiUnauthorized: 'Your session has expired or you are signed out. Sign in again to view this data.',
+      apiForbidden: 'You don’t have permission to view this data.',
+      apiNotFound: 'This data doesn’t exist, or you don’t have access to it.',
+      apiUnreachable: 'This data can’t be reached right now. Check your connection and try again.',
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',
