@@ -19,13 +19,16 @@
  *  - the door: anonymous, a held sign-in and a query parameter are refused by
  *    envelope before the list is read; a member without the admin surface is
  *    refused `PERMISSION_DENIED` through the real resolver and the real
- *    service; an administrator resolved the same way is served the list.
+ *    service; an administrator resolved the same way is served the list;
+ *  - the labels and their order are the request's language: translated where a
+ *    translation exists, as declared where none does, and the answer says it
+ *    varies by language.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { bindSecurityCatalogReader, currentCredentialUseClient, hashApiKey, type SecurityCatalogReader } from '@objectstack/core';
+import { bindSecurityCatalogReader, createMemoryI18n, currentCredentialUseClient, hashApiKey, type SecurityCatalogReader } from '@objectstack/core';
 import { SysSecret } from '@objectstack/platform-objects';
 import {
   SysAccount, SysApiKey, SysJwks, SysOauthAccessToken, SysOauthApplication, SysOauthConsent, SysSession,
@@ -33,6 +36,7 @@ import {
 } from '@objectstack/platform-objects/identity';
 import { ApiErrorSchema, envelopeViolations } from '@objectstack/spec/api';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { ShareLinkLabelI18n, ShareLinkLabelProtocol } from '@objectstack/types';
 
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
@@ -309,7 +313,10 @@ function sessionAuth() {
   };
 }
 
-function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService['listShareableObjects']>) {
+function door(
+  list: SharingRuleService['listShareableObjects'],
+  services: { i18n?: ShareLinkLabelI18n; protocol?: ShareLinkLabelProtocol } = {},
+) {
   const { http, handlers } = routeCollector();
   const auth = sessionAuth();
   const listSpy = vi.fn(list);
@@ -318,6 +325,8 @@ function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService
     getEngine: () => store,
     getAuth: () => auth as never,
     tenancy: undefined,
+    getI18n: () => services.i18n,
+    getProtocol: () => services.protocol,
     listShareableObjects: listSpy,
   });
   return { call: doorCaller(handlers), listSpy };
@@ -325,21 +334,24 @@ function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService
 
 /** Calls the door registered in `handlers`, checking every answer is the platform envelope. */
 function doorCaller(handlers: ReadonlyMap<string, DoorHandler>) {
-  return async function call(opts: { bearer?: string; query?: Record<string, string> } = {}) {
+  return async function call(opts: { bearer?: string; query?: Record<string, string>; language?: string } = {}) {
     const handler = handlers.get(`GET ${SHAREABLE_OBJECTS_ROUTE}`);
     if (!handler) throw new Error('the door mounted no GET handler at its route');
-    const answer: { status: number; body: any } = { status: 0, body: undefined };
+    const answer: { status: number; body: any; headers: Record<string, unknown> } = { status: 0, body: undefined, headers: {} };
     const res = {
       status: (code: number) => { answer.status = code; return res; },
       json: (body: unknown) => { answer.body = body; },
-      header: () => res,
+      header: (name: string, value: unknown) => { answer.headers[name] = value; return res; },
       send: () => undefined,
     };
     await handler(
       {
         params: {},
         query: opts.query ?? {},
-        headers: opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {},
+        headers: {
+          ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}),
+          ...(opts.language ? { 'accept-language': opts.language } : {}),
+        },
         method: 'GET',
         path: SHAREABLE_OBJECTS_ROUTE,
       },
@@ -463,6 +475,72 @@ const REQUEST_31898 = {
  * the address it establishes is what the `credential_use` row records, with the
  * user agent. The door reads no forwarded header itself.
  */
+describe('[#45262] the labels are read in the request\'s language', () => {
+  /** What the door answered before it read a language: the declared labels, in English order. */
+  const DECLARED = [
+    { name: ADMITTED.account, label: 'Account', system: false },
+    { name: ADMITTED.deal, label: 'Deal', system: false },
+    { name: ADMITTED.notice, label: 'Notice', system: false },
+    { name: ADMITTED.sysCase, label: 'Case', system: true },
+  ];
+
+  /** A deployment that translates every listed object but the notice into Simplified Chinese. */
+  function i18nWithChinese(): ShareLinkLabelI18n {
+    const i18n = createMemoryI18n();
+    i18n.loadTranslations('en', { objects: { [ADMITTED.account]: { label: 'Account' }, [ADMITTED.deal]: { label: 'Deal' } } });
+    i18n.loadTranslations('zh-CN', {
+      objects: { [ADMITTED.account]: { label: '客户' }, [ADMITTED.deal]: { label: '订单' }, [ADMITTED.sysCase]: { label: '工单' } },
+    });
+    return i18n as ShareLinkLabelI18n;
+  }
+
+  it('Simplified Chinese: every translated object by its translation, the rest as declared, ordered by the label listed', async () => {
+    const { rules } = await boot();
+    const d = door((context, request) => rules.listShareableObjects(context, request), { i18n: i18nWithChinese() });
+    const answer = await d.call({ bearer: 'admin', language: 'zh-CN,zh;q=0.9,en;q=0.8' });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    // Pinyin order: 订单 (dingdan) before 客户 (kehu), the reverse of the English order.
+    const business = answer.body.data.objects.filter((o: { system: boolean }) => !o.system);
+    expect(business.filter((o: { name: string }) => o.name !== ADMITTED.notice)).toEqual([
+      { name: ADMITTED.deal, label: '订单', system: false },
+      { name: ADMITTED.account, label: '客户', system: false },
+    ]);
+    expect(business).toContainEqual({ name: ADMITTED.notice, label: 'Notice', system: false });
+    expect(answer.body.data.objects.at(-1)).toEqual({ name: ADMITTED.sysCase, label: '工单', system: true });
+    expect(answer.headers.Vary).toEqual(['Accept-Language']);
+  });
+
+  it('English: the answer is the declared one, with translations loaded and without', async () => {
+    const { rules } = await boot();
+    for (const services of [{ i18n: i18nWithChinese() }, {}]) {
+      const d = door((context, request) => rules.listShareableObjects(context, request), services);
+      for (const language of ['en-US,en;q=0.9', 'en', undefined]) {
+        const answer = await d.call({ bearer: 'admin', language });
+        expect(answer.body, String(language)).toEqual({ success: true, data: { objects: DECLARED } });
+      }
+    }
+  });
+
+  it('a renamed object keeps its rename: the packaged translation named the old label', async () => {
+    const { rules } = await boot();
+    const protocol = { getPackagedObjectBase: (name: string) => (name === ADMITTED.deal ? { name, label: 'Opportunity' } : undefined) };
+    const d = door((context, request) => rules.listShareableObjects(context, request), { i18n: i18nWithChinese(), protocol });
+    const answer = await d.call({ bearer: 'admin', language: 'zh-CN' });
+    const labels = Object.fromEntries(answer.body.data.objects.map((o: { name: string; label: string }) => [o.name, o.label]));
+    expect(labels[ADMITTED.deal]).toBe('Deal');
+    expect(labels[ADMITTED.account]).toBe('客户');
+  });
+
+  it('a language tag that is none, and an i18n service that throws, still answer the list', async () => {
+    const { rules } = await boot();
+    const list: SharingRuleService['listShareableObjects'] = (context, request) => rules.listShareableObjects(context, request);
+    const malformed = await door(list, { i18n: i18nWithChinese() }).call({ bearer: 'admin', language: 'not_a_tag!' });
+    expect(malformed.body.data.objects).toEqual(DECLARED);
+    const broken = { getLocales: () => { throw new Error('i18n exploded'); }, getDefaultLocale: () => { throw new Error('i18n exploded'); } };
+    expect((await door(list, { i18n: broken }).call({ bearer: 'admin' })).body.data.objects).toEqual(DECLARED);
+  });
+});
+
 describe('[#31898] the shareable-objects door hands its client facts to the key\'s use stamp', () => {
   it('the stamp runs with the address the trust rule established from the peer, and the user agent', async () => {
     const stamps: unknown[] = [];
@@ -477,6 +555,8 @@ describe('[#31898] the shareable-objects door hands its client facts to the key\
       getEngine: () => keyEngine31898(KEY_31898, 'u_key_31898', stamps),
       getAuth: () => ({ api: { getSession: async () => null }, resolveClientAddress: trustRule31898(handed) }) as never,
       tenancy: undefined,
+      getI18n: () => undefined,
+      getProtocol: () => undefined,
       listShareableObjects: () => [],
     });
     const res = { status: () => res, json: () => undefined, header: () => res, send: () => undefined };
@@ -533,7 +613,13 @@ describe('[#44727] SHARING_HTTP_DOORS_SERVICE hands the door to a host that owns
 
   it("the mounted door answers from the registering kernel's own services", async () => {
     const { rules } = await boot();
-    const { ctx, registry } = pluginContext({ auth: sessionAuth(), objectql: grantStore() });
+    // [#45262] The kernel's i18n service and metadata protocol, read per request.
+    const chineseAccount = createMemoryI18n();
+    chineseAccount.loadTranslations('zh-CN', { objects: { [ADMITTED.account]: { label: '客户' }, [ADMITTED.deal]: { label: '机会' } } });
+    const { ctx, registry } = pluginContext({
+      auth: sessionAuth(), objectql: grantStore(), i18n: chineseAccount,
+      protocol: { getPackagedObjectBase: (name: string) => (name === ADMITTED.deal ? { name, label: 'Opportunity' } : undefined) },
+    });
     const plugin = new SharingServicePlugin();
     await plugin.init(ctx);
     const { http, handlers } = routeCollector();
@@ -549,6 +635,10 @@ describe('[#44727] SHARING_HTTP_DOORS_SERVICE hands the door to a host that owns
     const answer = await call({ bearer: 'admin' });
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
     expect(names(answer.body.data.objects)).toEqual([ADMITTED.account, ADMITTED.deal, ADMITTED.notice, ADMITTED.sysCase]);
+    const chinese = await call({ bearer: 'admin', language: 'zh-CN' });
+    const labels = Object.fromEntries(chinese.body.data.objects.map((o: { name: string; label: string }) => [o.name, o.label]));
+    expect(labels[ADMITTED.account], 'translated by the i18n service').toBe('客户');
+    expect(labels[ADMITTED.deal], 'a rename the protocol reports is kept').toBe('Deal');
     expect(envelope(await call({ bearer: 'member' }))).toEqual(['PERMISSION_DENIED', 403]);
   });
 
