@@ -4159,9 +4159,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.publishFirst': 'Save or cancel the changes on this page before you publish.',
   'engine.studio.save.confirmIrreversible':
     'Saving makes these changes live at once, and Cancel cannot undo them afterwards:\n{changes}\n\nSave anyway?',
-  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values on every record are removed.',
+  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values no longer show on any record, unless a field with the same API name is added again.',
   'engine.studio.save.confirmRetypeField':
-    '• Change “{field}” from {from} to {to}: values already stored may be converted or cleared.',
+    '• Change “{field}” from {from} to {to}: values already stored may not fit the new type and may stop showing or sorting correctly.',
   // objectstack#36511 item 6 — an item the AI assistant left an unpublished
   // draft on: the page shows that version, says Save makes it live too, and
   // offers to drop that one item's draft.

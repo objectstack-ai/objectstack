@@ -323,6 +323,10 @@ const { results } = await client.data.batchTransaction([
   { object: 'project', action: 'create', data: { name: 'Apollo' } },
   { object: 'task', action: 'create', data: { title: 'Kickoff', project: { $ref: 0 } } },
 ]);
+
+// Where `client.capabilities.idempotentBatch` is true, a save whose answer was
+// lost can be sent again under the same key, and is stored once.
+await client.data.batchTransaction(operations, { idempotencyKey });
 ```
 
 See [Batch Operations](/docs/protocol/kernel/http-protocol#batch-operations)

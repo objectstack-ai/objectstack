@@ -797,7 +797,7 @@ describe('[#10757 leg 6] §10 a write to any OTHER object does not retire the ov
     });
 });
 
-describe('[ADR-0067 D2] §11 after a transaction that does not commit, the reads answer only committed rows', () => {
+describe('[ADR-0067 D2] §11 after a transaction ends, the reads answer the committed rows', () => {
     /**
      * One transaction over the harness: a `sys_metadata` insert of `gamma`
      * through the seam, a read inside it, then the callback's outcome; a failure undoes the insert BELOW the seam,
@@ -834,12 +834,26 @@ describe('[ADR-0067 D2] §11 after a transaction that does not commit, the reads
         expect(h.finds.length).toBeGreaterThan(perCall);
     });
 
-    it('CONTROL: committed, the committed row is answered with zero reads', async () => {
+    it('committed: the next read asks the store once more, then the committed row is answered with zero reads', async () => {
         const rows = clone(OVERLAY_ROWS);
         const h = makeHarness(rows);
         await transaction(h, rows, null);
-        const perCall = h.finds.length;
+        // [#44842] A read on another connection before the commit saw the old rows, so a commit retires too.
+        const inside = h.finds.length;
         expect(names(await h.protocol.getMetaItems({ type: 'object' }))).toContain('gamma');
+        const perCall = h.finds.length;
+        expect(perCall).toBeGreaterThan(inside);
+        expect(names(await h.protocol.getMetaItems({ type: 'object' }))).toContain('gamma');
+        expect(h.finds.length).toBe(perCall);
+    });
+
+    it('CONTROL: a committed transaction that wrote no `sys_metadata` row retires nothing', async () => {
+        const rows = clone(OVERLAY_ROWS);
+        const h = makeHarness(rows);
+        await h.protocol.getMetaItems({ type: 'object' });
+        const perCall = h.finds.length;
+        await transaction(h, rows, null, false);
+        await h.protocol.getMetaItems({ type: 'object' });
         expect(h.finds.length).toBe(perCall);
     });
 

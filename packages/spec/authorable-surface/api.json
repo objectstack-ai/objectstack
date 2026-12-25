@@ -2425,6 +2425,7 @@
     "api/WellKnownCapabilities:files",
     "api/WellKnownCapabilities:hierarchyScopes",
     "api/WellKnownCapabilities:i18n",
+    "api/WellKnownCapabilities:idempotentBatch",
     "api/WellKnownCapabilities:notifications",
     "api/WellKnownCapabilities:search",
     "api/WellKnownCapabilities:transactionalBatch",
