@@ -30,13 +30,11 @@ describe('[#44872] the engine asks for read committed', () => {
   it('no source file opens a driver transaction past `beginUnit`', () => {
     const found: Record<string, number> = {};
     for (const entry of readdirSync(SRC, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile() || !/\.ts$/.test(entry.name) || /\.(test|testkit|d)\.ts$/.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.ts$/.test(entry.name) || /\.(test|testkit|bench|d)\.ts$/.test(entry.name)) continue;
       const file = join(entry.parentPath, entry.name);
-      const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-      const calls = code.match(/\bbeginTransaction\??\.?\(/g)?.length ?? 0;
-      // The declarations of the engine's own `beginTransaction` methods.
-      const own = code.match(/^\s*(static |async |override )*beginTransaction\(/gm)?.length ?? 0;
-      if (calls > own) found[relative(SRC, file)] = calls - own;
+      // Comments count too: a mention there is spelled without the receiver.
+      const calls = readFileSync(file, 'utf8').match(/\.\s*beginTransaction\??\.?\(/g)?.length ?? 0;
+      if (calls > 0) found[relative(SRC, file)] = calls;
     }
     expect(found).toEqual(CALLS);
   });
