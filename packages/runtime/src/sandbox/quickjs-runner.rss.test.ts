@@ -45,4 +45,47 @@ describe('QuickJSScriptRunner — RSS stays bounded across many invocations (ADR
     // from GC slack / heap noise without being flaky.
     expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 300 runs`).toBeLessThan(400);
   }, 60000);
+
+  // A run frees its context and leaves the engine's runtime to go with the module.
+  // 150,000 objects take about 20 MB of the run's memory, so 100 runs that kept
+  // theirs would add about 2 GB.
+  it('does not ratchet RSS over 100 runs that each keep 150,000 objects', async () => {
+    const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000 });
+    const run = () =>
+      runner.runScript(
+        { language: 'js', source: 'await null; const kept = []; for (let i = 0; i < 150000; i++) kept.push({ i }); return kept.length;', capabilities: [] },
+        { input: {} },
+        { origin: { kind: 'hook', name: 'rss-large' } },
+      );
+
+    for (let i = 0; i < 10; i++) await run();
+    const baseRss = process.memoryUsage().rss;
+
+    for (let i = 0; i < 100; i++) expect((await run()).value).toBe(150_000);
+    await new Promise((r) => setTimeout(r, 100));
+    const growthMb = (process.memoryUsage().rss - baseRss) / 1024 / 1024;
+
+    expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 100 runs`).toBeLessThan(400);
+  }, 60000);
+
+  // The call never settles, so only the end of the run lets its module go.
+  it('does not ratchet RSS over 300 runs that each leave a host call unanswered', async () => {
+    const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000 });
+    const api = { object: () => ({ count: () => new Promise<never>(() => {}) }) };
+    const run = () =>
+      runner.runScript(
+        { language: 'js', source: "ctx.api.object('x').count({}); return 1;", capabilities: ['api.read'] },
+        { input: {}, api },
+        { origin: { kind: 'hook', name: 'rss-unanswered' } },
+      );
+
+    for (let i = 0; i < 40; i++) await run();
+    const baseRss = process.memoryUsage().rss;
+
+    for (let i = 0; i < 300; i++) expect((await run()).value).toBe(1);
+    await new Promise((r) => setTimeout(r, 100));
+    const growthMb = (process.memoryUsage().rss - baseRss) / 1024 / 1024;
+
+    expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 300 runs`).toBeLessThan(400);
+  }, 60000);
 });
