@@ -257,6 +257,11 @@ plumbing to every consumer. This is the *only* new data Phase 2 introduces.
 > (`config.timeRelative`): the job's own `timezone` names when the sweep runs,
 > and the days its window counts come from the organization's zone, as system
 > work's do (item 16).
+> **Amended 2026-12-24 (#44419, PR #44651):** the scheduled-job row is
+> overtaken for every job, not only a sweep. `sys_job.timezone` holds the
+> zone a job's cron expression is read in. The days the job's reads and
+> writes name come from its organization's zone, within item 16's limits.
+> Phase 2 item 5 gives a scheduled job that source.
 
 ### The shared DST-safe primitive
 
@@ -1101,6 +1106,29 @@ which is the layer that owns that knowledge.
 >     agent's record trigger (#44509), which is evaluated outside any run.
 >     Only the engine's step completes a context, so an analytics seam reads
 >     the zone a query names, or the one its context came with.
+>     **Amended 2026-12-24 (#44419, PR #44651):** the engine also takes the
+>     step at the head of an operation's middleware chain, so a day named by
+>     what the operation evaluates is the organization's too. PR #43902 took
+>     it there for every operation but the system's. A system operation (a
+>     job's, a hook's under a system write, a flow's as the system, host
+>     code's), a read of rows included, now takes it where what it evaluates
+>     names a day (`withOperationTimezone`): a default, a formula, a dated
+>     autonumber, a validation rule or a field or option condition of the
+>     object, or the condition of a hook it fires; and on an insert where an
+>     assignment rule may route the row. Any other system operation is left
+>     as it came at that point, with no setting read. The validation preview
+>     takes the step by the same test, and so does the in-memory fold of the
+>     roll-ups a write moves, for a parent that names a day. The organization
+>     is the one the context names, by the cascade above; one that only the
+>     row being written names is not read. A context that carries a zone
+>     keeps it, an anonymous request stays on UTC, and a seed written at
+>     boot, before the settings service has its database, reads no stored
+>     zone (#45050). Two waits on the step itself are closed. Under a system
+>     read of `sys_setting`, `sys_platform_setting` or `sys_organization`,
+>     which the zone is read from, no zone is resolved, so work a hook starts
+>     there keeps its context (`withoutZoneWait`). A caller inside an open
+>     transaction joins no zone read in flight, and a zone read of its own
+>     runs on the transaction's connection.
 > 17. **A day starts at its first instant in the zone, never at "local
 >     midnight".** Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
 >     and Atlantic/Azores skip midnight on a spring-forward day, and the

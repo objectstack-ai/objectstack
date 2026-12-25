@@ -476,6 +476,17 @@ export class FlowSlotsModule {
     }
 
     /**
+     * [#44110] The `.custom` package whose declared override (ADR-0146 D2) is
+     * armed under the slot key `key` in place of the base's flow, or `null`
+     * for every other body, an environment row over a package's flow included.
+     */
+    overrideFlowPackage(key: string): string | null {
+        const armed = this.flows.get(key);
+        const arm = armed && this.flowArms.get(armed);
+        return arm?.source === 'override' ? arm.packageId ?? null : null;
+    }
+
+    /**
      * [ADR-0150 D3, #31696] {@link resolveFlowKey} for a caller with no
      * package, the refusal thrown (409, every holder named). `undefined` for a
      * slot-key spelling (`PACKAGE/NAME`): no flow is named so, so the door
@@ -929,8 +940,14 @@ function packageHolderOf(resolution: PackageScopedResolution | undefined): strin
  *   nothing now, and keeps the name's meaning when a second package comes
  *   to hold it before the delivery (a copy made while the send is queued).
  *
- * Everywhere else none is recorded: a name only a package outside the
- * stored package's dependencies holds, or the environment authored, keeps
+ * [#44110] So is a packaged flow whose declared override is armed in its place
+ * (ADR-0146 D2): the override is an item of the base's `.custom` package,
+ * which declares the base as its dependency, so its template reference has a
+ * package to be asked from, by the same two rules
+ * ({@link FlowSlotsModule.overrideFlowPackage}).
+ *
+ * Everywhere else none is recorded: a name only a package outside that
+ * package's dependencies holds, or the environment authored, keeps
  * resolving as it did. A flow of no package and an environment override of
  * a packaged flow record none, whatever `resolve` answers. Read-only.
  *
@@ -948,10 +965,10 @@ export function deferredNameCallerPackage(
     const shipper = bound.slots.flowCallerPackage(context);
     if (shipper !== null) return shipper;
     const caller = bound.flowKeyOfRun(context);
-    const stored = caller === undefined ? null : bound.slots.storedFlowPackage(caller);
-    if (stored === null) return null;
+    const writer = caller === undefined ? null : bound.slots.storedFlowPackage(caller) ?? bound.slots.overrideFlowPackage(caller);
+    if (writer === null) return null;
     const bare = resolve(null);
-    if (bare?.status === 'refused') return stored;
-    const own = resolve(stored);
-    return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? stored : null;
+    if (bare?.status === 'refused') return writer;
+    const own = resolve(writer);
+    return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? writer : null;
 }

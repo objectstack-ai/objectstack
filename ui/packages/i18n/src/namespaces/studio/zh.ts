@@ -1518,6 +1518,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectui#11788 — 新建/更新记录节点的字段值键,从目标对象中选取。
   'engine.inspector.fieldMap.chooseObject': '请先在上方选择对象，才能列出它的字段。',
   'engine.inspector.fieldMap.field': '字段',
+  'engine.inspector.fieldMap.recordId': '记录 ID',
   'engine.inspector.fieldMap.missingField': '这个值没有选择字段，不会保存。请选择字段，或删除这个条目。',
   'engine.inspector.fieldMap.duplicateField': '上面的条目已经用了这个字段，这个条目不会保存。请换一个字段，或删除这个条目。',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
@@ -1545,6 +1546,32 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.add.step': '添加步骤',
   'engine.inspector.add.action': '添加动作',
   'engine.inspector.add.nav': '添加导航项',
+  'engine.related.emptyTitle': '没有相关的元数据',
+  'engine.related.emptyDescription': '没有元数据类型配置为归属到 {type}。可以通过 {call} 注册。',
+  'engine.related.searchPlaceholder': '搜索相关项…',
+  'engine.related.scanning': '正在扫描…',
+  'engine.related.items': '{count} 项',
+  'engine.related.itemsOne': '{count} 项',
+  'engine.related.editInForm': '在“表单”标签页中编辑',
+  'engine.related.new': '新建{type}',
+  'engine.related.loading': '正在加载{type}…',
+  'engine.related.failed': '失败：{message}',
+  'engine.related.noMatches': '没有匹配项。',
+  'engine.related.empty': '这里还没有内容。',
+  'engine.related.colName': '名称',
+  'engine.related.colLabel': '标签',
+  'engine.related.unnamed': '(未命名)',
+  'engine.related.group.__object_field': '字段',
+  'engine.related.group.__object_index': '索引',
+  'engine.related.group.__object_validation': '内嵌校验规则',
+  'engine.related.group.hook': '钩子',
+  'engine.related.group.page': '页面',
+  'engine.related.group.view': '视图',
+  'engine.related.group.flow': '流程',
+  'engine.related.group.permission': '权限集',
+  'engine.related.group.action': '操作',
+  'engine.related.group.dashboard': '仪表盘',
+  'engine.related.group.report': '报表',
   // 引用关系侧栏(ResourceEditPage)空态。
   'engine.edit.refsScanning': '正在扫描引用…',
   'engine.edit.refsEmptyTitle': '未找到引用',
@@ -2771,7 +2798,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': '显示名里没有可用来生成 API 名称的英文字母，请手动填写（小写字母、数字和下划线）。',
   'engine.studio.data.addFieldApiNameTaken': '已有字段名为 {name}，请填写其他 API 名称。',
   'engine.studio.data.editFieldProps': '编辑字段属性',
-  'engine.studio.data.columnMenu': '排序与隐藏',
+  'engine.studio.data.columnMenu': '排序、筛选与隐藏',
   'engine.studio.data.draftObjectTitle': '未发布的新对象',
   'engine.studio.data.draftObjectHint':
     '「记录」网格查询真实数据,而这个对象发布前还没有数据表。请先在「表单 · 布局」里设计字段与分组,然后到「概览 › 待发布」发布 — 发布后这里就是它的实时数据网格。',
@@ -4842,6 +4869,21 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celLint.invalidCel': '这个表达式无法按原样计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。下方的 ^ 标记指出了出问题的位置。',
   'engine.celLint.notTheRow':
     '“{identifier}” 在此处不是记录行：行条件只把记录绑定为 “{canonical}”，别无其他。CEL 作用域词汇仍接受 “{identifier}”，所以这里不会阻止保存，但运行时表达式会以 “Unknown variable: {identifier}” 报错，规则永远不会触发。请改为以 “{canonical}” 为根引用。',
+  // The `engine.celRefusal.*` rows are zh-only on purpose: they say an
+  // expression refusal of `@objectstack/formula` by its code, and the en text
+  // is the engine's own message (app-shell's `celRefusalWords.ts`).
+  'engine.celRefusal.unknownField': '没有字段“{field}”。',
+  'engine.celRefusal.unknownFieldOnObject': '对象“{objectName}”没有字段“{field}”。',
+  'engine.celRefusal.didYouMean': '是否想用“{suggestion}”？',
+  'engine.celRefusal.flowVariable': '如果“{name}”是流程变量，可以忽略这条提示。',
+  'engine.celRefusal.bareReference': '不能直接写“{name}”：这里要通过 record 读取记录的字段，请写成 record.{name}。',
+  'engine.celRefusal.unknownFunction': '这里没有可以这样调用的“{name}”函数。',
+  'engine.celRefusal.unknownFunctionRemedy': '请换用平台提供的函数，或先把结果存到一个字段里，再引用该字段。',
+  'engine.celRefusal.methodCallOn': '“{name}”不能写在点号后面调用，请写成 {name}({receiver})。',
+  'engine.celRefusal.methodCall': '“{name}”不能写在点号后面调用，请把点号前面的内容放进括号，写成 {name}(…)。',
+  'engine.celRefusal.templateBrace': '这个表达式无法计算。如果花括号是用来引用字段的，请去掉花括号，直接写 {ref}。具体原因：{detail}',
+  'engine.celRefusal.listEquality': '“{reference}”是多值字段，用 {operator} 与单个值比较，结果永远是 {answer}。请写成 {rewrite}。',
+  'engine.celRefusal.invalidCel': '这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{detail}',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',
   'engine.pageBlockCanvas.body': '主体',
@@ -5553,6 +5595,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': '区分记录的列里有太长的数字，不能准确复制。请改用源表里的文本列。',
   'engine.studio.sync.reason.unavailable': '服务器暂时无法登记这次同步，所以没有开始。请稍后再试。',
   'engine.studio.sync.reason.disabled': '这个同步已停用。',
+  'engine.inspector.flow.runAs.user': '用户',
+  'engine.inspector.flow.runAs.userHelp':
+    '各步骤按发起流程的人的权限执行。审批之后，接下来的步骤按审批人的权限执行：如果审批人只能查看这条记录，修改记录的步骤就会失败。如果流程不是由人发起的，例如按计划运行，读取或修改记录的步骤会被拒绝。',
+  'engine.inspector.flow.runAs.system': '系统',
+  'engine.inspector.flow.runAs.systemHelp':
+    '各步骤不受权限集和数据范围规则限制，可以读取和修改发起人或审批人无权处理的记录。少数内容仍受保护，例如谁担任哪个岗位，以及审计日志。',
 };
 
 export default STUDIO_ZH;

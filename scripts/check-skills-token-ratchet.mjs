@@ -1738,7 +1738,14 @@ export const CEILINGS = new Map([
   // note on what the example gate skips, two asides that state no rule and a count of the
   // capability tokens. 39722 -> 39724 bytes.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(39724 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 9931],
+  // 9931 -> 10031 (#44246, `increment`): the cross-object repo section teaches changing a stored
+  // number by an amount in one write, and the `api.transaction` row names remote Turso. Raise
+  // path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST: two query examples that the methods table and the `findOne` and `$and`
+  // examples show, and half of the `ctx.log` advice. 39724 -> 40121 bytes; pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(40121 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10031],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187

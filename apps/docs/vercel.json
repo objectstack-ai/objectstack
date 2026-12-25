@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "cd ../.. && pnpm install",
-  "buildCommand": "cd ../.. && pnpm turbo run build --filter=@objectstack/docs",
+  "buildCommand": "cd ../.. && OS_DOCS_CHANNEL=${OS_DOCS_CHANNEL:-next} pnpm turbo run build --filter=@objectstack/docs",
   "git": {
     "deploymentEnabled": false
   },

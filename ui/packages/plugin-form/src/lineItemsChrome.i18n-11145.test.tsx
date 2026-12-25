@@ -72,12 +72,14 @@ function panelTree(panelSchema: Record<string, unknown>, ds: unknown) {
 }
 
 function panelInZh(panelSchema: Record<string, unknown>, ds: unknown) {
-  const view = render(panelTree(panelSchema, ds));
-  return { ...view, rerenderPanel: (next: Record<string, unknown>) => view.rerender(panelTree(next, ds)) };
+  return render(panelTree(panelSchema, ds));
 }
 
 /** The banner above the grid: the first destructive paragraph. */
 const banner = () => document.body.querySelector('p.text-destructive');
+/** The texts of the notice a failed first read leaves in the grid's place, in order. */
+const failedRead = () =>
+  Array.from(screen.queryByTestId('md-lines-load-failed')?.querySelectorAll('span, button') ?? []).map((el) => el.textContent);
 
 describe('record:line_items states and errors resolve through the i18n catalogue (objectui#11145)', () => {
   it('zh: a panel with no parent record bound reads 保存记录后才能添加明细行。', async () => {
@@ -114,19 +116,18 @@ describe('record:line_items states and errors resolve through the i18n catalogue
     const ds = { getObjectSchema: vi.fn().mockResolvedValue(null), find: vi.fn().mockRejectedValue({}) };
     panelInZh(PANEL, ds);
 
-    await waitFor(() => expect(banner()?.textContent).toBe('明细行加载失败'));
+    await waitFor(() => expect(failedRead()).toEqual(['明细行加载失败', '重试']));
     expect(document.body.textContent).not.toContain('Failed to load');
   });
 
-  it('CONTROL zh: a failed load the server described reads the server\'s words', async () => {
+  it('CONTROL zh: a failed load the server described adds the server\'s words', async () => {
     const ds = {
       getObjectSchema: vi.fn().mockResolvedValue(null),
-      find: vi.fn().mockRejectedValue(new Error('po_line is not readable')),
+      find: vi.fn().mockRejectedValue(Object.assign(new Error('po_line is not readable'), { httpStatus: 503 })),
     };
     panelInZh(PANEL, ds);
 
-    await waitFor(() => expect(banner()?.textContent).toBe('po_line is not readable'));
-    expect(document.body.textContent).not.toContain('明细行加载失败');
+    await waitFor(() => expect(failedRead()).toEqual(['明细行加载失败', 'po_line is not readable', '重试']));
   });
 
   it('zh: a failed save the server did not describe reads 明细行保存失败', async () => {
@@ -153,37 +154,19 @@ describe('record:line_items states and errors resolve through the i18n catalogue
   });
 
   it('zh: rows held for another parent read 此记录的明细行尚未加载。', async () => {
-    let failSecond: (e: unknown) => void = () => {};
     const ds = {
       getObjectSchema: vi.fn().mockResolvedValue(null),
-      find: vi
-        .fn()
-        .mockResolvedValueOnce({ data: [{ id: 'l1', amount: 10 }] })
-        .mockImplementationOnce(
-          () =>
-            new Promise((_resolve, reject) => {
-              failSecond = reject;
-            }),
-        ),
+      find: vi.fn(async () => ({ data: [{ id: 'l1', amount: 10 }] })),
     };
     const view = panelInZh(PANEL, ds);
-
-    // p1's line lands and is edited, so the panel holds it for p1.
+    // p1's line lands, so the panel holds it for p1.
     await waitFor(() => expect((screen.getAllByLabelText('Amount')[0] as HTMLInputElement).value).toBe('10'));
-    await act(async () => {
-      fireEvent.change(screen.getAllByLabelText('Amount')[0], { target: { value: '15' } });
-    });
 
-    // The panel moves to p2, whose load fails without a message.
-    view.rerenderPanel({ ...PANEL, parentId: 'p2' });
-    await waitFor(() => expect(ds.find).toHaveBeenCalledTimes(2));
-    await act(async () => {
-      failSecond({});
-    });
+    // The panel moves to p2 with nothing to read its lines with.
+    view.rerender(panelTree({ ...PANEL, parentId: 'p2' }, null));
 
     const held = await screen.findByTestId('line-items-held-for-another-parent');
     await waitFor(() => expect(held.textContent).toBe('此记录的明细行尚未加载。'));
-    expect(banner()?.textContent).toBe('明细行加载失败');
     expect(document.body.textContent).not.toContain('have not been loaded');
   });
 

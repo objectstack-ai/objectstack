@@ -153,6 +153,7 @@ export { InlineFieldInput } from './InlineFieldInput';
 export type { InlineFieldInputProps } from './InlineFieldInput';
 export { InlineEditSaveBar } from './InlineEditSaveBar';
 export type { InlineEditSaveBarProps } from './InlineEditSaveBar';
+export { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 export { isWideFieldType } from './autoLayout';
 export { useDetailTranslation, DETAIL_DEFAULT_TRANSLATIONS, createSafeTranslationHook } from './useDetailTranslation';
 export { RecordComments } from './RecordComments';
