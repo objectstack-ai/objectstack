@@ -469,6 +469,8 @@ import {
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+// [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
+import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -477,7 +479,7 @@ import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
     removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
-import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
+import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -3864,6 +3866,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         },
                     }, 422);
                 }
+            }
+        }
+
+        // 1c-external-scope. [ADR-0015 §10, #44522] ⭐ UNDER A WALLED POSTURE
+        //     AN EXTERNAL OBJECT STATES ITS ORGANIZATION SCOPE, judged where the
+        //     steps above are and for the same reason: before the manifest
+        //     service sees the artifact, so a refused install registers, writes
+        //     and ledgers nothing. Before this, such a package installed with a
+        //     200, its object answered no rows, and the next boot was refused by
+        //     name. The verdict is the save door's own finding, read on the
+        //     converted body, for every object the registration registers: see
+        //     `marketplace-install-local-external-scope.ts`. The answer is this
+        //     door's own body refusal, `VALIDATION_ERROR` / 422, one row per
+        //     object in `details.refusals`. No code is minted.
+        {
+            let registry: ExternalScopeInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ExternalScopeInstallRegistry | undefined; } catch { /* no data engine — only delivered extensions are known */ }
+            const refusals = externalScopeInstallRefusals(converted, { get: (name) => ctx.getService(name) }, registry);
+            if (refusals.length > 0) {
+                const n = refusals.length;
+                const first = refusals[0]!;
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: ${first.message}`
+                            + (first.hint !== undefined ? ` ${first.hint}` : '')
+                            + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                            + ' Nothing was installed or written.',
+                        details: { refusals },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
             }
         }
 
@@ -7406,7 +7440,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     package as its package — permission sets, then positions, then
      *     views — stating
      *     the objects the platform's own sets grant on here
-     *     (`inheritedGrantObjects`), as the check did.
+     *     (`inheritedGrantObjects`) and the file's object extensions
+     *     (`requestObjectExtensions`), as the check did.
      *
      * The install writes the package's items; it deletes none — an item the
      * package already holds that the body does not carry stays (merge
@@ -7539,7 +7574,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
-                    inheritedGrantObjects: check.inheritedGrantObjects,
+                    inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

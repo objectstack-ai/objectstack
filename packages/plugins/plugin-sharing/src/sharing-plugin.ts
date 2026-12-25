@@ -128,7 +128,7 @@ import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { inProcessSessionReadInput } from '@objectstack/types';
-import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
+import type { ShareLinkLabelI18n, ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
@@ -283,7 +283,9 @@ export interface SharingPluginOptions {
  * Reconcile every rule once per boot: `evaluateRule` is idempotent
  * (diff-based grant/update/revoke), so repeated boots are no-ops.
  * Best-effort per rule — one broken rule must not block startup or its
- * siblings. Returns the number of rules successfully reconciled.
+ * siblings. Returns the number of rules successfully reconciled. A rule whose
+ * grants could not be confirmed is reported by the pass itself, on the rule
+ * service's own logger; `logger` here carries every other failure.
  *
  * [#4433] Callers must pass EVERY rule, not just the active ones. This pass is
  * the last line of defence for withdrawal: `evaluateRule` purges the grants of
@@ -331,6 +333,7 @@ export async function backfillRuleGrants(
       await ruleService.evaluateRule(key, { isSystem: true } as any, passes && { onResumed: () => resumed?.(key) });
       reconciled += 1;
     } catch (err: any) {
+      if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
       logger?.warn?.('SharingServicePlugin: boot rule backfill failed for rule', {
         rule: rule.name ?? rule.id,
         error: err?.message,
@@ -851,9 +854,11 @@ export class SharingServicePlugin implements Plugin {
       tenancy: kernel && typeof kernel.getServiceAsync === 'function'
         ? () => kernel.getServiceAsync!<TenancyPostureSource>('tenancy')
         : undefined,
-      listShareableObjects: (context) => {
+      getI18n: () => optional<ShareLinkLabelI18n>('i18n'),
+      getProtocol: () => optional<ShareLinkLabelProtocol>('protocol'),
+      listShareableObjects: (context, request) => {
         if (!this.ruleService) throw new SharingRulesNotRunningError();
-        return this.ruleService.listShareableObjects(context);
+        return this.ruleService.listShareableObjects(context, request);
       },
     });
   }
@@ -2086,7 +2091,18 @@ export function buildSharingMiddleware(
         // its twin, the authored policies' own scope ORed into the bulk write
         // scope, sits in the bulk branch below (#37535, ruling record
         // 7190344023 (2a), which replaced the #6736 deferral).
-        if (!(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
+        //
+        // [ruling record 8033782226] Not asked of the engine's own referential
+        // write: the `set_null` clear of one lookup on a record that points at
+        // a deleted one, and the restore's re-link of it. The delete is what the
+        // person was authorized for, and the author chose what happens to the
+        // link. Told by the engine's mark on the OPERATION, which names the row,
+        // the lookup and the value it wrote; ⛔ never by a key of the execution
+        // context. Another field beside the lookup is the person's write.
+        const mark = verb === 'update' ? ctx.referentialClear : undefined;
+        const engineReferentialWrite = mark?.id === String(id) &&
+          Object.entries(ctx.data ?? {}).every(([key, value]) => key === 'id' || (key === mark.field && Object.is(value, mark.value)));
+        if (!engineReferentialWrite && !(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
           // [ADR-0111 D10] A fail-closed delete denial gets a specific,
           // greppable reason so the "edit-share does not grant delete"
           // tightening is diagnosable rather than a mystery 403.

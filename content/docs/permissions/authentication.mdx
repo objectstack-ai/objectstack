@@ -199,7 +199,7 @@ The plugin creates the following auth objects (using ObjectStack `sys_` protocol
 
 These objects are `managedBy: 'better-auth'` (an identity-owned [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby)): generic user-context CRUD through the `/data` API is suppressed — a fail-closed identity write guard rejects direct writes so password hashing, session validation, and verification flows can't be bypassed. better-auth's own writes run under a **system context** and pass through. Mutate these records through the sign-in, invitation, and security flows above, never by writing the objects directly.
 
-Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions#fields-on-users-and-organizations) are the exception. They are your package's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. What happens to a write that also carries a refused field depends on why it is refused:
+Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions#fields-on-users-and-organizations), and fields that [an administrator adds](/docs/data-modeling/object-extensions#fields-an-administrator-adds), are the exception. They are not the platform's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. What happens to a write that also carries a refused field depends on why it is refused:
 
 - **A platform column, or a field declared `readonly`:** the other fields are saved, and the response names the refused one in `droppedFields`.
 - **A field that field permissions lock:** the whole write is refused with a `403` that names the field, and nothing is saved.
@@ -1308,7 +1308,26 @@ POST /api/v1/auth/organization/invite-member
 The tier stays `member`; the capability rides in `positions`. Placement is
 authorized at issuance against the issuer's `adminScope`, so a delegated admin
 can use it inside their own subtree — where the tier route was open to org
-admins only. On acceptance the positions become real `sys_user_position` rows.
+admins only. The unit must be one of the invitation's organization and switched
+on. In a request like this one, leave `positions` out to place the person in the
+unit alone; the Console's invite dialogs ask for a unit and a position together.
+
+On acceptance the person becomes a member of the unit (a
+`sys_business_unit_member` row), and the positions become real
+`sys_user_position` rows. The unit is their primary one when they have no
+primary unit in that organization, or only one whose membership has ended;
+otherwise their primary unit stays as it is.
+An invitation that names a unit and no position is authorized again at this
+point, on what its issuer may do now; one with positions is not.
+
+The rows are written right after the organization membership, not in one
+transaction with it. If one of them cannot be written, the person is still a
+member of the organization, and the server logs one `error` that names the
+invitation, the person, the unit and every reason. Nothing retries it: add what
+is missing by hand. A unit that was switched off after the invitation was sent is
+refused at this point: the person joins the organization, and neither the unit
+nor the positions are written. A person whose earlier membership of the unit has
+ended is reported the same way: change its end date to place them again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as
@@ -1410,14 +1429,15 @@ membership on the next request. It deletes the membership, the person's team
 memberships in the organization, their linked Slack account there, and the
 administrator permission set their `owner` or `admin` tier gave them. It also
 revokes their API keys of that organization, deletes the calendar links they made
-there, and disconnects the AI clients they authorized there. What the table lists
-as kept works again if they become a member again:
+there, and disconnects the apps they connected there: every OAuth client they
+authorized, AI clients included. The console asks before either, and names these
+three. What the table lists as kept works again if they become a member again:
 
 | What the person held | While they are out | When they are a member again |
 |---|---|---|
 | API keys made in that organization | Revoked, for the reason **Organization membership ended**; a call is refused `403 API_KEY_REVOKED` | Still revoked, and nobody can restore them: the person creates new keys |
 | [Calendar links](/docs/ui/calendar-subscriptions) made in that organization | Deleted; the calendar app gets a `404` | Not restored: the person makes a new link and subscribes again |
-| AI clients authorized in that organization ([MCP](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp)) | Disconnected; the client's next call is refused `401`, and its refresh token mints nothing | Not restored: the person authorizes the client again |
+| Connected apps: every OAuth client authorized in that organization, AI clients over [MCP](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp) included | Disconnected; an AI client's next MCP call is refused `401`, and no refresh token mints anything | Not restored: the person authorizes the client again |
 | Positions, permission sets granted directly, business-unit memberships | Kept, not applied | Apply again |
 | Records shared with them by name | Share kept, not applied | Shared with them again |
 | Team memberships | Deleted | Not restored: add them to the team again |
@@ -1429,15 +1449,20 @@ does not list what came back. Only the membership tier is new: it is the one
 the request or the invitation names. A grant that has reached its own end date
 stays ended.
 
-An API key, a calendar link and an authorized AI client each belong to one
+An API key, a calendar link and a connected app each belong to one
 organization, so the person's own for their other organizations keep working
-throughout. A key or an AI client that names no organization ends when the
+throughout. A key or a connected app that names no organization ends when the
 person's last membership ends: until then it stays, and it reads this
 organization's data again if they come back. If one could not be ended, the
 removal still succeeds and the server logs an error that says what to end by
 hand. Someone removed before this rule was in force may still have keys, links
-and AI clients that were never ended, and those work again if the person is
-added back: revoke the keys, delete the links and withdraw the AI clients first.
+and connected apps that were never ended, and those work again if the person is
+added back: revoke the keys, delete the links and withdraw the apps first.
+
+One kind of client is not refused at once. A client an administrator registered
+with `skip_consent` stores no consent to withdraw, so an access token it already
+holds works again if the person is added back before the token expires, one hour
+after it was issued at most. Its refresh tokens end with the others.
 
 **When someone has left for good**, removing the member is not enough. A
 platform administrator should also:

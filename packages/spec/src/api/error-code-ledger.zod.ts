@@ -710,8 +710,8 @@ export const ERROR_CODE_LEDGER = {
     // [#24254] The invitation placement gate's two refusals (ADR-0105 D8), thrown
     // 403 from `beforeCreateInvitation` after the role cap, registered AHEAD of
     // their producer: today both are a bare `FORBIDDEN`, and #24243 stamps these.
-    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), so no invitation is created; the gate's own verdict, not a failure to reach one
-    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit and positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
+    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), or, for every issuer, the business unit does not exist, is switched off, or belongs to another organization than the invitation's; no invitation is created; the gate's own verdict, not a failure to reach one
+    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit, with or without positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
     'INVITE_REQUIRES_EMAIL',
     'INVITE_ROLE_ABOVE_ISSUER',   // [#24082] 403: the requested role grades above the issuer's own (an invitation never confers authority above its issuer)
     'INVALID_REQUEST',
@@ -2079,6 +2079,9 @@ export const ERROR_CODE_LEDGER = {
     'ERR_TRANSACTION_TIME_LIMIT',
     'ERR_TRANSACTION_ENDED',
     'ERR_TRANSACTION_OUTCOME_UNKNOWN',
+    // [#44543] 422: another save, with other content, is stored under the key
+    // the caller sent. Nothing of this one was stored.
+    'ERR_IDEMPOTENCY_KEY_REUSED',
     // [#14287] Provenance for the Turso REMOTE transport's unsafe-identifier
     // refusal. Identifiers are INLINED into that transport's SQL (SQLite
     // cannot bind one), so `object`, `field`, the `groupBy` output key, DDL

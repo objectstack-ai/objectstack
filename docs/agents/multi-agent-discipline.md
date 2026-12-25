@@ -233,6 +233,12 @@ None of this is CI-visible (CI checks out fresh). Only
    above is the whole remedy — the gate's own pass line says "existence, not freshness"
    so its green cannot be read as vouching for them.
 
+Each part of that prescription cures one row, and no other part does. The build is scoped to the packages in play:
+   `pnpm --filter '<pkg>...' build` rebuilds the package and everything it depends on, so for any package that depends
+   on the spec it refreshes `packages/spec/dist`, `.d.ts` included. `<pkg>^...` leaves the package itself out, which
+   for `@objectstack/spec` is a build of nothing. The closure is far smaller than the workspace (measured in December
+   2026: 2 build tasks for `@objectstack/formula`, 28 for `@objectstack/service-knowledge`, 137 for all).
+
 ## Why a clean merge is not a working merge
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
