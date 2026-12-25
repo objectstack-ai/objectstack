@@ -461,6 +461,28 @@ describe('operation message catalog — an out-of-office delegation that belongs
 });
 
 /**
+ * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
+ * sentence per kind of gate. The call sites are pinned in
+ * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.
+ */
+describe('operation message catalog — a manual the reader may not open', () => {
+  const KEYS = ['docs_sign_in_required', 'docs_permission_set_required', 'docs_capability_required', 'docs_permission_set_or_capability_required'];
+
+  it('every locale words all four, placeholder-free, each its own, translated outside en', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    for (const [locale, catalog] of catalogs) {
+      expect(new Set(KEYS.map((key) => catalog[key])).size, locale).toBe(KEYS.length);
+      for (const key of KEYS) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/[{}]/);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+});
+
+/**
  * The queue refusal's two sentences: `record_queue_change_denied` for a change
  * of an existing record's queue, `record_queue_assign_denied` for a create into
  * a queue the caller does not belong to. The call sites are pinned in

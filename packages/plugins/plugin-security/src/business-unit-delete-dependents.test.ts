@@ -100,7 +100,7 @@ async function boot(opts: { refusal?: boolean } = {}): Promise<ObjectQL> {
 async function assign(engine: ObjectQL, id: string, unit: string | null): Promise<void> {
   await engine.insert(
     'sys_user_position',
-    // One holder per row: (user_id, position, organization_id) is unique.
+    // One holder per row: (user_id, position, business_unit_id, organization_id) is unique.
     { id, user_id: `usr_${id}`, position: 'plant_manager', business_unit_id: unit, organization_id: ORG },
     { context: SYS },
   );

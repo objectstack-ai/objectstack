@@ -2732,19 +2732,19 @@ describe('ObjectView.selfQueryingNodes-43597', () => {
     });
   }
 
-  it('gantt: the sort is on the node, by the same precedence', async () => {
-    expect((await nodeFor('gantt', { filter, sort })).sort).toEqual(sort);
-    cleanup();
-    expect((await nodeFor('gantt', { sort }, undefined, 'host')).sort).toEqual(sort);
-    cleanup();
-    expect((await nodeFor('gantt', { sort }, { sort: tableSort })).sort).toEqual(sort);
-    cleanup();
-    expect((await nodeFor('gantt', {}, { sort: tableSort })).sort).toEqual(tableSort);
-  });
+  for (const type of ['gantt', 'tree'] as const) {
+    it(`${type}: the sort is on the node, by the same precedence`, async () => {
+      expect((await nodeFor(type, { filter, sort })).sort).toEqual(sort);
+      cleanup();
+      expect((await nodeFor(type, { sort }, undefined, 'host')).sort).toEqual(sort);
+      cleanup();
+      expect((await nodeFor(type, { sort }, { sort: tableSort })).sort).toEqual(sort);
+      cleanup();
+      expect((await nodeFor(type, {}, { sort: tableSort })).sort).toEqual(tableSort);
+    });
+  }
 
-  it('tree and timesheet: no `sort`, a key neither node declares', async () => {
-    expect(await nodeFor('tree', { filter, sort })).not.toHaveProperty('sort');
-    cleanup();
+  it('timesheet: no `sort`, a key the node does not declare', async () => {
     expect(await nodeFor('timesheet', { filter, sort })).not.toHaveProperty('sort');
   });
 

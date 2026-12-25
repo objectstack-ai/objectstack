@@ -191,11 +191,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -830,11 +830,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -950,11 +950,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。可以不选岗位。只列出你可以安置人员的单元。"
           },
           positions: {
             label: "岗位",
-            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
+            helpText: "可选。对方接受邀请后担任的岗位。选了岗位也要选业务单元。只列出你可以分配的岗位。"
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
+        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。主业务单元的任职结束后，下一个加入的业务单元成为主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
         label: "生效时间",

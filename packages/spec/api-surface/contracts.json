@@ -472,6 +472,7 @@
     "SubscribeOptions (interface)",
     "SyncPurgeJob (interface)",
     "SyncPurgeRequest (interface)",
+    "SyncPurgeSharingJob (interface)",
     "SyncPurgeStarted (interface)",
     "SyncRunStarted (interface)",
     "SystemModelMessage (type)",

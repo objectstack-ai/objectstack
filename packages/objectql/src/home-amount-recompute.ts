@@ -361,8 +361,17 @@ function resolvePlan(engine: HomeAmountRecomputeEngine, options: HomeAmountRecom
       );
     }
   }
+  const entry = field === undefined ? undefined : plan.find((e) => e.amountField === field);
+  const faulted = (entry ? [entry] : plan).find((e) => e.fault !== undefined);
+  if (faulted && (entry || field === undefined)) {
+    throw refusal(
+      'INVALID_FIELD',
+      `[home-amount-recompute] '${object}.${faulted.amountField}' cannot be converted into the home currency: ${faulted.fault}. `
+        + `${faulted.remedy ?? 'Correct the declaration of the field'}, then run it again. Refused before the walk read or wrote any row.`,
+      faulted.amountField,
+    );
+  }
   if (field === undefined) return plan;
-  const entry = plan.find((e) => e.amountField === field);
   if (!entry) {
     throw refusal(
       'INVALID_FIELD',

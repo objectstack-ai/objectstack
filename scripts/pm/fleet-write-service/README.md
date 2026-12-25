@@ -79,7 +79,7 @@ The first four live in the environment `fleet-write-service` of this repository:
 
 ## Deploy
 
-`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A service that is writing is first asked to finish the stroke in hand. A missing setting is a red run that names it.
+`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A service that is writing is first asked to finish the stroke in hand and take no other; the uploaded version starts again at once, so a deploy holds writes for a few seconds. A missing setting is a red run that names it.
 
 The first run prints the webhook URL. Then, on the App's settings page: webhook active, that URL (`https://…workers.dev/webhook`), the same secret, and the event **Repository dispatch**.
 
