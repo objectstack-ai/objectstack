@@ -44,6 +44,7 @@ import { sourcedMappingFindings } from '@objectstack/spec/data';
 
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf } from './object-graph.js';
+import { topLevelObjectsAsServed } from './top-level-context.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
 
 /** A mapping with a source that no pull could honour. */
@@ -104,6 +105,8 @@ export function validateSourcedMapping(
 
   const objects = new Map<string, AnyRec>();
   for (const o of objectsAsServed(stack).objects) if (str(o.name)) objects.set(str(o.name), o);
+  // An object only the top level declares, as served; then what a package ships.
+  for (const o of topLevelObjectsAsServed(stack)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
   for (const { manifest } of packagesOf(stack)) {
     if (!isRec(manifest)) continue;
     for (const o of recordsOf(manifest.objects)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);

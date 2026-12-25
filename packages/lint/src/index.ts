@@ -1037,6 +1037,9 @@ export {
   MAPPING_TARGET_FIELD_UNKNOWN,
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
+// [#45166] Its `upsertKey`: a name no row can be matched by, which the import door refuses too.
+export { validateMappingUpsertKeys, MAPPING_UPSERT_KEY_UNMATCHABLE } from './validate-mapping-upsert-key.js';
+export type { MappingUpsertKeyFinding } from './validate-mapping-upsert-key.js';
 
 // [#32062] A mapping that names a source, judged at save as `defineStack` judges
 // it at build: one function of the spec behind both.

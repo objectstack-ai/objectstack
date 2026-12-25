@@ -115,6 +115,22 @@ describe('[#25073] SQLite: a stored expression reading the record number', () =>
     expect(bulkCreate).toHaveBeenCalledTimes(1);
   });
 
+  it('[#45037] one row and a batch log no formula fault, and a later real one is still reported', async () => {
+    const { engine, rows } = await boot();
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    const faults = () => warn.mock.calls
+      .filter((call) => String(call[0]).includes('could not be evaluated, so it reads null'))
+      .map((call: any[]) => `${call[1].field}: ${String(call[1].error).split('\n', 1)[0]}`);
+    await engine.insert('ncase', { subject: 'one', must: 'x' }, SYSTEM);
+    await engine.insert('ncase', [{ subject: 'b1', must: 'x' }, { subject: 'b2', must: 'x' }], SYSTEM);
+    expect(faults()).toEqual([]);
+    await engine.insert('ncase', { must: 'x' }, SYSTEM);
+    expect((await rows('ncase')).map((r) => r.display_title)).toEqual([
+      'CASE-00001 - one', 'CASE-00002 - b1', 'CASE-00003 - b2', null,
+    ]);
+    expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+  });
+
   it('partial mode: a rejected row draws no number', async () => {
     const { engine, rows, lastValue } = await boot();
     const outcomes: any[] = await engine.insertMany(

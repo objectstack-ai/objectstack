@@ -9,8 +9,10 @@
  *   - every item keeps its whole text (no item truncates);
  *   - items drop from the end — On error, then version, then Run as — and the
  *     row's hover text names each dropped item's whole text, in row order;
- *   - Trigger and Status are the floor: when the row cannot hold those two
- *     whole, every item hides and the hover text names all of them;
+ *   - objectstack#42846: Status leads the row and never hides. It is the one
+ *     item a reader must not miss (a flow that is switched on here and still
+ *     does not run says so there alone), so Trigger hides
+ *     without it, and the row marks it as what the header keeps room for;
  *   - an item that fits again comes back when the row widens;
  *   - CONTROL: the designer's info bar (`bar`) has no such row.
  *
@@ -21,9 +23,12 @@
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-// The source under test reaches `import('@objectstack/lint')` inside a function
-// body; pay that load during collection, never inside a clocked case.
+// The source under test loads these on demand, inside function bodies; pay those
+// loads during collection, never inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 vi.stubGlobal(
   'fetch',
@@ -96,39 +101,48 @@ function shownKeys(): string[] {
 describe('the flow header meta gives way item by item (objectstack#36745)', () => {
   it('wide row (400 px): every item shows whole, and the row has no hover text', () => {
     renderHeaderAt(400);
-    expect(shownKeys()).toEqual(['trigger', 'status', 'runAs', 'version', 'onError']);
+    expect(shownKeys()).toEqual(['status', 'trigger', 'runAs', 'version', 'onError']);
     expect(row()).not.toHaveAttribute('title');
   });
 
   it('middle row (320 px): On error, then version, drop; the hover text names both whole', () => {
     renderHeaderAt(320);
-    expect(shownKeys()).toEqual(['trigger', 'status', 'runAs']);
+    expect(shownKeys()).toEqual(['status', 'trigger', 'runAs']);
     expect(row()).toHaveAttribute('title', [whole.version(), whole.onError()].join('\n'));
   });
 
   it('narrow row (240 px): Run as drops too; Trigger and Status stay whole', () => {
     renderHeaderAt(240);
-    expect(shownKeys()).toEqual(['trigger', 'status']);
+    expect(shownKeys()).toEqual(['status', 'trigger']);
     expect(row()).toHaveAttribute('title', [whole.runAs(), whole.version(), whole.onError()].join('\n'));
   });
 
-  it('a row too narrow for Trigger and Status (200 px, the panel-open case) hides every item', () => {
-    renderHeaderAt(200);
-    expect(shownKeys()).toEqual([]);
+  it.each([200, 110, 1, 0])('a row too narrow for Status and Trigger (%i px, the panel-open case) keeps Status', (width) => {
+    renderHeaderAt(width);
+    expect(shownKeys()).toEqual(['status']);
     expect(row()).toHaveAttribute(
       'title',
-      [whole.trigger(), whole.status(), whole.runAs(), whole.version(), whole.onError()].join('\n'),
+      [whole.trigger(), whole.runAs(), whole.version(), whole.onError()].join('\n'),
     );
     // Hidden items are out of the accessibility tree, not half-drawn.
-    for (const el of row().querySelectorAll('[data-meta-item]')) expect(el).toHaveAttribute('aria-hidden', 'true');
+    for (const el of row().querySelectorAll<HTMLElement>('[data-meta-item]')) {
+      if (el.dataset.metaItem === 'status') expect(el).not.toHaveAttribute('aria-hidden');
+      else expect(el).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
+  it('Status alone is what the header keeps room for', () => {
+    renderHeaderAt(400);
+    const kept = Array.from(row().querySelectorAll<HTMLElement>('[data-studio-meta-keep]'));
+    expect(kept.map((el) => el.dataset.metaItem)).toEqual(['status']);
   });
 
   it('an item that fits again comes back when the row re-renders wider', () => {
     const view = renderHeaderAt(200);
-    expect(shownKeys()).toEqual([]);
+    expect(shownKeys()).toEqual(['status']);
     rowWidth = 400;
     view.rerender(<FlowMetaPills draft={{ ...DRAFT }} runStatus={{ kind: 'unpublished' }} locale={LOCALE} variant="header" />);
-    expect(shownKeys()).toEqual(['trigger', 'status', 'runAs', 'version', 'onError']);
+    expect(shownKeys()).toEqual(['status', 'trigger', 'runAs', 'version', 'onError']);
   });
 
   it('no header item truncates: each keeps its whole text on one line', () => {
@@ -162,9 +176,10 @@ describe('fitFlowMetaItems', () => {
     expect(fitFlowMetaItems(widths, 310)).toBe(3);
     expect(fitFlowMetaItems(widths, 230)).toBe(2);
   });
-  it('shows nothing below the Trigger + Status floor', () => {
-    expect(fitFlowMetaItems(widths, 229)).toBe(0);
-    expect(fitFlowMetaItems(widths, 0)).toBe(0);
+  it('always keeps the first', () => {
+    expect(fitFlowMetaItems(widths, 229)).toBe(1);
+    expect(fitFlowMetaItems(widths, 0)).toBe(1);
+    expect(fitFlowMetaItems([], 0)).toBe(0);
   });
   it('absorbs a half-pixel of fractional width', () => {
     expect(fitFlowMetaItems([120.4, 110.3], 230.5)).toBe(2);

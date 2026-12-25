@@ -97,6 +97,7 @@ import {
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
   declaredUserMessage,
+  captureUpdateUndoVersions,
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { MetadataCache } from './cache/MetadataCache';
@@ -1430,7 +1431,9 @@ export class AnalyticsUnauthenticatedError extends Error {
  *
  * `serverMessage` is kept for diagnostics only. The producer deliberately
  * names the object and nothing else, but it is still platform prose, not text
- * addressed to the end user.
+ * addressed to the end user. `userMessage` is: a refusal the producer marked
+ * with a sentence for the person (a query over a field they may not see says
+ * to remove it) carries that sentence, and a renderer shows it.
  */
 export class AnalyticsForbiddenError extends Error {
   readonly code = 'PERMISSION_DENIED';
@@ -1439,9 +1442,14 @@ export class AnalyticsForbiddenError extends Error {
   readonly serverCode?: string;
   /** The server's own message, verbatim (diagnostics only). */
   readonly serverMessage?: string;
+  /**
+   * The refusal's producer-marked user-facing text (`userMessage`, ADR-0112),
+   * verbatim and already in the request's language, when it carried one.
+   */
+  readonly userMessage?: string;
   /** The dataset the refused query asked for, when it named one. */
   readonly datasetName?: string;
-  constructor(opts: { serverCode?: string; serverMessage?: string; datasetName?: string } = {}) {
+  constructor(opts: { serverCode?: string; serverMessage?: string; userMessage?: string; datasetName?: string } = {}) {
     super(
       `Analytics query refused: this user may not read the data behind ` +
       `${opts.datasetName ? `dataset "${opts.datasetName}"` : 'this dataset'}.` +
@@ -1450,6 +1458,7 @@ export class AnalyticsForbiddenError extends Error {
     this.name = 'AnalyticsForbiddenError';
     this.serverCode = opts.serverCode;
     this.serverMessage = opts.serverMessage;
+    this.userMessage = opts.userMessage;
     this.datasetName = opts.datasetName;
   }
 }
@@ -1494,12 +1503,12 @@ export class AnalyticsForbiddenError extends Error {
  * the headline came from a status two conditions share while the quote came
  * from the one that had actually happened.
  */
-function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string } {
+function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string; userMessage?: string } {
   if (!body || typeof body !== 'object') return {};
-  const flat = body as { code?: unknown; message?: unknown; error?: unknown };
+  const flat = body as { code?: unknown; message?: unknown; userMessage?: unknown; error?: unknown };
   const wrapped =
     flat.error && typeof flat.error === 'object'
-      ? (flat.error as { code?: unknown; message?: unknown })
+      ? (flat.error as { code?: unknown; message?: unknown; userMessage?: unknown })
       : undefined;
   const source = wrapped ?? flat;
   const code = typeof source.code === 'string' && source.code.length > 0 ? source.code : undefined;
@@ -1512,7 +1521,10 @@ function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: s
     typeof source.message === 'string' && source.message.length > 0 ? source.message
     : typeof flat.error === 'string' && flat.error.length > 0 ? flat.error
     : undefined;
-  return { code, message };
+  // Presence is the marking: a blank or non-string value is no marking.
+  const userMessage =
+    typeof source.userMessage === 'string' && source.userMessage.trim() ? source.userMessage : undefined;
+  return { code, message, userMessage };
 }
 
 /**
@@ -1656,7 +1668,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
   dataset: Record<string, unknown> | string;
   surface: string;
 }): Error {
-  const { code: serverCode, message: serverMessage } = readAnalyticsErrorEnvelope(errBody);
+  const { code: serverCode, message: serverMessage, userMessage } = readAnalyticsErrorEnvelope(errBody);
   // The generic branch's tail, and ONLY the generic branch's: it falls back
   // to the raw body so an unclassifiable failure still shows an operator
   // something the server actually sent. Every classified branch below
@@ -1734,6 +1746,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
     return new AnalyticsForbiddenError({
       serverCode,
       serverMessage,
+      userMessage,
       datasetName: requestedDatasetName,
     });
   }
@@ -3624,6 +3637,8 @@ function rowErrorFrom(id: string, err: unknown): BulkWriteRowError {
  * marked for the end user (`errors[].userMessage`), the entry's `userMessage`
  * holds them; of several reasons, an unmarked one reads as its message there.
  *
+ * An updated row carries its record, whose version goes into `versions`.
+ *
  * Shapes other than the response object keep their historical reading: a
  * bare array is a count of rows written, and no body (`deleteMany` used to
  * answer `void`) means every requested row was written.
@@ -3637,8 +3652,9 @@ function bulkWriteResultFrom(
   if (!res || typeof res !== 'object') return { succeeded: requested.length, errors: [] };
   const body = res as Partial<BatchUpdateResponse>;
   const errors: BulkWriteRowError[] = [];
+  const versions = new Map<string, string>();
   for (const row of Array.isArray(body.results) ? body.results : []) {
-    if (!row || row.success !== false) continue;
+    if (!row) continue;
     const id =
       typeof row.index === 'number' && requested[row.index] !== undefined
         ? requested[row.index]
@@ -3646,6 +3662,10 @@ function bulkWriteResultFrom(
           ? row.id
           : undefined;
     if (id === undefined) continue;
+    if (row.success !== false) {
+      if (verb === 'updated') keepVersion(versions, id, row.data);
+      continue;
+    }
     const text = (m: unknown): m is string => typeof m === 'string' && m.trim() !== '';
     const refusals = row.errors ?? [];
     const reasons = refusals.map((e) => e?.message).filter(text);
@@ -3658,7 +3678,18 @@ function bulkWriteResultFrom(
   }
   const succeeded =
     typeof body.succeeded === 'number' ? body.succeeded : requested.length - errors.length;
-  return { succeeded, errors };
+  return { succeeded, errors, ...versionsMember(versions) };
+}
+
+/** Note the version a write left a record at, where its answer carries one. */
+function keepVersion(versions: Map<string, string>, id: string, record: unknown): void {
+  const { version } = captureUpdateUndoVersions(undefined, record);
+  if (version) versions.set(id, version);
+}
+
+/** `versions` as a {@link BulkWriteResult} member, left out when none is known. */
+function versionsMember(versions: ReadonlyMap<string, string>): Pick<BulkWriteResult, 'versions'> {
+  return versions.size > 0 ? { versions: Object.fromEntries(versions) } : {};
 }
 
 /**
@@ -5329,16 +5360,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // kept under its own id with its own reason.
     let succeeded = 0;
     const errors: BulkWriteRowError[] = [];
+    const versions = new Map<string, string>();
     for (const id of strIds) {
       try {
-        await this.client.data.update<T>(resource, id, patch);
+        const written = await this.client.data.update<T>(resource, id, patch);
+        keepVersion(versions, id, written?.record);
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
         errors.push(rowErrorFrom(id, err));
       }
     }
-    return emitBulk({ succeeded, errors });
+    return emitBulk({ succeeded, errors, ...versionsMember(versions) });
   }
 
   /**

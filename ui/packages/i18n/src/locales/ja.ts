@@ -191,6 +191,7 @@ const ja = {
     completedNamed: '「{{action}}」が完了しました',
     failed: '操作に失敗しました',
     parallelFailed: '1 つ以上の並列操作が失敗しました',
+    serverFault: 'サーバーでエラーが発生したため、操作は完了しませんでした。もう一度お試しください。解決しない場合は、管理者にお問い合わせください。',
     recordStillLoading: 'このレコードはまだ読み込み中です。しばらくしてからもう一度お試しください。',
     serviceUnavailable: 'この操作に必要なサービスは、このシステムでは有効になっていません。管理者にお問い合わせください。',
     printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
@@ -204,6 +205,7 @@ const ja = {
   },
   validation: {
     required: "{{field}}は必須です",
+    requiredParts: "{{field}}には{{parts}}の入力が必要です",
     minLength: "{{field}}は{{min}}文字以上で入力してください",
     maxLength: "{{field}}は{{max}}文字以下で入力してください",
     min: "{{field}}は{{min}}以上にしてください",
@@ -1181,6 +1183,7 @@ const ja = {
     itemTitle: "タイムラインの項目",
   },
   gantt: {
+    loading: "ガントチャートを読み込み中…",
     viewMode: {
       day: "日",
       week: "週",
@@ -4582,6 +4585,10 @@ const ja = {
     totals: "合計",
     subtotal: "小計",
     loading: "読み込み中…",
+    noMeasures: "このレポートにはまだ指標がありません。表示するには指標を 1 つ以上選択してください。",
+    chartTypeUnsupported: "このレポートではチャートの種類「{{type}}」を描画できません。数値は表で確認できます。",
+    sourceUnsupported: "このデータソースはレポートに対応していません。",
+    nothingToDisplay: "表示するレポートがありません",
     forbiddenMessage: "このレポートのデータを表示する権限がありません。",
     dateRange: {
       from: "開始",
@@ -4589,6 +4596,7 @@ const ja = {
       comparePrevious: "前期と比較",
       datasetUnreadable: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」を読み込んで日付ディメンションを特定できませんでした（{{reason}}）。",
       noSingleDateDimension: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」は日付ディメンションを {{total}} 個宣言しています（{{found}}）。ちょうど 1 個である必要があります。レポートの dateRange.dimension で日付ディメンションを指定してください。",
+      dimensionWithoutField: "データセット「{{dataset}}」の日付ディメンション「{{dimension}}」にはフィールドが指定されていないため、レポートをこの期間で絞り込めません。",
     },
     aggregate: {
       count: "件数",

@@ -191,6 +191,7 @@ const ko = {
     completedNamed: '{{action}} 완료',
     failed: '작업 실패',
     parallelFailed: '하나 이상의 병렬 작업이 실패했습니다',
+    serverFault: '서버 오류로 작업이 완료되지 않았습니다. 다시 시도하세요. 계속 실패하면 관리자에게 문의하세요.',
     recordStillLoading: '이 레코드를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.',
     serviceUnavailable: '이 작업에 필요한 서비스가 이 시스템에서 활성화되어 있지 않습니다. 관리자에게 문의하세요.',
     printInBrowser: '이곳에는 파일로 인쇄가 설정되어 있지 않아 이 페이지를 열었습니다. 브라우저에서 인쇄하세요.',
@@ -204,6 +205,7 @@ const ko = {
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
+    requiredParts: "{{field}}에는 {{parts}}을(를) 입력해야 합니다",
     minLength: "{{field}}은(는) 최소 {{min}}자 이상이어야 합니다",
     maxLength: "{{field}}은(는) 최대 {{max}}자까지 가능합니다",
     min: "{{field}}은(는) {{min}} 이상이어야 합니다",
@@ -1181,6 +1183,7 @@ const ko = {
     itemTitle: "타임라인 항목",
   },
   gantt: {
+    loading: "간트 차트 로딩 중…",
     viewMode: {
       day: "일",
       week: "주",
@@ -4579,6 +4582,10 @@ const ko = {
     totals: "합계",
     subtotal: "소계",
     loading: "로딩 중…",
+    noMeasures: "이 보고서에는 아직 지표가 없습니다. 표시하려면 지표를 하나 이상 선택하세요.",
+    chartTypeUnsupported: "이 보고서는 “{{type}}” 차트 유형을 그릴 수 없습니다. 수치는 표에서 확인할 수 있습니다.",
+    sourceUnsupported: "이 데이터 소스는 보고서를 지원하지 않습니다.",
+    nothingToDisplay: "표시할 보고서가 없습니다",
     forbiddenMessage: "이 보고서의 데이터를 볼 수 있는 권한이 없습니다.",
     dateRange: {
       from: "시작",
@@ -4586,6 +4593,7 @@ const ko = {
       comparePrevious: "이전 기간과 비교",
       datasetUnreadable: "이 보고서의 기간에 차원이 지정되지 않았으며, 날짜 차원을 찾기 위해 “{{dataset}}” 데이터셋을 읽을 수 없습니다({{reason}}).",
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
+      dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
     aggregate: {
       count: "개수",

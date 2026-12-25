@@ -94,6 +94,20 @@ export interface DriverIncrement {
   max?: number;
 }
 
+/**
+ * How firmly {@link IDataDriver.rowHoldFor} holds a row until the transaction
+ * ends.
+ *
+ * - `keep`: the row stays. Any number of transactions hold it so at the same
+ *   time, and an update of the row goes on beside them; a delete of it waits.
+ *   An update that changes a value under a unique index may wait like a delete.
+ * - `change`: this transaction updates the row later. Another update, `change`
+ *   and `remove` wait; `keep` does not.
+ * - `remove`: this transaction is about to delete the row. Everything waits,
+ *   `keep` too.
+ */
+export type DriverRowHold = 'keep' | 'change' | 'remove';
+
 /** What {@link IDataDriver.incrementById} writes on one row, in one statement. */
 export interface DriverIncrementChange {
   /** The number fields to change, each by its amount. At least one. */
@@ -382,6 +396,47 @@ export interface IDataDriver {
    */
   incrementById?(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null>;
 
+  /**
+   * A read of `object` that also holds the rows it returns until
+   * `options.transaction` ends, as firmly as `hold` says ({@link DriverRowHold}).
+   *
+   * A delete looks for the records that refer to it and then removes the
+   * record; a save checks that the records its links name exist and then
+   * writes. Without a hold the one can pass between the look and the write of
+   * the other, and a link to a deleted record is stored. So the engine takes
+   * `remove` before a delete looks, and `keep` before a save writes, each in the
+   * transaction of its own write.
+   *
+   * - **Inside a transaction only.** The read refuses options that carry none
+   *   (`PRECONDITION_REQUIRED` / 428): nothing would end the hold.
+   * - **Waits, then answers what is there.** A read that meets a hold it cannot
+   *   stand beside waits for that transaction to end. A row that was deleted by
+   *   then is not in the answer.
+   * - **A wait that fails throws**, and never answers without the rows: the
+   *   engine reads a missing row as a deleted record. A deadlock, or a lock that
+   *   is not free in time, is `LOCK_CONFLICT` (409); any other end of the wait,
+   *   such as a statement timeout, is the read's own fault. The engine ends the
+   *   transaction and does not try again; the caller sends the operation again.
+   * - **Assumes `READ COMMITTED`**: a later statement of the same transaction
+   *   sees what the transaction it waited for has committed. The delete relies
+   *   on it, because it looks for referring records after the wait. In a
+   *   transaction at `REPEATABLE READ` or `SERIALIZABLE` the hold is taken all
+   *   the same, but the look reads the older state and can miss the record that
+   *   a save has just committed.
+   * - **Answers `undefined`** when it cannot promise the hold for this object:
+   *   a database without such a lock, a table that is a view over parts. The
+   *   member itself is optional for the same reason. The engine then goes on
+   *   with the statements it would send without it, and the two can pass each
+   *   other as described above.
+   *
+   * `DriverOptions.lockRows` cannot say this: it is a yes or no, and its lock
+   * is the one of `change`.
+   */
+  rowHoldFor?(
+    object: string,
+    hold: DriverRowHold,
+  ): ((query: DriverQuery, options: DriverOptions) => Promise<Record<string, unknown>[]>) | undefined;
+
   /** Delete multiple records matching a query (optional) */
   deleteMany?(object: string, query: DriverQuery, options?: DriverOptions): Promise<number>;
 
@@ -434,6 +489,22 @@ export interface IDataDriver {
     options?: DriverOptions,
     afterCollision?: unknown,
   ): Promise<string[][]>;
+
+  /**
+   * Whether the database makes the key of a new row of `object` that is sent
+   * without an `id`, so that no key the caller makes up would be stored: an
+   * identity or auto-increment column, a `serial`, SQLite's
+   * `INTEGER PRIMARY KEY`. It answers what `create()` does with such a row.
+   *
+   * A bulk writer asks before it writes. Where the answer is `false` it may
+   * name each row itself, and after a lost answer ask by that name which rows
+   * were stored. Where it is `true` nothing tells its row from another's, so
+   * it must not send the row a second time.
+   *
+   * Optional: a driver that omits it takes the caller's key on every object it
+   * serves, and callers read "absent" as `false`.
+   */
+  databaseMakesKey?(object: string, options?: DriverOptions): Promise<boolean>;
 
   // ===========================================================================
   // Temporal Storage Convention (ADR-0053 D-A1/D-A2, #3912)
