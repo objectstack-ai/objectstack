@@ -85,7 +85,7 @@ function DefaultErrorFallback({
             <summary className="cursor-pointer text-xs text-muted-foreground">
               {t('console.errors.errorDetails')}
             </summary>
-            <pre className="mt-2 max-h-60 overflow-auto rounded-md border bg-muted p-3 text-xs">
+            <pre dir="ltr" className="mt-2 max-h-60 overflow-auto rounded-md border bg-muted p-3 text-xs">
               {error.stack}
             </pre>
           </details>

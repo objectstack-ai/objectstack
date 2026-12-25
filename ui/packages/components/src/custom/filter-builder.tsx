@@ -18,6 +18,7 @@ import {
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
+  isViewFilterFieldReference,
   referenceTargetOf,
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
@@ -973,6 +974,8 @@ export function retypeFilterValue(
       // it as a value: the text family spelled `undefined` as the string
       // `"undefined"`, and the number family threw on `.trim()`.
       if (isValueUnset(scalar)) return scalar
+      // Another field of the record is no value of any family (objectstack#45477).
+      if (isViewFilterFieldReference(scalar)) return scalar
       return convertScalarToFamily(scalar, family) ?? ""
     }
   }
@@ -1655,7 +1658,8 @@ function toFilterListEntry(value: string | number | boolean): FilterListEntry {
  */
 function normalizeToArray(value: FilterBuilderRow["value"]): FilterListEntry[] {
   if (Array.isArray(value)) return value
-  if (!isValueUnset(value)) return [toFilterListEntry(value)]
+  // A list holds values, never another field of the record (objectstack#45477).
+  if (!isValueUnset(value) && !isViewFilterFieldReference(value)) return [toFilterListEntry(value)]
   return []
 }
 
@@ -2491,7 +2495,7 @@ function FilterBuilder({
             onClick={clearAllConditions}
             className="h-7 text-xs text-muted-foreground hover:text-destructive max-sm:h-11"
           >
-            <Trash2 className="h-3 w-3 mr-1" />
+            <Trash2 className="h-3 w-3 me-1" />
             {t('filterBuilder.clearAll')}
           </Button>
         )}
@@ -2793,7 +2797,7 @@ const VALUE_LIST_TAG_CLASS =
  * reaches another value or the draft input.
  */
 const VALUE_LIST_REMOVE_CLASS =
-  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+  "ms-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ms-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:start-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 /**
  * The draft input: 44 px high below `sm`, with 16 px text, which keeps iOS

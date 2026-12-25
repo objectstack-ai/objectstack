@@ -6293,6 +6293,245 @@ describe('RecordDetailView.assistantTurn-44608', () => {
   });
 });
 
+// ── RecordDetailView.assistantTurnRelated-45359 ─────────────────────────────
+
+/**
+ * objectstack#45359 — the assistant's turn changes a related record and not the
+ * one on screen: each part of the page that shows related records shows the
+ * change, and nothing that did not change is read again.
+ *
+ * Over a source that answers the page's one request (`getRecordPage`) from the
+ * same rows as `find`, and a page that draws one part of each kind: a related
+ * list, the badge of a list in a closed tab, a reference rail and a line grid.
+ */
+describe('RecordDetailView.assistantTurnRelated-45359', () => {
+  restoreAfterBlock();
+
+  const ACCOUNT = 'account_45359';
+  const CONTACT = 'contact_45359';
+  const DEAL = 'deal_45359';
+  const VISIT = 'visit_45359';
+  const LINE = 'line_45359';
+  type Row = Record<string, unknown> & { id: string };
+  const child = (name: string, label: string) => ({
+    name, label, pluralLabel: `${label}s`, nameField: 'name',
+    fields: {
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Name' },
+      email: { type: 'text', label: 'Email' },
+      account: { type: 'lookup', reference: ACCOUNT, label: 'Account' },
+    },
+  });
+  const objects = [
+    { name: ACCOUNT, label: 'Account', fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } } },
+    child(CONTACT, 'Contact'), child(DEAL, 'Deal'), child(VISIT, 'Visit'), child(LINE, 'Line'),
+  ];
+  const list = (objectName: string, more: Record<string, unknown> = {}) => ({
+    type: 'record:related_list',
+    properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
+  });
+  const page = {
+    name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
+    regions: [{
+      name: 'main', width: 'full',
+      components: [
+        { type: 'page:header' },
+        list(CONTACT),
+        { type: 'record:reference_rail', properties: { entries: [{ objectName: VISIT, relationshipField: 'account', limit: 2 }] } },
+        { type: 'record:line_items', properties: { childObject: LINE, relationshipField: 'account', columns: [{ name: 'name', label: 'Line name', type: 'text' }] } },
+        {
+          type: 'page:tabs',
+          properties: { items: [
+            { value: 'notes', label: 'Notes', children: [] },
+            { value: 'deals', label: 'Deals', children: [list(DEAL)] },
+          ] },
+        },
+      ],
+    }],
+  };
+
+  function source({ pageRequest = true } = {}) {
+    const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
+    const account: Row = { id: 'A-1', name: 'Northwind' };
+    const tables: Record<string, Row[]> = {
+      [CONTACT]: [row('c1', 'Ada'), row('c2', 'Alan')],
+      [DEAL]: [row('d1', 'Renewal')],
+      [VISIT]: [row('v1', 'Kick-off'), row('v2', 'Review')],
+      [LINE]: [row('l1', 'Anvil')],
+    };
+    const asked: string[] = [];
+    const answer = (object: string, top?: number, skip = 0) => {
+      const rows = tables[object] ?? [];
+      return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
+    };
+    const dataSource = {
+      find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
+        asked.push(object);
+        const { rows, total } = answer(object, params?.$top, params?.$skip);
+        const kept = params?.$select;
+        return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
+      }),
+      findOne: vi.fn(async (object: string) => { asked.push(object); return object === ACCOUNT ? { ...account } : null; }),
+      create: vi.fn(async () => ({})), update: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      ...(pageRequest ? {
+        getRecordPage: vi.fn(async (_object: string, _id: string, request: { related?: { object: string; top: number }[] }) => {
+          asked.push('page');
+          return {
+            record: { ...account },
+            related: (request.related ?? []).map((r) => {
+              const { rows, total } = answer(r.object, r.top);
+              return { object: r.object, records: rows, total };
+            }),
+          };
+        }),
+      } : {}),
+    };
+    return { dataSource, tables, account, asked, row };
+  }
+  type Source = ReturnType<typeof source>;
+
+  async function open(s: Source) {
+    const metadata = {
+      objects, pages: [page], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? [page] : []), getItem: async () => null,
+      getItemsByType: (type: string) => (type === 'page' ? [page] : []),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <SchemaRendererProvider dataSource={s.dataSource as never}>
+            <MemoryRouter initialEntries={[`/apps/crm/${ACCOUNT}/record/A-1`]}>
+              <Routes>
+                <Route
+                  path="/apps/:appName/:objectName/record/:recordId"
+                  element={<RecordDetailView dataSource={s.dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await screen.findByText('Ada', undefined, { timeout: 5000 });
+    await screen.findByText('Kick-off');
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
+    await waitFor(() => expect(dealBadge()).toBe('Deals1'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what opening the page still reads must be over before the turn's reads are counted
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+    s.asked.length = 0;
+  }
+  const lineNames = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label="Line name"]'), (i) => i.value).filter(Boolean);
+  const dealBadge = () => screen.getByRole('tab', { name: /Deals/ }).textContent;
+  const turnOver = () => act(async () => announceActionWrite({ reread: true }));
+  const quietTurnOver = async () => {
+    await turnOver();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- nothing may happen after the turn, and no condition says so
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+  };
+
+  beforeEach(() => {
+    RelatedCountStore._reset();
+    __clearRecordEditableCache();
+    __resetRecordApprovalsStore();
+    // Every part counts as in view, so each has read before the turn.
+    vi.stubGlobal('IntersectionObserver', undefined);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ allowed: true, data: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('a related list shows the added, the changed and the removed record, and reads nothing of the other lists', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT] = [{ ...s.tables[CONTACT][1], email: 'alan.new@example.com' }, s.row('c3', 'Grace')];
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(screen.getByText('alan.new@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('Ada')).toBeNull();
+    expect(s.asked[0]).toBe('page');
+    expect(s.asked).toContain(CONTACT);
+    expect(s.asked).not.toContain(VISIT);
+    expect(s.asked).not.toContain(DEAL);
+  });
+
+  it('the badge of a list in a closed tab shows the new number, from the page\'s one request', async () => {
+    const s = source();
+    await open(s);
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    await waitFor(() => expect(s.asked).toEqual(['page', LINE]));
+  });
+
+  it('a reference rail shows the changed record', async () => {
+    const s = source();
+    await open(s);
+    s.tables[VISIT][0] = { ...s.tables[VISIT][0], name: 'Kick-off moved' };
+    await turnOver();
+    expect(await screen.findByText('Kick-off moved')).toBeInTheDocument();
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('a line grid shows the added line', async () => {
+    const s = source();
+    await open(s);
+    s.tables[LINE].push(s.row('l2', 'Bolt'));
+    await turnOver();
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil', 'Bolt']));
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('moves nothing after a turn that changed nothing, also once a list has read itself again', async () => {
+    const s = source();
+    await open(s);
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    const quietTurn = async () => {
+      s.asked.length = 0;
+      watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      await quietTurnOver();
+      watch.disconnect();
+      expect(moves).toEqual([]);
+      // The line grid alone asks for itself: the page's request holds no line grid.
+      expect(s.asked).toEqual(['page', LINE]);
+    };
+    await quietTurn();
+    // The list's own read asks only its columns, the page's request whole records.
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT].push(s.row('v3', 'Third'));
+    await quietTurnOver();
+    expect(screen.getByText('Grace')).toBeInTheDocument();
+    await quietTurn();
+  });
+
+  it('shows the change as well over a source without the page request, each part asking for itself', async () => {
+    const s = source({ pageRequest: false });
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT][1] = { ...s.tables[VISIT][1], name: 'Review done' };
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('keeps what it shows when the request fails', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.dataSource.getRecordPage!.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await quietTurnOver();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('Grace')).toBeNull();
+  });
+});
+
 // ── RecordDetailView.unsavedFourCases-45197 ─────────────────────────────────
 
 /**

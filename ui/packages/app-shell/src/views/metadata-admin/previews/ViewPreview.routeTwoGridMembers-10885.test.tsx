@@ -105,7 +105,7 @@ describe('objectui#10885 — the Studio view preview honours a stored grid view\
   it('`rowHeight` reaches the grid — its row-height control is drawn in the stored mode', async () => {
     renderPreview({ type: 'grid', columns: ['name', 'stage'], rowHeight: 'compact' });
     await gridDrawn();
-    expect(screen.getByTitle('Row height: compact')).toBeTruthy();
+    expect(screen.getByTitle('Row height: Compact')).toBeTruthy();
   });
 
   it('CONTROL: a stored view that declares neither draws every projected column and no row-height control', async () => {

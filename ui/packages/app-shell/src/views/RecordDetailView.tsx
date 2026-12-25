@@ -95,6 +95,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { RelatedReadersContext } from '@object-ui/react';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
 import { headerReadsPins } from '../layout/designModeHeaderPinsModel.js';
@@ -1388,12 +1389,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#44608 — the assistant beside the page may have written the
   // record: it is read again once the turn is over, and the page with it when
   // it differs. `rowEdits` is what it waits for: the edits under way.
-  const { rowEdits, takeRead: takeRereadRecord } = useRecordPageReread({
+  // objectstack#45359 — when it does not, the related lists that came with it
+  // are compared with what the page shows of them (`relatedReaders`).
+  const recordPagePlanRef = useRef('');
+  const { rowEdits, relatedReaders, takeRead: takeRereadRecord } = useRecordPageReread({
     enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
     dataSource,
     objectName,
     recordId: pureRecordId,
     expand: pageRecordExpand,
+    relatedLists: () => (recordPagePlanRef.current ? JSON.parse(recordPagePlanRef.current).related : null),
     held: pageRecordFor === routeRecordKey ? pageRecord : null,
     refreshPage: notifyViewChanged,
   });
@@ -2854,6 +2859,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       dataLock: true,
     });
   }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  recordPagePlanRef.current = recordPagePlan;
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
   // keyed into the plan: an assigned page landing after a synthesized one (which
@@ -4272,7 +4278,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // stack has no right column), no ⤡ (there is no drawer to collapse to).
   const phonePushed = phonePage && isRecordPagePushed(location.state);
   const phoneBackClass =
-    'inline-flex min-h-[44px] min-w-0 items-center gap-0.5 rounded-md py-1 pr-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'inline-flex min-h-[44px] min-w-0 items-center gap-0.5 rounded-md py-1 pe-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const phoneBack = phonePage ? (() => {
     const plural = objectDef ? servedObjectPluralLabel(objectDef, language, objectPluralLabel) : objectName;
     const parent = pageTrail.length > 0 ? pageTrail[pageTrail.length - 1] : undefined;
@@ -4448,7 +4454,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             <div className="mt-4">
               <Button asChild variant="outline" size="sm">
                 <Link to={`/apps/${appName}/system/approvals`} data-testid="record-access-ended-inbox">
-                  <Inbox className="mr-1.5 h-4 w-4" />
+                  <Inbox className="me-1.5 h-4 w-4" />
                   {t('notifications.openApprovalsInbox', { defaultValue: 'Open Approvals Inbox' })}
                 </Link>
               </Button>
@@ -4520,7 +4526,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               data-testid="record-load-failed-retry"
               onClick={() => reloadPageRecordRef.current?.()}
             >
-              <RotateCw className="mr-1.5 h-4 w-4" />
+              <RotateCw className="me-1.5 h-4 w-4" />
               {t('common.retry', { defaultValue: 'Retry' })}
             </Button>
           </div>
@@ -5627,7 +5633,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {!pageDeclaresPrint && (
         <div
           className={cn(
-            'absolute right-2 sm:right-4 z-50 flex items-center gap-2',
+            'absolute end-2 sm:end-4 z-50 flex items-center gap-2',
             // Under a phone's one 44 px bar row; in a pane, over the page's
             // top-right corner, level with its first row (objectstack#35745).
             pageBar
@@ -5696,6 +5702,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             mirror: a record whose state locks every field has no pencil. */}
         <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <OpenRowEditsContext.Provider value={rowEdits}>
+        <RelatedReadersContext.Provider value={relatedReaders}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6153,6 +6160,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
+        </RelatedReadersContext.Provider>
         </OpenRowEditsContext.Provider>
         </RecordChangesScope>
       </RecordContextProvider>

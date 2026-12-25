@@ -834,7 +834,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // `segments` holds one value per level, in this order.
     const groupCaptions = (groupingFields ?? []).map((level) => groupingLevelLabel(level, displayLocale));
 
-    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">Loading Gallery...</div>;
+    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">{t('list.loading')}</div>;
     // objectui#12217 — the empty state `ListView` draws for a grid, through the
     // one shared component. Under `ListView` this branch is not reached: the
     // view draws it itself, with the view's authored `emptyState` and the
@@ -1104,7 +1104,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                         <div key={group.key} className="border rounded-md">
                             <button
                                 type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-left bg-muted/50 hover:bg-muted transition-colors"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-start bg-muted/50 hover:bg-muted transition-colors"
                                 onClick={() => toggleGroup(group.key)}
                             >
                                 {group.collapsed
@@ -1115,13 +1115,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                                         <React.Fragment key={i}>
                                             {i > 0 && ' / '}
                                             {groupCaptions[i] && (
-                                                <span className="mr-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
+                                                <span className="me-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
                                             )}
                                             {part}
                                         </React.Fragment>
                                     ))}
                                 </span>
-                                <span className="ml-auto text-xs text-muted-foreground">{group.items.length}</span>
+                                <span className="ms-auto text-xs text-muted-foreground">{group.items.length}</span>
                             </button>
                             {!group.collapsed && renderGrid(group.items)}
                         </div>
@@ -1131,7 +1131,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 renderGrid(items)
             )}
             {navigation.isOverlay && (
-                <NavigationOverlay {...navigation} title="Gallery Item">
+                <NavigationOverlay {...navigation} title={t('detail.recordDetail')}>
                     {(record) => {
                         // objectui#13458 — the same payload the grid, tree, kanban,
                         // calendar and gantt overlays mount, in place of a raw

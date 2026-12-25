@@ -30,6 +30,16 @@ describe('computeMetricDelta', () => {
     expect(computeMetricDelta(80, 100)).toEqual({ value: 20, direction: 'down' });
   });
 
+  it('a change that ends on a half rounds up on its size, for a rise and a fall (objectstack#45678)', () => {
+    expect(computeMetricDelta(63, 40)).toEqual({ value: 58, direction: 'up' });
+    expect(computeMetricDelta(17, 40)).toEqual({ value: 58, direction: 'down' });
+  });
+
+  it('a change too small to show keeps its direction (objectstack#45678)', () => {
+    expect(computeMetricDelta(1004, 1000)).toEqual({ value: 0, direction: 'up' });
+    expect(computeMetricDelta(996, 1000)).toEqual({ value: 0, direction: 'down' });
+  });
+
   it('returns neutral on equal values', () => {
     expect(computeMetricDelta(50, 50)).toEqual({ value: 0, direction: 'neutral' });
   });

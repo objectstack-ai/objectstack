@@ -397,6 +397,12 @@ describe('count_filled / count_empty / percent_filled / percent_empty — ONE CO
     expect(deriveColumnSummary(emptyGroup, 'count_empty', 'notes')).toBe(0);
   });
 
+  it('percent_empty is the empty count over the count, with no rest left by a subtraction', () => {
+    const row: ListViewGroupHeaderRow = { count: 80, count_notes: 77 };
+    expect(deriveColumnSummary(row, 'percent_empty', 'notes')).toBe(0.0375);
+    expect(deriveColumnSummary(row, 'percent_filled', 'notes')).toBe(0.9625);
+  });
+
   it('reads the aggregate members off their own column, `none` and a missing column as undefined', () => {
     const row: ListViewGroupHeaderRow = { business_unit: 'x', count: 86, sum_amount: 3741, avg_amount: null };
     expect(deriveColumnSummary(row, 'count', 'anything')).toBe(86);

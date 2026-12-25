@@ -255,6 +255,18 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(await crm.names()).toEqual(nameList(57));
         });
 
+        it('stops at a hook that refuses in its own words and declares no status (#44709)', async () => {
+            const crm = await boot(dialect);
+            const thrown = Object.assign(new Error("hook 'gate' threw: Error: p002 is not welcome"), { name: 'SandboxError', innerMessage: 'p002 is not welcome' });
+            crm.ql.registerHook('beforeInsert', async (ctx: Rec) => {
+                if (ctx.input.data.person === 'p002') throw thrown;
+            }, { object: 'crm_member' });
+            const { success, error } = await crm.run(people(5));
+            expect(success).toBe(false);
+            expect(error).toContain('failed at item 2:');
+            expect(await crm.names()).toEqual(['p000', 'p001']);
+        });
+
         // A hook that runs after the write and declares no `onError` throws with
         // the record stored, whatever the throw says. So it is no refusal.
         it.each([['a fault', new Error('mailer down')], ['a refusal', refuse('mailer down')]])('stops at %s that comes once the record is stored, and says so', async (_what, thrown) => {

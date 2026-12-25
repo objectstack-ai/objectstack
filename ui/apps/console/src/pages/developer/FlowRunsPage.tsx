@@ -146,7 +146,7 @@ function coerce(value: string, type: string): unknown {
 
 function JsonBlock({ data }: { data: unknown }) {
   return (
-    <pre className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-2 text-xs font-mono overflow-auto whitespace-pre-wrap break-all max-h-96">
       {JSON.stringify(data, null, 2)}
     </pre>
   );

@@ -131,6 +131,13 @@
       "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.capabilities`, the grant the sandbox enforces; a use of the context that needs a token the list has not is refused); packages/spec/src/data/handler-function.ts#refuseHandlerFunctionContradictions (refused without a `handler` function, required beside one)",
       "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#13718)."
     },
+    "memoryMb": {
+      "status": "live",
+      "verifiedAt": "2026-12-25",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.memoryMb`); packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit`, advisory under quickjs as for a hand-written body); packages/spec/src/data/handler-function.ts#handlerScriptMemoryMb (`ScriptBodySchema.memoryMb`, so 1 to 256) and #refuseHandlerFunctionContradictions (refused without a `handler` function that has `capabilities`)",
+      "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#45611)."
+    },
     "timeoutMs": {
       "status": "live",
       "verifiedAt": "2026-12-24",

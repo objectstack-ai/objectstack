@@ -3,10 +3,16 @@
 import { ErrorCode, type FlowInnerRefusal } from '@objectstack/spec/api';
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import {
+    HOOK_FAULT_MARK,
+    carriesHookFault,
     declaredUserMessage,
     isEngineDuplicateRecordEnvelope,
+    isSandboxCrash,
+    isSandboxOwnFault,
     resolveThrownHttpError,
+    sandboxBusinessMessage,
     structuredCodeAnswer,
+    type HookFaultMark,
 } from '@objectstack/types';
 
 /**
@@ -33,7 +39,7 @@ import {
  * text: the node's `error`, the engine's prefix, the stored run and every
  * door's `message` keep their wording byte for byte.
  */
-export interface CarriedRefusal {
+export interface CarriedRefusal extends HookFaultMark {
     /**
      * The producer-marked END-USER text, verbatim — present exactly when the
      * thrown value declared one, read through `declaredUserMessage`
@@ -61,13 +67,23 @@ export interface CarriedRefusal {
  * every HTTP door: a throw that DECLARES its own HTTP answer is a refusal, a
  * throw that declares none is a fault. `declaredStatus` is that declaration
  * (`.status`, `.statusCode`, or the 400 the validation shape declares), and
- * only a 4xx one counts here: the caller asked for a write the platform will
- * not do (`DuplicateRecordError` 409, `ValidationError` 400,
- * `PermissionDeniedError` 403, an app hook's declared refusal). An undeclared
+ * only a 4xx one counts here ({@link declaresRefusal}): the caller asked for a
+ * write the platform will not do (`DuplicateRecordError` 409, `ValidationError`
+ * 400, `PermissionDeniedError` 403, an app hook's declared refusal). An undeclared
  * throw (a driver crash, an unreachable store) and a declared 5xx (a service
  * reporting itself unavailable) carry no `innerRefusal`: the spec says the
  * member is absent on every failure that met no refusal, and ⛔ it is never
  * synthesised from message text.
+ *
+ * [#44709] A sandboxed hook adds two answers, both asked with the data door's
+ * own predicates:
+ *
+ *  - A hook that CRASHED, or that the sandbox stopped, is a fault whatever it
+ *    declared. It carries the hook-fault mark (`HOOK_FAULT_MARK`) and nothing
+ *    else, and the flow doors answer the sentence a plain write answers.
+ *  - A hook that threw a sentence of its own is a refusal even when it declared
+ *    no status (`HOOK_ABORTED`), and `message` is that sentence: the
+ *    `hook 'H' threw: Error: …` around it is for the log.
  *
  * ## Which code
  *
@@ -84,22 +100,33 @@ export interface CarriedRefusal {
  * own `code`, untouched).
  */
 export function refusalCarriedBy(err: unknown): CarriedRefusal {
+    if (isSandboxCrash(err) || isSandboxOwnFault(err)) return HOOK_FAULT_MARK;
     const userMessage = declaredUserMessage(err);
-    const thrown = resolveThrownHttpError(err);
-    const declared = thrown.declaredStatus;
-    const isRefusal = declared !== undefined && declared >= 400 && declared < 500;
+    const hookSentence = sandboxBusinessMessage(err);
+    // The fallback is read only for a hook's own sentence that declared no status.
+    const thrown = resolveThrownHttpError(err, HOOK_REFUSAL_STATUS);
+    const isRefusal = declaresRefusal(err) || (hookSentence !== undefined && thrown.declaredStatus === undefined);
     let innerRefusal: FlowInnerRefusal | undefined;
     if (isRefusal) {
         const armCode = isEngineDuplicateRecordEnvelope(err) ? structuredCodeAnswer(err)?.body.code : undefined;
         const wireCode = typeof armCode === 'string' && ErrorCode.safeParse(armCode).success
             ? (armCode as ErrorCode)
             : thrown.code;
-        innerRefusal = { code: wireCode, message: thrown.message };
+        innerRefusal = { code: wireCode, message: hookSentence ?? thrown.message };
     }
     return {
         ...(userMessage !== undefined ? { userMessage } : {}),
         ...(innerRefusal !== undefined ? { innerRefusal } : {}),
     };
+}
+
+/** What the data door answers a hook's own sentence with when the hook declared no status. */
+const HOOK_REFUSAL_STATUS = 400;
+
+/** A throw that DECLARES a 4xx answer. */
+export function declaresRefusal(err: unknown): boolean {
+    const declared = resolveThrownHttpError(err).declaredStatus;
+    return declared !== undefined && declared >= 400 && declared < 500;
 }
 
 /**
@@ -159,12 +186,12 @@ export const CARRIED_REFUSAL: unique symbol = Symbol.for(
 
 /**
  * Brand `err` with the members a node's returned failure carried. A failure
- * that carried neither leaves `err` unbranded, so a reader cannot tell it from
+ * that carried none leaves `err` unbranded, so a reader cannot tell it from
  * any other throw — which is the honest answer.
  */
 export function attachCarriedRefusal<E extends object>(err: E, carried: CarriedRefusal): E {
     const value = pickCarried(carried);
-    if (value.userMessage === undefined && value.innerRefusal === undefined) return err;
+    if (value.userMessage === undefined && value.innerRefusal === undefined && !carriesHookFault(value)) return err;
     Object.defineProperty(err, CARRIED_REFUSAL, {
         value,
         enumerable: false,
@@ -201,5 +228,6 @@ function pickCarried(source: CarriedRefusal): CarriedRefusal {
     return {
         ...(typeof source.userMessage === 'string' ? { userMessage: source.userMessage } : {}),
         ...(source.innerRefusal !== undefined ? { innerRefusal: source.innerRefusal } : {}),
+        ...(carriesHookFault(source) ? HOOK_FAULT_MARK : {}),
     };
 }

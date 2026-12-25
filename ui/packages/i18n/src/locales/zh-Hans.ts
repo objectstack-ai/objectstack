@@ -114,6 +114,7 @@ const zh = {
     reset: '重置',
     confirm: '确认',
     close: '关闭',
+    dismissNamed: '关闭{{title}}',
     back: '返回',
     next: '下一步',
     previous: '上一步',
@@ -344,6 +345,23 @@ const zh = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: '补填必填字段',
     requiredPromptDescription: '这次改动让下面的字段变成必填，填好后和改动一起保存。',
+    capabilitiesLoading: '正在加载权限项…',
+    storedValue: { vector: '[向量]', grid: '[表格]' },
+    geolocation: {
+      locating: '正在获取位置…',
+      useCurrent: '使用当前位置',
+      viewOnMap: '在地图上查看',
+      latitude: '纬度',
+      longitude: '经度',
+      accuracy: '精度：±{{meters}} 米',
+    },
+    signature: {
+      clear: '清除',
+      none: '无签名',
+      hint: '请在上方签名',
+      alt: '签名',
+      captured: '已签名',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '打开{{name}}',
@@ -360,6 +378,10 @@ const zh = {
       alt: '二维码',
       tooLong: '内容太长，无法生成二维码。',
       failed: '二维码未能生成。请隐藏后重新显示以重试。',
+      placeholder: '输入要生成二维码的文本',
+      length: '二维码包含 {{count}} 个字符',
+      length_one: '二维码包含 {{count}} 个字符',
+      length_other: '二维码包含 {{count}} 个字符',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
@@ -797,9 +819,18 @@ const zh = {
     yes: '是',
     no: '否',
     systemFields: '系统字段',
+    rowHeight: {
+      current: '行高：{{mode}}',
+      compact: '紧凑',
+      short: '较矮',
+      medium: '中等',
+      tall: '较高',
+      extraTall: '最高',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '无权查看',
+      fieldGone: '{{column}}（字段已不存在）',
       sortUnsupported: '关联字段暂不支持',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -929,6 +960,7 @@ const zh = {
   },
   list: {
     loading: '正在加载记录…',
+    notPermitted: '没有权限查看此列表。',
     recordCount: '{{count}} 条记录',
     recordCount_one: '{{count}} 条记录',
     recordCount_other: '{{count}} 条记录',
@@ -949,6 +981,13 @@ const zh = {
     sittingInQueueHint: '只显示在队列中等待认领的记录',
     userFilters: {
       allRecords: '全部记录',
+      noFields: '没有可筛选的字段',
+      removeTab: '移除标签页',
+      removeNamedTab: '移除标签页{{label}}',
+      addFilterTab: '添加筛选标签页',
+      addTabHint: '为这个标签页命名。它会保留当前应用的筛选条件，只在本次会话中有效。',
+      tabName: '标签页名称',
+      addTab: '添加标签页',
     },
     search: '搜索',
     filter: '筛选',
@@ -1341,6 +1380,7 @@ const zh = {
   },
   view: {
     editViewConfig: '编辑视图配置',
+    selectView: '选择视图',
     showViewConfig: '查阅视图配置',
     rename: '重命名',
     duplicateView: '复制视图',
@@ -1661,6 +1701,15 @@ const zh = {
     panelToggles: '面板',
     history: '历史',
     historyEmpty: '暂无历史记录',
+    historyPopulated: '已填写 {{count}} 个字段',
+    historyPopulated_one: '已填写 {{count}} 个字段',
+    historyPopulated_other: '已填写 {{count}} 个字段',
+    notPermitted: {
+      details: '没有权限查看详细信息。',
+      highlights: '没有权限查看关键字段。',
+      quickActions: '没有权限查看快捷操作。',
+      relatedList: '没有权限查看相关列表。',
+    },
     editRow: '编辑',
     deleteRow: '删除',
     deleteRowConfirmation: '确定要删除“{{name}}”吗？',
@@ -1803,6 +1852,7 @@ const zh = {
     preview: '预览',
     submitComment: '提交 (Ctrl+Enter)',
     sendComment: '发送',
+    sendReply: '发送回复',
     writeComment: '写评论…',
     // Subscription
     subscribedTooltip: '已订阅 — 点击取消订阅',
@@ -3026,7 +3076,7 @@ const zh = {
     },
     objectData: {
       badge: '数据',
-      description: '由 URL 定义的数据切面——不绑定任何已保存视图。',
+      description: '只显示符合下方筛选条件的记录。',
       filteredBy: '筛选条件',
       removeFilter: '移除筛选 {{field}}',
       saveAsView: '另存为视图',
@@ -3496,6 +3546,7 @@ const zh = {
       socialButton: '使用 {provider} 继续',
       orText: '或使用邮箱继续',
       ssoButton: '使用 SSO 登录',
+      ssoNoProviderText: '此邮箱域名没有配置单点登录。',
       ssoEmailRequiredText: "请输入你的工作邮箱，再使用 SSO 登录。",
       ssoOnlyDescription: '使用你所在组织的单点登录进行登录',
       noSignInMethodText: '当前没有可用的登录方式，请联系管理员。',
@@ -3917,6 +3968,8 @@ const zh = {
     unauthorized: '您没有权限执行此操作。',
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
+    blockFailed: '此组件未能显示',
+    namedBlockFailed: '组件“{{type}}”未能显示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4942,6 +4995,7 @@ const zh = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: '账户菜单',
+    unnamed: '用户',
     profile: '个人资料',
     connectAiAssistant: '连接 AI 助手',
     setup: '系统设置',
@@ -5084,6 +5138,7 @@ const zh = {
   shareDialog: {
     title: '分享{{label}}',
     thisRecord: '此记录',
+    thisConversation: '此对话',
     description: '生成一个任何人（或指定人员）都能用来打开此记录的链接。链接可随时撤销。',
     whoCanAccess: '谁可以访问',
     audienceLinkOnly: '任何拥有链接的人',
@@ -5135,6 +5190,7 @@ const zh = {
     noMessages: '此对话暂无消息。',
     sharedObject: '分享的{{object}}',
     redactedFields: '部分字段已被所有者隐藏：{{fields}}',
+    readOnlyShared: '只读 · 通过 ObjectStack 分享',
     linkedRecord: '已关联记录',
     linkedUser: '已关联用户',
   },
@@ -6137,6 +6193,7 @@ const zh = {
   flowRunner: {
     title: '输入',
     submitting: '提交中…',
+    noDataSource: '此步骤要显示对象表单，但没有可用的数据源。',
     saveAndContinue: '保存并继续',
     nextStep: '已保存 — 下一步',
     completed: '流程「{{flow}}」已完成',

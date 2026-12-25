@@ -190,6 +190,28 @@ describe('the tab row never wraps (objectui#12611)', () => {
     }
   });
 
+  it('right to left, where the scroll position counts down from 0, the same edges fade, each on its own side (objectstack#44676)', () => {
+    render(<Header />);
+    const nav = screen.getByTestId('tab-canvas').parentElement as HTMLElement;
+    let scrollLeft = 0;
+    Object.defineProperty(nav, 'scrollWidth', { configurable: true, get: () => 600 });
+    Object.defineProperty(nav, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(nav, 'scrollLeft', { configurable: true, get: () => scrollLeft });
+    for (const [at, fade] of [[0, 'end'], [-100, 'both'], [-200, 'start']] as const) {
+      scrollLeft = at;
+      act(() => {
+        fireEvent.scroll(nav);
+      });
+      expect(nav).toHaveAttribute('data-fade', fade);
+    }
+    // The start is the right there, so the two one-sided masks point the other way.
+    const mask = (prefix: string, fade: string) =>
+      STUDIO_TAB_ROW.split(' ').find((c) => c.startsWith(`${prefix}data-[fade=${fade}]:[mask-image:`))?.match(/to_(left|right)/)?.[1];
+    for (const fade of ['start', 'end']) {
+      expect([mask('', fade), mask('rtl:', fade)].sort()).toEqual(['left', 'right']);
+    }
+  });
+
   it('the tab that becomes active scrolls itself into view, and only that one', () => {
     const calls: Element[] = [];
     const original = Element.prototype.scrollIntoView;

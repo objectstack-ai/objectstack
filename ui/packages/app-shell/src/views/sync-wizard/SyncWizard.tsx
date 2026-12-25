@@ -2,9 +2,10 @@
 
 /**
  * The sync wizard (objectstack#32064, ADR-0153 D11): pick a table of a
- * connected database, check the fields it proposes, say how the sync runs.
- * Creating writes four items (`syncItems`), publishes them and starts the first
- * copy (`createSync`, `startSync`).
+ * connected database, or read a connected web service once
+ * (`ConnectorSourceStep.tsx`); check the fields it proposes, say how the sync
+ * runs. Creating writes the sync's items (`syncItems`, `connectorItems`),
+ * publishes them and starts the first copy (`createSync`, `startSync`).
  */
 
 import * as React from 'react';
@@ -35,9 +36,14 @@ import { prefixObjectName } from '../studio-design/packages-io.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { humanizeKey } from '../metadata-admin/inspectors/json-schema-to-fields.js';
 import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
+import { ServiceChoices, ServiceStep, SourcePicker, problemText, useServices, useServiceTest, type SourceChoice } from './ConnectorSourceStep.js';
+import { connectorItems, proposeService, provenPaging, serviceName, SOURCE_TEST_CAPABILITY, subjectOf, addressOf, type Service, type ServiceProposal } from './connectorSource.js';
 import { createSync, type CreateSyncRefusal } from './createSync.js';
-import { readSchedule, startSync, SYNC_START_CAPABILITY, useSyncApi, type ScheduleState } from './syncDoors.js';
+import { readSchedule, startSync, SyncDoorError, SYNC_START_CAPABILITY, useSyncApi, type ScheduleState } from './syncDoors.js';
+import { syncReasonText } from './syncJobs.js';
+import { ColumnPicker, PICKER, Warn } from './syncWizardParts.js';
 import {
   canBeChange,
   canBeKey,
@@ -48,6 +54,7 @@ import {
   stepOfRefusal,
   syncItems,
   syncNames,
+  tellApart,
   watermarkColumnOf,
   type Cadence,
   type RemoteBinding,
@@ -61,9 +68,11 @@ interface ObjectDraftAnswer extends Pick<ObjectDraft, 'primaryKey' | 'digits' | 
 /** A table as it is listed and told from one of the same name in another schema. */
 const tableId = (r: RemoteTable) => (r.schema ? `${r.schema}.${r.name}` : r.name);
 
+/** Two packages may each hold a service of one name. */
+const serviceId = (s: Pick<Service, 'name' | 'packageId'>) => `web:${s.packageId ?? ''}:${s.name}`;
+
 /** The part of an object's name after the package's prefix. */
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
-const PICKER = 'h-10 w-full rounded-md px-3 text-sm sm:h-9';
 /** The change picker's own entry: no column says when a record changed. */
 const READ_ALL = ' full';
 const CADENCES = { quarter: 'engine.studio.sync.quarter', hour: 'engine.studio.sync.hour', day: 'engine.studio.sync.day' } as const;
@@ -91,7 +100,9 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const posture = useTenancyPosture();
   const walled = postureHasOrgWall(posture);
   const supported = posture !== undefined && !walled;
-  const mayStart = usePermissions().hasCapabilities([SYNC_START_CAPABILITY]);
+  const { hasCapabilities } = usePermissions();
+  const mayStart = hasCapabilities([SYNC_START_CAPABILITY]);
+  const mayTest = hasCapabilities([SYNC_START_CAPABILITY, SOURCE_TEST_CAPABILITY]);
   const [schedule, setSchedule] = React.useState<ScheduleState>({});
   const canStart = mayStart && !schedule.hostOff;
 
@@ -102,7 +113,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const [query, setQuery] = React.useState('');
   const [table, setTable] = React.useState('');
   const [external, setExternal] = React.useState<RemoteBinding | null>(null);
-  const [proposal, setProposal] = React.useState<SourceProposal | null>(null);
+  const [proposed, setProposal] = React.useState<SourceProposal | ServiceProposal | null>(null);
   const [label, setLabel] = React.useState('');
   const [name, setName] = React.useState('');
   const [otherDrafts, setOtherDrafts] = React.useState(0);
@@ -112,7 +123,33 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<{ step: 0 | 1 | 2; text: string } | null>(null);
 
-  const fail = (at: 0 | 1 | 2) => (e: unknown) => setError({ step: at, text: plainRefusal(e).message });
+  const fail = (at: 0 | 1 | 2) => (e: unknown) => {
+    const { message } = plainRefusal(e);
+    setError({ step: at, text: syncReasonText(e instanceof SyncDoorError ? e.details?.reason : undefined, message, locale) ?? message });
+  };
+
+  const ofSource = (text: string) => tFormat('engine.studio.sync.ofSource', locale, { label: text });
+  const { services, askedFor } = useServices(api, packageId, open);
+  const named = React.useRef('');
+  const test = useServiceTest({
+    api, askedFor, locale,
+    onAsk: () => setError(null),
+    onRefused: (at, e) => fail(at)(e),
+    onRead: (report, from, read) => {
+      setProposal(tellApart(proposeService(report), ofSource));
+      // A second test of the same address keeps the name the person gave it.
+      const subject = subjectOf(from, read);
+      if (named.current === subject) return;
+      named.current = subject;
+      setLabel(humanizeKey(subject));
+      setName(serviceName(subject));
+    },
+  });
+  const { service } = test;
+  // Which records a service is asked for is the test's to say: another test may have taken the choice back.
+  const web: ServiceProposal | null = service && proposed && 'examples' in proposed
+    ? { ...proposed, full: !test.changed, changeColumn: test.changed?.column ?? null } : null;
+  const proposal = web ?? proposed;
 
   React.useEffect(() => {
     if (!open) return;
@@ -120,11 +157,23 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       // Databases only: a driver the platform ships no contract for is a plugin's, as an OData source is, whatever its name.
       const rows = d.datasources.filter((r) => r.name !== 'default' && r.schemaMode && r.schemaMode !== 'managed' && resolveDriverId(r.driver));
       setSources(rows);
-      if (rows.length === 1) setDatasource(rows[0].name);
     }, fail(0));
     void readSchedule(api).then(setSchedule);
     client.listDrafts({ packageId }).then((rows) => setOtherDrafts(rows.length), () => undefined);
   }, [open, api, client, packageId]);
+
+  const choices: SourceChoice[] = [
+    ...(sources ?? []).map((r) => ({ id: `db:${r.name}`, label: r.label ?? r.name, web: false })),
+    ...(services ?? []).map((s) => ({ id: serviceId(s), label: s.label || s.name, web: true })),
+  ];
+  const pickSource = (id: string) => {
+    const picked = services?.find((s) => serviceId(s) === id) ?? null;
+    setError(null); setProposal(null); named.current = ''; asked.current = '';
+    test.pick(picked);
+    setDatasource(picked ? '' : id.slice('db:'.length));
+  };
+  const only = sources && services && choices.length === 1 ? choices[0].id : null;
+  React.useEffect(() => { if (only) pickSource(only); }, [only]);
 
   /** The table whose draft was asked for last: an earlier one's answer is dropped. */
   const asked = React.useRef('');
@@ -147,7 +196,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       if (romanizerPending(row.name)) await loadHanRomanizer();
       if (asked.current !== next) return;
       setExternal(draft.definition.external);
-      setProposal(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []));
+      setProposal(tellApart(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []), ofSource));
       setLabel(draft.definition.label ?? row.name);
       // A name in a script nothing romanises gives none, and the last step asks for one.
       setName(slugify(romanizeHan(row.name)));
@@ -155,18 +204,23 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   };
 
   const labelOf = (column: string | null) => proposal?.fields.find((f) => f.column === column)?.label ?? '';
-  const sourceLabel = sources?.find((r) => r.name === datasource)?.label ?? datasource;
+  const sourceLabel = service ? service.label || service.name : sources?.find((r) => r.name === datasource)?.label ?? datasource;
   const shown = (tables ?? []).filter((r) => tableId(r).toLowerCase().includes(query.trim().toLowerCase()));
-  const watermark = proposal && watermarkColumnOf(proposal);
-  const possible = !!proposal && canSync(proposal);
-  const ready = [
+  const watermark = proposal && (service ? proposal.changeColumn : watermarkColumnOf(proposal));
+  const paging = test.report?.outcome === 'records' && !test.stale ? provenPaging(test.report) : null;
+  const possible = !!proposal && (service ? !!paging && !!proposal.keyColumn : canSync(proposal));
+  // What a service's test says is not known until it is over, and nothing is saved from one that shows no way to every page.
+  const tested = !service || (!test.testing && !!paging);
+  const ready = tested && [
     possible && supported && otherDrafts === 0,
-    !!proposal?.keyColumn && !!watermark,
+    !!proposal?.keyColumn && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
     !!label.trim() && IDENTIFIER.test(name),
   ][step];
   const columnsThat = (fits: (c: SourceProposal['fields'][number]) => boolean) =>
     (proposal?.fields ?? []).filter(fits).map((f) => ({ value: f.column, label: f.label }));
-  const readsAll = !!proposal?.full || (deleted === 'mark' && !proposal?.deletedColumn);
+  // A web service's changes and its whole are two different requests, so the choice of step 2 stands.
+  const readsAll = !!proposal?.full || (!service && deleted === 'mark' && !proposal?.deletedColumn);
+  const blind = !!service && !readsAll && !proposal?.deletedColumn;
 
   const refused = (refusal: CreateSyncRefusal) => {
     if (refusal.kind === 'drafts') { setOtherDrafts(refusal.count); return setStep(0); }
@@ -177,16 +231,24 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   };
 
   const create = async () => {
-    if (!proposal?.keyColumn || !watermark || !external || !supported) return;
+    if (!proposal?.keyColumn || !supported) return;
     setBusy(true); setError(null);
     try {
       const into = await target();
       const stored = prefixObjectName(name, into.namespace);
-      const items = syncItems({
-        datasource, external, fields: proposal.fields, keyColumn: proposal.keyColumn, watermarkColumn: watermark, full: proposal.full,
-        deletedColumn: proposal.deletedColumn, label: label.trim(), name: stored, sourceLabel: `${label.trim()} (${sourceLabel})`,
-        cadence, timezone: Intl.DateTimeFormat(locale).resolvedOptions().timeZone, deleted, sharingModel: sharing,
-      });
+      const chosen = {
+        fields: proposal.fields, keyColumn: proposal.keyColumn, deletedColumn: proposal.deletedColumn, label: label.trim(), name: stored,
+        cadence, timezone: Intl.DateTimeFormat(locale).resolvedOptions().timeZone, sharingModel: sharing,
+      };
+      const items = service && test.read && paging && test.report?.recordsPath
+        ? connectorItems({
+          ...chosen, service, read: test.read, recordsPath: test.report.recordsPath, paging, deleted: blind ? 'keep' : deleted,
+          ...(test.changed ? { changed: { column: test.changed.column, param: test.changed.param.trim() } } : {}),
+        })
+        : watermark && external
+          ? syncItems({ ...chosen, datasource, external, watermarkColumn: watermark, full: proposal.full, deleted, sourceLabel: `${chosen.label} (${sourceLabel})` })
+          : null;
+      if (!items) return;
       const { job } = syncNames(stored);
       // That the job is not scheduled here is said on this step already, in the reader's language.
       const made = await withHeldSaveAdvisories(
@@ -206,8 +268,9 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       setError({ step: 2, text: plainRefusal(e).message });
     } finally { setBusy(false); }
   };
-  React.useEffect(() => { if (error) setStep(error.step); }, [error]);
+  React.useLayoutEffect(() => { if (error) setStep(error.step); }, [error]);
 
+  const row = web ? 'sm:grid-cols-[1.25rem_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1fr)_5.5rem]' : 'sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]';
   const steps = [t('engine.studio.sync.step1', locale), t('engine.studio.sync.step2', locale), t('engine.studio.sync.step3', locale)];
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
@@ -237,14 +300,17 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
           {step === 0 && !walled && otherDrafts > 0 && <Warn>{tFormat('engine.studio.sync.otherDrafts', locale, { n: otherDrafts })}</Warn>}
           {step === 0 && (walled ? (
             <div className="flex flex-col items-center gap-3 py-14 text-center text-sm text-muted-foreground" role="status"><Database className="h-7 w-7" />{t('engine.studio.sync.walled', locale)}</div>
-          ) : sources?.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-14 text-sm text-muted-foreground"><Database className="h-7 w-7" />{t('engine.studio.sync.noSource', locale)}<Button variant="outline" onClick={onConnect}>{t('engine.studio.sync.connect', locale)}</Button></div>
+          ) : sources?.length === 0 && services?.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-14 text-sm text-muted-foreground"><Database className="h-7 w-7" />{t('engine.studio.sync.noSource', locale)}<Button variant="outline" onClick={onConnect}>{t('engine.studio.sync.connect', locale)}</Button><p className="text-xs">{t('engine.studio.sync.sourceHint', locale)}</p></div>
           ) : (
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="sync-source">{t('engine.studio.sync.source', locale)}</Label>
-                <StudioPicker id="sync-source" value={datasource} options={[...(datasource ? [] : [{ value: '', label: t('engine.studio.sync.choose', locale) }]), ...(sources ?? []).map((r) => ({ value: r.name, label: r.label ?? r.name }))]} onPick={setDatasource} className={PICKER} />
+                <SourcePicker choices={choices} value={service ? serviceId(service) : datasource && `db:${datasource}`} onPick={pickSource} locale={locale} />
+                {!service && !datasource && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.sourceHint', locale)}</p>}
               </div>
+              {service && !mayTest && <Warn>{tFormat('engine.studio.sync.testNeeds', locale, { capabilities: `${SOURCE_TEST_CAPABILITY}, ${SYNC_START_CAPABILITY}` })}</Warn>}
+              {service && <ServiceStep test={test} mayTest={mayTest} locale={locale} />}
               {datasource && <div className="space-y-1.5">
                 <Label htmlFor="sync-table-search">{t('engine.studio.sync.table', locale)}</Label>
                 {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="ps-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
@@ -265,7 +331,10 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                 </div>
               </div>}
               {table && !proposal && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
-              {proposal && (
+              {web && paging && (proposal?.keyColumn
+                ? <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">{tFormat('engine.studio.sync.readyService', locale, { key: labelOf(proposal.keyColumn) })}</p>
+                : <Warn>{t('engine.studio.sync.noKey', locale)}</Warn>)}
+              {!service && proposal && (
                 <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-warning/40 bg-warning-subtle text-warning-subtle-foreground')}>
                   {!possible ? t('engine.studio.sync.cannot', locale)
                     : !proposal.keyColumn || !watermark ? t('engine.studio.sync.pickNext', locale)
@@ -278,7 +347,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
 
           {step === 1 && proposal && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              {web ? <ServiceChoices test={test} proposal={web} onProposal={setProposal} locale={locale} /> : <div className="grid gap-4 sm:grid-cols-2">
                 <ColumnPicker
                   id="sync-key" title={t('engine.studio.sync.key', locale)} hint={t('engine.studio.sync.keyHint', locale)} choose={t('engine.studio.sync.choose', locale)}
                   value={proposal.keyColumn} options={columnsThat(canBeKey)} onPick={(keyColumn) => setProposal({ ...proposal, keyColumn })}
@@ -296,23 +365,30 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                     value={proposal.steadyColumn} options={columnsThat(canBeSteady)} onPick={(steadyColumn) => setProposal({ ...proposal, steadyColumn })}
                   />
                 )}
-              </div>
+              </div>}
               <div>
-                <div className="mb-1.5 flex items-baseline justify-between text-sm font-medium">{t('engine.studio.sync.fields', locale)}<span className="text-xs font-normal text-muted-foreground">{tFormat('engine.studio.sync.fieldsCount', locale, { n: proposal.fields.filter((f) => f.include).length, all: proposal.fields.length })}</span></div>
+                <div className="mb-1.5 flex items-baseline justify-between text-sm font-medium">{t('engine.studio.sync.fields', locale)}<span className="text-xs font-normal text-muted-foreground">{tFormat('engine.studio.sync.fieldsCount', locale, { n: proposal.fields.filter((f) => f.include).length, all: proposal.fields.length + (web?.leftOut.length ?? 0) })}</span></div>
                 <div className="divide-y rounded-md border">
-                  <div className="hidden grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem] gap-3 bg-muted/40 px-3 py-2 text-xs text-muted-foreground sm:grid"><span />{t('engine.studio.sync.colSource', locale)}<span>{t('engine.studio.sync.colName', locale)}</span><span>{t('engine.studio.sync.colType', locale)}</span></div>
+                  <div className={cn('hidden gap-3 bg-muted/40 px-3 py-2 text-xs text-muted-foreground sm:grid', row)}><span />{t('engine.studio.sync.colSource', locale)}<span>{t('engine.studio.sync.colName', locale)}</span>{web && <span>{t('engine.studio.sync.example', locale)}</span>}<span>{t('engine.studio.sync.colType', locale)}</span></div>
                   {proposal.fields.map((f, i) => {
                     const needed = f.column === proposal.keyColumn || f.column === watermark;
                     const set = (patch: Partial<typeof f>) => setProposal({ ...proposal, fields: proposal.fields.map((g, j) => (j === i ? { ...g, ...patch } : g)) });
                     return (
-                      <div key={f.column} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]">
+                      <div key={f.column} className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2', row)}>
                         <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
                         <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ms-2 [unicode-bidi:isolate] rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
                         <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
+                        {web && <span className="hidden truncate text-xs text-muted-foreground sm:block">{web.examples[f.column] || t('engine.studio.sync.noValue', locale)}</span>}
                         <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
                       </div>
                     );
                   })}
+                  {web?.leftOut.map((f) => (
+                    <div key={f.name} className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-3 px-3 py-2 text-xs text-muted-foreground', row)}>
+                      <Checkbox disabled checked={false} aria-label={f.name} /><span className="truncate font-mono">{f.name}</span><span className="sm:col-span-3">{problemText(f.problem, locale)}</span>
+                    </div>
+                  ))}
+                  {!!test.report?.fieldsLeftOut && web && <p className="px-3 py-2 text-xs text-muted-foreground">{tFormat('engine.studio.sync.fieldsMore', locale, { n: test.report.fieldsLeftOut })}</p>}
                 </div>
               </div>
             </>
@@ -327,11 +403,14 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   : namespace && <p className="truncate text-xs text-muted-foreground">{tFormat('engine.studio.sync.storedAs', locale, { name: prefixObjectName(name, namespace) })}</p>}</div>
                 <div className="space-y-1.5"><Label htmlFor="sync-cadence">{t('engine.studio.sync.cadence', locale)}</Label><StudioPicker id="sync-cadence" value={cadence} options={(['quarter', 'hour', 'day'] as const).map((value) => ({ value, label: t(CADENCES[value], locale) }))} onPick={(v) => setCadence(v as Cadence)} className={PICKER} /></div>
                 <div className="space-y-1.5"><Label htmlFor="sync-who">{t('engine.studio.sync.who', locale)}</Label><StudioPicker id="sync-who" value={sharing} options={[{ value: 'public_read', label: t('engine.studio.sync.whoAll', locale) }, { value: 'private', label: t('engine.studio.sync.whoPrivate', locale) }]} onPick={setSharing} className={PICKER} /></div>
-                <div className="space-y-1.5"><Label htmlFor="sync-deleted">{t('engine.studio.sync.deleted', locale)}</Label><StudioPicker id="sync-deleted" value={deleted} options={[{ value: 'keep', label: t('engine.studio.sync.keep', locale) }, { value: 'mark', label: t('engine.studio.sync.mark', locale) }]} onPick={(v) => setDeleted(v as 'keep' | 'mark')} className={PICKER} />{readsAll && !proposal.full && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.markFullHint', locale)}</p>}</div>
+                <div className="space-y-1.5"><Label htmlFor="sync-deleted">{t('engine.studio.sync.deleted', locale)}</Label><StudioPicker id="sync-deleted" value={blind ? 'keep' : deleted} options={[{ value: 'keep', label: t('engine.studio.sync.keep', locale) }, ...(blind ? [] : [{ value: 'mark', label: t('engine.studio.sync.mark', locale) }])]} onPick={(v) => setDeleted(v as 'keep' | 'mark')} className={PICKER} />{blind && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.blindHint', locale)}</p>}{readsAll && !proposal.full && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.markFullHint', locale)}</p>}</div>
               </div>
               <p className="rounded-md bg-muted/60 p-3 text-sm leading-relaxed">
-                {tFormat(readsAll ? 'engine.studio.sync.summaryFull' : 'engine.studio.sync.summary', locale, { cadence: t(CADENCES[cadence], locale), table, source: sourceLabel, name: label })}
+                {service && test.read
+                  ? tFormat(readsAll ? 'engine.studio.sync.summaryServiceAll' : 'engine.studio.sync.summaryServiceChanged', locale, { cadence: t(CADENCES[cadence], locale), address: addressOf(service, test.read), source: sourceLabel, name: label })
+                  : tFormat(readsAll ? 'engine.studio.sync.summaryFull' : 'engine.studio.sync.summary', locale, { cadence: t(CADENCES[cadence], locale), table, source: sourceLabel, name: label })}
               </p>
+              {paging && test.report?.paging.state === 'proven' && <p className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.callsHint', locale, { n: test.report.records })}</p>}
               {schedule.on === false && <Warn>{schedule.hostOff ?? t('engine.studio.sync.schedulesOff', locale)}</Warn>}
               {!mayStart && !schedule.hostOff && <Warn>{tFormat('engine.studio.sync.noStart', locale, { capability: SYNC_START_CAPABILITY })}</Warn>}
             </>
@@ -346,23 +425,5 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Warn({ children }: { children: React.ReactNode }) {
-  return <p className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle text-warning-subtle-foreground p-3 text-sm"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{children}</p>;
-}
-
-/** One of the table's columns, or `null` while none is chosen. */
-function ColumnPicker({ id, title, hint, choose, value, options, onPick }: {
-  id: string; title: string; hint: string; choose: string; value: string | null;
-  options: Array<{ value: string; label: string }>; onPick: (column: string) => void;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{title}</Label>
-      <StudioPicker id={id} value={value ?? ''} options={[...(value ? [] : [{ value: '', label: choose }]), ...options]} onPick={(v) => { if (v) onPick(v); }} className={PICKER} />
-      <p className="text-xs text-muted-foreground">{hint}</p>
-    </div>
   );
 }
