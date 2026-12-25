@@ -1,0 +1,130 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0170 P3, D5 "No pass before its order"] How this deployment stores what a
+ * sharing rule gives to a business unit: one row that names the unit
+ * (`unit rows`), or one row per person, as it always was (`person rows`).
+ *
+ * One answer for the whole deployment, decided at boot. Unit rows are safe only
+ * where the writers of ADR-0170 D5 are ordered in the database, so every
+ * condition below has to hold, and one that cannot be read does not hold.
+ *
+ * The answer comes from what the driver declares and what its database is, and
+ * from nothing else, so two instances on one database agree. ⛔ No environment
+ * variable, setting or plugin option may turn unit rows on: an instance that
+ * wrote unit rows beside one that did not would have its rows removed by the
+ * other. `unit-row-storage.test.ts` holds the source to that.
+ *
+ * TODAY THE ANSWER IS `person rows` EVERYWHERE: {@link PROVED_DIALECTS} is empty.
+ * Nothing reads the answer yet either; the boot only says it.
+ */
+
+import { driverEvaluatesFixedReadLeaf } from '@objectstack/objectql';
+import type { IDataEngine } from '@objectstack/spec/contracts';
+import { driverSupportsTransactions } from '@objectstack/spec/data';
+
+/** The table a grant is a row of. */
+const SHARE_TABLE = 'sys_record_share';
+
+/**
+ * The dialects on which all three pairs of ADR-0170 D5 are proved by forced
+ * interleavings. A dialect joins with the pull request that turns it on.
+ */
+const PROVED_DIALECTS: ReadonlySet<string> = new Set<string>();
+
+/**
+ * The dialects on which a read under a row lock is known to see what was
+ * committed before it (ADR-0170 D5, pair 3), measured for #44851. SQLite has one
+ * writer. PostgreSQL gives it at read committed and MySQL's own default level
+ * does not; until the engine asks for a level itself (#44872) neither is known
+ * here, because an operator may have raised PostgreSQL's.
+ */
+const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite']);
+
+/** What the decision rests on. Each is `false` where it is not known. */
+export interface UnitRowFacts {
+  /** `sys_record_share` is stored on the default datasource, the one the engine opens its transactions on. */
+  readonly onDefaultDatasource: boolean;
+  /** The driver has transactions (`driverSupportsTransactions`). */
+  readonly transactions: boolean;
+  /** The driver locks the rows a read returns (`supports.lockRows`). */
+  readonly rowLocks: boolean;
+  /** The driver takes a lock request that does not wait for a held row (`supports.skipLockedRows`). */
+  readonly lockWithoutWaiting: boolean;
+  /** The driver evaluates the grant subquery for units (`UnitSharedRecordIds`). */
+  readonly unitLeaf: boolean;
+  /** A read under a row lock sees what was committed before it. */
+  readonly lockedReadsCurrent: boolean;
+  /** The order of D5 is proved on the dialect. */
+  readonly provedDialect: boolean;
+}
+
+/** Each condition, in the order it is reported, and what its absence means in words an operator can read. */
+const CONDITIONS: ReadonlyArray<readonly [keyof UnitRowFacts, string]> = [
+  ['onDefaultDatasource', `'${SHARE_TABLE}' is not known to be stored on the default datasource`],
+  ['transactions', 'the database driver has no transactions'],
+  ['rowLocks', 'the database driver does not lock rows'],
+  ['lockWithoutWaiting', 'the database driver does not declare a row lock that does not wait'],
+  ['unitLeaf', 'the database driver does not declare that it finds the records shared with a business unit'],
+  ['lockedReadsCurrent', 'a read under a row lock is not known to see the latest data on this database'],
+  ['provedDialect', 'grants to a business unit are not yet proved safe on this database'],
+];
+
+/** How unit grants are stored, and every condition that keeps them on person rows. */
+export interface UnitRowStorage {
+  readonly storage: 'unit rows' | 'person rows';
+  /** The conditions that do not hold, in a fixed order. Empty exactly when the storage is `unit rows`. */
+  readonly unmet: ReadonlyArray<{ readonly condition: keyof UnitRowFacts; readonly reason: string }>;
+}
+
+/** The part of the engine the facts are read from. */
+export type UnitRowEngine = Pick<IDataEngine, 'getDriverForObject' | 'getDriverByName' | 'getDefaultDriverName'>;
+
+/** The decision: unit rows where every condition holds, person rows otherwise. */
+export function decideUnitRowStorage(facts: UnitRowFacts): UnitRowStorage {
+  const unmet = CONDITIONS
+    .filter(([condition]) => facts[condition] !== true)
+    .map(([condition, reason]) => ({ condition, reason }));
+  return { storage: unmet.length === 0 ? 'unit rows' : 'person rows', unmet };
+}
+
+/** The facts, read from the driver that stores the grants. A driver that cannot be found holds none of them. */
+export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
+  let driver: ReturnType<NonNullable<UnitRowEngine['getDriverForObject']>>;
+  let defaultDriver: typeof driver;
+  try {
+    driver = engine.getDriverForObject?.(SHARE_TABLE);
+    const defaultName = engine.getDefaultDriverName?.();
+    defaultDriver = defaultName === undefined ? undefined : engine.getDriverByName?.(defaultName);
+  } catch {
+    // An object bound to a datasource nobody registered: the reads of the table say so themselves.
+    driver = undefined;
+  }
+  const dialectName = (driver as { dialectName?: unknown } | undefined)?.dialectName;
+  const dialect = typeof dialectName === 'string' ? dialectName : '';
+  return {
+    onDefaultDatasource: driver !== undefined && driver === defaultDriver,
+    transactions: driverSupportsTransactions(driver),
+    rowLocks: driver?.supports?.lockRows === true,
+    lockWithoutWaiting: driver?.supports?.skipLockedRows === true,
+    unitLeaf: driverEvaluatesFixedReadLeaf(driver, 'UnitSharedRecordIds'),
+    lockedReadsCurrent: CURRENT_LOCKED_READS.has(dialect),
+    provedDialect: PROVED_DIALECTS.has(dialect),
+  };
+}
+
+/** Decide the storage for `engine` and say it in one line, with the reason. */
+export function reportUnitRowStorageAtBoot(
+  engine: UnitRowEngine,
+  log?: { info?: (message: string, meta?: Record<string, unknown>) => void },
+): UnitRowStorage {
+  const answer = decideUnitRowStorage(readUnitRowFacts(engine));
+  log?.info?.(
+    answer.storage === 'unit rows'
+      ? 'SharingServicePlugin: a sharing rule for a business unit stores one grant for the unit (unit rows)'
+      : 'SharingServicePlugin: a sharing rule for a business unit stores one grant for each person in it (person rows), '
+        + `because ${answer.unmet.map(({ reason }) => reason).join('; ')}`,
+    { storage: answer.storage, unmet: answer.unmet.map(({ condition }) => condition) },
+  );
+  return answer;
+}

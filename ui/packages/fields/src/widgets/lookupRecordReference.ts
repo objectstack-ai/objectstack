@@ -18,10 +18,12 @@
  *   from it (`account.cb_market`).
  * - The picker resolves a reference only where its host SAYS a single record
  *   is being edited: a record form stamps that on the field it hands the
- *   widget (`withRecordBeingEdited`). Every other host — a bulk action over
- *   selected rows, an action's parameter dialog, inline edit on a record
- *   page — leaves every `{ $record }` entry out, whatever values it passes the widget: the values
- *   such a host passes are not the record the author's path names.
+ *   widget (`withRecordBeingEdited`), and a line grid on the lookup columns
+ *   derived from its child object, where the record is the line. Every other
+ *   host — a bulk action over selected rows, an action's parameter dialog,
+ *   inline edit on a record page — leaves every `{ $record }` entry out,
+ *   whatever values it passes the widget: the values such a host passes are
+ *   not the record the author's path names.
  * - One more reader, before the widget: an action param's OWN entries
  *   (`ActionParamSchema.lookupFilters`) read the one row the dialog was
  *   opened on, as served, and are resolved by the dialog's resolver through
@@ -152,11 +154,11 @@ function referencedId(v: unknown): string | undefined {
 }
 
 /**
- * `def` stamped under {@link RECORD_BEING_EDITED_KEY}: the record form's
- * statement that the widget is drawn for a single record being edited, with
- * the object each `{ $record }` hop's lookup references (read off `fields`,
- * the edited object's field map). `def` itself when its filters read no
- * record. Only a host that edits one record calls this.
+ * `def` stamped under {@link RECORD_BEING_EDITED_KEY}: the statement of a
+ * record form, or of a line grid for its line, that the widget is drawn for a
+ * single record being edited, with the object each `{ $record }` hop's lookup
+ * references (read off `fields`, the edited object's field map). `def` itself
+ * when its filters read no record. Only a host that edits one record calls this.
  *
  * A hop's object is the spec's `referenceTargetOf` — the one arbiter the
  * `$record` path rule of the object linter also asks — so a hop through a

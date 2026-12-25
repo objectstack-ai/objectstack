@@ -15,6 +15,9 @@
  *  - no language answers the English bytes of before;
  *  - the status and the code are the same in both, and no sentence names the
  *    permission set or the capability (#41946).
+ *
+ * [#45429] And on the doors that read the item another way: `/published`,
+ * `/layers` and `?layers=true`.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -69,6 +72,10 @@ function boot(context: Record<string, unknown> | undefined, i18n?: unknown) {
             const found = find(type, name);
             return { type: singular(type), name, item: found ? clone(found) : undefined };
         }),
+        getMetaItemLayered: vi.fn(async ({ type, name }: any) => {
+            const found = find(type, name);
+            return { code: null, overlay: found ? clone(found) : null, effective: found ? clone(found) : null };
+        }),
     };
     const server = {
         get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
@@ -84,7 +91,7 @@ function boot(context: Record<string, unknown> | undefined, i18n?: unknown) {
 
 const MEMBER = { userId: 'u1', systemPermissions: ['api.read'] };
 
-async function get(rest: any, path: string, params: Record<string, string>, headers: Record<string, string>) {
+async function get(rest: any, path: string, params: Record<string, string>, headers: Record<string, string>, query: Record<string, string> = {}) {
     const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `/api/v1/meta${path}`);
     if (!route) throw new Error(`GET /meta${path} not registered`);
     const res: any = { statusCode: 200, body: undefined };
@@ -92,7 +99,7 @@ async function get(rest: any, path: string, params: Record<string, string>, head
     res.json = vi.fn((b: any) => { res.body = b; return res; });
     res.send = vi.fn(() => res);
     res.header = vi.fn(); res.setHeader = vi.fn(); res.write = vi.fn(); res.end = vi.fn();
-    await route.handler({ method: 'GET', params, query: {}, body: {}, headers }, res);
+    await route.handler({ method: 'GET', params, query, body: {}, headers }, res);
     return { status: res.statusCode, code: res.body?.code, message: res.body?.error };
 }
 
@@ -145,4 +152,28 @@ describe('[#45077] a refused manual says why in the language of the request', ()
         expect(await refusedBy(undefined)).toMatchObject({ kind: 'refuse', refusal: { status: 401, message: SIGN_IN.en } });
         expect(await refusedBy({ ...MEMBER, locale: 'zh-CN' })).toMatchObject({ kind: 'refuse', refusal: { status: 403, message: PERMISSION_SET.zh } });
     });
+});
+
+describe('[#45429] the other item doors word the refusal in the language of the request', () => {
+    // `/published` and `/layers` answer an anonymous caller from the sign-in wall
+    // in front of `/meta`, before this gate: only the `?layers=true` spelling of
+    // the public item route reaches it without a session.
+    const DOORS: ReadonlyArray<{ path: string; query: Record<string, string>; anonymous: boolean }> = [
+        { path: '/:type/:name/published', query: {}, anonymous: false },
+        { path: '/:type/:name/layers', query: {}, anonymous: false },
+        { path: '/:type/:name', query: { layers: 'true' }, anonymous: true },
+    ];
+    for (const { path, query, anonymous } of DOORS) {
+        for (const { kind, context, status, code, text, names } of KINDS) {
+            if (context === undefined && !anonymous) continue;
+            it(`${path} ${JSON.stringify(query)}, ${kind}: Chinese for zh-CN, the English bytes without a language`, async () => {
+                for (const type of ['book', 'doc'] as const) {
+                    const ask = (headers: Record<string, string>) =>
+                        get(boot(context), path, { type, name: names[type] }, headers, query);
+                    expect(await ask({ 'accept-language': 'zh-CN,zh;q=0.9' })).toEqual({ status, code, message: text.zh });
+                    expect(await ask({})).toEqual({ status, code, message: text.en });
+                }
+            });
+        }
+    }
 });

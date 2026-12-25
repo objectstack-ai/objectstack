@@ -375,6 +375,7 @@
     "data/Field:relatedListTitle [RETIRED]",
     "data/Field:renamedFrom",
     "data/Field:required",
+    "data/Field:requiredParts",
     "data/Field:requiredPermissions",
     "data/Field:requiredWhen",
     "data/Field:returnType",

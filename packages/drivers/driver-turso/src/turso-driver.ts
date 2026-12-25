@@ -32,6 +32,7 @@ import {
   assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
+  databaseMakesKey,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -60,6 +61,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverIncrementChange, DriverQuery, SaveReceipt } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
@@ -1155,6 +1157,8 @@ export const REMOTE_FACE_ANSWERS = {
   // face's own `getNextSequenceValue`, `autoNumberValueExists` and
   // `resyncSequenceToDataMax` (see "Autonumber on the remote face" above).
   issueAutonumbers: 'inherited',
+  // [#44981] Who makes a new row's key, read from the remote catalog.
+  databaseMakesKey: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -1261,6 +1265,10 @@ export const REMOTE_FACE_ANSWERS = {
   // reads `'single-value-media'` here on every deployment, as it does locally
   // inside the ADR-0104 window.
   jsonColumnFieldClass: 'inherited',
+  // [#44795] `undefined`: this face has no row locks (`supports.lockRows` is
+  // off), and the inherited body reads that bit before anything else could
+  // reach a connection. The engine then saves and deletes without a hold.
+  rowHoldFor: 'inherited',
 } as const satisfies Record<keyof SqlDriver, RemoteFaceAnswer>;
 
 // ── Remote operation timeout ─────────────────────────────────────────────────
@@ -2535,6 +2543,21 @@ export class TursoDriver extends SqlDriver {
       throw this.backendStatementFault(object, error);
     }
     return true;
+  }
+
+  /**
+   * [#44981] Whether the database makes the key of a new row of `object`. The
+   * remote arm reads the remote catalog, as {@link assignRemoteKeys} does for
+   * the write itself: the inherited read goes through Knex.
+   */
+  override async databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    if (!this.isRemote) return super.databaseMakesKey(object, options);
+    const transport = this.transportFor(options, 'databaseMakesKey');
+    try {
+      return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
@@ -4457,14 +4480,14 @@ export class TursoDriver extends SqlDriver {
   // reason `turso-driver-doors-declared-types.test.ts` structurally types its
   // knex slice). Deriving it from the base is also the stronger pin — it cannot
   // drift from whatever `SqlDriver` publishes.
-  override async beginTransaction(): ReturnType<SqlDriver['beginTransaction']> {
+  override async beginTransaction(options?: { isolationLevel?: IsolationLevel }): ReturnType<SqlDriver['beginTransaction']> {
     if (this.isRemote) {
       refuseRemoteTransaction(
         '`beginTransaction()`',
         'The handle this used to return was decorative: no remote data method could receive it.',
       );
     }
-    return super.beginTransaction();
+    return super.beginTransaction(options);
   }
 
   // ⭐ [#18616] `commit`/`rollback` refuse on the remote arm too, and that is

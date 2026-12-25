@@ -1422,6 +1422,8 @@ export interface QRCodeFieldMetadata extends BaseFieldMetadata {
 
 export interface AddressFieldMetadata extends BaseFieldMetadata {
   type: 'address';
+  /** The parts that must be filled in once any part is, or always on a required address. */
+  requiredParts?: SpecField['requiredParts'];
 }
 
 // `GeolocationFieldMetadata` is retired (objectstack#25921, batch 13). It left

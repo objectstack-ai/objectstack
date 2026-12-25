@@ -13,11 +13,14 @@ export const SOURCED_MAPPING_REFUSED_EXPLANATION: RuleExplanation = {
       'and by every metadata door: save, publish, package publish, rollback and move-in.',
     'What the mapping alone decides: one source; `mode: \'upsert\'` with an `upsertKey` that a `fieldMapping` ' +
       'entry, or the pull itself, writes; a delete policy the source can honour; no `javascript` transform; two ' +
-      'different query parameters for the connector\'s watermark and its paging; a source object that is not the target.',
+      'different query parameters for the connector\'s watermark and its paging; a source object that is not the target; ' +
+      'at most one of `watermark.rereadSeconds` and `watermark.rereadAmount`, and neither beside `full: true`.',
     'What its objects decide: the target is `managedBy: \'synced\'` and has no `external` binding. A ' +
       '`datasourceSource` names a federated object (one with an `external` binding) whose `columnMap` maps a column onto `id`, of a string type or ' +
       'an exact integer one; its `watermark.field` is a `datetime`, a `date` or an exact integer; and an entry ' +
-      'copies that field unchanged onto a target field of the same type.',
+      'copies that field unchanged onto a target field of the same type. `rereadSeconds` needs a read position that is a ' +
+      '`datetime` or a `date`, and `rereadAmount` one that is a number: for a `connectorSource` the position is a value of ' +
+      'the target field `watermark.field` is copied onto.',
     'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number key, or ' +
       'an integer watermark with no `precision`, may still pull correctly while its values are small, so only the ' +
       'build refuses it, and a metadata door answers the warning `sourced-mapping-not-exact`. A number watermark ' +

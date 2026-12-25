@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { SqlDriver, type SqlDriverConfig } from './sql-driver.js';
 import { mysqlServerSkipsLockedRows, skipsLockedRows } from './sql-driver-skip-locked.js';
@@ -144,6 +145,20 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
       await third.update(T, 'a', { status: 'third' });
       expect(await third.findOne(T, { where: { id: 'a' } })).toMatchObject({ status: 'third' });
     });
+
+    if (c.id === 'pg') {
+      // The two holds that are no `lockRows` lock (#44795) skip by their own strength.
+      it('a held read skips what its own hold would wait for', async () => {
+        await holder.rowHoldFor(T, 'keep')!({ where: { id: 'a' } }, { transaction: await begin(holder) });
+        await holder.update(T, 'b', { status: 'held' }, { transaction: await begin(holder) });
+        const read = async (hold: DriverRowHold) =>
+          ids(await atOnce(driver.rowHoldFor(T, hold)!(ALL, { transaction: await begin(driver), skipLockedRows: true })));
+        expect(await read('remove')).toEqual(['c']);
+        await endAll();
+        await holder.rowHoldFor(T, 'keep')!({ where: { id: 'a' } }, { transaction: await begin(holder) });
+        expect(await read('keep')).toEqual(IDS);
+      });
+    }
 
     if (c.id === 'mysql') {
       it.each(['8.0.11-TiDB-v8.5.0', '5.7.44', '10.5.29-MariaDB-ubu2004'])('refuses on a server that cannot do it: %s', async (version) => {

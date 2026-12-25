@@ -134,7 +134,7 @@ describe('report over a dataset re-reads on the data-invalidation bus (objectui#
     expect(getByTestId('bus-control').textContent, 'control: the event never reached a subscriber').toBe('1');
     await waitFor(() => expect(ds.queryDataset, 'the report never re-read after the bus reported a change').toHaveBeenCalledTimes(2));
     // In flight: the rows already on screen stay drawn, not the loading line.
-    expect(queryByText('Running report…'), 'the re-read blanked the report to its loading state').toBeNull();
+    expect(queryByText('Loading…'), 'the re-read blanked the report to its loading state').toBeNull();
     expect(container.querySelector('table'), 'the re-read unmounted the table').toBe(table);
     expect(getByText('100')).toBeTruthy();
 

@@ -282,23 +282,44 @@ export interface EveryoneSuggestions {
   declined: SuggestedBinding[];
   /** Accepted by a deployment decision, by set name: may be revoked. */
   accepted: Map<string, SuggestedBinding>;
+  /** Accepted too, but `everyone` does not give the set now (objectstack#45238): may be revoked. */
+  notInForce: SuggestedBinding[];
 }
 
 /**
  * The everyone anchor's rows of the suggestion record. A `confirmed` row
  * counts as an acceptance only with `deployment_decision` — the same reading
  * the server branches on (a `confirmed` row without it is one the deployment's
- * baseline names, which it refuses to dismiss).
+ * baseline names, which it refuses to dismiss). An acceptance the server says is not in
+ * force is kept apart, whether or not the position's definition still names its set.
  */
 export function everyoneSuggestions(rows: readonly SuggestedBinding[]): EveryoneSuggestions {
-  const out: EveryoneSuggestions = { pending: [], declined: [], accepted: new Map() };
+  const out: EveryoneSuggestions = { pending: [], declined: [], accepted: new Map(), notInForce: [] };
   for (const row of rows) {
     if (row.anchor !== 'everyone') continue;
     if (row.status === 'pending') out.pending.push(row);
     else if (row.status === 'dismissed') out.declined.push(row);
-    else if (row.status === 'confirmed' && row.deployment_decision === true) out.accepted.set(row.permission_set_name, row);
+    else if (row.status === 'confirmed' && row.deployment_decision === true) {
+      if (row.in_force === false) out.notInForce.push(row);
+      else out.accepted.set(row.permission_set_name, row);
+    }
   }
   return out;
+}
+
+/**
+ * `names` less the sets a not-in-force acceptance already has a card for. The
+ * definition may still name such a set: switching an app off takes it from
+ * everyone at once, and the definition follows at the next derivation. A set
+ * another acceptance gives, or one the server lists as granted, stays.
+ */
+export function withoutNotInForce(
+  names: readonly string[],
+  suggestions: EveryoneSuggestions,
+  granted: readonly string[] | null,
+): string[] {
+  const withheld = new Set(suggestions.notInForce.map((row) => row.permission_set_name));
+  return names.filter((name) => !withheld.has(name) || suggestions.accepted.has(name) || granted?.includes(name) === true);
 }
 
 /**
