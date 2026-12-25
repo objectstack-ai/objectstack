@@ -192,6 +192,9 @@ import { describe, expect, it } from 'vitest';
 // the shared resolver rather than re-implementing either door is what makes
 // rows 1-3 of the inventory one measurement instead of three guesses.
 import { resolveThrownHttpError } from '@objectstack/types';
+// The refusal names still-shown items with lint's judges, loaded lazily: pay
+// that first load during collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
