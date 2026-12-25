@@ -16,9 +16,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
-// The ObjectView chain reaches a dynamic `import('@objectstack/lint')`; pay its
-// first load during collection, not inside a clocked case (check:test-source-alias).
+// The ObjectView chain loads these on first use; pay each first load during
+// collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const { perms, metadata } = vi.hoisted(() => ({
   // ONE stable object: `ListView` names `perms` in its fetch dependency list.
