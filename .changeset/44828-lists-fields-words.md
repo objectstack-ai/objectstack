@@ -32,6 +32,6 @@ Some English changes with it:
 - The bar of selected records reads "3 selected" as the grid's does, and one character of a QR code is counted in the singular.
 - A gallery record opens under the title "Record Detail" instead of "Gallery Item", and the record picker is titled "Select record" instead of "Select Record".
 - An action chain that failed without a reason reads "Action failed" instead of "Chain failed".
-- In Studio, the lock badge no longer names a decision record, the button of the details drawer reads "Open full page", and the placeholder of a stored password reads "•••••••• set — leave blank to keep".
+- In Studio, the lock badge no longer names a decision record, and the button of the details drawer reads "Open full page".
 
 Nothing to migrate.
