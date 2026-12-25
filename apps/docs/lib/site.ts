@@ -1,4 +1,4 @@
-import { DOCS_SITE_ORIGIN } from '@/redirects.mjs';
+import { DOCS_SITE_ORIGIN, NEXT_DOCS_ORIGIN } from '@/redirects.mjs';
 import { DOCS_VERSION } from '@/lib/version';
 
 /**
@@ -17,8 +17,13 @@ import { DOCS_VERSION } from '@/lib/version';
  * suppress. One host, declared once: in `redirects.mjs`, the dependency-free
  * module `next.config.mjs` also reads, because the objectui.org redirects there
  * answer with this same origin.
+ *
+ * The next docs are the one other place, and name their own origin: a page only
+ * they have would otherwise send a link preview to an image that is not there.
+ * That origin is declared beside the first and picked by the channel, never read
+ * off the deployment; every page there is `noindex` and has no canonical link.
  */
-export const SITE_ORIGIN = DOCS_SITE_ORIGIN;
+export const SITE_ORIGIN = DOCS_VERSION.channel === 'next' ? NEXT_DOCS_ORIGIN : DOCS_SITE_ORIGIN;
 
 /**
  * Absolute URL for a **site-relative** path.

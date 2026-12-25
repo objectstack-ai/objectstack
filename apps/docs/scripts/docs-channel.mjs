@@ -3,11 +3,12 @@
 
 /**
  * The decisions of `.github/workflows/docs-deploy.yml`: which commit a channel
- * builds, whether that commit describes the version npm serves as `latest`,
- * which address the result goes to, and what the build is told about the other
+ * builds, whether that commit holds the version npm serves as `latest`, which
+ * address the result goes to, and what the build is told about the other
  * channel. The workflow holds no such rule itself. Nothing here deploys.
  *
  *   node scripts/docs-channel.mjs plan  --channel released|next --other-file FILE
+ *   node scripts/docs-channel.mjs check [--commit COMMIT]
  *   node scripts/docs-channel.mjs other --channel released|next --other-file FILE
  *   node scripts/docs-channel.mjs live  --channel released|next --origin URL
  *
@@ -15,6 +16,8 @@
  *   the reason, so the job is red and the live site stays as it was, or prints
  *   the answers and writes them to `$GITHUB_OUTPUT`. It never falls back to
  *   `main` for the released site.
+ * - `check` asks of a local commit (HEAD without one) what `plan` asks of the
+ *   release branch, before that branch is pushed.
  * - `other` only writes FILE, for a local build that wants the cross-links.
  * - `live` reads the address after a deploy, as a reader without an account.
  *
@@ -30,28 +33,23 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { latestReleaseIn } from '../docs-version-inputs.mjs';
-import { DOCS_SITE_ORIGIN } from '../redirects.mjs';
+import { DOCS_SITE_ORIGIN, NEXT_DOCS_ORIGIN } from '../redirects.mjs';
+import { sourceBranch } from '../source-branch.mjs';
 
-/**
- * Where each channel is served. `next` is a non-production deployment of the
- * same Vercel project behind a fixed alias. To move it to
- * `next.objectstack.ai`, change the address here; the host also needs its own
- * Deployment Protection Exception (docs/releases-maintenance.md, "The docs site").
- */
+/** Where each channel is served, and as what kind of deployment of the one Vercel project. */
 export const CHANNELS = {
   released: { origin: DOCS_SITE_ORIGIN, target: 'production', prod: '--prod' },
-  next: { origin: 'https://objectstack-docs-next.vercel.app', target: 'preview', prod: '' },
+  next: { origin: NEXT_DOCS_ORIGIN, target: 'preview', prod: '' },
 };
 
-const PROTECTION_SETTINGS =
-  'https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection';
+const ADD_EXCEPTION =
+  'Add its host under Deployment Protection Exceptions of the Vercel project (https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection).';
 
-/** A run that may not deploy: a pushed release branch builds only the released site. */
-export function refuseRun({ channel, ref, hasToken }) {
-  const fromReleaseBranch = channel === 'released' && /^refs\/heads\/docs-release\/\d+$/.test(ref ?? '');
-  if (ref !== 'refs/heads/main' && !fromReleaseBranch) {
+/** A run that may not deploy: any but `main`'s, and one without the token. */
+export function refuseRun({ ref, hasToken }) {
+  if (ref !== 'refs/heads/main') {
     throw new Error(
-      `Docs Deploy publishes the docs site and runs only from main, or from a push to docs-release/MAJOR; this run is on ${ref || 'no ref'}. Re-run it with 'main' selected in the branch picker.`,
+      `Docs Deploy publishes the docs site and runs only from main; this run is on ${ref || 'no ref'}. Re-run it with 'main' selected in the branch picker.`,
     );
   }
   if (!hasToken) {
@@ -68,10 +66,19 @@ export function releaseBranch(latest) {
       `npm serves ${latest ? JSON.stringify(latest) : 'no version'} as latest of @objectstack/spec, expected X.Y.Z, so the docs cannot be matched to a release. Nothing is deployed.`,
     );
   }
-  return `docs-release/${latest.split('.')[0]}`;
+  return sourceBranch('released', latest);
 }
 
-/** Why the release branch cannot stand for `latest`, or `undefined` when it can. */
+const releaseTag = (latest) => `@objectstack/spec@${latest}`;
+
+/**
+ * Why a commit cannot stand for `latest`, or `undefined` when it can.
+ *
+ * The version number alone does not tell the two apart: between two releases
+ * `main` carries the number of the last one. So the commit is also held against
+ * the release tag. Its `packages/spec/src` must be the tag's, and it may have no
+ * docs page that the tag lacks. A corrected page is neither, and passes.
+ */
 export function branchProblem({ latest, branch }) {
   const name = releaseBranch(latest);
   const runbook = 'docs/releases-maintenance.md, "The docs site", has the commands.';
@@ -79,13 +86,25 @@ export function branchProblem({ latest, branch }) {
   if (branch.release !== latest) {
     return `npm serves ${latest} as latest and ${name} describes ${branch.release ?? 'no release'}. Advance the branch to the release: ${runbook}`;
   }
+  const wrong = [];
+  if (!branch.sameSpec) wrong.push('its packages/spec/src is not the one of the tag');
+  const pages = branch.unreleasedPages;
+  if (pages.length > 0) {
+    wrong.push(`it has ${pages.length} docs page(s) the tag does not have (${pages.slice(0, 3).join(', ')}${pages.length > 3 ? ', ...' : ''})`);
+  }
+  if (wrong.length > 0) {
+    return `${name} does not hold ${latest}. Against the tag ${releaseTag(latest)}, ${wrong.join(', and ')}. That is what a branch looks like that was cut from main, or that main was merged into. Take content/docs and packages/spec from the tag: ${runbook}`;
+  }
   return undefined;
 }
 
 /** What is wrong with the answer a reader without an account gets, or `undefined`. */
 export function liveProblem({ channel, status, location, robots }) {
   if (status >= 300 && status < 400 && /vercel\.com\/sso-api/.test(location ?? '')) {
-    return `it asks for a Vercel login. Add its host under Deployment Protection Exceptions of the Vercel project (${PROTECTION_SETTINGS}).`;
+    return `it asks for a Vercel login. ${ADD_EXCEPTION}`;
+  }
+  if (status === 401) {
+    return `it answers 401, which is a protected deployment too. ${ADD_EXCEPTION}`;
   }
   if (status !== 200) return `it answers ${status}${location ? ` to ${location}` : ''}, expected 200.`;
   const noindex = /noindex/.test(robots ?? '');
@@ -100,11 +119,16 @@ export function pageUrl(file) {
   return slug ? `/docs/${slug}` : '/docs';
 }
 
-/** A one-line YAML scalar, as the pages' `title:` lines write them. */
+/**
+ * A one-line YAML scalar, as the pages' `title:` lines write them. Any other
+ * shape (a folded title, one with a comment behind it) throws: it is valid
+ * YAML, and reading it wrong would print it wrong.
+ */
 export function yamlScalar(text) {
   const value = text.trim();
-  if (value.startsWith('"')) return JSON.parse(value);
-  if (value.startsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
+  if (/^"(?:[^"\\]|\\.)*"$/.test(value)) return JSON.parse(value);
+  if (/^'(?:[^']|'')*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'");
+  if (!value || /^["'>|&*!%@`{[#]|: | #/.test(value)) throw new Error(`${value || 'nothing'} is not a one-line title`);
   return value;
 }
 
@@ -113,76 +137,143 @@ const MAIN = 'origin/main';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-/** Every docs page of a commit, address -> title. */
+/** One commit is enough on a runner; a full local clone must not be cut short by it. */
+const fetchRef = (ref, to) =>
+  git(
+    'fetch',
+    '--quiet',
+    '--no-tags',
+    ...(git('rev-parse', '--is-shallow-repository').trim() === 'true' ? ['--depth=1'] : []),
+    'origin',
+    `+${ref}:${to}`,
+  );
+
+const warn = (message) => console.log(`::warning::${message}`);
+
+/**
+ * Every docs page of a commit, address -> title. A page whose title cannot be
+ * read here is left out with a warning: it loses its link from the other
+ * channel, and neither channel stops.
+ */
 function pagesAt(commit) {
   const pages = {};
   for (const line of git('grep', '--full-name', '-m1', '-E', '^title:', commit, '--', ':/content/docs/*.mdx').split('\n')) {
     const match = /^[^:]+:([^:]+):title:(.*)$/.exec(line);
-    if (match) pages[pageUrl(match[1])] = yamlScalar(match[2]);
+    if (!match) continue;
+    try {
+      pages[pageUrl(match[1])] = yamlScalar(match[2]);
+    } catch (error) {
+      warn(`The other version of the docs has no link to ${match[1]} (${commit}): ${error.message}.`);
+    }
   }
   // `content/docs/protocol-upgrade/` is generated by the docs build and not in
   // git: an index, and one page per major above the migration support floor.
   const constant = (file, name) => {
     const found = new RegExp(`${name}\\b[^=\\n]*= *'?(\\d+)`).exec(git('show', `${commit}:${file}`));
-    if (!found) throw new Error(`docs-channel: ${name} was not found in ${file} at ${commit}.`);
+    if (!found) throw new Error(`${name} was not found in ${file}`);
     return Number(found[1]);
   };
-  const floor = constant('packages/spec/src/migrations/registry.ts.template', 'MIGRATION_SUPPORT_FLOOR');
-  const major = constant('packages/spec/src/kernel/protocol-version.ts', 'PROTOCOL_VERSION');
-  pages['/docs/protocol-upgrade'] = 'Protocol upgrade guide';
-  for (let to = floor + 1; to <= major; to += 1) {
-    pages[`/docs/protocol-upgrade/${to}`] = `Protocol ${to - 1} → ${to} upgrade guide`;
+  try {
+    const floor = constant('packages/spec/src/migrations/registry.ts.template', 'MIGRATION_SUPPORT_FLOOR');
+    const major = constant('packages/spec/src/kernel/protocol-version.ts', 'PROTOCOL_VERSION');
+    pages['/docs/protocol-upgrade'] = 'Protocol upgrade guide';
+    for (let to = floor + 1; to <= major; to += 1) {
+      pages[`/docs/protocol-upgrade/${to}`] = `Protocol ${to - 1} → ${to} upgrade guide`;
+    }
+  } catch (error) {
+    warn(`The other version of the docs has no link to the protocol upgrade pages (${commit}): ${error.message.split('\n')[0]}.`);
   }
   return pages;
 }
 
-/** npm's `latest`, read, never typed. */
-const npmLatest = () =>
-  execFileSync('npm', ['view', '@objectstack/spec', 'dist-tags.latest'], { encoding: 'utf8' }).trim();
-
-/** The release branch on origin, or `undefined` when there is none. Any other failure throws. */
-function readReleaseBranch(name) {
-  if (!git('ls-remote', '--heads', 'origin', `refs/heads/${name}`)) return undefined;
-  git('fetch', '--quiet', '--depth=1', '--no-tags', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`);
-  const sha = git('rev-parse', `refs/remotes/origin/${name}`).trim();
-  return { sha, release: latestReleaseIn(git('show', `${sha}:packages/spec/CHANGELOG.md`)) };
+/** npm's `latest`, read, never typed. Asked twice before it counts as no answer. */
+function npmLatest() {
+  const ask = () =>
+    execFileSync('npm', ['view', '@objectstack/spec', 'dist-tags.latest'], { encoding: 'utf8' }).trim();
+  try {
+    return ask();
+  } catch {
+    try {
+      return ask();
+    } catch (error) {
+      throw new Error(`npm did not say what latest of @objectstack/spec is, asked twice (exit ${error.status}).`);
+    }
+  }
 }
 
-/** The released docs as the next build sees them; without a usable branch, no pages. */
-const describeReleased = ({ latest, branch, problem }) => ({
-  channel: 'released',
-  origin: CHANNELS.released.origin,
-  release: latest,
-  pages: problem ? {} : pagesAt(branch.sha),
-});
+/** What `branchProblem` asks about a commit. */
+function describeCommit(commit, latest) {
+  const tag = `refs/tags/${releaseTag(latest)}`;
+  if (!git('tag', '--list', releaseTag(latest))) fetchRef(tag, tag);
+  const spec = (tree) => git('rev-parse', `${tree}:packages/spec/src`);
+  const pages = (tree) =>
+    git('ls-tree', '-r', '--name-only', '--full-tree', tree, 'content/docs').split('\n').filter((file) => /\.mdx?$/.test(file));
+  const released = new Set(pages(tag));
+  return {
+    sha: git('rev-parse', `${commit}^{commit}`).trim(),
+    release: latestReleaseIn(git('show', `${commit}:packages/spec/CHANGELOG.md`)),
+    sameSpec: spec(commit) === spec(tag),
+    unreleasedPages: pages(commit).filter((file) => !released.has(file)),
+  };
+}
+
+/** The release branch on origin, or `undefined` when there is none. Any other failure throws. */
+function readReleaseBranch(latest) {
+  const ref = `refs/heads/${releaseBranch(latest)}`;
+  if (!git('ls-remote', '--heads', 'origin', ref)) return undefined;
+  const local = ref.replace('refs/heads/', 'refs/remotes/origin/');
+  fetchRef(ref, local);
+  return describeCommit(local, latest);
+}
+
+function readRelease() {
+  const latest = npmLatest();
+  const branch = readReleaseBranch(latest);
+  return { latest, branch, problem: branchProblem({ latest, branch }) };
+}
 
 /** The next docs as the released build sees them. */
 const describeNext = () => ({ channel: 'next', origin: CHANNELS.next.origin, pages: pagesAt(MAIN) });
 
-function readRelease() {
-  const latest = npmLatest();
-  const branch = readReleaseBranch(releaseBranch(latest));
-  return { latest, branch, problem: branchProblem({ latest, branch }) };
-}
-
-/** What the next build is told, with a warning when its links lose their targets. */
-function released() {
-  const release = readRelease();
-  if (release.problem) {
-    console.log(`::warning::Links from the next docs go to the start page of the released docs: ${release.problem}`);
+/**
+ * The released docs as the next build sees them. The next site never waits for
+ * the released one: without a usable branch, or without an answer from npm, the
+ * links lead to the released start page. The release number is then the one of
+ * the tree being built.
+ */
+function describeReleased() {
+  let release;
+  try {
+    release = readRelease();
+  } catch (error) {
+    release = { problem: error.message };
   }
-  return { latest: release.latest, other: describeReleased(release) };
+  const { branch, problem } = release;
+  if (problem) warn(`Links from the next docs go to the start page of the released docs: ${problem}`);
+  return {
+    channel: 'released',
+    origin: CHANNELS.released.origin,
+    release: release.latest ?? latestReleaseIn(git('show', `${MAIN}:packages/spec/CHANGELOG.md`)),
+    pages: problem ? {} : pagesAt(branch.sha),
+  };
 }
 
 /** Reads npm and git, and answers for one channel, or throws. */
 function plan(channel) {
-  // The next site never waits for the released one.
-  if (channel === 'next') return { sha: git('rev-parse', MAIN).trim(), ...released() };
-  const { latest, branch, problem } = readRelease();
+  if (channel === 'next') return { sha: git('rev-parse', MAIN).trim(), other: describeReleased() };
+  const { branch, problem } = readRelease();
   if (problem) {
     throw new Error(`The released docs are not deployed and ${CHANNELS.released.origin} stays as it is: ${problem}`);
   }
-  return { sha: branch.sha, latest, other: describeNext() };
+  return { sha: branch.sha, other: describeNext() };
+}
+
+/** `plan`'s question about the release branch, asked of a local commit. */
+function check(commit) {
+  const latest = npmLatest();
+  const problem = branchProblem({ latest, branch: describeCommit(commit, latest) });
+  if (problem) throw new Error(problem);
+  console.log(`${commit} holds ${latest}: it can be ${releaseBranch(latest)}.`);
 }
 
 async function live(channel, origin) {
@@ -207,14 +298,20 @@ async function live(channel, origin) {
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { channel: { type: 'string' }, 'other-file': { type: 'string' }, origin: { type: 'string' } },
+    options: {
+      channel: { type: 'string' },
+      commit: { type: 'string' },
+      'other-file': { type: 'string' },
+      origin: { type: 'string' },
+    },
   });
   const [command] = positionals;
+  if (command === 'check') return check(values.commit ?? 'HEAD');
   const { channel } = values;
   if (!Object.hasOwn(CHANNELS, channel ?? '')) throw new Error('docs-channel: --channel must be released or next.');
 
   if (command === 'live') return live(channel, values.origin ?? CHANNELS[channel].origin);
-  if (command !== 'plan' && command !== 'other') throw new Error('docs-channel: the command must be plan, other or live.');
+  if (command !== 'plan' && command !== 'other') throw new Error('docs-channel: the command must be plan, check, other or live.');
   if (!values['other-file']) throw new Error('docs-channel: --other-file FILE is required.');
 
   const file = values['other-file'];
@@ -222,12 +319,12 @@ async function main() {
     writeFileSync(file, JSON.stringify(other));
     console.log(`${file}: the ${other.channel} docs, ${Object.keys(other.pages).length} pages.`);
   };
-  if (command === 'other') return write(channel === 'next' ? released().other : describeNext());
+  if (command === 'other') return write(channel === 'next' ? describeReleased() : describeNext());
 
-  refuseRun({ channel, ref: process.env.GITHUB_REF, hasToken: Boolean(process.env.VERCEL_TOKEN) });
-  const { sha, latest, other } = plan(channel);
+  refuseRun({ ref: process.env.GITHUB_REF, hasToken: Boolean(process.env.VERCEL_TOKEN) });
+  const { sha, other } = plan(channel);
   write(other);
-  const answers = Object.entries({ sha, latest, ...CHANNELS[channel], other_file: file })
+  const answers = Object.entries({ sha, ...CHANNELS[channel], other_file: file })
     .map(([key, value]) => `${key}=${value}\n`)
     .join('');
   process.stdout.write(answers);

@@ -23,6 +23,8 @@
  * the build's values, not the environment of the server that answers.
  */
 
+import { sourceBranch } from '../source-branch.mjs';
+
 export type DocsChannel = 'next' | 'released';
 
 export interface DocsVersion {
@@ -79,3 +81,6 @@ export const DOCS_VERSION = parseDocsVersion(
   process.env.OS_DOCS_CHANNEL,
   process.env.OS_DOCS_RELEASE,
 );
+
+/** The branch this build's text comes from. */
+export const SOURCE_BRANCH = sourceBranch(DOCS_VERSION.channel, DOCS_VERSION.release);

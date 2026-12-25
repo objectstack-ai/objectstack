@@ -13,13 +13,14 @@
  * pointer to one major's page keeps resolving after the next major opens.
  * `docs/protocol-upgrade-guide.md` is a committed pointer stub naming them.
  *
- * The docs site builds from `main`, and `main` can carry a protocol major no
- * release ships yet: in Changesets pre mode `PROTOCOL_VERSION` may already name
- * the major the pending release will publish (`src/kernel/protocol-version.ts`).
- * So every page says which state its major is in, read from the tree's own
- * `@objectstack/spec` version — `released`, `prerelease` or `unreleased` — and
- * every page says it is generated from `main`, ahead of the release that ships
- * a newly landed entry.
+ * The docs are built twice: the released ones from a release branch, the next
+ * ones from `main` (`docs/releases-maintenance.md`, "The docs site"). `main` can
+ * carry a protocol major no release ships yet: in Changesets pre mode
+ * `PROTOCOL_VERSION` may already name the major the pending release will publish
+ * (`src/kernel/protocol-version.ts`). So every page says which state its major
+ * is in, read from the tree's own `@objectstack/spec` version — `released`,
+ * `prerelease` or `unreleased` — and nothing on a page names the branch it was
+ * built from: the text is the same on both.
  *
  * This module only ASSEMBLES pages; it imports no registry, so it is pinned by
  * `upgrade-guide-docs.test.ts` with fixture sections. The guide's prose comes
@@ -66,7 +67,7 @@ export function statusLine(major: number, status: ReleaseStatus, specVersion: st
     case 'unreleased':
       return (
         `> **Not released yet.** Protocol ${major} ships in no published \`@objectstack/spec\` ` +
-        `(this tree versions it ${specVersion}). This page is generated from \`main\` and changes ` +
+        `(this tree versions it ${specVersion}). This page changes ` +
         `as entries land; nothing on it is shipped until the release that carries protocol ${major}.`
       );
     case 'prerelease':
@@ -82,9 +83,9 @@ export function statusLine(major: number, status: ReleaseStatus, specVersion: st
 
 /** The provenance paragraph every page carries. */
 export const PROVENANCE =
-  'Generated at docs build from the ADR-0087 registries on `main` (`@objectstack/spec` ' +
-  '`conversions/` + `migrations/`): an entry shows here once it merges, before the release that ' +
-  'ships it. What a given release shipped is its own copy: every `@objectstack/spec` release after ' +
+  'Generated at docs build from the ADR-0087 registries (`@objectstack/spec` `conversions/` + ' +
+  '`migrations/`) of the version these docs describe. The docs of the development version show an ' +
+  'entry once it merges, before the release that ships it. What a given release shipped is its own copy: every `@objectstack/spec` release after ' +
   '17.7.0 carries `protocol-upgrade-guide.md` in the package and attached to its ' +
   '`@objectstack/spec@VERSION` GitHub Release; 17.7.0 and earlier carry none.';
 

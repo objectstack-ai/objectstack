@@ -16,7 +16,7 @@ import { i18n } from '@/lib/i18n';
 import { footerNeighbours } from '@/lib/client-page-tree';
 import { nextOnlyTitle, OTHER_CHANNEL } from '@/lib/other-channel';
 import { absoluteUrl, canonicalLink } from '@/lib/site';
-import { DOCS_VERSION, docsVersionSentence } from '@/lib/version';
+import { DOCS_VERSION, docsVersionSentence, SOURCE_BRANCH } from '@/lib/version';
 import {
   breadcrumbList,
   compact,
@@ -30,10 +30,6 @@ import {
 
 /** The site root, first crumb of every trail. */
 const SITE_CRUMB: Crumb = { name: 'ObjectStack', url: absoluteUrl('/') };
-
-/** Where this build's text comes from: `main`, or the release branch it was cut to. */
-const SOURCE_BRANCH =
-  DOCS_VERSION.channel === 'next' ? gitConfig.branch : `docs-release/${DOCS_VERSION.release.split('.')[0]}`;
 
 /** A page the loader actually resolved — `source.getPage()` minus its `undefined`. */
 type DocPage = NonNullable<ReturnType<typeof source.getPage>>;

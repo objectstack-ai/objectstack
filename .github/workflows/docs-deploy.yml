@@ -10,10 +10,14 @@ name: Docs Deploy
 #
 # The two builds are one job body in a matrix, and neither waits for the other.
 # Every decision is in `apps/docs/scripts/docs-channel.mjs`, with its tests: who
-# may deploy, which branch matches the version npm serves as `latest`, whether
-# that branch describes that version, and which address each channel has (the
-# next address is written there once). How the release branch is cut and advanced:
+# may deploy, which branch matches the version npm serves as `latest`, and
+# whether that branch holds that version. The two addresses are declared in
+# `apps/docs/redirects.mjs`. How the release branch is cut and advanced:
 # docs/releases-maintenance.md, "The docs site".
+#
+# A run is started by the schedule or by "Run workflow", on `main` only. A push
+# publishes nothing, on `main` or on a release branch: what it changed is on the
+# site after the next run.
 #
 # The Object UI docs site (www.objectui.org) was retired when its pages folded
 # into this one. Its old URLs answer host-scoped permanent
@@ -67,7 +71,8 @@ name: Docs Deploy
 #
 # The same holds for a release whose branch was not cut or advanced: the
 # `released` job goes red and production keeps what it serves. It never falls
-# back to `main`, which would put unreleased text under a release's number.
+# back to `main`, which would put unreleased text under a release's number, and
+# it refuses a release branch that holds `main`'s text under that number.
 
 on:
   schedule:
@@ -102,10 +107,6 @@ on:
     # docs that costs one more interval of staleness, which a dispatch buys back.
     - cron: '43 0,6,12,18 * * *'
   workflow_dispatch: {}
-  # A release branch that was cut, advanced or corrected publishes at once. The
-  # push runs THAT branch's copy of this file, and builds `released` only.
-  push:
-    branches: ['docs-release/*']
 
 # Read the tree, nothing else. Vercel is reached with VERCEL_TOKEN, not with
 # any GitHub scope.
@@ -119,7 +120,7 @@ jobs:
       # A red released build never stops the next build, nor the other way round.
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(github.event_name == 'push' && '["released"]' || '["released", "next"]') }}
+        channel: [released, next]
     # One deploy per channel at a time, and the newest one wins. Cancelling an
     # in-flight run is safe HERE, unlike a backup: every run builds the tip of
     # its branch, which contains everything an earlier run would have published,
@@ -142,16 +143,17 @@ jobs:
       # two runs of an unchanged tree. Moving it is a reviewed edit here.
       VERCEL_CLI_VERSION: '60.1.3'
     steps:
-      # The decisions are read from `main`, also when a release branch's push
-      # started this run: its copy of them is as old as its last cut.
+      # The decisions are read from `main`: a release branch's copy of them is as
+      # old as its last cut. `persist-credentials: false` is hardening.
       - name: Checkout main
         uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
 
       # Before anything is built, so a refusal costs seconds. RED, never a skip
       # (see the header): a run from any other branch, a missing VERCEL_TOKEN, no
-      # release branch for npm's `latest`, or a branch that describes another
+      # release branch for npm's `latest`, or a branch that does not hold that
       # version. The token is only tested for presence here.
       - name: Decide what this channel builds and where it goes
         id: plan
@@ -159,19 +161,30 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: node apps/docs/scripts/docs-channel.mjs plan --channel "${{ matrix.channel }}" --other-file "$RUNNER_TEMP/other-channel.json"
 
-      # The exact commit the plan read, not the branch name again.
-      - name: Checkout the source of this channel
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.plan.outputs.sha }}
+      # The exact commit the plan read and fetched, not the branch name again. The
+      # local actions stay `main`'s (hardening), and so does the script the last
+      # step runs, for the reason the plan is read from `main`.
+      - name: Switch to the source of this channel
+        env:
+          SOURCE: ${{ steps.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/main"
+          git archive HEAD .github/actions apps/docs | tar -x -C "$RUNNER_TEMP/main"
+          git checkout --quiet --detach "$SOURCE"
+          rm -rf .github/actions
+          cp -R "$RUNNER_TEMP/main/.github/actions" .github/actions
 
-      # The same key ci.yml's jobs use, so a scheduled run restores the store
-      # CI already saved for this lockfile instead of downloading it again.
+      # The same key ci.yml's jobs use, so a run restores the store CI already
+      # saved for this lockfile instead of downloading it again. `save-store:
+      # 'false'` is hardening.
       # `vercel build` runs vercel.json's `installCommand` again; with the tree
       # already installed from the frozen lockfile that pass has nothing to do,
       # and a lockfile problem fails HERE, under its own name.
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
+        with:
+          save-store: 'false'
 
       # ## Every Vercel command runs from the REPOSITORY ROOT, not apps/docs
       #
@@ -415,11 +428,11 @@ jobs:
       # so the next address answers a login page until its host is a Deployment
       # Protection Exception; this step says so instead of a green run nobody can
       # read. It also catches the two channels swapped: `noindex` on production,
-      # or none on next.
+      # or none on next. `main`'s copy of the check, like the plan.
       - name: Read the address the way a reader does
         env:
           ORIGIN: ${{ steps.plan.outputs.origin }}
-        run: node apps/docs/scripts/docs-channel.mjs live --channel "${{ matrix.channel }}" --origin "$ORIGIN"
+        run: node "$RUNNER_TEMP/main/apps/docs/scripts/docs-channel.mjs" live --channel "${{ matrix.channel }}" --origin "$ORIGIN"
 
       - name: Publish the run to the summary
         if: always()
