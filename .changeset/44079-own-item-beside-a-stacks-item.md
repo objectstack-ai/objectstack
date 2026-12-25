@@ -39,7 +39,7 @@ What to do:
 - On `/api/v1/meta`, add `?package=`: the stack's own id for the stack's item, the package's id for the other. `/published` takes no package: read the item itself instead.
 - Move a caller of a flow, a connector or an inbound hook to the address with the namespace: the one the stack declares for the stack's, the package's own for the other. These are `/api/v1/automation/NAMESPACE/FLOW/trigger`, `/api/v1/automation/connectors/NAMESPACE/CONNECTOR/connection` and `/api/v1/automation/hooks/NAMESPACE/FLOW/HOOK_ID`. They work while one package holds the name too, so a caller can move before the upgrade of the stack or the save that brings the second one. An inbound hook is the one to move first: its sender sees only the `401`.
 
-One kind of item is saved but does not keep running beside another package's item of the name, whether a stack or an ordinary package holds that one: an outgoing webhook sends only until the server restarts (#45059). Give it a name of its own.
+Two kinds of item are saved but do not run beside another package's item of the name, whether a stack or an ordinary package holds that one. A saved object hook of the second package does not run at all (#45058), and an outgoing webhook sends only until the server restarts (#45059). Give these a name of their own.
 
 Still refused: a package in the stack's own namespace, a package or a stack with no namespace, the stack's own customization package, and, for types that can be customized, a package that depends on the stack. Permission sets and actions are judged as before, and so are dashboards, reports, email templates, jobs and the types that cannot be created on a running server.
 
