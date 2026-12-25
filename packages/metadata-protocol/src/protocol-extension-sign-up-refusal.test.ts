@@ -89,6 +89,7 @@ describe('judgeExtensionSignUp — a demand for a value the sign-in library does
         ['the default current_user', { type: 'lookup', reference: 'sys_user', required: true, defaultValue: 'current_user' }],
         ['an empty-string default', { type: 'text', required: true, defaultValue: '' }],
         ['an empty list as the default of a multi-value field', { type: 'select', multiple: true, required: true, options: option(), defaultValue: [] }],
+        ['an address with no filled part as the default', { type: 'address', required: true, defaultValue: { street: '' } }],
         ['a visibleWhen that is true for the new row', { type: 'text', required: true, visibleWhen: cel('record.banned == false') }],
     ])('refuses `required` with %s', (_what, field) => {
         expect(rules(onUser(field))).toEqual(['required']);
@@ -110,6 +111,7 @@ describe('judgeExtensionSignUp — a demand for a value the sign-in library does
     it.each([
         ['a literal default', { type: 'text', required: true, defaultValue: 'x' }],
         ['a default option', { type: 'select', required: true, options: option({ default: true }) }],
+        ['an address with one filled part as the default', { type: 'address', required: true, defaultValue: { country: 'NO' } }],
         ['NOW()', { type: 'datetime', required: true, defaultValue: 'NOW()' }],
         ['a CEL default that evaluates', { type: 'date', required: true, defaultValue: cel('today()') }],
         ['readonly', { type: 'text', required: true, readonly: true }],
@@ -125,6 +127,8 @@ describe('judgeExtensionSignUp — a demand for a value the sign-in library does
         expect(onUser({ type: 'text', requiredWhen: cel('record.banned == true') })).toEqual(NOTHING);
         expect(onUser({ type: 'text', requiredWhen: cel('record.phone_number != null') })).toEqual(NOTHING);
         expect(onUser({ type: 'text', requiredWhen: cel('true'), defaultValue: 'x' })).toEqual(NOTHING);
+        expect(rules(onUser({ type: 'address', requiredWhen: cel('true'), defaultValue: {} }))).toEqual(['required-when']);
+        expect(onUser({ type: 'address', requiredWhen: cel('true'), defaultValue: { country: 'NO' } })).toEqual(NOTHING);
     });
 
     it('reads another added field of the same package at its default', () => {

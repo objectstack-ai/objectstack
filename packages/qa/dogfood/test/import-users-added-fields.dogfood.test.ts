@@ -179,7 +179,20 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     }
   });
 
-  it('a field added through the interface is not written, and is named', async () => {
+  it('[#44451] a field an administrator adds in the interface is saved like a package\'s', async () => {
+    const org = 'com.objectstack.organization-customization';
+    expect((await call(admin, 'POST', '/packages/ensure-organization-customization', {})).status).toBe(201);
+    const extension = { extend: 'sys_user', fields: { number__c: { type: 'text', label: 'Employee number' }, level__c: { type: 'number', label: 'Level' } } };
+    expect((await call(admin, 'PUT', `/meta/object_extension/sys_user?package=${org}`, extension)).status).toBe(200);
+    const { summary } = await importUsers({
+      mode: 'upsert', rows: ['old1', 'iface'].map((n) => ({ email: mail(n), number__c: `E-${n}`, level__c: '3', acme_badge: 'both' })),
+    });
+    expect(summary).toMatchObject({ created: 1, updated: 1, errors: 0, addedFields: { saved: 6, refused: 0 } });
+    expect(summary.ignoredColumns ?? []).toEqual([]);
+    for (const n of ['old1', 'iface']) expect(await user(n)).toMatchObject({ number__c: `E-${n}`, level__c: 3, acme_badge: 'both' });
+  });
+
+  it('a stored extension\'s field in any package but the organization\'s is not written, and is named', async () => {
     const custom = `${APP}.custom`;
     ql.registry.registerObject(
       { name: 'sys_user', _provenance: 'org', fields: { zz_stored: { type: 'text', label: 'Stored' } } }, custom, undefined, 'extend', 400,

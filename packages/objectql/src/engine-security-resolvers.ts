@@ -54,6 +54,16 @@ import type {
 import type { ObjectQL } from './engine.js';
 
 /**
+ * Answers a caller's effective object permissions, object name to entry.
+ * `grantsOnly` asks for what the caller's permission sets grant, before an
+ * object's own `requiredPermissions` are applied; a resolver may ignore it.
+ */
+export type EffectiveObjectPermissionsResolver = (
+  context: unknown,
+  options?: { readonly grantsOnly?: boolean },
+) => Promise<unknown>;
+
+/**
  * The `ObjectQL` members the bodies of {@link SecurityResolversFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -121,7 +131,7 @@ export class SecurityResolversFacet {
   }
 
   /** The body of `ObjectQL#registerEffectiveObjectPermissionsResolver`; the method's docblock there is its contract. */
-  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: (context: unknown) => Promise<unknown>): void {
+  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: EffectiveObjectPermissionsResolver): void {
     this._effectiveObjectPermissionsResolver = fn;
     this.logger.debug('Registered effective object-permission resolver for current_user.can()');
   }

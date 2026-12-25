@@ -123,11 +123,11 @@ import { readDraftChecks, type DraftCheck } from './flowDraftChecks.js';
 import { clearPublishChecksShown, markPublishChecksShown } from './publishChecksShown.js';
 // objectstack#27835 — a property by its label on the item type's form.
 import { formKeyLabel, labelSpellsKey } from './changeKeyLabels.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's shared fetch, authenticated: a read met by a starting system waits, a write is sent once. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export interface DraftChangeEntry {

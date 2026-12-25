@@ -29,13 +29,12 @@
  * {@link endLinksAndConnectionsOfEndedMembership} itself.
  */
 
-import type { IDataEngine } from '@objectstack/spec/contracts';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import { CALENDAR_FEED_REVOKE_OBJECT, endCalendarFeeds } from './calendar-feed-revocation.js';
 import { revokeMcpGrant, type McpGrantKey } from './mcp-token-revocation.js';
-import type { EndedMembership, MembershipEndedSessionOptions } from './membership-ended-session.js';
+import type { EndedMembership, MembershipEndedSessionEngine, MembershipEndedSessionOptions } from './membership-ended-session.js';
 import { oauthGrantEngineStore } from './oauth-grant-engine-store.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -56,6 +55,9 @@ export interface EndedMembershipAccessOutcome {
   complete: boolean;
 }
 
+/** The slice of the engine this module uses. */
+type AccessEngine = Pick<MembershipEndedSessionEngine, 'find' | 'delete'>;
+
 const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
@@ -64,12 +66,16 @@ const textOf = (value: unknown): string | undefined =>
  * organization. Read off the refresh tokens as well as the consents, so a
  * refresh token whose consent is already gone (an earlier revoke that stopped
  * half way) is ended too.
+ *
+ * Only a grant that names no organization depends on the memberships that are
+ * left. When those cannot be read, the grants that name the ended organization
+ * are answered all the same, with the failure as `unread`.
  */
 async function grantsOfEndedMembership(
-  engine: IDataEngine,
+  engine: AccessEngine,
   userId: string,
   endedOrg: string | undefined,
-): Promise<McpGrantKey[]> {
+): Promise<{ grants: McpGrantKey[]; unread?: { error: unknown } }> {
   const store = oauthGrantEngineStore(engine);
   const grants = new Map<string, McpGrantKey>();
   for (const { model, object } of GRANT_MODELS) {
@@ -88,12 +94,19 @@ async function grantsOfEndedMembership(
     }
   }
   const found = [...grants.values()];
-  if (found.every((grant) => grant.organizationId)) return found;
-  const memberships = await engine.find(
-    SystemObjectName.MEMBER,
-    { where: { user_id: userId }, fields: ['id'], limit: 1, context: SYSTEM_CTX } as never,
-  );
-  return memberships.length > 0 ? found.filter((grant) => grant.organizationId) : found;
+  const named = found.filter((grant) => grant.organizationId);
+  if (named.length === found.length) return { grants: found };
+  try {
+    const memberships = await engine.find(
+      SystemObjectName.MEMBER,
+      { where: { user_id: userId }, fields: ['id'], limit: 1 },
+      { context: SYSTEM_CTX },
+    );
+    if (!Array.isArray(memberships)) throw new Error(`the read of ${SystemObjectName.MEMBER} did not answer a list of rows`);
+    return { grants: memberships.length > 0 ? named : found };
+  } catch (error) {
+    return { grants: named, unread: { error } };
+  }
 }
 
 /**
@@ -108,7 +121,7 @@ async function grantsOfEndedMembership(
  * back, and no later check makes up for it.
  */
 export async function endLinksAndConnectionsOfEndedMembership(
-  engine: IDataEngine,
+  engine: AccessEngine,
   ended: EndedMembership,
   opts: Pick<MembershipEndedSessionOptions, 'logger'> = {},
 ): Promise<EndedMembershipAccessOutcome> {
@@ -152,7 +165,9 @@ export async function endLinksAndConnectionsOfEndedMembership(
   let failure: { error: unknown } | undefined;
   try {
     const store = oauthGrantEngineStore(engine);
-    for (const grant of await grantsOfEndedMembership(engine, userId, endedOrg)) {
+    const { grants, unread } = await grantsOfEndedMembership(engine, userId, endedOrg);
+    failure = unread;
+    for (const grant of grants) {
       try {
         await revokeMcpGrant(store, grant);
         outcome.connections += 1;
