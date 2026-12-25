@@ -410,14 +410,14 @@ describe('[ADR-0117] the company of a new record', () => {
         held.push(`${hold} ${object} ${query.where.id.$in ?? query.where.id}`);
         return gone ? [] : d.driver.find(object, query, options);
       };
-      expect(await marked('opportunity', { name: 'A', owning_business_unit_id: 'south' }, as('zhang'))).toBe('south');
+      expect(await marked('opportunity', { name: 'A', owning_company_id: 'south' }, as('zhang'))).toBe('south');
       expect(held).toEqual(['keep sys_business_unit south']);
       held.length = 0;
       expect(await marked('opportunity', { name: 'B' }, as('zhang'))).toBe('east');
       expect(held).toEqual([]);
       gone = true;
-      expect(await refusalOf(create('opportunity', { name: 'C', owning_business_unit_id: 'south' }, as('zhang'))))
-        .toMatchObject({ fields: [['owning_business_unit_id', 'reference_not_found']] });
+      expect(await refusalOf(create('opportunity', { name: 'C', owning_company_id: 'south' }, as('zhang'))))
+        .toMatchObject({ fields: [['owning_company_id', 'reference_not_found']] });
       expect([...d.storeFor('opportunity').values()].map((row) => row.name)).toEqual(['A', 'B']);
     });
 
