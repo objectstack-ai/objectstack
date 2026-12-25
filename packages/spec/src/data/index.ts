@@ -196,6 +196,9 @@ export * from './wall-clock';
 // beside the filter lowering that anchors a bare day with it;
 // `@objectstack/core` re-exports it.
 export * from './day-start';
+// The canonical date-bucket keys and the calendar span of each, on the two
+// modules above; `@objectstack/core` re-exports them.
+export * from './date-bucket';
 export * from './work-calendar';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930] The shared `FilterCondition →
 // FilterCondition` lowering the seams run once, after the comparand doors and

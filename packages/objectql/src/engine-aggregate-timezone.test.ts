@@ -106,6 +106,21 @@ describe('engine.aggregate timezone routing (ADR-0053 Phase 2)', () => {
       { closed_at: '2024-03-01', total: 5 },
     ]);
   });
+
+  // The Console lists the records behind a bar of a chart over an object from
+  // the bucket's UTC bounds (objectstack#45269). Its grouped query names no
+  // zone, so the answer has to stay bucketed in UTC whatever the caller's
+  // organization is set to. A change here moves those bounds with it.
+  it('a query that names no zone buckets in UTC, also for a caller whose context carries one', async () => {
+    const { engine, nativeCalls } = await makeEngine(ROWS);
+    const answer = await engine.aggregate('deal', {
+      ...dayBucket,
+      context: { isSystem: true, timezone: 'America/New_York' },
+    } satisfies EngineAggregateOptions);
+
+    expect(nativeCalls()).toBe(1);
+    expect(answer).toEqual([{ closed_at: '2024-03-01', total: 15 }]);
+  });
 });
 
 // [#33697] ADR-0053 Phase 2 D2 as amended: a driver declaring
