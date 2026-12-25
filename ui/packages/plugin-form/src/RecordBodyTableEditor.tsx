@@ -51,7 +51,7 @@ import {
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
@@ -289,10 +289,14 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       });
       // objectstack#44800 — the columns and the total this reader has values for.
       const served = { objectName, objectSchema: childSchema, perms };
+      const columns = servedColumns(detail.columns, served);
+      const amountField = servedAmountField(detail.amountField, served);
       return {
         ...detail,
-        columns: servedColumns(detail.columns, served),
-        amountField: servedAmountField(detail.amountField, served),
+        columns,
+        amountField,
+        // objectstack#45096 — the total's column, worked out though the group leaves it out.
+        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
       };
     } catch {
       return null;
@@ -376,7 +380,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const saving = session?.saving;
   useLayoutEffect(() => {
     if (!rows || !derived || saving) return;
-    const columns = derived.columns as GridColumn[];
+    const columns = [...derived.columns, ...derived.offGridColumns];
     const settled = settleRows(rows, {
       childSchema,
       relationshipField,
@@ -461,6 +465,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
+          offGridColumns={derived.offGridColumns}
           newRowValues={newRowValues}
           // objectstack#35816 — a new line's empty required cell reads red
           // once a save was refused, not the moment the line appears; the

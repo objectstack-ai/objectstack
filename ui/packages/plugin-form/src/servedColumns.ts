@@ -39,7 +39,7 @@ function readableFieldTest({ objectName, objectSchema, perms }: ServedColumnsOpt
 }
 
 /** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
-const operandsOf = (expr: unknown): string[] =>
+export const operandsOf = (expr: unknown): string[] =>
   typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
 
 /**
