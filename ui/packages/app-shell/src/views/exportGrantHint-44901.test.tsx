@@ -1,12 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#44901 — the console's three list pages hand their list the way to
- * Setup's permission sets, for a caller who may edit them, and only then.
+ * objectstack#44901 — the object list page and the data page hand their list the
+ * way to Setup's permission sets, for a caller who may edit them, and only then.
+ * (The interface list page offers export to nobody: it hands its list
+ * `allowExport: false`.)
  *
- * The object list page, the data page and the interface list page are mounted
- * with their real `ListView`, under the real permission provider answering what
- * the server serves an administrator holding no export grant.
+ * Both are mounted with their real `ListView`, under the real permission
+ * provider answering what the server serves an administrator holding no export
+ * grant.
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -16,7 +18,6 @@ import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { SidebarProvider } from '@object-ui/components';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 
-let testDataSource: any;
 const ACCOUNT = {
   name: 'crm_account',
   label: 'Account',
@@ -35,11 +36,6 @@ vi.mock('@object-ui/collaboration', async (importOriginal) => ({
   useRealtimeSubscription: () => ({ lastMessage: null }),
   useConflictResolution: () => ({ hasConflicts: false, resolveAllConflicts: () => {} }),
 }));
-vi.mock('@object-ui/react', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useAdapter: () => testDataSource,
-  useMetadata: () => ({ objects: [ACCOUNT] }),
-}));
 vi.mock('./MetadataInspector', () => ({
   MetadataPanel: () => null,
   useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
@@ -54,7 +50,6 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import { ObjectView } from './ObjectView';
 import { ObjectDataPage } from './ObjectDataPage';
-import { InterfaceListPage } from './InterfaceListPage';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
 vi.stubGlobal('fetch', vi.fn(async () =>
@@ -68,17 +63,16 @@ function Where() {
 }
 
 function mount(entry: string, systemPermissions: string[]) {
-  testDataSource = {
+  const dataSource = {
     find: vi.fn(async () => ({ data: [{ id: 'a1', name: 'Acme' }], total: 1 })),
     findOne: vi.fn(async () => null),
     getObjectSchema: vi.fn(async () => ACCOUNT),
     create: vi.fn(), update: vi.fn(), delete: vi.fn(),
-  };
+  } as any;
   const permissions = {
     authenticated: true, userId: 'u1', positions: [], permissionSets: [], fields: {}, systemPermissions,
     objects: { crm_account: { allowRead: true, apiOperations: ['get', 'list', 'create', 'update', 'delete'] } },
   } as unknown as MePermissionsResponse;
-  const page = { name: 'accounts', label: 'Accounts', interfaceConfig: { source: 'crm_account', sourceView: 'all' } };
   return render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })}>
       <MePermissionsProvider initialPermissions={permissions}>
@@ -87,9 +81,8 @@ function mount(entry: string, systemPermissions: string[]) {
             <MemoryRouter initialEntries={[entry]}>
               <Where />
               <Routes>
-                <Route path="/apps/:appName/:objectName/data" element={<ObjectDataPage dataSource={testDataSource} objects={[ACCOUNT]} />} />
-                <Route path="/apps/:appName/page/accounts" element={<InterfaceListPage page={page as any} />} />
-                <Route path="/apps/:appName/:objectName" element={<ObjectView dataSource={testDataSource} objects={[ACCOUNT]} onEdit={() => {}} />} />
+                <Route path="/apps/:appName/:objectName/data" element={<ObjectDataPage dataSource={dataSource} objects={[ACCOUNT]} />} />
+                <Route path="/apps/:appName/:objectName" element={<ObjectView dataSource={dataSource} objects={[ACCOUNT]} onEdit={() => {}} />} />
                 <Route path="*" element={null} />
               </Routes>
             </MemoryRouter>
@@ -103,7 +96,6 @@ function mount(entry: string, systemPermissions: string[]) {
 const PAGES: ReadonlyArray<[string, string]> = [
   ['the object list page', '/apps/crm/crm_account'],
   ['the data page', '/apps/crm/crm_account/data'],
-  ['the interface list page', '/apps/crm/page/accounts'],
 ];
 
 beforeEach(() => localStorage.clear());

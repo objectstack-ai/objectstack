@@ -220,7 +220,7 @@ export function ObjectViewPageBarActions({
                         <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuContent align="end" className={barEnd.exportDoor.grantLink ? 'w-64' : 'w-56'}>
                       <ExportMenuItems exportDoor={barEnd.exportDoor} t={t} />
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -563,7 +563,7 @@ export function ObjectViewImportExportMenu({
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className={exportDoor?.grantLink ? 'w-64' : 'w-56'}>
                 {/* [#5142] the same verdict pair as the page bar's Import. */}
                 {importShown && (
                     <DropdownMenuItem

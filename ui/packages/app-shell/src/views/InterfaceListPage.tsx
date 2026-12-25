@@ -50,7 +50,6 @@ import { documentHref } from './documentHref.js';
 import { parseUserFilterParams, applyUserFilterParams } from './userFilterUrlState.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { useRecordFormOpener } from './useRecordFormOpener.js';
-import { useExportGrantLink } from './setup/exportGrantLink.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 
@@ -292,7 +291,6 @@ export function defaultMapFromObject(objectDef: any): { locationField: string } 
 
 export function InterfaceListPage({ page, className, onConfigChange, reserveEditAffordance, consoleHeader }: InterfaceListPageProps) {
   const { t, language } = useObjectTranslation();
-  const exportGrantLink = useExportGrantLink();
   // objectui#12980 — the source object, read by name, not the whole registry:
   // reading `objects` would load every object to find one. Inside an app that
   // names a package it rides the app's scope, as `nav:menu`'s capability gate
@@ -790,7 +788,6 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
             // objectstack#33317 — `none` (authored, or a list-only source)
             // opens nothing, so the grid draws no record link and no Open.
             rowOpensRecord={recordAction !== 'none'}
-            exportGrantLink={exportGrantLink}
             // Studio's preview has no form to open (`openRecordForm` absent):
             // the button is drawn all the same, because it is what shows the
             // author the switch and its position, and a click opens nothing.
