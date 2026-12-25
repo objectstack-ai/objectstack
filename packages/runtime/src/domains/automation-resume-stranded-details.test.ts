@@ -48,13 +48,17 @@
 import { describe, it, expect, vi } from 'vitest';
 
 import { ResumeFailureDetailsSchema } from '@objectstack/spec/api';
-import type { AutomationResult } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION, type AutomationResult } from '@objectstack/spec/contracts';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 
 const CTX = { request: {}, executionContext: { userId: 'user_1' } } as any;
 const RESUME = '/flow_a/runs/run_1/resume';
 const TRIGGER = '/flow_a/trigger';
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 
 const SUMMARY = {
     nodes: [{ id: 'tail', type: 'tail', status: 'failure', error: 'tail blew up' }],
@@ -88,7 +92,7 @@ describe('#15221 — the resume door forwards the engine\'s stranded verdict in 
 
         const result = await dispatcher.handleAutomation(RESUME, 'POST', {}, CTX);
 
-        expect(spies.resume).toHaveBeenCalledWith('run_1', {});
+        expect(spies.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
         expect(result.response?.status).toBe(400);
         const error = result.response?.body?.error;
         // The code does NOT move: no `FLOW_STRANDED` sibling is minted under
@@ -171,7 +175,7 @@ describe('#15221 — the resume door forwards the engine\'s stranded verdict in 
 
         const result = await dispatcher.handleAutomation('/flow_a/runs/run_other_42/resume', 'POST', {}, CTX);
 
-        expect(spies.resume).toHaveBeenCalledWith('run_other_42', {});
+        expect(spies.resume).toHaveBeenCalledWith('run_other_42', OPERATOR_CHECK);
         expect(result.response?.body?.error?.details?.runId).toBe('run_other_42');
     });
 });
