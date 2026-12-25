@@ -52,8 +52,8 @@ const inLocale = (node: React.ReactNode, language: 'en' | 'zh' = 'en') => (
   </I18nProvider>
 );
 
-/** The show / hide button: named from the pack when editable, by its own words when read-only. */
-const showButton = () => screen.findByRole('button', { name: /^Show QR/ });
+/** The show / hide button, named from the pack in either form. */
+const showButton = () => screen.findByRole('button', { name: /^(Show QR code|显示二维码)$/ });
 const showCode = async () => fireEvent.click(await showButton());
 const picture = () => screen.queryByRole('img');
 

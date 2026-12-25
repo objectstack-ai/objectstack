@@ -70,6 +70,9 @@ export default defineConfig({
       // The log transports that `item-run.ts` puts in place of the real ones.
       { find: /^@objectstack\/plugin-email$/, replacement: path.resolve(HERE, '../plugins/plugin-email/src/index.ts') },
       { find: /^@objectstack\/service-sms$/, replacement: path.resolve(HERE, '../services/service-sms/src/index.ts') },
+      // `failing-job-notice-45484.test.ts` starts a second `JobServicePlugin`
+      // beside the booted one, both from this checkout.
+      { find: /^@objectstack\/service-job$/, replacement: path.resolve(HERE, '../services/service-job/src/index.ts') },
       // `harness.served-composition.test.ts` constructs `PrintServicePlugin`, the
       // `print` slate provider, so the case reads the plugin in this checkout.
       { find: /^@objectstack\/service-print$/, replacement: path.resolve(HERE, '../services/service-print/src/index.ts') },

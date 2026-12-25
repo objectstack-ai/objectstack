@@ -9,6 +9,8 @@
  *     becomes
  *   { …, timeoutMs: 5000, body: { language: 'js', source, capabilities: ['api.read'], timeoutMs: 5000 } }
  *
+ * A `memoryMb` beside the function moves into the body with `capabilities`.
+ *
  * ## One place, for every door
  *
  * It runs where the config is loaded (`loadConfig`, and `os serve`'s own load),
@@ -68,8 +70,8 @@ import { traceContext, type HandlerSlot } from './trace-context-capabilities.js'
 export const HANDLER_BUNDLER_VERSION = '0.28.2';
 
 const KB = 1024;
-/** Above this a hook is warned about: its text is parsed on every record it fires for. */
-const HOOK_WARN_BYTES = 8 * KB;
+/** Above this a hook is remarked on: its text is parsed on every record it fires for. */
+const HOOK_REMARK_BYTES = 8 * KB;
 const MAX_BYTES: Readonly<Record<HandlerSlot, number>> = { hook: 32 * KB, action: 128 * KB, job: 128 * KB };
 
 const SCRIPT_FILE_RE = /\.[cm]?[jt]sx?$/;
@@ -107,7 +109,7 @@ export interface BundledHandler {
   readonly map: string;
 }
 
-/** Why one definition could not be bundled, or a remark about one that was. */
+/** Why one definition could not be bundled. */
 export interface HandlerRefusal {
   readonly slot: HandlerSlot;
   /** The name of the definition. */
@@ -116,10 +118,16 @@ export interface HandlerRefusal {
   readonly message: string;
 }
 
+/** What is said about a definition that is not refused. */
+export interface HandlerRemark extends HandlerRefusal {
+  /** `--strict` of `os lint` and `os validate` counts a `warning`; an `info` stays advisory (`os lint`: a suggestion). */
+  readonly severity: 'warning' | 'info';
+}
+
 export interface HandlerBundling {
   readonly bundled: readonly BundledHandler[];
   readonly refusals: readonly HandlerRefusal[];
-  readonly warnings: readonly HandlerRefusal[];
+  readonly warnings: readonly HandlerRemark[];
 }
 
 const NOTHING_BUNDLED: HandlerBundling = { bundled: [], refusals: [], warnings: [] };
@@ -298,7 +306,8 @@ interface Bundle {
   source: string;
   map: string;
   files: string[];
-  warnings: string[];
+  /** What is said about its size, when it is large and not refused. */
+  sizeRemark?: string;
 }
 
 const BUILTIN_MODULES = new Set(builtinModules);
@@ -465,12 +474,12 @@ async function bundleFunction(
       + `${kilobytes(MAX_BYTES[slot])}. ${largest()}`);
   }
   if (problems.length > 0) throw new Refusal(problems.join('\n'));
-  const warnings = slot === 'hook' && bytes > HOOK_WARN_BYTES
-    ? [`the bundle is ${kilobytes(bytes)}. A hook runs for every record, and its text is read each time: keep it under `
-      + `${kilobytes(HOOK_WARN_BYTES)}. ${largest()}`]
-    : [];
+  const sizeRemark = slot === 'hook' && bytes > HOOK_REMARK_BYTES
+    ? `the bundle is ${kilobytes(bytes)}. A hook runs for every record, and its text is read each time: keep it under `
+      + `${kilobytes(HOOK_REMARK_BYTES)}. ${largest()}`
+    : undefined;
   const files = Object.keys(result.metafile.inputs).filter((input) => input.startsWith('src/')).sort();
-  return { source, map: JSON.stringify(parsedMap), files, warnings };
+  return { source, map: JSON.stringify(parsedMap), files, sizeRemark };
 }
 
 const kilobytes = (bytes: number): string => `${Math.round((bytes / KB) * 10) / 10} KB`;
@@ -716,7 +725,7 @@ export async function bundleHandlers(
   const root = appRootOf(configPath);
   const bundled: BundledHandler[] = [];
   const refusals: HandlerRefusal[] = [];
-  const warnings: HandlerRefusal[] = [];
+  const warnings: HandlerRemark[] = [];
   const replaced = new Map<Definition, Definition>();
   const tsconfig = loadTsConfig(root)?.data as { compilerOptions?: { paths?: Record<string, string[]> } } | undefined;
   const aliases = tsconfigPathsToRegExp(tsconfig?.compilerOptions?.paths ?? {}) as RegExp[];
@@ -740,6 +749,7 @@ export async function bundleHandlers(
     warnings.push({
       slot: 'hook',
       name,
+      severity: 'warning',
       message: `${describe('hook', name, logicExports.get(item.handler))}: without \`capabilities\` the function is not `
         + 'bundled. The build takes its text alone, as of an inline function, and one that uses an import stays outside '
         + 'the sandbox. To bundle it, add what it may use, for example '
@@ -753,6 +763,7 @@ export async function bundleHandlers(
     warnings.push({
       slot: first.slot,
       name: first.name,
+      severity: 'warning',
       message: `This app installs esbuild ${version}, and the CLI bundles \`handler\` functions with esbuild `
         + `${HANDLER_BUNDLER_VERSION}. The text of a bundled function can differ from the text another machine makes.`,
     });
@@ -787,22 +798,24 @@ export async function bundleHandlers(
       return;
     }
     try {
-      const { source, map, files, warnings: remarks } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
-      const { timeoutMs } = item;
+      const { source, map, files, sizeRemark } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
+      const { timeoutMs, memoryMb } = item;
       const body = {
         language: 'js',
         source,
         capabilities: [...capabilities] as string[],
         // A job's limit is the job's own key, and its body refuses a second one.
         ...(slot !== 'job' && timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(memoryMb !== undefined ? { memoryMb } : {}),
       };
-      const definition = copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]);
+      const definition = copyWith(item, { body }, ['handler', 'capabilities', 'memoryMb', ...(slot === 'action' ? ['timeoutMs'] : [])]);
       replaced.set(item, definition);
       bundled.push({
         slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source),
         files, context: contextOf(slot, item, object), definition, map,
       });
-      for (const remark of remarks) warnings.push({ slot, name, message: `${who}: ${remark}` });
+      // A large hook is a choice its author may make, up to the limit that refuses.
+      if (sizeRemark) warnings.push({ slot, name, severity: 'info', message: `${who}: ${sizeRemark}` });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
       refuse(error.message);

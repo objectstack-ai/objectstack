@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { toFilterNodeSafely, type FilterNode } from './filter-converter.js';
 
 /**
@@ -91,7 +92,9 @@ export function refersToWithheldField(ref: unknown, withheld: ReadonlySet<string
  * `undefined` when nothing is left. The shapes are the ones the server reads:
  * an `and` / `or` group, a flat list (implicit AND) and a 2- or 3-element
  * comparison. A group left with one child becomes that child. Anything else is
- * returned as it came. The root names removed are added to `dropped`.
+ * returned as it came. A comparison goes when either field it reads is named:
+ * its own, or the one its value compares with. The root names removed are added
+ * to `dropped`.
  *
  * One rule for every name set the console leaves out of a request: the
  * draft-only fields of a preview (objectstack#34807) and the fields a disabled
@@ -116,10 +119,16 @@ export function omitFilterFieldsNamed(node: unknown, names: ReadonlySet<string>,
       .filter((child) => child !== undefined);
     return kept.length === 0 ? undefined : kept;
   }
-  if (typeof head === 'string' && typeof node[1] === 'string' && node.length <= 3
-      && names.has(head.split('.')[0])) {
-    dropped.add(head.split('.')[0]);
-    return undefined;
+  if (typeof head === 'string' && typeof node[1] === 'string' && node.length <= 3) {
+    // objectstack#45477 — a comparison reads its own field, and the second
+    // field its value names (`{ $field: 'other' }`); either one withheld makes
+    // the data door refuse the read.
+    const read = isViewFilterFieldReference(node[2]) ? [head, node[2].$field] : [head];
+    const left = read.map((name) => name.split('.')[0]).filter((name) => names.has(name));
+    if (left.length > 0) {
+      for (const name of left) dropped.add(name);
+      return undefined;
+    }
   }
   return node;
 }

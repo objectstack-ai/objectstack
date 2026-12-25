@@ -48,12 +48,21 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import { t, tFormat } from '../i18n';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
 // The zh rows read below live in the lazily fetched `studio` namespace; resident
 // before any case, so they read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 await loadStudioCatalogue('zh');
 
 const nativeConfirm = vi.fn(() => true);
@@ -176,36 +185,36 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
   });
 
   it('guard: the zh rows the cases read are real zh rows', () => {
-    for (const key of ['engine.datasource.deleteBoundBody', 'engine.datasource.deleteBoundRefused']) {
-      expect(t(key, 'zh-CN')).not.toBe(t(key, 'en-US'));
-      expect(t(key, 'zh-CN')).toMatch(/\p{Script=Han}/u);
+    for (const key of ['deleteBoundBody', 'deleteBoundRefused'] as const) {
+      expect(word(key, 'zh-CN')).not.toBe(word(key, 'en-US'));
+      expect(word(key, 'zh-CN')).toMatch(/\p{Script=Han}/u);
     }
   });
 
   it('the confirm lists the objects bound to this datasource, and no other datasource\'s', async () => {
     renderBound('zh');
-    const dialog = await openConfirm(t('engine.datasource.delete', 'zh-CN'));
+    const dialog = await openConfirm(word('delete', 'zh-CN'));
     const list = await within(dialog).findByTestId('datasource-delete-bound');
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Part (part)',
       '供应商 (supplier)',
       'stock_level',
     ]);
-    expect(dialog.textContent).toContain(tFormat('engine.datasource.deleteBoundBody', 'zh-CN', { name: 'parts_db' }));
-    expect(dialog.textContent).not.toContain(tFormat('engine.datasource.deleteBody', 'zh-CN', { name: 'parts_db' }));
+    expect(dialog.textContent).toContain(word('deleteBoundBody', 'zh-CN', { name: 'parts_db' }));
+    expect(dialog.textContent).not.toContain(word('deleteBody', 'zh-CN', { name: 'parts_db' }));
   });
 
   it('a 400 refusal is reported in zh, naming the objects, never in the server\'s English', async () => {
     const deletes = renderBound('zh');
-    const dialog = await openConfirm(t('engine.datasource.delete', 'zh-CN'));
+    const dialog = await openConfirm(word('delete', 'zh-CN'));
     await within(dialog).findByTestId('datasource-delete-bound');
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(deletes).toEqual(['/api/v1/datasources/parts_db']);
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
-      tFormat('engine.datasource.deleteBoundRefused', 'zh-CN', {
+      word('deleteBoundRefused', 'zh-CN', {
         name: 'parts_db',
-        objects: ['Part (part)', '供应商 (supplier)', 'stock_level'].join(t('engine.datasource.boundObjectSeparator', 'zh-CN')),
+        objects: ['Part (part)', '供应商 (supplier)', 'stock_level'].join(word('boundObjectSeparator', 'zh-CN')),
       }),
     );
   });
@@ -213,12 +222,12 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
   it('CONTROL: with no bound object the confirm keeps its plain body, and a 400 keeps the server\'s message', async () => {
     renderBound('en', { objects: [{ name: 'account', datasource: 'default' }] });
     const dialog = await openConfirm('Delete');
-    expect(dialog.textContent).toContain(tFormat('engine.datasource.deleteBody', 'en-US', { name: 'parts_db' }));
+    expect(dialog.textContent).toContain(word('deleteBody', 'en-US', { name: 'parts_db' }));
     expect(within(dialog).queryByTestId('datasource-delete-bound')).toBeNull();
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
-      tFormat('engine.datasource.deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
+      word('deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
     );
   });
 
@@ -229,7 +238,7 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
-      tFormat('engine.datasource.deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
+      word('deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
     );
   });
 
@@ -242,7 +251,7 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
-      tFormat('engine.datasource.deleteFailed', 'en-US', { name: 'parts_db', error: line }),
+      word('deleteFailed', 'en-US', { name: 'parts_db', error: line }),
     );
     expect(vi.mocked(toast.error).mock.calls[0][1]).toMatchObject({ description: hint });
   });
@@ -254,7 +263,7 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0]).toEqual([
-      tFormat('engine.datasource.deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
+      word('deleteFailed', 'en-US', { name: 'parts_db', error: SERVER_REFUSAL }),
     ]);
   });
 });

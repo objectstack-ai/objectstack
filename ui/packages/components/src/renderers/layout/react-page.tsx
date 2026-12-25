@@ -331,7 +331,7 @@ export const ReactKindPage: React.FC<{ schema: any }> = ({ schema }) => {
         <div className="font-medium">
           {t('reactPage.loadFailed', { defaultValue: 'Failed to load the react runtime' })}
         </div>
-        <pre className="mt-1 whitespace-pre-wrap">{String(loadError)}</pre>
+        <pre dir="ltr" className="mt-1 whitespace-pre-wrap">{String(loadError)}</pre>
       </div>
     );
   }
@@ -366,7 +366,7 @@ export const ReactKindPage: React.FC<{ schema: any }> = ({ schema }) => {
         fallback={(error) => (
           <div className="m-4 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
             <div className="font-medium">{t('reactPage.error', { defaultValue: 'React page error' })}</div>
-            <pre className="mt-1 whitespace-pre-wrap">{String(error)}</pre>
+            <pre dir="ltr" className="mt-1 whitespace-pre-wrap">{String(error)}</pre>
           </div>
         )}
       />

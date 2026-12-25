@@ -3872,6 +3872,18 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "실패 횟수"
       },
+      failures_in_a_row: {
+        label: "연속 실패 횟수",
+        help: "마지막 성공 이후 실패한 실행 수. 재시도가 있는 실행은 한 번으로 셉니다."
+      },
+      failing_since: {
+        label: "실패 시작 시각",
+        help: "마지막 성공 이후 처음 실패한 실행의 시작 시각. 작업이 정상인 동안에는 비어 있습니다."
+      },
+      failure_notice_at: {
+        label: "마지막 실패 알림 시각",
+        help: "이 작업이 계속 실패한다고 관리자에게 마지막으로 알린 시각"
+      },
       created_at: {
         label: "생성 시각"
       },
@@ -3927,6 +3939,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "생성 시각"
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근",
+        emptyState: {
+          title: "작업 실행 없음",
+          message: "아직 실행된 백그라운드 작업이 없습니다."
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "오류"
+      },
+      document_counts: {
+        label: "문서와 명세 행",
+        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 위의 개수는 파일의 행 수입니다"
       },
       write_mode: {
         label: "쓰기 모드",
@@ -5328,6 +5353,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "소스",
         help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+      },
+      source_label: {
+        label: "소스 이름",
+        help: "작성자가 지정한 소스 자체의 레이블. 소스가 다른 레이블로 등록될 때마다 다시 기록됩니다."
       },
       package_id: {
         label: "패키지",

@@ -984,7 +984,10 @@ by matching `acted_as` against the slate. A `reassign` row records the slot it
 moved the same way: `reassign_from` and `reassign_to` hold slot addresses (a
 user id, an email or a position address), not users. An administrator who holds
 no slot and names no `from` replaces everyone still pending, and the log keeps
-one `reassign` row per slot replaced. Always go through
+one `reassign` row per slot replaced. The new approver's approval stands for
+every slot it replaced, and approvals recorded before still count. Someone who
+approved already and is then handed another slot approves once more for that
+one: an approval given before the hand-off does not decide it. Always go through
 these endpoints — never resume the flow run directly, and you
 **cannot**: `POST /api/v1/automation/{flow}/runs/{runId}/resume` answers 403 for
 a run parked on an `approval` node (including via a `subflow` pause) and changes
@@ -1092,7 +1095,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot. |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |

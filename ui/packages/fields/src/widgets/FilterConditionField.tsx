@@ -848,7 +848,7 @@ export function FilterConditionField({
       );
     }
     return (
-      <pre className={cn('overflow-x-auto rounded bg-muted/40 p-2 text-xs', className)}>
+      <pre dir="ltr" className={cn('overflow-x-auto rounded bg-muted/40 p-2 text-xs', className)}>
         {rawValue}
       </pre>
     );

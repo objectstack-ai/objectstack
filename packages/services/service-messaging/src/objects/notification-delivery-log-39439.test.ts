@@ -72,8 +72,13 @@ describe('sys_notification_delivery: the recent list names who, by which channel
 
   it('lists the recipient (person and address), channel, status and when, plus the topic, attempts and error', () => {
     expect(columnNames()).toEqual(
-      expect.arrayContaining(['recipient_user_id', 'recipient_id', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at']),
+      expect.arrayContaining(['recipient_user_id', 'recipient_address', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at']),
     );
+  });
+
+  it('never lists `recipient_id`, which holds a user\'s raw id beside their name (objectstack#45396)', () => {
+    expect(columnNames()).not.toContain('recipient_id');
+    expect(def.highlightFields).not.toContain('recipient_id');
   });
 
   it('every column is a field this object declares', () => {

@@ -9,16 +9,18 @@
 
 import { describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
-import { MappingSchema, ObjectSchema } from '@objectstack/spec/data';
-import { JobSchema } from '@objectstack/spec/system';
+import { injectedSystemColumnDefs, MappingSchema, ObjectSchema } from '@objectstack/spec/data';
+import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '@objectstack/spec/system';
 
 import {
   canSync,
+  PLATFORM_LABELS,
   draftColumns,
   proposeSource,
   stepOfRefusal,
   syncItems,
   syncNames,
+  tellApart,
   watermarkColumnOf,
   type RemoteBinding,
   type SyncChoices,
@@ -190,6 +192,27 @@ describe('what the wizard proposes', () => {
 
   it('no key from a number that declares more digits than a sync copies exactly', () => {
     expect(proposeSource(columnsOf({ no: { type: 'number', precision: 20, scale: 0 } }), ['no']).keyColumn).toBeNull();
+  });
+
+  it('labels a reader can tell apart: from the platform\'s own, and from each other', () => {
+    const columns = columnsOf({
+      code: { type: 'text', label: 'Code' }, created_at: { type: 'datetime', label: 'Created At' }, owner: { type: 'text', label: 'Owner' },
+      order_no: { type: 'text', label: 'Order No' }, orderno: { type: 'text', label: 'Order No' },
+    });
+    const { fields } = tellApart(proposeSource(columns, ['code']), (label) => `${label} (source)`);
+    expect(fields.map((f) => f.label)).toEqual(['Code', 'Created At (source)', 'Owner (source)', 'Order No', 'Order No (orderno)']);
+  });
+
+  it('the platform\'s labels are those a reader is served, in each language', () => {
+    // The two objects a sync writes: a federated one carries an owner too.
+    const name = 'crm_orders';
+    const visible = [{ name, managedBy: 'synced', fields: {} }, { name, datasource: 'erp', external: { remoteName: 'orders' }, fields: {} }]
+      .flatMap((object) => Object.entries(injectedSystemColumnDefs(object)).filter(([, def]) => !def.hidden));
+    const served = BUILTIN_SYSTEM_FIELD_LABEL_LOCALES.flatMap((locale) => {
+      const { fields } = translateObject<{ name: string; fields: Record<string, { label?: string }> }>({ name, fields: Object.fromEntries(visible) }, {}, { locale });
+      return Object.values(fields).map((f) => f.label);
+    });
+    expect(new Set(served)).toEqual(PLATFORM_LABELS);
   });
 
   it('a field of its own for each column, where the platform writes the column\'s name itself', () => {

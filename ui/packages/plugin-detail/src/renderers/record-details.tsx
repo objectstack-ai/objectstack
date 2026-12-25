@@ -477,7 +477,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     return (
       <div className={className} {...designer} role="status" aria-live="polite">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view details.
+          {t('detail.notPermitted.details', { defaultValue: 'Insufficient permissions to view details.' })}
         </p>
       </div>
     );

@@ -132,6 +132,9 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'console.firstRunChecklist.pill.count': 'Sidebar 「Get started」 pill count — the done and total holes joined by a slash, a format string with no word to translate (objectstack#36739).',
   'console.changeOwner.failure': 'Change Owner report row — the row id and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans and fr use their own colon (objectstack#35403).',
   'setupAccess.members.add.failedLine': 'Members tab, one person who was not added — the name and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans, zh-Hant, ja and fr use their own colon (objectstack#44832).',
+  'setupAccess.permissionSets.adj.cell.object': '{{obj}} × {{cell}} — an object and one of its settings, two holes and a sign (objectstack#44832).',
+  'setupAccess.permissionSets.adj.cell.field': '{{obj}} · {{field}} × {{cell}} — a field and one of its settings, three holes and two signs (objectstack#44832).',
+  'setupAccess.permissionSets.adj.cell.wholeField': '{{obj}} · {{field}} — an object and one of its fields, two holes and a middle dot (objectstack#44832).',
   'grid.import.scopeEntry': 'Import Wizard scope entry — the column label and the row\'s cell in quotes, a format string with no word to translate; de, es, fr, ja, ru and ar use their own quotes, zh-Hans, zh-Hant and ko keep the straight quotes their `grid.import.*` lines use (objectstack#36794).',
   'console.changeOwner.cascadeOption': 'Change Owner cascade tick — the related object and its reference field, the field in parentheses, a format string with no word to translate; zh-Hans, zh-Hant and ja use fullwidth parentheses (objectstack#35315).',
 

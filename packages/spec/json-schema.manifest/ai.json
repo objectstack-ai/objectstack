@@ -81,6 +81,7 @@
     "ai/ModelRegistry",
     "ai/ModelRegistryEntry",
     "ai/ModelSelectionCriteria",
+    "ai/NotAnOption",
     "ai/ObjectKnowledgeSource",
     "ai/ObjectQuerySource",
     "ai/PromptTemplate",

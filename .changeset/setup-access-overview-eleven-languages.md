@@ -14,6 +14,4 @@ On the Upgrade Notices page, the sentence about apps whose added permission sets
 
 The words are a new group of the namespace `@object-ui/i18n/namespaces/setup-access`, `setupAccess.accessOverview`, loaded when a page opens and not with the console's first download.
 
-The Studio namespace (`@object-ui/i18n/namespaces/studio`) loses `engine.setup.accessDirectory.notAllowed`, released in 19.0.0, from both locales it ships: en, zh. No code reads it. If a deployment overrides it, that override no longer applies: move the text to `setupAccess.directory.notAllowed`, the key the page reads now.
-
-Still in English outside Chinese: one permission set's page (with the same list and the same banner) and the datasource pages in Setup.
+The Studio namespace (`@object-ui/i18n/namespaces/studio`) loses `engine.setup.accessDirectory.notAllowed`, released in 19.0.0, from both locales it ships: en, zh. No code reads it. If a deployment overrides it, that override no longer applies: move the text to `setupAccess.directory.notAllowed`, the key the page reads now, and write its hole `{{capability}}` instead of `{capability}`.

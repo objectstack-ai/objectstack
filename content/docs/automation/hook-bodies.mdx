@@ -610,13 +610,13 @@ export default defineHook({
 });
 ```
 
-| Definition | The function is called as | `capabilities` | `timeoutMs` |
-|---|---|---|---|
-| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 |
-| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
-| Job | `(ctx)` | required | the job's own limit |
+| Definition | The function is called as | `capabilities` | `timeoutMs` | `memoryMb` |
+|---|---|---|---|---|
+| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 | 1 to 256 |
+| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 | 1 to 256 |
+| Job | `(ctx)` | required | the job's own limit | 1 to 256 |
 
-Write `handler` without `body` or `target`: the build writes the `body`. There is no `memoryMb` beside `handler`: such a script runs with the default limit of 32 MB, and one that needs more keeps a `body` written by hand.
+Write `handler` without `body` or `target`: the build writes the `body`. Without `memoryMb` the script runs with the default limit of 32 MB; the build puts a `memoryMb` beside `handler` into the `body` it writes.
 
 **Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
 
@@ -632,7 +632,7 @@ The top level of such a file runs again in every run of the script, so a value k
 - A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.
 - A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
 - A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
-- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is allowed, and the commands say so in a remark, because its text is read for every record it fires for. The remark is advisory: `lint --strict` and `validate --strict` do not fail on it.
 
 **Types.** `objectstack build` and `validate` also check the types of the files in a bundle, with the options of your `tsconfig.json`, so they say what `tsc` says about them. A type error stops the build, in code as in the slot: a function that expects another object, another event, or a context the definition does not have is refused with its line. `// @ts-expect-error` works as in `tsc`, and a `.js` file is checked only under `checkJs`. Object and field names are checked when the app holds the file that `os generate types` writes ([above](#checking-names-with-typescript)); the build says so when it does not. `lint`, `dev --no-compile` and `serve` do not check types.
 

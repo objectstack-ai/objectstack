@@ -2872,9 +2872,9 @@ export interface DrillDownConfig {
    *   host that provides drill navigation (see `DrillNavigationContext`); falls
    *   back to `'drawer'` when none is available.
    *
-   * Independent of `target`, the in-place drawer also offers an "Open in list →"
-   * affordance when a host navigation handler is present, so users can escalate
-   * from a peek to the full list at any time.
+   * The drawer and the dialog can be maximized. The block `object-chart`
+   * draws a drawer of its own, which offers "Open in list →" instead when a host
+   * navigation handler is present.
    */
   target?: 'drawer' | 'dialog' | 'navigate';
   /**
