@@ -232,6 +232,7 @@ const zh = {
     submitFailed: '保存失败，请重试。',
     environmentStarting: '系统正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
     environmentStartingNoButton: '系统正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
+    saveTooLarge: '这次保存包含 {{changes}} 处改动，一次最多保存 {{max}} 处。什么都没有保存，你填写的内容都还在。请先撤回至少 {{over}} 处改动并保存，再补上它们。',
     noPermissionToOpenRecord: '您没有权限查看这条记录。',
     recordNotFoundOrHidden: '这条记录不存在，或者您没有权限查看它。',
     openRecordFailed: '无法打开这条记录，请重试。',

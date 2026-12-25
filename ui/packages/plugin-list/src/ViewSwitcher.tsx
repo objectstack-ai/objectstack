@@ -244,7 +244,7 @@ export const ViewSwitcherDropdown: React.FC<ListViewSwitcherProps> = ({
               data-testid={`view-switcher-list-${view}`}
               onClick={() => handleViewChange(view)}
               className={cn(
-                'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted max-sm:min-h-11',
+                'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm transition-colors hover:bg-muted max-sm:min-h-11',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 active ? 'font-medium text-foreground' : 'text-foreground/90',
               )}
@@ -333,7 +333,7 @@ export const ViewSwitcherDropdown: React.FC<ListViewSwitcherProps> = ({
             )}
           >
             {VIEW_ICONS[view]}
-            <span className="flex-1 text-left">{VIEW_LABELS[view]}</span>
+            <span className="flex-1 text-start">{VIEW_LABELS[view]}</span>
             {view === currentView && <Check className="h-3.5 w-3.5" />}
           </button>
         ))}

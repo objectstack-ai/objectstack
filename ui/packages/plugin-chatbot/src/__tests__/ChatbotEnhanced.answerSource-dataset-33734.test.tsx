@@ -383,6 +383,35 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       expect(within(el).getAllByTitle('closed_on').map((label) => label.textContent)).toEqual(['Close date', 'Close date']);
     });
 
+    it.each([
+      ['en', { needs_analysis: 'Needs Analysis', proposal: 'Proposal' }, ['Stage In Needs Analysis, Proposal, on_hold', 'AND Stage Does not equal Proposal']],
+      ['zh', { needs_analysis: '需求分析', proposal: '方案报价' }, ['Stage 属于 需求分析, 方案报价, on_hold', '且 Stage 不等于 方案报价']],
+    ])('objectstack#45042 — %s: a select value reads by its option label, the stored value on its tooltip', async (language, labels, filter) => {
+      const options = Object.entries(labels).map(([value, label]) => ({ value, label }));
+      const el = await section(
+        {
+          runtimeFilter: { $and: [{ stage: { $in: ['needs_analysis', 'proposal', 'on_hold'] } }, { stage: { $ne: 'proposal' } }] },
+          filterFields: [{ name: 'stage', label: 'Stage', options }],
+        },
+        language,
+      );
+      await waitFor(() => expect(conditions(el)).toEqual(filter));
+      expect(within(el).getAllByTestId('answer-source-filter-option').map((v) => [v.title, v.textContent])).toEqual([
+        ['needs_analysis', labels.needs_analysis],
+        ['proposal', labels.proposal],
+        ['proposal', labels.proposal],
+      ]);
+    });
+
+    it('objectstack#45042 — the text of a contains and an unlisted value are drawn as sent', async () => {
+      const el = await section({
+        runtimeFilter: { stage: { $contains: 'proposal' }, region: 'proposal' },
+        filterFields: [{ name: 'stage', label: 'Stage', options: [{ value: 'proposal', label: 'Proposal' }] }, { name: 'region', label: 'Region' }],
+      });
+      expect(conditions(el)).toEqual(['Stage Contains proposal', 'AND Region Equals proposal']);
+      expect(within(el).queryByTestId('answer-source-filter-option')).toBeNull();
+    });
+
     it('a field with no label keeps its machine name, beside one that has a label', async () => {
       const el = await section({ runtimeFilter: { closed_on: '{yesterday}', amount: { $gte: 1000 } }, filterFields: [CLOSED_ON] });
       expect(conditions(el)).toEqual(['Close date Equals Yesterday', 'AND amount Greater than or equal 1000']);

@@ -57,7 +57,7 @@ import {
   useMetadata,
   usePredicateScope,
 } from '@object-ui/react';
-import { evalRowPredicate, hasDeclaredPredicate, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { evalRowPredicate, hasDeclaredPredicate, isActionSwitchedOff, statedActionRecord, type ActionDef } from '@object-ui/core';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import type { RowTableAction, RowTableObjectAction } from './rowTableActions.js';
 
@@ -198,7 +198,7 @@ export function useRunRowTableObjectAction(): (
           params: { _rowRecord: record },
           ...(asks ? { actionParams: inputs } : {}),
         } as unknown as ActionDef,
-        { record, objectName: entry.object },
+        { record, objectName: entry.object, ...statedActionRecord(action as ActionDef, entry.object, record) },
       );
       if (result?.success !== true) return true;
       notifyDataChanged({ objectName: entry.object });

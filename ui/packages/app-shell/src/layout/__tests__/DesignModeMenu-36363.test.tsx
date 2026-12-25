@@ -1439,6 +1439,22 @@ function ArriveAgain() {
   );
 }
 
+/**
+ * The app shell over `entries`, mounted after the router, as the console's is:
+ * a router does not hear a layout effect's navigation in its own first commit.
+ */
+function renderShell(shell: React.ReactNode, entries: React.ComponentProps<typeof MemoryRouter>['initialEntries'], initialIndex?: number) {
+  const routed = (children: React.ReactNode) => (
+    <MemoryRouter initialEntries={entries} initialIndex={initialIndex}>
+      {children}
+      <Here />
+    </MemoryRouter>
+  );
+  const view = render(routed(null));
+  view.rerender(routed(shell));
+  return view;
+}
+
 const here = () => {
   const el = screen.getByTestId('here');
   return { at: el.getAttribute('data-at'), state: JSON.parse(el.getAttribute('data-state') ?? 'null') };
@@ -1448,12 +1464,7 @@ function arrive(props: { enabled?: boolean; editorOpen?: boolean } = {}, entry: 
   pathname: '/apps/crm',
   state: designModeAddDashboardArrival(STUDIO_LIST),
 }) {
-  return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <ArrivalHarness {...props} />
-      <Here />
-    </MemoryRouter>,
-  );
+  return renderShell(<ArrivalHarness {...props} />, [entry]);
 }
 
 describe("the arrival from a Studio dashboard list's New (objectstack#36907)", () => {
@@ -1565,14 +1576,10 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
   });
 
   it('the arrival entry is replaced, not stacked: Back from it goes to the page before, and enters nothing', async () => {
-    render(
-      <MemoryRouter
-        initialEntries={['/apps/crm/home', { pathname: '/apps/crm', state: designModeAddDashboardArrival(STUDIO_LIST) }]}
-        initialIndex={1}
-      >
-        <ArrivalHarness />
-        <Here />
-      </MemoryRouter>,
+    renderShell(
+      <ArrivalHarness />,
+      ['/apps/crm/home', { pathname: '/apps/crm', state: designModeAddDashboardArrival(STUDIO_LIST) }],
+      1,
     );
     await flush();
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
