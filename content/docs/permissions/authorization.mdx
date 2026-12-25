@@ -691,7 +691,9 @@ The headline items:
   A map that gates `read` and not `update` or `delete` does not let a caller
   without the read capability change records it cannot read: an update or
   delete from a caller the read door refuses is refused, by id or by
-  predicate.
+  predicate. `/auth/me/permissions` and `current_user.can()` agree with the
+  gate on reading, creating, editing and deleting, for a caller acting for
+  itself.
 - **Secure-by-default rollout** — **system-object slice landed**:
   the raw secret/credential stores (`sys_secret`, `sys_jwks`,
   `sys_verification`, `sys_oauth_access_token`, `sys_oauth_refresh_token`,
