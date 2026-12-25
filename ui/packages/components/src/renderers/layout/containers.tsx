@@ -24,7 +24,7 @@ import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredName
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
-import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
+import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
 import { renderChildren, renderNodeSlot, cn } from '../../lib/utils';
 import { LazyIcon } from '../../lib/lazy-icon';
 import { RelatedCountStore, useRelatedCountVersion } from '../../hooks/related-count-store';
@@ -2153,6 +2153,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // reconciliation. `useInlineEdit` is null outside an InlineEditProvider
   // (non-record pages), which leaves everything enabled.
   const inlineEditing = !!useInlineEdit()?.editing;
+  // objectstack#44855 — an app's action waits while the page holds unsaved
+  // changes or a save is under way: it would run on the record as it was.
+  const recordActionHold = useRecordActionHold();
   // Ambient host scope (signed-in user / app / features), fed by app-shell's
   // ExpressionProvider. Needed so header-action `visible` CEL predicates can
   // gate on `ctx.user.*` (e.g. sys_environment "Change Plan (admin)" →
@@ -2893,10 +2896,10 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     const useOverflow = overflowActions.length > 0 || leadingActions.length > 0 || !!refresh;
     // The trailing segment (objectstack#27241): the host's chrome after the
     // actions, a hairline between the two so the switches do not read as one
-    // more action. `ml-auto`: when the row wraps (a narrow header), the
+    // more action. `ms-auto`: when the row wraps (a narrow header), the
     // segment ends its own line at the right edge.
     const trailingSegment = hasTrailing ? (
-      <span className="ml-auto inline-flex shrink-0 items-center gap-2" data-page-header-trailing="">
+      <span className="ms-auto inline-flex shrink-0 items-center gap-2" data-page-header-trailing="">
         {(inlineActions.length > 0 || useOverflow) && (
           <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" data-page-header-trailing-rule="" />
         )}
@@ -2944,8 +2947,13 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     // A live inline-edit session disables actions the host flagged with
     // `disableDuringInlineEdit` (objectui#2572 item 4) — see `inlineEditing`
     // at the top of the renderer.
+    // The host's own entries are not the app's actions, so the hold is asked of
+    // the authored ones alone (objectstack#44855).
+    const heldFor = (action: any): string | undefined =>
+      authoredHeaderActionKeys.has((action?.name || action?.id || '') as string) ? recordActionHold(action) : undefined;
     const isActionDisabled = (action: any): boolean =>
       (inlineEditing && action?.disableDuringInlineEdit === true) ||
+      heldFor(action) !== undefined ||
       resolveDisabled(action?.disabled, action?.name ?? action?.id);
     // The reason a greyed-out action gives (objectui#11811) — or `undefined`
     // when it gives none. An AUTHORED action's DECLARED `disabled` earns it:
@@ -2964,7 +2972,8 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // A pending record answers `disabled`'s fallback (closed), which is not
       // a fact about the record — so it is not explained as one.
       if (headerRecordPending) return undefined;
-      if (!resolveDisabled(action?.disabled, action?.name ?? action?.id)) return undefined;
+      // The record's own reason comes first: it still stands after a save.
+      if (!resolveDisabled(action?.disabled, action?.name ?? action?.id)) return heldFor(action);
       const declared = typeof action?.disabledReason === 'string' ? action.disabledReason : '';
       if (!authoredHeaderActionKeys.has(key)) return declared.trim() !== '' ? declared : undefined;
       return declared.trim() !== ''
@@ -3000,7 +3009,10 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // and its bottom bar its 44.
       const rowHeight = !barFace && !action.size ? 'sm:h-7' : undefined;
       const actionKey = action.name || action.id || `header-action-${idx}`;
-      const pending = pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey);
+      // A host entry's `busy: true` draws the same face for work the host runs
+      // outside this row (objectstack#44729: Save while a file uploads).
+      const pending = (pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey))
+        || (isHostAction(action) && action?.busy === true);
       const disabled = isActionDisabled(action);
       const icon = typeof action.icon === 'string' ? action.icon : null;
       const disabledReason = disabledReasonFor(action);

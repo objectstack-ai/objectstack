@@ -59,6 +59,7 @@ import {
 } from '../skeletons/index.js';
 import { skeletonKindForPath, type SkeletonKind } from './skeletonKindForPath.js';
 import { landingAwareSkeletonKind, readLastLandingKind } from './lastLandingKind.js';
+import { useCountedBootShell } from './bootShellOnScreen.js';
 
 /** An app route: `/apps/:app` and everything under it. */
 const APP_ROUTE = /^\/apps\/[^/]+(?:\/|$)/;
@@ -120,6 +121,8 @@ const SIDEBAR_ROWS = ['w-[72%]', 'w-[58%]', 'w-[80%]', 'w-[64%]', 'w-[50%]', 'w-
  * a landing kind is kept ({@link ConsoleBootFallback}).
  */
 export function ConsoleBootShell() {
+  // objectstack#44777: the create dialog stays up while this frame is drawn.
+  useCountedBootShell();
   // Before the sidebar provider reads its cookie, as `ConsoleLayout` does
   // (objectstack#28077): a narrow window's first frame is already the rail,
   // so the frame and the chrome draw the sidebar at the same width.
@@ -163,7 +166,7 @@ export function ConsoleBootShell() {
               // Where the app menu (and the collapse button), the search and
               // the bell will be: grey, since the app list decides the app.
               <SidebarHeader className="gap-0 p-0" data-boot-sidebar-head="">
-                <div className={cn('flex shrink-0 items-center gap-2 border-b pl-3.5 pr-2', PAGE_BAR_HEIGHT)}>
+                <div className={cn('flex shrink-0 items-center gap-2 border-b ps-3.5 pe-2', PAGE_BAR_HEIGHT)}>
                   <Skeleton className="size-5 rounded-md" />
                   <Skeleton className="h-4 w-24" />
                   <Skeleton className="ms-auto size-7 rounded-md" />

@@ -85,6 +85,7 @@ export default defineStack({
 | App navigation | `apps.<app>.navigation.<id>.label` / `keywords` — `keywords` is a list of the locale's search words for the entry, and a node carries at least one of the two. An entry given `keywords` and no `label` shows the label the next locale in the fallback chain gives, else its source label, and `os i18n check` still lists the label as untranslated |
 | Dashboard label / description | `dashboards.<name>.label` / `description` |
 | Dashboard widget title / description (the card-header subtitle) | `dashboards.<name>.widgets.<widgetId>.title` / `description` |
+| What a dashboard widget says when it has no rows (its `emptyState`) | `dashboards.<name>.widgets.<widgetId>.emptyState.title` / `.message` / `.link.label` |
 | Dashboard global-filter label and static option labels | `dashboards.<name>.globalFilters.<filterName>.label` / `.options.<value>` — the key is the filter's `name`, or its `field` when it authors no `name`; an option is keyed by its `value` spelled as a string |
 | Analytics dataset label / description | `datasets.<name>.label` / `description` |
 | Dataset dimension and measure labels | `datasets.<name>.dimensions.<dimension>.label` / `datasets.<name>.measures.<measure>.label` |
@@ -112,15 +113,15 @@ export default defineStack({
 The metadata types resolved per request are **object, view, action, app,
 dashboard, dataset, report, page, picklist, position, permission, book and mapping** — a field's labels are translated as part of
 its object document, and so are the labels of any actions the object declares
-inline
-(#3370). Before that, an object document went out with its authored action
+inline.
+Before that, an object document went out with its authored action
 labels untouched: `sys_approval_request`'s Approve / Reject rendered in English
 in a zh-CN workspace for every consumer except the Console, which happened to
 re-resolve them client-side against its own copy of the bundle.
 
 <Callout type="info">
 **A widget has one translatable description; the metric sub-caption is
-retired (#21257).** `widget.description` renders as the card-header subtitle
+retired.** `widget.description` renders as the card-header subtitle
 and is translated by `dashboards.<name>.widgets.<widgetId>.description`.
 The `subCaption` key, which used to overlay a caption under a metric's value
 onto `widget.options.description`, is refused at parse with its prescription,
@@ -132,8 +133,7 @@ existing bundles.
 </Callout>
 
 <Callout type="info">
-**Dataset copy is keyed at the top level, not under the dashboard
-(#14253).** A dataset is the analytics definition — its dimensions and its
+**Dataset copy is keyed at the top level, not under the dashboard.** A dataset is the analytics definition — its dimensions and its
 measures — that widgets bind to by reference, and a measure's label is drawn
 *on the dashboard*: under every metric tile and on every chart axis. It gets
 its own `datasets.<name>` group rather than a slot under `dashboards.<name>`
@@ -147,7 +147,7 @@ saying so.
 </Callout>
 
 <Callout type="info">
-**Page headers are keyed by page name (#3589).** A page's `page:header`
+**Page headers are keyed by page name.** A page's `page:header`
 component has no stable id, so its `properties.title` / `properties.subtitle`
 are addressed through the page itself: `pages.<name>.title` / `subtitle`.
 When `title` is omitted, the header keeps the title its author wrote, and
@@ -164,7 +164,7 @@ is resolved by this one rule.
 </Callout>
 
 <Callout type="info">
-**One-shot result dialogs are translatable (#3347).** The post-success
+**One-shot result dialogs are translatable.** The post-success
 `resultDialog` shown by actions like `create_user` (temporary password), 2FA
 backup codes, and OAuth client-secret rotation carries its own
 `_actions.<action>.resultDialog` slot (`title` / `description` / `acknowledge`
@@ -176,7 +176,7 @@ en / zh-CN / ja-JP / es-ES copy. Separately, **platform notification and
 storage strings localize to the recipient's locale** — collaboration
 assignment / @mention / comment-reply bell titles resolve in the locale of whoever reads the
 bell (not the actor), and `sys_file` / `sys_upload_session` ship their own
-bundles so the file-detail page and its status pipeline are localized (#3354).
+bundles so the file-detail page and its status pipeline are localized.
 </Callout>
 
 ## How a locale is chosen
@@ -200,11 +200,11 @@ request walks the stack's **declared** fallback locale (`fallbackLocale`, else
 package that declares no `i18n` skips the fallback. **Translation lookup never throws** — a missing string degrades to
 the next best text.
 
-Four rules keep the declaration honest (#14882, #15711, #43800, #43803):
+Four rules keep the declaration honest:
 
 - **The authored label is the source locale's text.** A request for the
   language the inline labels are written in — `sourceLocale` when declared,
-  else `defaultLocale` (#33634) — consults that locale's own bundle and then
+  else `defaultLocale` — consults that locale's own bundle and then
   answers with the inline `label:`; it never walks the fallback chain. A stack declaring
   `defaultLocale: 'zh-CN'` with `fallbackLocale: 'en'` and only an `en` bundle
   serves its authored Chinese to a `zh-CN` request, and its `en` bundle to
@@ -213,7 +213,7 @@ Four rules keep the declaration honest (#14882, #15711, #43800, #43803):
 - **The same language in another script or region reads it too.** A `zh-TW`
   request on a stack authored in `zh-CN`, or `fr-CA` on one authored in `fr`, is
   answered from its own bundle, then the inline `label:`, before the `en`
-  fallback (#43803). A declared fallback in that same language still comes before the inline
+  fallback. A declared fallback in that same language still comes before the inline
   text. Nothing is converted between scripts: ship a `zh-Hant` bundle to serve
   Traditional text.
 - **Nothing falls to `en` unless it was declared.** The chain is what the
@@ -267,7 +267,7 @@ with the same string in the item as the package shipped it:
 - **Resetting the overlay restores the shipped string and its translation.**
 
 A declared override in the base's paired `<base>.custom` package
-([ADR-0146](/docs/concepts/metadata-lifecycle#customizing-an-installed-package-the-paired-custom-override-adr-0146))
+([the paired `.custom` override](/docs/concepts/metadata-lifecycle#customizing-an-installed-package-the-paired-custom-override-adr-0146))
 is compared with the base's own item the same way, for a page, dataset, app
 and book as well as a dashboard, view and report, and the pair's own
 translations rank first. A string the override changed is served in the
@@ -369,7 +369,7 @@ Two things to know:
 
 - `locale` is required. An item whose locale can't be resolved is skipped, and
   a silent skip is the hardest kind of missing translation to diagnose.
-- Only the groups on this page are accepted, and since #4001 that is literally
+- Only the groups on this page are accepted, and that is literally
   true: a key none of them declares is rejected, in a runtime item **and** in a
   file-authored bundle. `settings` is **platform-only** and both doors refuse it
   by name: it is keyed by a settings manifest's namespace, and only platform code
@@ -379,8 +379,8 @@ Two things to know:
   row stored with it before the door closed loads without that group, with a
   warning in the server log. Keys from the retired `o.<object>` shape (`o`, `app`,
   `nav`, `dashboard`, `_globalOptions`, `_meta`, …) carry a message naming the
-  group to use instead — they used to save cleanly and then render nothing
-  (#3778). Everything else gets the nearest declared key suggested.
+  group to use instead — they used to save cleanly and then render nothing.
+  Everything else gets the nearest declared key suggested.
 
   Before that, only those ten keys were checked and only on the runtime door,
   so a misspelled group in a bundle file was dropped in silence. On this
@@ -469,7 +469,7 @@ default one, and your inline `label:` is already that locale's text — so there
 is no gap to report and no need to reach for `--skip-i18n`. The same holds if
 your source language isn't English: declare `defaultLocale: 'zh-CN'` and the
 tooling stops asking for English you never promised. The runtime reads the
-declaration the same way (#15711, #33634): a request for the source locale
+declaration the same way: a request for the source locale
 answers with the authored label, so what the gate counts as covered is what
 gets served.
 
@@ -497,7 +497,7 @@ language every user without a preference is served. Declare `defaultLocale: 'zh-
 reads your English labels as Chinese: it reports every key missing in `en` and
 never reports a `zh-CN` gap.
 
-The runtime reads `sourceLocale` too (#33634): its authored-label rule above
+The runtime reads `sourceLocale` too: its authored-label rule above
 keys on it, so in this setup an `en` request answers the English inline label
 without walking the fallback chain, a `zh-CN` request is served the `zh-CN`
 rows, and any other language walks the declared fallback (`fallbackLocale`, else
@@ -508,7 +508,7 @@ Translating is therefore opt-in, but once you opt in it covers the **whole**
 declared surface — every row of the table above, including action labels
 declared inline on an object. That surface used to be narrower than what
 `os i18n extract` would scaffold, which is how untranslated approval buttons
-shipped without any lint noticing (#3370).
+shipped without any lint noticing.
 
 The two gates answer different questions, and you want both. `os i18n check`
 asks *are the strings translated?* — a coverage number about human work.
@@ -516,7 +516,7 @@ asks *are the strings translated?* — a coverage number about human work.
 produces?* — a freshness check about machine output. Renaming a field's label,
 adding an object, or removing a spec key leaves coverage at 100% while the
 bundles quietly go stale, which is exactly how this repo's own bundles ended up
-carrying translations for keys the schema had deleted (#3670).
+carrying translations for keys the schema had deleted.
 
 `--check` writes nothing: it re-renders and diffs against `--out`, naming each
 stale file and printing the regenerate command. It runs in the same **merge
@@ -538,7 +538,7 @@ Honest limits worth knowing before you plan around them:
   translator working from your bundles will not find those strings — every
   locale a map is to carry is one you write in the map itself.
 
-  **Coverage still counts it (#14749).** `os i18n check` reads the map's own
+  **Coverage still counts it.** `os i18n check` reads the map's own
   locales: the ones it carries count as covered, the ones it omits are
   reported against `supportedLocales`. A map written `{ en, 'zh-CN' }` under
   `supportedLocales: ['en', 'zh-CN', 'ja-JP']` therefore produces a real
@@ -549,8 +549,7 @@ Honest limits worth knowing before you plan around them:
   components would silently reassign.
 
   **No bundle key exists for a map, and none is synthesised from a node's
-  position in the component tree.** That is a settled refusal (maintainer
-  ruling 2026-09-03, #14749) — not a gap awaiting a fix, and not something to
+  position in the component tree.** That is a settled refusal — not a gap awaiting a fix, and not something to
   plan around.
 - **Validation messages are translatable, and a translation fills the same
   `{{ }}` holes.** Author the message on the rule
@@ -565,11 +564,10 @@ Honest limits worth knowing before you plan around them:
   to the authored message. A single-brace `{variable}` is refused at publish.
 
   The retired top-level `validationMessages` group is **not** what came back.
-  It was removed in 17.0.0 (#4667) because nothing read it — a translated rule
+  It was removed in 17.0.0 because nothing read it — a translated rule
   message was stored and never shown — and that retirement stands. It was keyed
   by rule name alone and so could not tell two objects' rules apart; the route
-  above is object-scoped and shipped with its reader. ADR-0049's 2026-09-04
-  amendment carries that record.
+  above is object-scoped and shipped with its reader.
 - **The `flows` group is applied where each string is rendered, and its face
   is deliberately small.** The keys are addressed the way the runner resolves
   them — flow name, screen node id, screen field name — and every part renders

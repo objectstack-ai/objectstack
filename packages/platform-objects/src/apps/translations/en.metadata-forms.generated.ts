@@ -1769,7 +1769,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Interface (list pages)",
-        description: "Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
+        description: "Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
       },
       advanced: {
         label: "Advanced",
@@ -2038,6 +2038,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "Description"
+      },
+      "widgets.emptyState": {
+        label: "Empty State",
+        helpText: "What a list or chart says when it has no rows: a heading, a message, an icon and one link. Leave it empty for the standard text. A widget that shows one number does not take it."
       },
       "widgets.type": {
         label: "Visualization Type"
@@ -3360,21 +3364,140 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Background Job",
-    fields: {
-      name: {
-        label: "Name"
-      },
-      label: {
-        label: "Label"
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the job is called, and whether it runs."
       },
       schedule: {
-        label: "Schedule"
+        label: "When it runs",
+        description: "The job runs by itself at these times."
       },
-      enabled: {
-        label: "Enabled"
+      pull: {
+        label: "Data to import",
+        description: "What the job does on each run. A job created here imports the data of one mapping."
+      },
+      limits: {
+        label: "Time limit and retries",
+        description: "How long one attempt may take, and what happens after a failed run."
+      },
+      code: {
+        label: "Code from a package",
+        description: "Shows the code a packaged job runs. A job with code is written in the package itself and cannot be saved here."
+      }
+    },
+    fields: {
+      label: {
+        label: "Label",
+        helpText: "The name people see, for example Nightly order import."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the job is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the job does and why, for the person who looks after it."
+      },
+      enabled: {
+        label: "Enabled",
+        helpText: "Turn off to keep the job without running it."
+      },
+      schedule: {
+        label: "Schedule",
+        helpText: "Choose how the job repeats, then fill in the boxes that choice shows."
+      },
+      "schedule.type": {
+        label: "Repeats",
+        helpText: "By cron expression, at a fixed interval, or only once.",
+        options: {
+          cron: "Cron expression",
+          interval: "Fixed interval",
+          once: "Once"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron expression",
+        helpText: "Minute, hour, day of month, month and day of week, separated by spaces. For example, 0 2 * * * runs every day at 02:00."
+      },
+      "schedule.timezone": {
+        label: "Time zone",
+        helpText: "The time zone the cron expression is read in, for example Asia/Shanghai or America/New_York. Blank: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Interval (ms)",
+        helpText: "Time between two runs, in milliseconds. One hour is 3600000."
+      },
+      "schedule.at": {
+        label: "Run at",
+        helpText: "Date and time of the run in UTC, for example 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Import",
+        helpText: "The mapping whose data each run brings in."
+      },
+      "pull.mapping": {
+        label: "Mapping",
+        helpText: "Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how."
+      },
+      organization: {
+        label: "Organization",
+        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
+      },
+      timeoutMs: {
+        label: "Time limit (ms)",
+        helpText: "The longest one attempt may take, in milliseconds. Blank: the job sets no limit."
+      },
+      retryPolicy: {
+        label: "Retries",
+        helpText: "Try a failed or timed-out run again. Leave every box blank to run once and never retry."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to try again, 1 to 10. Fill this in whenever you set anything else here."
+      },
+      "retryPolicy.backoffMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. 1 keeps every wait the same."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two retries is longer than this, in milliseconds."
+      },
+      "retryPolicy.jitter": {
+        label: "Vary the wait",
+        helpText: "Shorten each wait by a random amount, so that jobs that failed together do not all retry at the same moment."
+      },
+      body: {
+        label: "Script",
+        helpText: "The script the job runs in place of an import."
+      },
+      "body.language": {
+        label: "Language",
+        helpText: "Jobs run JavaScript only.",
+        options: {
+          js: "JavaScript (sandboxed)"
+        }
+      },
+      "body.source": {
+        label: "Source",
+        helpText: "The script itself. It cannot import other files."
+      },
+      "body.capabilities": {
+        label: "Capabilities",
+        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send or activity.append."
+      },
+      "body.memoryMb": {
+        label: "Memory limit (MB)",
+        helpText: "The most memory one run may use, in megabytes, up to 256."
+      },
+      handler: {
+        label: "Handler",
+        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set."
       }
     }
   },
@@ -3737,13 +3860,13 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case)"
-      },
       label: {
         label: "Label",
         helpText: "Display name (e.g., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case)"
       },
       role: {
         label: "Role",
@@ -3816,7 +3939,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       trigger: {
         label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+        helpText: "When the agent runs in the background. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+      },
+      "trigger.on": {
+        label: "Run when",
+        helpText: "The change to a record of the write-back object that starts a run.",
+        options: {
+          create: "A record is created",
+          update: "A record is updated",
+          write: "A record is created or updated"
+        }
+      },
+      "trigger.condition": {
+        label: "Condition",
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",

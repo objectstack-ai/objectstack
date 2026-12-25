@@ -170,6 +170,12 @@ const zhHant = {
     ungroupedSection: '其他',
   },
   actions: {
+    nav: {
+      notConfigured: '此選單項沒有配置要執行的操作。',
+      loadFailed: '無法載入操作“{{name}}”。',
+      notDefined: '操作“{{name}}”未定義。',
+      runFailed: '操作“{{name}}”執行失敗。',
+    },
     decisionOutput: {
       help: '作為決策輸出傳遞給流程。',
     },
@@ -666,6 +672,7 @@ const zhHant = {
     selectRow: '選擇行',
     selectAllRows: '選擇所有行',
     rowActions: '行操作',
+    filterByColumn: '按這一列篩選',
     hideColumn: '隱藏列',
     pageInfo: '第 {{current}} 頁，共 {{total}} 頁',
     firstPage: '第一頁',
@@ -1072,6 +1079,11 @@ const zhHant = {
     readOnly: {
       short: '只讀',
     },
+    synced: {
+      title: '從外部系統同步',
+      body: '這些記錄由同步寫入，在這裡只能看。要修改，請到來源系統裡改，下次同步會帶過來。',
+      note: '從外部系統同步，在這裡只能看，修改請到源系統',
+    },
     config: {
       short: '在此配置',
       title: '管理員配置',
@@ -1124,6 +1136,10 @@ const zhHant = {
     dropBlocked: '{{from}}中的卡片不能移到{{to}}。',
     cardTitlePlaceholder: '輸入卡片標題…',
     uncategorized: '未分類',
+    laneFull: '已滿',
+    boardLabel: '看板',
+    swimlaneBoardLabel: '帶泳道的看板',
+    loadError: '看板資料載入失敗：{{message}}',
     loadMore: '載入更多',
     columns: '列',
     requiredFieldsTitle: '填寫必填欄位',
@@ -1174,6 +1190,9 @@ const zhHant = {
     unconfigured: {
       noDateAxis: '時間線需要日期軸 —— 該檢視未宣告任何日期欄位，而物件繫結的時間線不會虛構一個。請宣告以下之一：{{fields}}。第一個是 spec 寫法，其餘為遺留別名。',
     },
+    loadError: '時間線載入失敗：{{message}}',
+    loading: '正在載入時間線…',
+    itemTitle: '時間線條目',
   },
   gantt: {
     column: {
@@ -1312,8 +1331,8 @@ const zhHant = {
     addView: '新增檢視',
     moreViews: '還有 {{count}} 個',
     manageViews: '管理檢視',
-    manageAllViews: '管理所有檢視…',
-    manageViewsDescription: '對該物件的所有檢視進行重新排序、重新命名、固定或刪除。',
+    manageAllViews: '管理共享檢視…',
+    manageViewsDescription: '對該物件的共享檢視進行重新排序、重新命名、固定或刪除。你自己的檢視在檢視切換選單的“我的檢視”中重新命名和刪除。',
     searchViews: '搜尋檢視',
     addNewView: '新建檢視',
     done: '完成',
@@ -1408,6 +1427,7 @@ const zhHant = {
     bodyTableRow: '第 {{row}} 行',
     bodyTablesReadOnlyBulk: '編輯時這些明細表保持只讀：要和主記錄一起儲存，需要在它們的物件上開啟批次寫入。主記錄本身的欄位仍可編輯和儲存。',
     discardInlineEditsMessage: '此記錄的欄位有未儲存的更改。放棄這些更改以編輯整條記錄，或繼續編輯並先儲存。',
+    editWaitsForUpload: '檔案還在上傳，傳完後才能編輯。',
     writeStrippedTitle: '已儲存，但部分欄位未生效',
     writeWarningsTitle: '已儲存，但有警告',
     writeStrippedReadonly: '以下欄位為只讀，未生效：{{fields}}',
@@ -1969,17 +1989,25 @@ const zhHant = {
     drillTooMany: '與該值關聯的記錄過多，無法在此列出。請縮小儀表盤篩選範圍後重試。',
     drillUnavailable: '無法在此列出該值對應的記錄。',
     drillFailed: '無法載入該值對應的記錄，請稍後重試。',
+    dataLoadFailed: '資料載入失敗',
+    metricLoadFailed: '指標載入失敗',
+    pivot: {
+      unsupportedAggregation: '不支援聚合方式“{{aggregation}}”，此透視表可使用：{{supported}}。',
+      drillHeader: '檢視明細，{{field}}：{{value}}',
+      drillCell: '檢視明細，{{row}}，{{column}}',
+    },
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暫時還沒有資料',
-      message: '該元件已成功載入，只是查詢目前沒有返回任何記錄。',
+      title: '沒有可顯示的內容',
+      message: '目前這裡沒有任何內容。',
       sourceLabel: '資料來源：',
     },
     loading: '載入中…',
@@ -3087,6 +3115,17 @@ const zhHant = {
       gridOnly: '如需一次更改多條記錄的負責人，請切換到表格檢視。',
     },
     objectView: {
+      installedItems: {
+        queue: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        queue_one: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        queue_other: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        assignmentRule: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        assignmentRule_one: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        assignmentRule_other: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        sharingRule: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+        sharingRule_one: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+        sharingRule_other: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: '本系統由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
@@ -3720,7 +3759,7 @@ const zhHant = {
         submitting: '正在更新…',
         mismatch: '兩次輸入的新密碼不一致。',
         sameAsTemporary: '請設定一個與臨時密碼不同的新密碼。',
-        wrongPassword: '你輸入的密碼不正確，請檢查後重試。',
+        wrongPassword: '當前密碼不正確，請檢查後重試。',
         failed: '無法修改密碼。',
       },
       mfa: {
@@ -3883,6 +3922,13 @@ const zhHant = {
     docConflictTitle: '選擇一個包',
     docConflictDescription: '已安裝的多個包都提供名為 {{name}} 的文件。請開啟你要閱讀的那一份。',
     docConflictCandidates: '提供此文件的包',
+    docAccessDenied: '你沒有權限檢視此文件',
+    docNotFoundTitle: '未找到文件',
+    docNotFoundDescription: '沒有安裝名為 {{name}} 的文件。它可能屬於尚未安裝的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手冊',
+    bookNotFoundDescription: '沒有安裝名為 {{name}} 的手冊。',
+    bookOrDocNotFoundDescription: '沒有安裝名為 {{name}} 的手冊或文件。',
+    bookEmpty: '本手冊還沒有任何文件。',
     documentation: '文件',
     uncategorized: '未分類',
     backToApp: '返回{{app}}',
@@ -4465,6 +4511,8 @@ const zhHant = {
     noAppsConfiguredDescription: '當前沒有任何已註冊的應用。請建立您的第一個應用，或在系統設定中進行配置。',
     appNotAvailable: '應用不可用',
     appNotAvailableDescription: '此應用不可用 —— 請稍後重試。',
+    componentNotRegistered: '元件未註冊',
+    componentNotRegisteredDescription: '沒有為 {{ref}} 註冊元件。請確認提供此介面的外掛已安裝，並已呼叫 {{call}}。',
     appNotFound: '無法開啟此應用',
     appNotFoundDescription: '伺服器未返回你的賬號可訪問的此應用。',
     appUnreachable: '無法連線到伺服器',
@@ -4708,6 +4756,20 @@ const zhHant = {
       revertAction: '撤銷',
       reverted: '已撤銷 —— 該變更已還原。',
       revertFailed: '撤銷失敗',
+      revertPartial: '撤銷未全部完成。已撤銷：{{reverted}}。未撤銷：{{failed}}。',
+      revertedKept: '已撤銷 —— 之後的修改已保留。',
+      keptAll: '未撤銷任何內容 —— 之後的修改已保留。',
+      changedSince: {
+        title: '之後的改動可能丟失',
+        description:
+          '這些條目在此步驟之後被改過，或者無法判斷是否被改過。撤銷會把它們恢復到此步驟之前的內容，之後如有改動將丟失。',
+        edited: '已修改',
+        deleted: '已刪除',
+        recreated: '刪除後重新建立',
+        unknown: '無法判斷是否被改過',
+        replace: '全部撤銷',
+        keep: '保留之後的修改',
+      },
       revertUnavailable:
         '提交儲存暫時不可達 —— 此次撤銷可能尚未生效。請重新開啟歷史記錄確認後再重試。',
     },
@@ -6271,6 +6333,23 @@ const zhHant = {
       retry: '重試載入地圖',
       listLabel: '位置',
       listEmpty: '沒有可列出的位置。',
+      loading: '正在載入地圖…',
+      searchPlaceholder: '搜尋位置…',
+      showMyLocation: '顯示我的位置',
+      yourLocation: '你的位置',
+      geolocationUnavailable: '此瀏覽器不支援定位。',
+      locationFailed: '無法獲取位置。',
+      detailsTitle: '位置詳情',
+      detailsLabel: '位置詳情',
+      closeDetails: '關閉詳情',
+      untitledMarker: '標記',
+      clusterCount: '{{count}} 個標記',
+      clusterCount_one: '{{count}} 個標記',
+      clusterCount_other: '{{count}} 個標記',
+      canvasLabel: '地圖',
+      closePopup: '關閉彈窗',
+      resetBearing: '拖動可旋轉地圖，點選恢復正北朝上',
+      toggleAttribution: '顯示或隱藏地圖來源',
     },
     timeline: {
       sourceUnresolved: '無法解析此時間線的資料來源',
@@ -6281,6 +6360,9 @@ const zhHant = {
       apiRefused: '此元件的 API 資料來源被拒絕',
       apiUnreadable: '無法讀取此元件的 API 資料來源',
       unavailable: '頁面的這一部分無法顯示。',
+      unknownType: '未知的元件型別：{{type}}',
+      unknownTypeSuggestion: '未知的元件型別：{{type}}。你要找的是“{{suggestion}}”嗎？',
+      pluginLoadFailed: '外掛載入失敗：{{message}}',
     },
     metadataViewer: {
       missingKey: '此檢視缺少 {{key}}。',

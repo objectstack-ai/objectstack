@@ -449,9 +449,10 @@ export { openTransactionKind } from './open-transaction.js';
 // written together just before the commit: read by plugin-audit's writer.
 export { openUnitOfWrite } from './unit-detach.js';
 export type { OpenUnit } from './unit-detach.js';
-// A write the database may refuse, inside a transaction that goes on: read by
-// plugin-sharing's grant writer.
-export { runInSavepoint } from './open-transaction.js';
+// A write the database may refuse, inside a transaction that goes on, and
+// whether that is possible now: read by plugin-sharing's grant writer and by a
+// flow's `create_record` over a list.
+export { canRunInSavepoint, runInSavepoint } from './open-transaction.js';
 export type { OpenTransactionKind } from './open-transaction.js';
 export type { HookRunAs, HookRunAsRef, RunAsDerivableApi } from './hook-run-as.js';
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()
@@ -785,6 +786,27 @@ export type {
     HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
 export type { HomeAmountReads, HomeAmountServing, ExchangeRateRow } from './home-amount-projection.js';
+// [ADR-0158 L1, U7 R2] The explicit recompute of stored base quantities behind
+// `os migrate recompute-base-quantities`: the write's own projection over stored rows.
+export {
+    recomputeBaseQuantities,
+    formatBaseQuantityRecomputeReport,
+    baseQuantityRecomputeComplete,
+    BASE_QUANTITY_SKIP_REASONS,
+} from './base-quantity-recompute.js';
+export type {
+    BaseQuantityRecomputeReport,
+    BaseQuantityRecomputeCounts,
+    BaseQuantityRecomputeChange,
+    BaseQuantityRecomputeSkip,
+    BaseQuantitySkipReason,
+    BaseQuantityRecomputeOrganization,
+    BaseQuantityRecomputeFailure,
+    BaseQuantityRecomputeAudit,
+    BaseQuantityRecomputeEngine,
+    BaseQuantityRecomputeLogger,
+    BaseQuantityRecomputeOptions,
+} from './base-quantity-recompute.js';
 export { summaryEmptySetValue, summaryNullIsBackfillable, aggregateSummaryValue } from './summary-aggregate.js';
 export type { SummaryDescriptor, SummaryAggregateEngine } from './summary-aggregate.js';
 export { evaluateValidationRules, needsPriorRecord, legalNextStates } from './validation/rule-validator.js';

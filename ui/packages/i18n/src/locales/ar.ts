@@ -175,6 +175,12 @@ const ar = {
     ungroupedSection: "أخرى",
   },
   actions: {
+    nav: {
+      notConfigured: "عنصر القائمة هذا غير مهيّأ لتشغيل إجراء.",
+      loadFailed: "تعذّر تحميل الإجراء «{{name}}».",
+      notDefined: "الإجراء «{{name}}» غير معرّف.",
+      runFailed: "تعذّر تشغيل الإجراء «{{name}}».",
+    },
     decisionOutput: {
       help: 'يُمرَّر إلى التدفق كمخرج للقرار.',
     },
@@ -675,6 +681,7 @@ const ar = {
     selectRow: "تحديد صف",
     selectAllRows: "تحديد جميع الصفوف",
     rowActions: "إجراءات الصف",
+    filterByColumn: "التصفية حسب هذا العمود",
     hideColumn: "إخفاء العمود",
     pageInfo: "صفحة {{current}} من {{total}}",
     firstPage: "الصفحة الأولى",
@@ -1139,6 +1146,11 @@ const ar = {
     readOnly: {
       short: "للقراءة فقط",
     },
+    synced: {
+      title: 'متزامن من نظام آخر',
+      body: 'تكتب المزامنة هذه السجلات، لذا فهي للقراءة فقط هنا. عدّلها في النظام المصدر، وستنقل المزامنة التالية التعديل.',
+      note: 'متزامن من نظام آخر، للقراءة فقط هنا. عدّله في النظام المصدر',
+    },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
       title: "تحدده المنصة وقابل للكتابة من المسؤول",
@@ -1182,6 +1194,10 @@ const ar = {
       attachments: "المرفقات: {{count}}",
     },
     uncategorized: "غير مصنّف",
+    laneFull: "ممتلئ",
+    boardLabel: "لوحة كانبان",
+    swimlaneBoardLabel: "لوحة كانبان بمسارات",
+    loadError: "خطأ في تحميل بيانات لوحة كانبان: {{message}}",
     loadMore: "تحميل المزيد",
     columns: "أعمدة",
     addCard: "إضافة بطاقة",
@@ -1241,6 +1257,9 @@ const ar = {
     unconfigured: {
       noDateAxis: "محور تواريخ المخطط الزمني مطلوب — هذا العرض لا يعلن أي حقل تاريخ، والمخطط الزمني المرتبط بكائن لا يخترع حقلاً. أعلن أحد الحقول التالية: {{fields}}. الأول هو صيغة المواصفة، والبقية أسماء مستعارة قديمة.",
     },
+    loadError: "خطأ في تحميل الجدول الزمني: {{message}}",
+    loading: "جارٍ تحميل الجدول الزمني…",
+    itemTitle: "عنصر الجدول الزمني",
   },
   gantt: {
     viewMode: {
@@ -1391,8 +1410,8 @@ const ar = {
     addView: "إضافة عرض",
     moreViews: "{{count}} المزيد",
     manageViews: "إدارة العروض",
-    manageAllViews: "إدارة جميع العروض…",
-    manageViewsDescription: "إعادة ترتيب جميع طرق عرض هذا الكائن أو إعادة تسميتها أو تثبيتها أو حذفها.",
+    manageAllViews: "إدارة العروض المشتركة…",
+    manageViewsDescription: "إعادة ترتيب العروض المشتركة لهذا الكائن أو إعادة تسميتها أو تثبيتها أو حذفها. تُعاد تسمية طرق العرض الخاصة بك وتُحذف من قائمة تبديل العروض، ضمن «طرق العرض الخاصة بي».",
     searchViews: "البحث في العروض",
     addNewView: "إضافة عرض جديد",
     done: "تم",
@@ -1760,6 +1779,7 @@ const ar = {
     bodyTableRow: "الصف {{row}}",
     bodyTablesReadOnlyBulk: "تبقى جداول البنود هذه للقراءة فقط أثناء التعديل: حفظها مع السجل يتطلب تمكين الكتابة المجمعة على كائناتها. لا يزال بإمكانك تعديل حقول السجل نفسه وحفظها.",
     discardInlineEditsMessage: "لديك تغييرات غير محفوظة على حقول هذا السجل. تجاهلها لتعديل السجل بالكامل، أو تابع التعديل واحفظها أولاً.",
+    editWaitsForUpload: "لا يزال رفع أحد الملفات جاريًا. يمكنك التعديل بعد اكتماله.",
     writeStrippedTitle: "تم الحفظ، لكن بعض الحقول لم تُطبَّق",
     writeWarningsTitle: "تم الحفظ، مع تحذيرات",
     writeStrippedReadonly: "للقراءة فقط، لذلك لم تُطبَّق: {{fields}}",
@@ -2040,13 +2060,14 @@ const ar = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "لا توجد بيانات بعد",
-      message: "تم تحميل هذه الأداة بنجاح، لكن الاستعلام لم يُرجع أي سجلات بعد.",
+      title: "لا يوجد ما يمكن عرضه",
+      message: "لا يوجد شيء هنا في الوقت الحالي.",
       sourceLabel: "مصدر البيانات:",
     },
     loading: "جارٍ التحميل…",
@@ -2146,6 +2167,13 @@ const ar = {
     drillTooMany: 'السجلات المرتبطة بهذه القيمة كثيرة جدًا بحيث لا يمكن عرضها هنا. ضيّق عوامل تصفية لوحة المعلومات وحاول مرة أخرى.',
     drillUnavailable: 'لا يمكن عرض السجلات الخاصة بهذه القيمة من هنا.',
     drillFailed: 'تعذّر تحميل السجلات الخاصة بهذه القيمة. حاول مرة أخرى لاحقًا.',
+    dataLoadFailed: "تعذّر تحميل البيانات",
+    metricLoadFailed: "تعذّر تحميل المقياس",
+    pivot: {
+      unsupportedAggregation: "التجميع «{{aggregation}}» غير مدعوم، يدعم هذا الجدول المحوري: {{supported}}.",
+      drillHeader: "عرض تفاصيل {{field}}: {{value}}",
+      drillCell: "عرض تفاصيل {{row}}، {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "لوحة القيادة",
@@ -3192,6 +3220,29 @@ const ar = {
       gridOnly: 'لتغيير مالك عدة سجلات دفعة واحدة، انتقل إلى عرض الشبكة.',
     },
     objectView: {
+      installedItems: {
+        queue: 'قوائم انتظار عمل ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        queue_zero: 'قوائم انتظار عمل ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        queue_one: 'قائمة انتظار عمل واحدة ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        queue_two: 'قائمتا انتظار عمل ({{count}}) ساريتان في التطبيقات المثبّتة وغير مدرجتين في هذه القائمة.',
+        queue_few: '{{count}} قوائم انتظار عمل سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        queue_many: '{{count}} قائمة انتظار عمل سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        queue_other: '{{count}} قائمة انتظار عمل سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule: 'قواعد إسناد ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule_zero: 'قواعد إسناد ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule_one: 'قاعدة إسناد واحدة ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule_two: 'قاعدتا إسناد ({{count}}) ساريتان في التطبيقات المثبّتة وغير مدرجتين في هذه القائمة.',
+        assignmentRule_few: '{{count}} قواعد إسناد سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule_many: '{{count}} قاعدة إسناد سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        assignmentRule_other: '{{count}} قاعدة إسناد سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule: 'قواعد مشاركة ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule_zero: 'قواعد مشاركة ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule_one: 'قاعدة مشاركة واحدة ({{count}}) سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule_two: 'قاعدتا مشاركة ({{count}}) ساريتان في التطبيقات المثبّتة وغير مدرجتين في هذه القائمة.',
+        sharingRule_few: '{{count}} قواعد مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule_many: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+        sharingRule_other: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "تُدار من السحابة: أضف الأشخاص هنا في هذه الصفحة. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",
@@ -3865,7 +3916,7 @@ const ar = {
         submitting: "جارٍ التحديث…",
         mismatch: "كلمتا المرور الجديدتان غير متطابقتين.",
         sameAsTemporary: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
-        wrongPassword: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+        wrongPassword: "كلمة المرور الحالية غير صحيحة. تحقق منها وحاول مرة أخرى.",
         failed: "تعذّر تغيير كلمة المرور.",
       },
       mfa: {
@@ -4029,6 +4080,13 @@ const ar = {
     docConflictTitle: 'اختر حزمة',
     docConflictDescription: 'توفّر أكثر من حزمة مثبّتة مستندًا باسم {{name}}. افتح المستند الذي تريد قراءته.',
     docConflictCandidates: 'الحزم التي توفّر هذا المستند',
+    docAccessDenied: 'ليس لديك حق الوصول إلى هذه الوثائق',
+    docNotFoundTitle: 'لم يتم العثور على الوثائق',
+    docNotFoundDescription: 'لا يوجد مستند مثبّت باسم {{name}}. قد يكون تابعًا لحزمة غير مثبّتة، أو أُزيل في إصدار أحدث.',
+    bookNotFoundTitle: 'لم يتم العثور على الدليل',
+    bookNotFoundDescription: 'لا يوجد دليل مثبّت باسم {{name}}.',
+    bookOrDocNotFoundDescription: 'لا يوجد دليل أو مستند مثبّت باسم {{name}}.',
+    bookEmpty: 'لا يحتوي هذا الدليل على أي مستندات بعد.',
     documentation: 'الوثائق',
     uncategorized: 'غير مصنف',
     backToApp: 'العودة إلى {{app}}',
@@ -4653,6 +4711,8 @@ const ar = {
     noAppsConfiguredDescription: "لا تطبيقات مسجلة. أنشئ تطبيقك الأول أو زر إعدادات النظام لضبط نظامك.",
     appNotAvailable: "التطبيق غير متاح",
     appNotAvailableDescription: "هذا التطبيق غير متاح — أعد المحاولة بعد لحظات.",
+    componentNotRegistered: "المكوّن غير مسجَّل",
+    componentNotRegisteredDescription: "لا يوجد مكوّن مسجَّل لـ {{ref}}. تأكد من تثبيت الإضافة التي توفر هذه الشاشة ومن أنها استدعت {{call}}.",
     appNotFound: "تعذّر فتح هذا التطبيق",
     appNotFoundDescription: "لم يُرجع الخادم هذا التطبيق لحسابك.",
     appUnreachable: "تعذّر الوصول إلى الخادم",
@@ -6369,6 +6429,20 @@ const ar = {
       revertAction: 'تراجع',
       reverted: 'تم التراجع — أُلغي التغيير.',
       revertFailed: 'فشل التراجع',
+      revertPartial: 'التراجع غير مكتمل. تم التراجع عن: {{reverted}}. لم يتم التراجع عن: {{failed}}.',
+      revertedKept: 'تم التراجع — أُبقيت التعديلات اللاحقة.',
+      keptAll: 'لم يتم التراجع عن شيء — أُبقيت التعديلات اللاحقة.',
+      changedSince: {
+        title: 'قد تُفقد تغييرات لاحقة',
+        description:
+          'تغيّرت هذه العناصر بعد هذه الخطوة، أو يتعذّر معرفة ما إذا كانت قد تغيّرت. التراجع عنها يعيد ما كان قبل الخطوة ويزيل أي تغيير لاحق.',
+        edited: 'عُدِّل',
+        deleted: 'حُذف',
+        recreated: 'حُذف ثم أُنشئ من جديد',
+        unknown: 'يتعذّر معرفة ما إذا كان قد تغيّر',
+        replace: 'التراجع عن الكل',
+        keep: 'إبقاء التعديلات اللاحقة',
+      },
       revertUnavailable:
         'يتعذّر الوصول مؤقتًا إلى مخزن الإيداعات — قد لا يكون التراجع قد طُبِّق. أعد فتح هذا السجل للتحقق قبل إعادة المحاولة.',
     },
@@ -6867,6 +6941,27 @@ const ar = {
       retry: "إعادة محاولة تحميل الخريطة",
       listLabel: "المواقع",
       listEmpty: "لا توجد مواقع لعرضها.",
+      loading: "جارٍ تحميل الخريطة…",
+      searchPlaceholder: "البحث في المواقع…",
+      showMyLocation: "عرض موقعي",
+      yourLocation: "موقعك",
+      geolocationUnavailable: "تحديد الموقع غير متاح في هذا المتصفح.",
+      locationFailed: "تعذّر الحصول على الموقع.",
+      detailsTitle: "تفاصيل الموقع",
+      detailsLabel: "تفاصيل الموقع",
+      closeDetails: "إغلاق التفاصيل",
+      untitledMarker: "علامة",
+      clusterCount: "عدد العلامات: {{count}}",
+      clusterCount_zero: "{{count}} علامة",
+      clusterCount_one: "{{count}} علامة",
+      clusterCount_two: "علامتان ({{count}})",
+      clusterCount_few: "{{count}} علامات",
+      clusterCount_many: "{{count}} علامة",
+      clusterCount_other: "{{count}} علامة",
+      canvasLabel: "خريطة",
+      closePopup: "إغلاق النافذة المنبثقة",
+      resetBearing: "اسحب لتدوير الخريطة، وانقر لإعادة توجيهها نحو الشمال",
+      toggleAttribution: "إظهار مصادر الخريطة أو إخفاؤها",
     },
     timeline: {
       sourceUnresolved: "تعذّر تحديد مصدر بيانات هذا المخطط الزمني",
@@ -6877,6 +6972,9 @@ const ar = {
       apiRefused: "تم رفض مصدر بيانات API لهذا المكوّن",
       apiUnreadable: "تعذّرت قراءة مصدر بيانات API لهذا المكوّن",
       unavailable: "يتعذّر عرض هذا الجزء من الصفحة.",
+      unknownType: "نوع مكوّن غير معروف: {{type}}",
+      unknownTypeSuggestion: "نوع مكوّن غير معروف: {{type}}. هل تقصد «{{suggestion}}»؟",
+      pluginLoadFailed: "تعذّر تحميل الإضافة: {{message}}",
     },
     metadataViewer: {
       missingKey: "{{key}} مفقود لهذا العرض.",

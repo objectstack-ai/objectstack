@@ -128,10 +128,67 @@ export const ListPackageCommitsResponseSchema = lazySchema(() => z.object({
       prevVersion: z.number().nullable().describe(
         'The item\'s history version before the commit, `null` when it had none.',
       ),
+      writtenVersion: z.number().nullable().optional().describe(
+        'The item\'s history version once the commit was made, `null` when the commit left no row. Absent on a '
+        + 'commit recorded before the field, and for an item saved again while the commit was written: a revert '
+        + 'works the version out from the commit\'s event range where that gives one answer, and otherwise '
+        + 'reports the item as `unknown`.',
+      ),
     })).describe('The items the commit touched.'),
     createdAt: z.string().optional().describe('When the commit was made (ISO-8601 string), when recorded.'),
   })).describe('The commit timeline, newest first.'),
 }));
+
+/** How an item of a commit was changed since the commit (ADR-0067 D3). */
+const commitItemChange = () => z.enum(['edited', 'deleted', 'recreated', 'unknown']).describe(
+  'What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), '
+  + '`deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the '
+  + 'commit does not record the version it wrote, so the revert cannot tell).',
+);
+
+/** An item of a commit that was changed since, as `kept[]` and `replaced[]` name it. */
+const commitChangedItem = () => ({
+  type: z.string().describe('Metadata type of the item.'),
+  name: z.string().describe('Name of the item.'),
+  member: z.string().optional().describe('The bundle member the item is, for a bundled type; absent otherwise.'),
+  change: commitItemChange(),
+});
+
+/**
+ * Body of `POST /packages/:id/commits/:commitId/revert` (ADR-0067 D3). Both
+ * members are optional: a commit none of whose items was changed since is
+ * reverted by a call that sends neither.
+ */
+export const RevertPackageCommitRequestSchema = lazySchema(() => z.object({
+  laterEdits: z.enum(['keep', 'replace']).optional().describe(
+    'What to do with the items of the commit that were changed since it was made, for the whole revert: `keep` '
+    + 'leaves them as they are and reverts the rest, `replace` reverts them too. Omitted, a commit with such an '
+    + 'item is refused `409 COMMIT_REVERT_CONFIRMATION_REQUIRED` with nothing written; a commit without one is '
+    + 'reverted whatever this says.',
+  ),
+  findingSet: z.string().optional().describe(
+    'The `findingSet` of the refusal this call answers. When another set of findings stands now (an item was '
+    + 'changed once more), the revert is refused again with the new set. Omitted, the choice applies to '
+    + 'whatever stands now.',
+  ),
+}).describe('Body of the per-commit revert: the caller\'s choice for items changed since the commit.'));
+
+/**
+ * `error.details` of `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`: the revert
+ * wrote nothing, because items of the commit were changed since it was made
+ * and the request made no choice for them (ADR-0067 D3).
+ */
+export const CommitRevertConfirmationDetailsSchema = lazySchema(() => z.object({
+  commitId: z.string().describe('The commit the revert named.'),
+  findings: z.array(z.object({
+    ...commitChangedItem(),
+    by: z.string().nullable().describe('User id of whoever made the newest change to the item, `null` when none is recorded.'),
+    at: z.string().nullable().describe('When that change was made (ISO-8601 string), `null` when none is recorded.'),
+    describe: z.string().describe('The finding as one sentence.'),
+  })).min(1).describe('Every item of the commit that was changed since: what, who and when.'),
+  findingSet: z.string().describe('The token of this set of findings; send it back as `findingSet` with the choice.'),
+  confirmWith: z.literal('laterEdits').describe('The request member that answers the refusal.'),
+}).describe('What a refused per-commit revert names: the items changed since, and how to answer.'));
 
 /**
  * `POST /packages/:id/commits/:commitId/revert` — revert ONE commit; the
@@ -140,7 +197,10 @@ export const ListPackageCommitsResponseSchema = lazySchema(() => z.object({
  * Transcribed from `revertCommit`'s declared return.
  */
 export const RevertPackageCommitResponseSchema = lazySchema(() => z.object({
-  success: z.boolean().describe('True exactly when nothing failed.'),
+  success: z.boolean().describe(
+    'True exactly when nothing failed and the revert did what was asked: at least one item was reverted, or '
+    + 'every item changed since was kept.',
+  ),
   revertedCount: z.number().describe('How many items were reverted.'),
   failedCount: z.number().describe('How many items could not be reverted.'),
   reverted: z.array(z.object({
@@ -157,8 +217,17 @@ export const RevertPackageCommitResponseSchema = lazySchema(() => z.object({
     error: z.string().describe('Why the revert failed for this item.'),
     code: z.string().optional().describe('Machine-readable failure code, when one was recorded.'),
   })).describe('Every item the revert could not touch.'),
+  kept: z.array(z.object(commitChangedItem())).optional().describe(
+    'The items changed since the commit that `laterEdits: "keep"` left as they are. Nothing was written for '
+    + 'them. Omitted when there is none.',
+  ),
+  replaced: z.array(z.object(commitChangedItem())).optional().describe(
+    'The items changed since the commit that `laterEdits: "replace"` reverted with the rest: their later change '
+    + 'is in the item\'s version history. Omitted when there is none.',
+  ),
   revertCommitId: z.string().optional().describe(
-    'Id of the commit the revert itself created, when one was written.',
+    'Id of the commit the revert itself created, when one was written. A revert that kept items and changed '
+    + 'no row writes none.',
   ),
   advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
     'What the revert did beyond restoring its items, for each object an item '
@@ -197,6 +266,13 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
     commitId: z.string().describe('The commit that could not be reverted.'),
     error: z.string().describe('Why reverting it failed.'),
   })).describe('Every commit the rollback could not revert.'),
+  replaced: z.array(z.object({
+    commitId: z.string().describe('The reverted commit the item belongs to.'),
+    ...commitChangedItem(),
+  })).optional().describe(
+    'Every item that was changed after a reverted commit and that the rollback took back with it; a rollback '
+    + 'always replaces later edits. Omitted when there is none.',
+  ),
   advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
     'Every reverted commit\'s own `advisories` '
     + '(`RevertPackageCommitResponseSchema.advisories`: a refused storage sync, '
@@ -610,7 +686,7 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off']).describe(
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
       'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
       + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
@@ -620,7 +696,9 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
       + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
       + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
       + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
-      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged.',
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
+      + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
+      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(
@@ -1035,6 +1113,12 @@ export type DiscardPackageDraftsResponseParsed = z.infer<typeof DiscardPackageDr
 export type ListPackageCommitsResponse = z.input<typeof ListPackageCommitsResponseSchema>;
 /** Post-parse shape of {@link ListPackageCommitsResponse} — defaults applied, transforms run (ADR-0122). */
 export type ListPackageCommitsResponseParsed = z.infer<typeof ListPackageCommitsResponseSchema>;
+export type RevertPackageCommitRequest = z.input<typeof RevertPackageCommitRequestSchema>;
+/** Post-parse shape of {@link RevertPackageCommitRequest} — defaults applied, transforms run (ADR-0122). */
+export type RevertPackageCommitRequestParsed = z.infer<typeof RevertPackageCommitRequestSchema>;
+export type CommitRevertConfirmationDetails = z.input<typeof CommitRevertConfirmationDetailsSchema>;
+/** Post-parse shape of {@link CommitRevertConfirmationDetails} — defaults applied, transforms run (ADR-0122). */
+export type CommitRevertConfirmationDetailsParsed = z.infer<typeof CommitRevertConfirmationDetailsSchema>;
 export type RevertPackageCommitResponse = z.input<typeof RevertPackageCommitResponseSchema>;
 /** Post-parse shape of {@link RevertPackageCommitResponse} — defaults applied, transforms run (ADR-0122). */
 export type RevertPackageCommitResponseParsed = z.infer<typeof RevertPackageCommitResponseSchema>;

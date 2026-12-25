@@ -113,6 +113,7 @@ const es = {
       undoPartial_one: "{{count}} fila no se deshizo. Al deshacer de nuevo, solo se reintenta esa fila.",
       undoPartial_many: "{{count}} de filas no se deshicieron. Al deshacer de nuevo, solo se reintentan esas filas.",
       undoPartial_other: "{{count}} filas no se deshicieron. Al deshacer de nuevo, solo se reintentan esas filas.",
+      undoUnrecorded: "La importación se deshizo en lo posible. Se interrumpió mientras escribía las filas {{from}} a {{to}} del archivo, por lo que los registros de esas filas pueden conservar los valores importados. Revíselos.",
       jobStatus: {
         pending: "Pendiente",
         running: "En ejecución",

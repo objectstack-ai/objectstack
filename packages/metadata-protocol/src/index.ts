@@ -54,6 +54,9 @@ export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
 // the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
 // runtime that cannot enforce it with the same words the publish gate uses.
 export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
+// [ADR-0015 §10] The external-object scope rule and the posture it is judged by, exported for the package
+// install door (`@objectstack/cloud-connection`), which refuses what the publish gate refuses, in its words.
+export { bootTenancyPostureOf, findExternalObjectScopeGaps } from './external-object-scope-gaps.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.
@@ -433,6 +436,9 @@ export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, Stored
 // read by the automation boot pull, which judges a flow override on the
 // column (`isServedOverrideRowOf`), ⛔ never on the body's `_packageId`.
 export { bindStoredRow, storedRowBindingOf } from './stored-row-binding.js';
+// Which rows an insert stored although it threw: asked by a flow's
+// `create_record` over a list, which must not write a stored record again.
+export { StoredRows } from './stored-rows.js';
 // [#34402 ruling A 7666203447] "Is this stored row its package's OWN item,
 // beside an unrelated package's shipped item of the name": the one verdict the
 // reads, the lists and the registry hydration ask, exported so the automation

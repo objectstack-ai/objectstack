@@ -84,7 +84,7 @@ import { PLURAL_TO_SINGULAR, unrecognisedMetaTypeRefusal } from '@objectstack/sp
 // [#13331] The cluster fan-out transport type only — the protocol never
 // depends on `@objectstack/service-cluster`; a bridge plugin there hands the
 // live transport in through `attachMetadataMutationPubSub`.
-import type { IPubSub } from '@objectstack/spec/contracts';
+import type { IPubSub, SaveReceipt } from '@objectstack/spec/contracts';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 // [commit ece4dad31] Emitted-specifier pin. This module's inferred public declarations
 // structurally mention `FormFieldInput` (FormView `sections[].fields`), and
@@ -328,7 +328,7 @@ import {
     type ArtifactOwnerKey, artifactLockLayerAt, lookupArtifactItem, shippedArtifactsOf, shippingPackagesOf,
 } from './protocol-artifact-lookup.js';
 // [#25467 cut 16] The stored-overlay row reads: a type's active rows, their parsed entries, the names with a row of their own, and one item's rows.
-import { namesWithOwnStoredRow, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
+import { namesWithOwnStoredRow, primeItemActiveRows, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
 // [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as. (Handing an adopted object's name to its rebound row retired with the adopt-orphans door, #38150.)
 import { classifyObjectContribution } from './protocol-object-owner.js';
 // [#25467 cut 18] The flow save's retired-spelling replay verdict (#23903 ruling B′): does a save newly introduce a retired spelling no stored row carries.
@@ -634,7 +634,7 @@ import { ProtocolSaveFacet, packagelessRowHeldBaseDraftAddress } from './protoco
 import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.js';
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
-import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import { ProtocolPackageCommitsFacet, type RevertCommitChangedSince, type RevertCommitChoice, type RollbackReplacedLaterEdits } from './protocol-package-commits.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -2120,10 +2120,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         name: string,
-        binding: string | null | undefined,
+        binding: string | null | undefined, requestObjectExtensions?: readonly unknown[],
     ): Error | undefined {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding);
+        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding, requestObjectExtensions);
     }
 
     /** Docblock and body: {@link ProtocolClassHeadFacet.registerStoredObjectExtension} in `protocol-class-head.ts` [#29985 codemod]. */
@@ -2678,7 +2678,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "idempotentBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
@@ -3776,12 +3776,7 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string },
     ): Promise<any[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readActiveOverlayRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readActiveOverlayRows.call(host, request);
+        return readActiveOverlayRows.call(protocolHost(this), request);
     }
 
     /**
@@ -4039,12 +4034,15 @@ export class ObjectStackProtocolImplementation implements
      */
     private async readItemActiveRows(type: string, name: string, cached = false): Promise<StoredOverlayRow[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readItemActiveRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readItemActiveRows.call(host, type, name, cached);
+        return readItemActiveRows.call(protocolHost(this), type, name, cached);
+    }
+
+    /**
+     * [#44842] Read many items' stored rows with ONE statement into the cache {@link readItemActiveRows}
+     * reads, ahead of {@link getMetaItem} for each: no answer changes. See {@link primeItemActiveRows}.
+     */
+    async primeItemRows(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void> {
+        return primeItemActiveRows(protocolHost(this), request);
     }
 
     /**
@@ -5718,7 +5716,7 @@ export class ObjectStackProtocolImplementation implements
     // Batch Operations
     // ==========================================
 
-    batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
+    batchData(request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
         const readGetServicesRegistry = () => this.getServicesRegistry;
@@ -5739,15 +5737,7 @@ export class ObjectStackProtocolImplementation implements
      * prior write — and the response says so, rather than reporting rows that
      * no longer exist as successes.
      */
-    private runAtomicBatchData(args: {
-        object: string;
-        operation: BatchUpdateRequest['operation'];
-        records: BatchUpdateRequest['records'];
-        options: BatchUpdateRequest['options'];
-        batchSchema: any;
-        context: any;
-        matchPlan?: MatchFieldsUpsertPlan;
-    }): Promise<BatchUpdateResponse> {
+    private runAtomicBatchData(args: Parameters<typeof runAtomicBatchData>[0]): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),
@@ -5779,6 +5769,7 @@ export class ObjectStackProtocolImplementation implements
     private runAtomicBatch(args: {
         object: string;
         context: any;
+        oneSave?: boolean | SaveReceipt;
         runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
         onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
         onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
@@ -10523,8 +10514,8 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`. A copied webhook, and a copied flow that
-     * starts on a record or a schedule, are stored switched off. All are in `copied[]`,
+     * form carries no `sharing.publicLink`. A copied webhook, a copied flow that starts
+     * on a record or a schedule, and a copied job are stored switched off. All are in `copied[]`,
      * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
      * source holds one app and the caller names the copy, that app takes the name.
      */
@@ -10830,9 +10821,9 @@ export class ObjectStackProtocolImplementation implements
         /**
          * [#23073] `member` — the bundle member the item is (`'zh-CN'`, the
          * canonical `'en-US'`), as the stored revert plan records it; absent
-         * for a type with no members.
+         * for a type with no members. [ADR-0067 D3] `writtenVersion`: {@link CommitPlanItem}.
          */
-        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
         createdAt?: string;
     }>> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
@@ -10923,7 +10914,7 @@ export class ObjectStackProtocolImplementation implements
      * restore, or a removed `object_extension` handing its owner's field back)
      * is filled over its existing rows by the save door's fill
      * (`protocol-stored-expression-fill.ts`), each field reported on
-     * `advisories`, omitted when empty.
+     * `advisories`, omitted when empty. [ADR-0067 D3, amended 2026-12-24] Items changed since the commit: {@link ProtocolPackageCommitsFacet.revertCommit}.
      */
     async revertCommit(request: {
         commitId: string;
@@ -10934,7 +10925,7 @@ export class ObjectStackProtocolImplementation implements
          */
         packageId?: string;
         actor?: string;
-    }): Promise<{
+    } & RevertCommitChoice): Promise<{
         success: boolean;
         revertedCount: number;
         failedCount: number;
@@ -10943,7 +10934,7 @@ export class ObjectStackProtocolImplementation implements
         revertCommitId?: string;
         /** [#32700] What the revert did to the rows of an object it restored; omitted when nothing to report. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RevertCommitChangedSince> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.revertCommit(protocolHost(this), request);
     }
@@ -10969,7 +10960,7 @@ export class ObjectStackProtocolImplementation implements
      *
      * [#32700] `advisories` carries every step's own `advisories` (its storage
      * sync refusals and stored-expression fill notices), in step order;
-     * omitted when no step raised one.
+     * omitted when no step raised one. [ADR-0067 D3, amended 2026-12-24] Later edits: {@link ProtocolPackageCommitsFacet.rollbackToPackageCommit}.
      */
     async rollbackToPackageCommit(request: {
         commitId: string;
@@ -10986,7 +10977,7 @@ export class ObjectStackProtocolImplementation implements
         failed: Array<{ commitId: string; error: string }>;
         /** [#32700] Every step's `advisories`, in step order; omitted when none has any. */
         advisories?: RuntimeAuthoringIssue[];
-    }> {
+    } & RollbackReplacedLaterEdits> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.rollbackToPackageCommit(protocolHost(this), request);
     }

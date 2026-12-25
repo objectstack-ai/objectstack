@@ -14,7 +14,7 @@ security is the one layer that narrows.
 ## Organization-Wide Defaults (OWD)
 
 Each object declares its baseline with `sharingModel` — one of exactly four
-canonical values (ADR-0090 D4; the legacy aliases `read` / `read_write` /
+canonical values (the legacy aliases `read` / `read_write` /
 `full` were removed):
 
 ```typescript
@@ -32,13 +32,13 @@ export const LeaveRequest = ObjectSchema.create({
 | `public_read_write` | All users can read and edit |
 | `controlled_by_parent` | Access follows the master record (master-detail children): a write asks edit access on it, or only read access with `sharing.controlledByParent.writeRequiresMasterRead: true`; a row whose optional master is empty is its owner's, plus View All / Modify All on the object |
 
-> **The default is `private`, fail-closed (ADR-0090 D1).** A custom object
+> **The default is `private`, fail-closed.** A custom object
 > that declares **no `sharingModel`** — or that stores an unknown value — is
 > treated as `private` at runtime: without a C/R/U permission grant *plus* an
 > explicit baseline decision, records are owner-visible only. This inverts
 > the pre-v2 behavior (unset used to mean org-public), which caused the
 > leave_request incident: an object with CRUD grants but no OWD silently
-> exposed every employee's records org-wide. The **D7 publish linter**
+> exposed every employee's records org-wide. The **publish linter**
 > additionally makes an unset OWD a *build error* (`security-owd-unset` in
 > `os compile`), so the baseline is always an authored decision.
 
@@ -83,7 +83,7 @@ Two things the bits do **not** override, regardless of the OWD:
   the caller may not write under. The super-user bits short-circuit RLS **only
   where the object's access posture permits it** — `access: { default:
   'private' }`, `tenancy.enabled: false` (deployment-level: no organization column), or better-auth
-  managed objects (ADR-0066 D2 ①). On an ordinary tenant business object,
+  managed objects. On an ordinary tenant business object,
   `modifyAllRecords` does *not* short-circuit those policies
   (`plugin-security/src/security-plugin.ts` `computeLayeredRlsFilter`).
   Where record sharing enforces writes (an `owner_id` and a `private` or
@@ -131,13 +131,13 @@ Two things the bits do **not** override, regardless of the OWD:
   owned `public_read_write` object, exactly as on a `private` one. Grant
   `modifyAllRecords` on the object, or `admin_full_access`, to let them
   clean up colleagues' rows.
-- **The Layer 0 tenant wall** (ADR-0095 D1) — always ANDs on top.
+- **The Layer 0 tenant wall** — always ANDs on top.
 
 None of this is an enterprise/open-core split: both bits are enforced by the
 open-source `plugin-security`. The only enterprise-resolved axis is the
 **hierarchy depth scopes** (`own_and_reports` / `unit` / `unit_and_below`),
 which fail closed to owner-only without the `@objectstack/security-enterprise`
-resolver (ADR-0057).
+resolver.
 
 **Recipe — "owners edit their own records, supervisors edit all":** bind an
 OR-widening RLS policy to a supervisor position in a permission set, e.g.
@@ -191,7 +191,7 @@ only narrows, so it cannot make a `private` row visible. On `public_read` and
 There is one org-wide default, `sharingModel`. An external (portal or
 partner) principal — an organization member whose membership is `external` —
 reaches rows through **explicit grants only**: the authorization kernel's
-`EXTERNAL` rung (ADR-0095), never derived from an org-wide default. For an
+`EXTERNAL` rung, never derived from an org-wide default. For an
 external, every object's org-wide default is owner-only; it reads and writes
 the rows it owns and the rows granted to it:
 
@@ -271,7 +271,7 @@ the platform's injected anchor), a `controlled_by_parent` detail, a bypass
 object, or an object whose share grants cannot count where it is stored (it
 sits on another datasource than `sys_record_share`, even a SQL one, or on a
 driver that does not evaluate the share-grant subquery: today MongoDB,
-in-memory and OData; ADR-0155 R2). It is refused with `SHARING_NOT_ENABLED` (422) and a sentence that
+in-memory and OData). It is refused with `SHARING_NOT_ENABLED` (422) and a sentence that
 names the object and how to turn record sharing on for it. This holds for Setup's form and the
 `/data` door as well as `POST /api/v1/sharing/rules`, and for an edit that moves
 a rule onto such an object. A rule saved before this check keeps its row and
@@ -316,8 +316,8 @@ another object judges its criteria and recipient field there, and one that
 moves it to another organization judges its recipient there. Rules a package
 declares are not judged by this check.
 
-`externalSharingModel`, the external dial ADR-0090 D11 declared, was removed
-in `@objectstack/spec` 18 (ADR-0049 enforce-or-remove): while it existed no
+`externalSharingModel`, the external dial, was removed
+in `@objectstack/spec` 18: while it existed no
 request resolved an external principal, so the value changed no answer. The schema
 refuses it with the prescription "delete the key";
 `os migrate meta --from 17` lists the mechanical edits for existing sources.
@@ -357,10 +357,10 @@ for the first six, once per **matched record** for `field`:
 | `user` | A single user |
 | `team` | All members of a `sys_team` (flat collaboration grouping) |
 | `position` | Everyone assigned that position (flat expansion — positions have no tree) |
-| `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy — ADR-0090 D3) |
+| `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy) |
 | `business_unit` | Everyone in exactly that business unit (no subtree). For both, a membership counts [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
-| `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here (maintainer ruling 2026-09-02, objectstack#14103). Expanded once per matched record by the sharing-rule executor (objectstack#15072), and re-materialised when the record's own write changes that field |
+| `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here. Expanded once per matched record by the sharing-rule executor, and re-materialised when the record's own write changes that field |
 
 A share or a sharing rule widens which records its recipient reaches; it never
 grants the object. The recipient also needs read on the object, which only a
@@ -374,7 +374,7 @@ any user and object.
 
 A criteria `condition` must be compilable by the CEL → filter pushdown
 compiler. A condition the compiler cannot lower is **skipped and logged —
-never seeded as a permissive match-all** (ADR-0049): a bad condition
+never seeded as a permissive match-all**: a bad condition
 under-shares rather than over-shares.
 
 A criteria that compares a choice field with one of its option **labels** is
@@ -397,7 +397,7 @@ it with a `fields` entry under `criteria_json` (code `invalid_option`);
 criteria changes, so a rule saved earlier with a label can still be switched
 off.
 
-### Rule administration requires `manage_sharing` (ADR-0111 D6)
+### Rule administration requires `manage_sharing` [#rule-administration-requires-manage_sharing-adr-0111-d6]
 
 A sharing rule is an **org-wide grant generator**, so the whole programmatic
 surface — `GET`/`POST` `{basePath}/sharing/rules`, `GET`/`DELETE`
@@ -417,13 +417,13 @@ none — a user who has not selected an organization, or whose active
 organization was cleared — is refused with the same `403 PERMISSION_DENIED`,
 naming the missing organization rather than answering with an empty list.
 Answering unscoped would hand that caller **every** organization's rules, and
-`evaluate` would reconcile grants across all of them (objectstack#8158).
+`evaluate` would reconcile grants across all of them.
 Two callers are deliberately unaffected, because neither is an org-scoped
 principal: **system** contexts, and **platform operators** — a holder of
 `manage_platform_settings` or of the built-in `platform_admin` position
 administers rules across the deployment whether or not an organization is
 selected, which is also what a single-tenant deployment looks like before its
-default organization is bootstrapped (cloud ADR-0081 D1).
+default organization is bootstrapped.
 
 ### Switching a rule off withdraws the access it granted
 
@@ -441,11 +441,11 @@ be an explicit act, and it happens at **seven** moments:
 |:--|:--|
 | **The write that deactivates or edits the rule** | That rule's grants, immediately — deactivating with `active: false` (or `POST {basePath}/sharing/rules` with the same name) revokes them before the call returns |
 | **The next insert/update of a matching record** | That record's grants for every rule on the object — an inactive rule desires nothing, so its rows are revoked |
-| **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule (objectstack#7729) |
+| **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule |
 | **A `sys_user_position`, `sys_member` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names (a `sys_member` row names a position by each membership tier it holds, one or a comma-separated list, matched as stored: a rule naming `admin` reaches a member stored as `admin` or `admin,member`, and a rule naming `org_admin` or `delegated_admin` does not), re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A user who still holds the position through another row keeps the grants. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
 | **A position switched off or on** in the activation ledger | The grants of rules whose recipient is the position, or a queue with the position among its members, in every organization. Switching it off revokes them **before the write returns**, and a revocation that fails fails the switch. Outside a transaction the switch itself stays recorded; repeat it, and it revokes what is left. Switching it on queues the re-grant |
 | **A date passes** on a business unit membership (`effective_from`, `effective_to`) or a position assignment (`valid_from`, `valid_until`) | The grants of that one person, in the rules and queues that name the unit, a unit above it or the position. No write happens at that moment, so a background pass follows it within about five minutes, on one node of a cluster, for beginnings and ends alike. It recomputes the people whose date passed since the last pass and nobody else. A pass that fails, or that did not run, is caught up by the next one |
-| **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
+| **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed, or when the server stopped before a recompute of it had finished. A recompute that was stopped goes on from the last record it had settled. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
 
 Deleting a rule withdraws its grants too, whether you delete it through
 `DELETE {basePath}/sharing/rules/:idOrName` (by id **or** by name) or through
@@ -454,7 +454,7 @@ the plain data API in Setup.
 The practical guarantee: **an over-granting rule is always recoverable from the
 API surface.** Switch it off or delete it, and the access it materialized is
 gone — not on the next time somebody happens to touch the record, and not only
-after a restart (objectstack#4433, #4434). A grant whose rule row has vanished
+after a restart. A grant whose rule row has vanished
 entirely is retired by the boot sweep, so a database repaired by hand — or
 upgraded from a build that leaked these rows — converges on the next start.
 
@@ -475,8 +475,7 @@ rule withdraws it.
 A sharing rule comes from one of two sources. The application **declares** it
 (a stack's `sharingRules`), or an organization **authors** its own as a
 `sys_sharing_rule` row. A declared rule is code. It is served from the
-registry and has no row, so it is read-only from every API (ADR-0131 D6,
-regime C):
+registry and has no row, so it is read-only from every API (regime C):
 
 - `DELETE {basePath}/sharing/rules/:idOrName` on a declared name answers
   `403 PERMISSION_DENIED`, switched off or not
@@ -528,8 +527,7 @@ is gated by the activation authority, not by `manage_sharing`:
 - under `single`, the `manage_metadata` holder is enough.
 
 These checks are `refuseUngrantedActivationAuthoring` and
-`refuseUngrantedActivationWrite` (`runtime/src/domains/activation-gate.ts`,
-ADR-0126 §5). Rules an organization authors under its own names stay that
+`refuseUngrantedActivationWrite` (`runtime/src/domains/activation-gate.ts`). Rules an organization authors under its own names stay that
 organization's to create, and each is switched by its own `active` field.
 
 **If the reconcile fails.** The grant reconcile runs in an `afterInsert` /
@@ -544,6 +542,16 @@ and the rule backfill re-derives the grants of one that is switched on
 `plugin-sharing/src/sharing-plugin.ts`). Sending the same switch again re-runs
 the reconcile without waiting for a restart.
 
+### Where an administrator sees declared rules
+
+Setup → Sharing Rules lists the organization's own rules only. When installed
+apps have sharing rules in force, a line above the list says how many, and an
+administrator who can open Studio follows its link to Studio's list of sharing
+rules across every package. A disabled app's rules, and a rule that is switched
+off, are not counted. The line needs read access to `sys_metadata_activation`,
+where those switches are kept: an administrator without it sees no line, so an
+empty list is not proof that nothing is in force.
+
 ### There is no "share every record" rule
 
 The predicate is **mandatory on every authoring path**, whether you declare
@@ -553,7 +561,7 @@ the rule in code, `POST` it to the REST API, or build it in Setup:
 - `POST {basePath}/sharing/rules` — a request whose `criteria` is missing,
   `null`, empty (`{}`), or unparsable fails with `400 VALIDATION_FAILED`. So
   does a **misspelled** key such as `criterias`, which would otherwise be
-  indistinguishable from "no criteria" (#3896).
+  indistinguishable from "no criteria".
 - Creating the rule in Setup — an empty **Criteria** field is rejected.
 
 A rule that reached the table without a criteria — one stored before this gate
@@ -574,9 +582,9 @@ recipe below.
 `modifyAllRecords` cannot express this: Modify All Records includes delete, and
 the schema refuses `allowDelete: false` beside `modifyAllRecords: true`. A
 sharing rule can, because an `edit` share opens update and never delete
-(ADR-0111 D3) on the shared record itself. On a master, an `edit` share does
+on the shared record itself. On a master, an `edit` share does
 let its holder write the master's `controlled_by_parent` details, delete
-included where the detail grants delete (ADR-0055 §3). On a `public_read` object whose rows an administrator owns:
+included where the detail grants delete. On a `public_read` object whose rows an administrator owns:
 
 ```typescript
 // The permission set: edit and read, no Modify All, delete withheld.
@@ -613,7 +621,7 @@ Three conditions, each one a reason the share would enforce nothing:
 - The condition must be a **field predicate** (see above).
 - The permission set still grants `allowEdit`; a share widens rows, never verbs.
 
-> **Retired shapes.** The pre-ADR-0090 `group` recipient was renamed to
+> **Retired shapes.** The older `group` recipient was renamed to
 > `team`, and the `guest` recipient was removed — anonymous access is served
 > by the [public-form grant](/docs/permissions/authorization) and share
 > links, not sharing rules. Owner-based rules (`type: 'owner'`, `ownedBy`)
@@ -621,7 +629,7 @@ Three conditions, each one a reason the share would enforce nothing:
 > cannot track, so they validated but never materialized a share. Use a
 > criteria rule or a scope-depth grant instead; none of these shapes parses
 > anymore, so a stale definition fails loudly at authoring time instead of
-> silently doing nothing (ADR-0078).
+> silently doing nothing.
 
 ## Analytics and Dataset Read Scope
 

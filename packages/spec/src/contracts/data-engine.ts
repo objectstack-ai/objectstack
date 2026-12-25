@@ -391,17 +391,19 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor
- *   move the write to another transaction: either is the code
- *   `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor,
+ *   where the row is locked, move the write to another transaction: either is
+ *   the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
  *   `defaultValue: 0` to start at 0.
  * - **Stored number fields only**: `number`, `currency`, `percent`, `rating`,
- *   `slider`, `progress`. A computed field is refused, and so are a field the
- *   object does not declare, an amount of 0, an empty `increment`, and
- *   `increment` on a predicate (`where` / `multi`) update, before anything runs.
+ *   `slider`, `progress`. A computed field is refused, the home amount and the
+ *   base quantity the engine stores (and their rate and factor) included, and
+ *   so are a field the object does not declare, an amount of 0, an empty
+ *   `increment`, and `increment` on a predicate (`where` / `multi`) update,
+ *   before anything runs.
  * - **The caller must be able to read the field**, with or without a bound:
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
@@ -422,9 +424,11 @@ export interface UpdatePreconditionOptions {
  *   statement compares the number with the one that was judged. If another
  *   writer moved it, nothing is written and the answer is
  *   `409 CONCURRENT_UPDATE`; repeating the call helps.
- *   - Only the numbers of `increment` are compared. Another field that a rule or
- *     a stored expression reads can move between the read and the write, as in
- *     any update without a lock. Name it in `expect` to guard it as well.
+ *   - The numbers of `increment` are compared and, when the write changes a
+ *     stored expression, the other fields that expression reads, except a list,
+ *     JSON or file field. A field that only a rule reads can move between the
+ *     read and the write, as in any update without a lock. Name it in `expect`
+ *     to guard it as well.
  *   - Calls with `increment` on one record, in one server process, first wait
  *     for each other, each at most 10 seconds, so they seldom meet that answer
  *     among themselves. They can after those 10 seconds, and when one does not
@@ -435,9 +439,12 @@ export interface UpdatePreconditionOptions {
  *     itself. With no transaction open, the hook's own writes stay.
  *   - **The in-memory driver keeps no transaction apart from other callers.** One
  *     that is undone takes back what every caller wrote since it began, their
- *     increments included. The engine opens one itself around an update of an
- *     object that has an update hook. So with a hook, callers at the same time
- *     can be served more than there is: test that on a database.
+ *     increments included. The engine opens one itself around an update when the
+ *     app's metadata declares a `beforeUpdate` hook on the object, or an
+ *     `afterUpdate` hook that is not `async` and aborts on an error (the
+ *     default), or that carries a condition. A caller opens one with
+ *     `transaction()`. In each case callers at the same time can be served
+ *     more than there is: test that on a database.
  *   - The parent's roll-ups are worked out after the write, outside that wait.
  *     Two writes of one record can store them in the other order, as any two
  *     writes without a transaction can.
@@ -573,6 +580,15 @@ export interface EngineDatasourceDef {
 }
 
 /**
+ * What {@link IDataEngine.insertMany} answers for one record: the record as
+ * stored, with the caller-supplied fields the engine dropped from it (absent
+ * when it dropped none), or the error the record was refused with.
+ */
+export type InsertManyOutcome =
+  | { ok: true; record: Record<string, unknown>; droppedFields?: DroppedFieldsEvent[] }
+  | { ok: false; error: unknown };
+
+/**
  * IDataEngine - Standard Data Engine Interface
  *
  * Abstract interface for data persistence capabilities.
@@ -631,6 +647,32 @@ export interface IDataEngine {
    * [commit 74155c735] `query` is the author state (`z.input`), same as `find` above.
    */
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
+  /**
+   * Insert many records of one object in one call, with one outcome per record
+   * in input order: a record the engine refuses costs the others nothing.
+   *
+   * Per record it runs what `insert` of that record runs: the same permissions,
+   * field security, hooks, defaults, validation, reference checks, audit
+   * entries and events. The records are written together and a parent's
+   * roll-up is recomputed once, which is what the call saves. So every
+   * `beforeInsert` hook of the call runs before its write and every
+   * `afterInsert` hook after it.
+   *
+   * **A throw is about the whole call**, and it says nothing about what was
+   * stored. One record can cause it: a unique violation (`DUPLICATE_RECORD`), a
+   * `beforeInsert` hook and an `afterInsert` hook are among the things that
+   * throw, and so is any other refusal by the store. A caller that wants one
+   * answer per record runs the call in a transaction or a savepoint, and
+   * inserts the records one by one once that has rolled back. The hooks then
+   * run a second time.
+   *
+   * `ERR_SUMMARY_RECOMPUTE` is the exception: the records ARE stored, and the
+   * error's `written` holds the outcomes the call would have answered.
+   *
+   * Optional, because an `IDataEngine` that is not the platform's engine may
+   * not have it.
+   */
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;

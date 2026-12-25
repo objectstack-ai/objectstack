@@ -1768,8 +1768,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "页面区块与组件"
       },
       interface: {
-        label: "Interface（列表页）",
-        description: "Interface 模式（对标 Airtable）：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
+        label: "界面（列表页）",
+        description: "界面模式：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
       },
       advanced: {
         label: "高级设置",
@@ -1791,7 +1791,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       type: {
         label: "类型",
-        helpText: "页面种类。\"List / Interface\" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。",
+        helpText: "页面种类。“列表 / 界面页”把来源视图绑定为经过编排的界面——它的展现形式（表格 / 看板 / 日历 / …）是在“界面”分区中设置的可视化，不是页面类型。",
         options: {
           list: "列表 / 界面页",
           record: "记录页",
@@ -1851,7 +1851,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "组件"
       },
       interfaceConfig: {
-        label: "Interface 配置",
+        label: "界面配置",
         helpText: "页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。"
       },
       "interfaceConfig.source": {
@@ -1886,7 +1886,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "interfaceConfig.appearance": {
         label: "外观",
-        helpText: "允许的可视化（Grid / Kanban / Calendar / …）与描述是否显示"
+        helpText: "允许的可视化（表格 / 看板 / 日历 / …）与描述是否显示"
       },
       "interfaceConfig.userFilters": {
         label: "用户筛选器",
@@ -2038,6 +2038,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "描述"
+      },
+      "widgets.emptyState": {
+        label: "空状态",
+        helpText: "列表或图表没有数据行时显示的内容：标题、说明、图标和一个链接。留空则显示标准文字。只显示一个数字的组件不支持此项。"
       },
       "widgets.type": {
         label: "可视化类型"
@@ -2879,7 +2883,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       ai: {
         label: "AI 暴露",
-        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被代理调用。"
+        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被智能体调用。"
       },
       recordIdParam: {
         label: "记录 ID 参数",
@@ -3359,22 +3363,141 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   job: {
-    label: "后台作业",
-    fields: {
-      name: {
-        label: "名称"
-      },
-      label: {
-        label: "显示名称"
+    label: "后台任务",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "任务叫什么，是否运行。"
       },
       schedule: {
-        label: "调度计划"
+        label: "何时运行",
+        description: "任务会在这些时间自动运行。"
       },
-      enabled: {
-        label: "已启用"
+      pull: {
+        label: "要导入的数据",
+        description: "任务每次运行做什么。在这里创建的任务按一个导入映射导入数据。"
+      },
+      limits: {
+        label: "时限与重试",
+        description: "一次尝试最多用多久，运行失败后怎么办。"
+      },
+      code: {
+        label: "软件包中的代码",
+        description: "显示软件包提供的任务所运行的代码。带代码的任务在软件包里编写，不能在这里保存。"
+      }
+    },
+    fields: {
+      label: {
+        label: "显示名称",
+        helpText: "给人看的名称，例如“夜间导入订单”。"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。任务创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "写明任务做什么、为什么需要它，方便维护的人查看。"
+      },
+      enabled: {
+        label: "已启用",
+        helpText: "关闭后保留任务，但不再运行。"
+      },
+      schedule: {
+        label: "调度计划",
+        helpText: "先选择任务怎样重复，再填写随之出现的各项。"
+      },
+      "schedule.type": {
+        label: "重复方式",
+        helpText: "按 cron 表达式、按固定间隔，或只运行一次。",
+        options: {
+          cron: "Cron 表达式",
+          interval: "固定间隔",
+          once: "仅一次"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 表达式",
+        helpText: "依次为分钟、小时、日、月、星期，用空格隔开。例如 0 2 * * * 表示每天 02:00 运行。"
+      },
+      "schedule.timezone": {
+        label: "时区",
+        helpText: "按哪个时区理解 cron 表达式，例如 Asia/Shanghai 或 America/New_York。留空则为 UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "间隔（毫秒）",
+        helpText: "两次运行之间的时间，以毫秒计。一小时是 3600000。"
+      },
+      "schedule.at": {
+        label: "运行时间",
+        helpText: "运行的日期和时间，使用 UTC，例如 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "导入",
+        helpText: "每次运行按哪个导入映射取回数据。"
+      },
+      "pull.mapping": {
+        label: "导入映射",
+        helpText: "导入映射的名称，使用 snake_case。它必须从连接器或数据源读取数据；数据写入哪个对象、怎样写入，都由它决定。"
+      },
+      organization: {
+        label: "组织",
+        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
+      },
+      timeoutMs: {
+        label: "时限（毫秒）",
+        helpText: "一次尝试最多用多久，以毫秒计。留空表示任务不设时限。"
+      },
+      retryPolicy: {
+        label: "重试",
+        helpText: "运行失败或超时后再试。各项都留空则只运行一次，不重试。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "重试次数",
+        helpText: "最多再试几次，1 到 10。只要填写了这里的其他项，就必须填写此项。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。填 1 则每次等待相同。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次重试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "retryPolicy.jitter": {
+        label: "随机调整等待",
+        helpText: "随机缩短每次等待，避免同时失败的任务在同一时刻一起重试。"
+      },
+      body: {
+        label: "脚本",
+        helpText: "任务运行的脚本，用来代替导入。"
+      },
+      "body.language": {
+        label: "语言",
+        helpText: "任务只能运行 JavaScript。",
+        options: {
+          js: "JavaScript（沙箱）"
+        }
+      },
+      "body.source": {
+        label: "源码",
+        helpText: "脚本本身。不能引用其他文件。"
+      },
+      "body.capabilities": {
+        label: "能力",
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+      },
+      "body.memoryMb": {
+        label: "内存上限（MB）",
+        helpText: "一次运行最多使用多少内存，以 MB 计，最大 256。"
+      },
+      handler: {
+        label: "处理器",
+        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。"
       }
     }
   },
@@ -3709,11 +3832,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   agent: {
-    label: "AI 代理",
+    label: "AI 智能体",
     sections: {
       identity: {
         label: "身份信息",
-        description: "用户如何识别与调用该代理"
+        description: "用户如何识别与调用该智能体"
       },
       ai_configuration: {
         label: "AI 配置",
@@ -3721,7 +3844,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       capabilities: {
         label: "能力配置",
-        description: "代理可使用的技能与知识来源"
+        description: "智能体可使用的技能与知识来源"
       },
       write_back: {
         label: "回写",
@@ -3729,29 +3852,29 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "后台触发",
-        description: "记录新建或修改时，代理在后台自动运行。"
+        description: "回写对象的记录新建或修改时，智能体在后台自动运行。"
       },
       access: {
         label: "安全",
-        description: "代理每次运行时应用的防护措施与内容策略。"
+        description: "智能体每次运行时应用的防护措施与内容策略。"
       }
     },
     fields: {
-      name: {
-        label: "名称",
-        helpText: "唯一标识符（snake_case）"
-      },
       label: {
         label: "显示名称",
         helpText: "显示名称（如：\"销售助手\"）"
       },
+      name: {
+        label: "名称",
+        helpText: "唯一标识符（snake_case）"
+      },
       role: {
         label: "人设角色",
-        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+        helpText: "智能体人设，显示在智能体选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
       },
       description: {
         label: "说明",
-        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
+        helpText: "此智能体做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3759,11 +3882,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "启用或禁用此代理"
+        helpText: "启用或禁用此智能体"
       },
       instructions: {
         label: "指令",
-        helpText: "系统提示词——告诉代理如何行动与可以做什么",
+        helpText: "系统提示词——告诉智能体如何行动与可以做什么",
         placeholder: "例如：你负责分拣新的客服工单。阅读每张工单，设定优先级，并为接手的人写一段简短摘要。"
       },
       model: {
@@ -3772,7 +3895,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       planning: {
         label: "规划",
-        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后代理停止（1–1000，默认 10）。"
+        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后智能体停止（1–1000，默认 10）。"
       },
       memory: {
         label: "记忆",
@@ -3780,7 +3903,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       structuredOutput: {
         label: "结构化输出",
-        helpText: "代理最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
+        helpText: "智能体最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
       },
       skills: {
         label: "技能",
@@ -3816,7 +3939,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "触发器",
-        helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+        helpText: "智能体何时在后台运行。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+      },
+      "trigger.on": {
+        label: "运行时机",
+        helpText: "回写对象的记录发生哪种变化时开始运行。",
+        options: {
+          create: "新建记录时",
+          update: "修改记录时",
+          write: "新建或修改记录时"
+        }
+      },
+      "trigger.condition": {
+        label: "条件",
+        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。留空表示每次这样的变化都运行。"
       },
       guardrails: {
         label: "护栏",

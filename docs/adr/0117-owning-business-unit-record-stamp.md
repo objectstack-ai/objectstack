@@ -10,6 +10,10 @@
 - **裁定依据**: #4611（ADR-0105 D13 的「scoping field」无元数据落点）维护者 2026-08-05
   选 1 —— 加速 ADR-0117，使 promotion 获得可校验的后置条件。该裁定回答了本 ADR 未决问题
   第 2 条（这一档值得新增），其余四条未被触及。
+- **修订**（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）: 维护者 2026-12-24 在决策卡上选了「先做归属，隔离等客户答复」，专题的阶段 1
+  （每条记录写明归属公司）开工。现行规则是裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)，更早的记录只在它没有另说的地方有效。本次只加同日的注记，
+  原文不改；两处不一致时以注记为准。规则 1 在 D1 下，规则 2、3 在 D2 下，规则 4 在 D5 下，规则 5 在 D6 下，各写一次。
+  上面 Status 列为 Proposed 的四项见文末「未决问题」的注记。公司隔离（专题的阶段 2）没有裁定，见 D6 下的注记。
 - **关联**: ADR-0057（BU 树与深度档位）、ADR-0090（岗位与任职锚点）、ADR-0091（授权时效）、
   ADR-0103（`managedBy` 写策略）、ADR-0105（租户姿态与 org 作用域）
 - **动因**: 集团管控场景需要"记录属于哪个部门/法人"成为结构事实，而不是从所有者推导
@@ -73,6 +77,31 @@
 | `org` | ❌ | ❌ | 全组织目录/编目表 |
 | `none` | ❌ | ❌ | 连接表 |
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：这一列写什么。** 用词：「归属」和引文里的 the mark 都指 `owning_business_unit_id`；
+> 「公司」指 `kind` 为 `company` 的业务单元；「专题 D1」指专题卡上的决策，与本 ADR 的 D1 至 D10 不是一回事。标「seat's」的是
+> 写裁决记录的席位从维护者的回答推出来的，维护者可以更正（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）；标「读法」的是本注记自己的推断。
+>
+> **规则 1**（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）：
+>
+> > **What the mark is.** The nearest unit of kind company at or above the unit the walk starts from. A top unit
+> > that has a company below it is never returned (7999258387). The mark names a company or it is empty. No code path
+> > writes the top unit, and there is no "group" value.
+>
+> - 写的是公司，不是部门：张三的主部门在华东下面，他建的记录归「华东」。公司下面还有公司时，取最近的一家。
+> - 树顶下面有公司时，树顶就是集团，类型设成 `company` 也不写进归属；整棵树只有树顶一家公司时，它是普通公司，照常写入
+>   （裁决记录 [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)）。引文里「No code path writes the top unit」说的是前一种（读法，与 [#44081](https://github.com/objectstack-ai/objectstack/issues/44081) 的卡一致）：
+>   界面、接口或导入行写入它，或者写入不是公司的单元，都被拒绝（#44081、[#44082](https://github.com/objectstack-ai/objectstack/issues/44082)）。
+> - 把单元的类型改成或改掉 `company`，或者在类型为 `company` 的树顶下建第一家公司，都先出预览：哪些记录和人换了公司。
+>   后一种情况下，已经写着树顶的归属从此指向一个不算公司的单元，可以在预览里转走（[#44086](https://github.com/objectstack-ai/objectstack/issues/44086)）。
+> - `ownership: 'business_unit'` 的对象写到哪一级没有裁定，留到第一个真实用例（裁决记录 [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)）。
+>
+> **建模规则**（裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的第 9 条）：
+>
+> > Modelling rule: the top node is a summary node that does no business; a group head office that signs contracts is
+> > its own company under it; an office that is not a legal entity is a department.
+>
+> 专题卡把「公司」写作要分开管理的单元，不一定是法人。
+
 `managedBy` 平台表与 `sys_` 命名空间照现有规则跳过注入。
 
 > **修订（2026-12-24，维护者 2026-12-23T23:57Z 裁决「默认看不到，要写规则才开放」，#44503）**：
@@ -94,6 +123,55 @@
 则**拒绝插入**并给出可操作错误（"当前账号无主业务单元，请联系管理员分配"），
 否则留空。
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：新记录归哪家，以后变不变。** 上文的策略表、默认值来源和 `required` 由规则 2、3 代替。
+>
+> **规则 2**（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）：
+>
+> > **Which company a new record gets.** The first line that gives an answer wins; the mark is read once, at insert:
+> > 1. the company chosen on purpose: the field at create, the company column of an import row, the company an
+> >    integration is configured for, the seed's own value;
+> > 2. the object declares its source documents: the first declared lookup that is filled and whose record has a mark.
+> >    For such an object line 3 is skipped;
+> > 3. a master-detail child that declares nothing: its master's mark;
+> > 4. a system write with none of these: the mark of the record that triggered it;
+> > 5. the company of the record's owner at insert; with no owner, of the acting person;
+> > 6. empty, and the record shows in the unmarked list.
+>
+> **规则 3**（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)；引文里的 row 1-5 是转公司，见 D4 下的注记）：
+>
+> > **The mark does not move by itself.** Not when the owner, the master or the source document changes. Only the move
+> > of row 1-5 changes it.
+>
+> - 第 1 行代替上文的 ①。裁决记录只对转公司要求移交权限，没有给新建时的选择加条件，① 的「且通过 D4 守卫」不再适用（读法）。
+>   界面上新建时可以从全部公司里选，默认是规则 2 的结果；规则 2 找不到公司时界面要求选一家，接口留空；没有公司的组织
+>   看不到这个字段（seat's，[#44086](https://github.com/objectstack-ai/objectstack/issues/44086)）。
+> - 第 3、4 行：主记录或触发记录没有归属时，这一行没有答案，往下看（对「The first line that gives an answer wins」的读法）。
+> - 第 5 行代替上文的 ②：从负责人（没有负责人时是操作人）的主部门往上找，写入找到的公司，不是主部门本身（[#44081](https://github.com/objectstack-ai/objectstack/issues/44081)）。
+> - 界面和接口的新建由 #44081 落地；流程、导入、对接和种子数据这些写入入口，连同第 4 行，由 [#44082](https://github.com/objectstack-ai/objectstack/issues/44082) 落地。
+>
+> 第 2 行的来源单据在对象上声明。这是新键，由 #44081 连同它的第一个读者一起落地（[ADR-0049](./0049-no-unenforced-security-properties.md)）：
+>
+> ```ts
+> owningBusinessUnit: { inheritFrom: ['crm_sales_order', 'crm_contract'] }
+> ```
+>
+> 列表里是本对象查找字段的名字，按顺序逐个看；名字不是本对象的单值查找字段，构建失败。查找字段可以来自对象扩展，
+> 所以扩展也可以往列表里加。提出过的 `default` 键不加（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）。上文的两个键不采用：
+>
+> - **`owningBusinessUnit.policy`**：规则 3 对所有对象是同一种行为。理由在分析 [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321) 的 1b：`follow_owner`
+>   让客户跟着调走的销售换公司，正是集团客户要停掉的；`pinned` 写错了不能改；剩下一种行为，不需要键。
+> - **`owningBusinessUnit.required`**：第 6 行对所有对象都是留空并进「没有归属」清单（[#44089](https://github.com/objectstack-ai/objectstack/issues/44089)），没有「拒绝插入」这一支（读法）。
+>
+> 例子（来源单据按 HotCRM 的声明，seat's，由 [hotcrm#3067](https://github.com/objectstack-ai/hotcrm/issues/3067) 落地）：「甲集团」是华东的张三建的，归华东，用一条共享规则给各公司使用。
+>
+> | 记录 | 归属 | 依据 |
+> |---|---|---|
+> | 张三给甲集团建的报价 | 华东 | 报价声明了来源单据（商机），不看主记录：填了商机就跟商机的归属（第 2 行），否则取负责人的公司（第 5 行） |
+> | 华南的小陈给甲集团建的报价 | 华南 | 同上。跟主记录就会记到华东头上，这是声明了来源单据的对象跳过第 3 行的原因（seat's） |
+> | 总部会计给华南的订单开的发票 | 华南 | 发票声明的来源单据里填了订单（第 2 行），不看开票的人在哪家公司 |
+> | 小陈给甲集团加的联系人 | 华东 | 联系人没有声明来源单据，跟主记录（第 3 行） |
+> | 张三调到华南以后，他原来的客户 | 华东 | 归属不会自己变（规则 3） |
+
 ### D3 不变量：`org_id` 由 BU 链推导
 
 **`record.organization_id == sys_business_unit(owning_business_unit_id).organization_id`**
@@ -110,6 +188,18 @@
   的地方"或"从别人手里拉过来"两种越权形态；
 - `pinned` 策略下，即便持有 `allowTransfer` 也不允许改（策略优先于权限位）。
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：谁能转公司。** 专题 D4，裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)：
+>
+> > **D4 in stage 1:** the transfer permission on the record is what a move needs; any company can be the target.
+> > "Reaches both companies" comes with stage 2.
+>
+> - 上文第一条成立：沿用改负责人用的移交权限，不新增权限位。
+> - 上文第二条（目标在调用方的写作用域内）阶段 1 不采用：任何公司都可以是目标。阶段 1 不计算谁管得到哪家公司（规则 5）。
+> - 上文第三条随 `pinned` 一起不采用（D2 下的注记）。
+> - 读法：「任何公司」是记录所在组织里的任何公司，D3 没有改；D3 末句的「把记录塞进别的公司」说的是别的组织，不是转公司。
+> - 转公司只改点名的记录，它下面的明细不跟着变（规则 3）；预览说明有多少条明细留在原公司，并可以把归属相同的一起转。
+>   给没有归属的记录分配公司也是转公司（[#44089](https://github.com/objectstack-ai/objectstack/issues/44089)）。单条、批量、预览和历史由 [#44086](https://github.com/objectstack-ai/objectstack/issues/44086) 落地。
+
 ### D5 法人归属：解析规则，不新增列 ⚠️ *偏离父 ADR，需评审*
 
 "这条记录属于哪个法人"的答案由部署形态决定：法人建成组织时是 `organization_id`；
@@ -120,6 +210,27 @@ company 祖先。本 ADR **提供框架侧解析helper，不新增物化列**。
 部署形态下答案都可由既有两个戳解析得出。**这偏离了上游"盖章时物化"的表述**，
 若报表性能实测需要，可后续按 `primary_business_unit_id` 的先例增加去规范化投影列。
 提交评审确认。
+
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：归属公司和签约公司。** 专题 D5，裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)，由 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417) 确认用于阶段 1：
+>
+> > Keep. Seller company is its own field, defaulted from the mark; the company profile lives on the platform.
+>
+> - 「这条记录归哪家公司」读归属。公司在写入时就写进这一列（规则 1），读取时不用再沿树向上找；上文留待评审的那一点
+>   （做成解析规则而不物化）不再需要评审（读法）。
+> - 「这张单据由哪家公司签」读单据自己的卖方公司字段。它是应用加在单据上的字段（HotCRM：[hotcrm#3050](https://github.com/objectstack-ai/hotcrm/issues/3050)、[hotcrm#3066](https://github.com/objectstack-ai/hotcrm/issues/3066)），
+>   默认取归属，可以与归属不同，不影响任何人的权限。
+>
+> **规则 4，公司内唯一**（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）：
+>
+> > **Uniqueness "in company"** compares records by their own marks: the record's company and the companies above it. It
+> > does not read the writer's company.
+>
+> 例：华东和华南的 ERP 各有一张 INV-001，两张发票都能存；华东已有的值，华东下面的苏州公司不能再用。这是字段和声明索引的
+> 唯一范围里 `global`、`organization` 之外的第三个值。[ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md)
+> 写着「Deliberately no third word」，它否决的 `'company'` 由租户姿态决定含义，这里比较的是记录自己的归属，不是同一件事
+> （读法）。第三个值叫什么、ADR-0120 怎样随之修订，都不在本注记里定，由 [#44085](https://github.com/objectstack-ai/objectstack/issues/44085) 提出。
+> 没有归属的记录怎样比较、以后补上归属时
+> 怎样处理，由 [#44085](https://github.com/objectstack-ai/objectstack/issues/44085) 的 PR 写明。
 
 ### D6 契约变更：解析器返回"谓词规格"而非 owner id 列表 💥 *破坏性*
 
@@ -144,12 +255,35 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 唯一实现方是企业版层级解析器，需与其同步发布。收益：谓词从"数千用户"缩短为
 "几十个 BU"，归属漂移消除，且为公司轴（`organization_id`）留出同形位置。
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：归属不参与权限。**
+>
+> **规则 5**（裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）：
+>
+> > **The mark opens and closes nothing.** Stage 1 computes nobody's reach and no permission reads the mark.
+>
+> - 谁能看什么和今天一样，层级深度档位仍从所有者推导；界面和文档写明现在只记录、不隔离（专题卡）。
+> - D6 没有进入协议（见 Status），阶段 1 也不实现。它起草时这一列写的是所有者的主 BU（D2 原文的 ②）。现在这一列写公司：
+>   一个在部门里的人，`unit` 档位给出的是他的部门，照原文编译出的条件对不上写着公司的记录（读法）。
+> - **公司隔离（专题的阶段 2）没有裁定**，等客户在 [hotcrm#3062](https://github.com/objectstack-ai/hotcrm/issues/3062) 上的答复；专题的 D2、D1 的「查看全部」一句和 D3 的隔离一半属于它。
+> - **与 [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md) 的接口**：ADR-0169 D1 在没有代码写这一列时，按名字拒绝把它用作共享规则的接收方，并写着
+>   「The refusal is lifted by the PR that lands the stamp」。卡 [#44071](https://github.com/objectstack-ai/objectstack/issues/44071) 把两件事分开：#44081 开始写入，解除属于 [#44845](https://github.com/objectstack-ai/objectstack/issues/44845)。
+>   照此，写入归属的各张卡都不解除这条拒绝，ADR-0169 D1 要解除它的 PR 做的四件事留给 #44845（读法）；ADR-0169 那一句
+>   没有随本注记修改。
+
 ### D7 豁免：哪些对象不参与
 
 `ownership` 为 `org` / `none` 的对象、显式关闭租户列的对象、以及被声明为集团集中
 管控的配置/主数据对象，**不注入该列，也不受 BU 轴过滤约束**——集团统一维护的科目
 表、客商不应因"调用方的 BU 集合不含集团根"而被挡掉。豁免清单必须显式维护；遗漏的
 表现形式是"子公司看不到集团主数据"。
+
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：各公司共用的数据。** 阶段 1 没有按归属的过滤（规则 5），上文要豁免的东西还不存在，
+> 豁免清单阶段 1 不需要（读法）。
+>
+> 各公司共用的客户不用新的归属值，也不用新的键。维护者原话：「以后写一条共享规则，把客户共享给整个集团就行。那就改专题」
+> （裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）。做法是管理员写一条共享规则，把客户共享给树顶单元及其下级（`unit_and_subordinates`，现在就有）；
+> 客户的归属仍是建它的那家公司。这条规则打开的不只是客户：明细的共享设置跟随主记录时（HotCRM 的报价、合同、订单、发票、
+> 回款和联系人等），规则到达的人也能读这些明细。HotCRM 不随包启用它；在 [hotcrm#3062](https://github.com/objectstack-ai/hotcrm/issues/3062) 得到答复之前不要启用。
 
 ### D8 迁移：回填 + 启用门（fail-closed）
 
@@ -162,6 +296,16 @@ unit 档用户眼前抹掉。因此：
    报告待回填数量。**不做"空值回退到 owner 判定"的兼容层**——那会把迁移期变成
    两套并存的事实契约（AGENTS.md「契约优先」）。
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：旧记录先补归属。** 专题 D3 的前一半，由裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417) 确认用于阶段 1，
+> 由 [#44087](https://github.com/objectstack-ai/objectstack/issues/44087) 落地：全组织一次补完，先试算，再分批写入。
+>
+> - 取值用规则 2 里的三行，按这个顺序：声明的来源单据；没有声明的明细跟主记录；负责人现在的公司。上文第 1 条的
+>   「所有者当时的主 BU」不采用：早先换过公司的人会把旧记录带到现在的公司，试算和结果都要写明这一点。
+> - 来源单据先补，由它生成的单据后补；两个对象互为来源时（HotCRM 的订单和合同），PR 写明先后。
+> - 只填空着的归属（规则 3 的读法），填的值同样受规则 1 约束；三行都定不下来的留空，进「没有归属」清单。
+> - 启用门（上文第 2 条）在阶段 1 没有可守的东西：没有按归属的过滤（规则 5），归属空着的记录照常可见。
+>   它的粒度属于公司隔离，没有裁定。
+
 ### D9 开源 / 企业边界
 
 - **开源（framework）**：列的定义与注入、盖章中间件、D3 不变量、D4 守卫、回填与
@@ -170,6 +314,10 @@ unit 档用户眼前抹掉。因此：
 
 这与"结构开放、隔离与层级付费"的既有边界一致，也让无企业版许可的部署照样获得
 正确的部门归属与报表列。
+
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：版本分界。** 专题 D6 的开源一半由裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417) 确认，不含定价：归属、筛选、
+> 统计、公司内唯一和卖方公司在开源版；阶段 1 的各行（包括转公司和补归属）两个版本都有（裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)）。
+> 上文开源一侧的「启用门」随公司隔离等裁定。
 
 ### D10 命名纪律
 
@@ -198,6 +346,14 @@ unit 档用户眼前抹掉。因此：
 - D7 豁免清单需长期维护，遗漏的故障形态（子公司看不到集团主数据）在测试里不显眼，
   需要专门的 conformance 用例守住。
 
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** 上面几句按同日的注记读：
+>
+> - 「部门/法人归属成为**结构事实**」：这一列写公司，可以按公司汇总；部门不在这一列里（D1）。
+> - 「（`pinned`）」和「确需跟随的对象仍可声明 `follow_owner`」：没有策略可选，所有对象的归属都不会自己变（D2）。
+> - 「新增一个对象级声明（`owningBusinessUnit`）」：仍有这个声明，成员是 `inheritFrom`（D2）。
+> - 「**谓词大幅缩短**」和「**D6 是破坏性契约变更**」：阶段 1 不实现 D6（D6）。
+> - 「启用门」：随公司隔离等裁定（D8）。「D7 豁免清单」：阶段 1 不需要（D7）。
+
 ## 落地状态（2026-08-05，scoped 接受时）
 
 被接受的 D1/D3 是**协议决定**，其运行时执行分两步落地，本轮只完成第一步：
@@ -211,6 +367,10 @@ unit 档用户眼前抹掉。因此：
 
 即：**协议已接受，执行待实现**；在注入落地前，`ownership: 'business_unit'` 会被 Zod
 以「合法值为 user / org / none」响亮拒绝，这是**正确**行为，不得「顺手补全」。
+
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** 上表是 2026-08-05 的状态，不再逐行更新：这一列现在已经放在每个有负责人的对象上，
+> 还没有代码写它（专题卡）。「D2 默认值等四项**尚未裁定**」见「未决问题」的注记。本注记只写规则，不实现；落地的卡写在
+> 各条注记里。
 
 ## 未决问题
 
@@ -229,3 +389,10 @@ unit 档用户眼前抹掉。因此：
 3. **D8 启用门的粒度**：按对象启用，还是按部署一次性启用？前者迁移更平滑，后者
    语义更简单。
 4. **是否需要独立的权限位**（如 `allowChangeOwningUnit`）而不是复用 `allowTransfer`。
+
+> **注记（2026-12-24，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录 [`8035626417`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8035626417)）。** 上面四条的结果：
+>
+> 1. **D5 的偏离**：不再需要评审（读法）。公司在写入时就写进这一列，签约的公司是单据自己的字段（D5 下的注记）。
+> 2. **`pinned` 作为默认值**：没有策略，归属不会自己变（规则 3，D2 下的注记）。
+> 3. **D8 启用门的粒度**：阶段 1 不需要启用门；它的粒度属于公司隔离，没有裁定（D8 下的注记）。
+> 4. **独立的权限位**：不加，沿用移交权限（D4 下的注记）。

@@ -44,6 +44,7 @@ import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerO
 import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { UnscopedHookApi } from './hook-run-as.js';
@@ -258,7 +259,9 @@ export class ScopedContextFacet {
 
     // [#18063] Declaration, not bare method presence — see the engine surface's
     // gate; one predicate serves both so they cannot answer differently.
-    if (!driverSupportsTransactions(driver)) {
+    // [#44542] A driver that has only short ones opens one here (ADR-0119 D4).
+    const shortUnit = opensShortUnit(driver);
+    if (!shortUnit && !driverSupportsTransactions(driver)) {
       const datasource = engine.defaultDriver ?? driver?.name;
       if (opts?.require === true) {
         // Same fail-closed refusal as the engine surface (#5696 point 1).
@@ -271,7 +274,7 @@ export class ScopedContextFacet {
       return callback(this.facade, { owned: false });
     }
 
-    const trx = await driver.beginTransaction();
+    const trx = shortUnit ? await beginShortUnit(driver) : await driver.beginTransaction();
     const trxCtx = this.derive({ ...this.executionContext, transaction: trx });
     // Publish this transaction into the engine's ambient store so internal
     // queries during writes reuse its connection (ADR-0034) — and so a nested
@@ -306,7 +309,7 @@ export class ScopedContextFacet {
       }
       // [#21274] The engine surface's twin (`ObjectQL.transaction`), the
       // stale-roll-up conversion included.
-      throw redactPropagatedDriverFault(rolledBackRefusal(error));
+      throw redactPropagatedDriverFault(rolledBackRefusal(endedEarly(trx) ?? error));
     }
     // Committed: start the waiting runs, outside the `try`, never awaited,
     // then run the ones this owner awaits (#42804), as the engine surface does.
@@ -374,9 +377,18 @@ export class ScopedContextFacet {
       this.joinedHandles.add(ambient.transaction);
       return { ctx, handle: ambient.transaction, owned: false };
     }
-    const driver = this.txDriver();
-    if (!driver) return null;
-    const trx = await driver.beginTransaction();
+    const engine = this.engine as any;
+    let driver = this.txDriver();
+    let trx: unknown;
+    if (driver) {
+      trx = await driver.beginTransaction();
+    } else {
+      // [#44542] `ctx.api.transaction` of a sandboxed body, on a driver that has
+      // only short transactions (ADR-0119 D4).
+      driver = engine?.defaultDriver ? engine.drivers?.get(engine.defaultDriver) : undefined;
+      if (!opensShortUnit(driver)) return null;
+      trx = await beginShortUnit(driver);
+    }
     // [#33760] The `async` after-hooks dispatched in this unit wait for the
     // trio's own commit, or are dropped by its rollback (`unit-detach.ts`).
     openTrioCommitQueue(trx);
@@ -387,7 +399,6 @@ export class ScopedContextFacet {
     // transaction on its own connection, and a business write routed there is
     // refused, exactly as inside `transaction(cb)`. Reached the same `as any`
     // way as `runOpenedUnit`.
-    const engine = this.engine as any;
     if (typeof engine?.newTransactionScope === 'function') {
       recordTrioTransactionScope(trx, engine.newTransactionScope(driver));
     }
@@ -404,7 +415,7 @@ export class ScopedContextFacet {
     let committed = false;
     let settled: UnitCommitQueue | undefined;
     try {
-      const driver = this.txDriver();
+      const driver = trioDriverOf(handle, this.txDriver());
       try {
         // [#44245] What was left for just before the commit runs in the unit.
         await runBeforeTrioCommit(this.engine, handle);
@@ -433,19 +444,36 @@ export class ScopedContextFacet {
     // [#35028] Closed either way, as on the commit face. [#42430] Settled
     // after the driver's rollback, so work told of the end finds it over.
     try {
-      const driver = this.txDriver();
+      const driver = trioDriverOf(handle, this.txDriver());
       if (driver?.rollback) await driver.rollback(handle);
       else if (driver?.rollbackTransaction) await driver.rollbackTransaction(handle);
     } finally {
       closeTrioTransactionScope(handle);
       settleTrioCommitQueue(handle, false);
     }
+    // [#44544] A body rolls back because it caught an error. This is the true one.
+    const early = endedEarly(handle);
+    if (early) throw early;
   }
 
   /** The body of `ScopedContext#serveFormulaField`; the method's docblock there is its contract. */
   static async serveFormulaField(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, objectName: string, record: Record<string, unknown>, field: string): Promise<unknown> {
     return (this.engine as unknown as ObjectQL).serveFormulaField(objectName, record, field, this.executionContext);
   }
+}
+
+/**
+ * [#44542] The driver that ends the unit on `handle`: the one that opened it, as
+ * the trio recorded it, else the default driver. A driver with only short
+ * transactions is never the second. ⛔ With neither, the call throws: returning
+ * would report a commit, or a rollback, that did not happen.
+ */
+function trioDriverOf(handle: unknown, defaultDriver: any): any {
+  const driver = (trioTransactionScopeOf(handle)?.driver as any) ?? defaultDriver;
+  if (!driver && handle !== null && handle !== undefined) {
+    throw new Error('No driver can end this transaction handle, so nothing was committed or rolled back.');
+  }
+  return driver;
 }
 
 /**

@@ -371,6 +371,7 @@ import {
     type LegacyLedgerAdoption,
     type SkippedManifestEntry,
 } from './local-manifest-source.js';
+import { readInstalledPackages, type InstalledPackagesReading } from './installed-packages-reading.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
@@ -468,6 +469,8 @@ import {
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+// [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
+import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -476,7 +479,7 @@ import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
     removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
-import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
+import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -2247,6 +2250,11 @@ export interface MarketplaceInstallLocalPluginConfig {
 // this plugin is its HTTP mutation surface).
 type InstalledEntry = InstalledManifestEntry;
 
+/** The `manifest` service, as the ledger's entries are handed to it. */
+interface ManifestRegistrar {
+    register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void>;
+}
+
 /**
  * [#30324] The person a seeding door names as the owner of the rows its load
  * creates, or `null` with the reason the door has none (logged, never
@@ -2533,7 +2541,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         if (entries.length === 0) return;
 
-        let manifestService: { register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> } | null = null;
+        let manifestService: ManifestRegistrar | null = null;
         try {
             manifestService = ctx.getService('manifest') as any;
         } catch {
@@ -2560,7 +2568,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ({@link flattenPackageBody}), so an entry ledgered in the
                 // CLI's lifted shape before #28535 is judged by the range it
                 // nests, exactly as a flat entry with that range is.
-                const compat = checkProtocolCompat(flattenPackageBody(entry.manifest));
+                const compat = this.ledgerEntryCompat(entry);
                 if (compat.status === 'incompatible') {
                     // [#21822] Recorded where the GET listing reads it, so the
                     // entry is listed as not loaded rather than as installed.
@@ -2589,7 +2597,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ([#28534], {@link asMarketplaceRegistration}), a ledger entry
                 // written before that rule included.
                 try {
-                    await manifestService!.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+                    await this.registerLedgerBody(manifestService!, converted);
                     this.noteRegisteredBy(entry.manifestId, converted);
                 } catch (err: unknown) {
                     // [#31566] A register the engine REFUSED (a declared 4xx,
@@ -2645,6 +2653,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#43415] Once every package is registered, so a route two of them
         // declare is read with its final owner.
         await recordOpenAddresses(ctx, this.ledger, loaded);
+    };
+
+    /** The ADR-0087 D1 handshake on a ledger entry, read as the install door reads a body (#28604). */
+    private ledgerEntryCompat = (entry: InstalledEntry): ReturnType<typeof checkProtocolCompat> =>
+        checkProtocolCompat(flattenPackageBody(entry.manifest));
+
+    /** Hand a ledger entry's converted body to the engine, as the marketplace install it is (#23972, #28534). */
+    private registerLedgerBody = async (manifestService: ManifestRegistrar, converted: unknown): Promise<void> => {
+        await manifestService.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+    };
+
+    /**
+     * [#44895] Register the installed packages on a boot that reads this
+     * deployment and serves nothing ({@link readInstalledPackages}): the same
+     * ledger, order, handshake, conversion and registration as {@link rehydrate},
+     * and none of its other effects. Writes nothing, and answers which packages
+     * it could not register instead of logging them. Call it where the served
+     * boot rehydrates, on `kernel:ready`. Throws when the ledger directory
+     * cannot be listed or this kernel takes no manifest.
+     */
+    registerInstalledPackagesForReading = async (ctx: PluginContext): Promise<InstalledPackagesReading> => {
+        const manifestService = ctx.getService<ManifestRegistrar>('manifest');
+        return readInstalledPackages({
+            listing: this.ledger.listWithoutAdopting(),
+            order: (entries) => this.inDependencyOrder(ctx, entries),
+            load: async (entry) => {
+                const compat = this.ledgerEntryCompat(entry);
+                if (compat.status === 'incompatible') return { incompatible: compat.diagnostic.message };
+                await this.registerLedgerBody(manifestService, this.convertPackageBodyForward(ctx, entry.manifest));
+                return {};
+            },
+        });
     };
 
     /**
@@ -3826,6 +3866,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         },
                     }, 422);
                 }
+            }
+        }
+
+        // 1c-external-scope. [ADR-0015 §10, #44522] ⭐ UNDER A WALLED POSTURE
+        //     AN EXTERNAL OBJECT STATES ITS ORGANIZATION SCOPE, judged where the
+        //     steps above are and for the same reason: before the manifest
+        //     service sees the artifact, so a refused install registers, writes
+        //     and ledgers nothing. Before this, such a package installed with a
+        //     200, its object answered no rows, and the next boot was refused by
+        //     name. The verdict is the save door's own finding, read on the
+        //     converted body, for every object the registration registers: see
+        //     `marketplace-install-local-external-scope.ts`. The answer is this
+        //     door's own body refusal, `VALIDATION_ERROR` / 422, one row per
+        //     object in `details.refusals`. No code is minted.
+        {
+            let registry: ExternalScopeInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ExternalScopeInstallRegistry | undefined; } catch { /* no data engine — only delivered extensions are known */ }
+            const refusals = externalScopeInstallRefusals(converted, { get: (name) => ctx.getService(name) }, registry);
+            if (refusals.length > 0) {
+                const n = refusals.length;
+                const first = refusals[0]!;
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: ${first.message}`
+                            + (first.hint !== undefined ? ` ${first.hint}` : '')
+                            + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                            + ' Nothing was installed or written.',
+                        details: { refusals },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
             }
         }
 
@@ -7368,7 +7440,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     package as its package — permission sets, then positions, then
      *     views — stating
      *     the objects the platform's own sets grant on here
-     *     (`inheritedGrantObjects`), as the check did.
+     *     (`inheritedGrantObjects`) and the file's object extensions
+     *     (`requestObjectExtensions`), as the check did.
      *
      * The install writes the package's items; it deletes none — an item the
      * package already holds that the body does not carry stays (merge
@@ -7421,7 +7494,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions, permission sets and views only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets, views and object extensions only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7467,10 +7540,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 5. The whole package, asked of the save door before its first write.
-        //    Permission sets before the positions that may name them (both
-        //    load at the same order), views last, here and in the writes below.
-        const writeOrder = ['permission', 'position', 'view'];
-        const items = [...plan.items].sort((a, b) => writeOrder.indexOf(a.type) - writeOrder.indexOf(b.type));
+        //    One order here and in the writes below ({@link inOrganizationWriteOrder}).
+        const items = inOrganizationWriteOrder(plan.items);
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         const check = await checkOrganizationCustomizationItems({
@@ -7503,7 +7574,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
-                    inheritedGrantObjects: check.inheritedGrantObjects,
+                    inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

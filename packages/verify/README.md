@@ -238,6 +238,21 @@ with `--dashboard-windows` a widget `contradicted` or `failed`) so
 it drops straight into a CI gate. Inconclusive
 verdicts (`needs-fixture`, `skipped`, `member-visible`) are warnings and exit 0.
 
+What the app declares is no failure, and the report names it:
+
+| The app declares | The object's row |
+|---|---|
+| `managedBy: 'engine-owned'`, `'append-only'` or another bucket whose create the server refuses, `enable.apiEnabled: false`, or `enable.apiMethods` without `create` | `skipped`, with that declaration as the reason. The create is still sent: any answer other than the refusal that declaration gives, an admitted create included, is `create-failed` |
+| a field with `requiredPermissions` the signed-in administrator does not hold | the field is not written, and the row says so; `skipped` when the field is required |
+| `refusals` on a `beforeInsert` or `afterInsert` hook, and the create is refused with one of them | `needs-fixture`, naming the hook and the code |
+| a `beforeInsert` hook that changes a value before it is stored | `verified`, naming the value written and the value stored. A value other than the one the hooks left is still a `fidelity-gaps` |
+| `demoStaff` | the accounts exist before the seed runs, so a seed record that names one of these people is written |
+
+A refusal the app does not declare stays a failure, whatever its status. A
+refusal declared under one of the platform's own error codes cannot be told
+from the platform's refusal, so it stays a failure too: declare it under a code
+of the app's own.
+
 ## Programmatic (embed in your own test runner)
 
 ```ts
@@ -435,6 +450,20 @@ await stack.stop();
   one module, under vitest `isolate: false`, and never `stop()` a stack other
   files still use.
 
+### The seed is in when `bootStack` returns
+
+`bootStack` returns the stack once every row the app seeds is written, with its
+owner, however long that takes. A server gives an app's seed a few seconds and
+then starts while it goes on; a test boot does the same and waits at its end.
+The log says once what it waits for. There is no limit of its own, so give a
+suite with a large seed a `beforeAll` timeout that fits it. Nothing to set.
+
+- A seed that drops rows or fails is reported as before, in the `[Seeder]`
+  lines and by `readSeedOutcome(stack)`; it does not fail the boot.
+- A multi-tenant boot runs no seed at boot, so there is nothing to wait for:
+  the rows are written when an organization is created.
+- A kernel that stops while the boot waits fails the boot.
+
 ### What the build ships: boot the compiled artifact
 
 `objectstack build` lowers each inline hook `handler` and action `target` it
@@ -463,7 +492,9 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   declared on its throw; a body that crashes (a `TypeError`) has none, and REST
   answers it `500` `INTERNAL_ERROR`.
 - A body that fails is logged with its place: `at` names the body, line and
-  column, and `sourceLine` holds the text of that line. A crash prints at the
+  column, and `sourceLine` holds the text of that line. For a `handler` from
+  `logic/`, `source` names the file and line it was written on, read from the
+  source maps the build keeps in `body-maps/` beside the artifact. A crash prints at the
   default level; for a refusal (a thrown business error, a refused write) run
   the test with `OS_LOG_LEVEL=info`. The rejected error itself does not hold it.
 - A callable the build could not lower is bundled into
@@ -655,6 +686,9 @@ run" must never read like "nothing to find".
   dataset, object and count measures, or why it is unbound or not compared; `runDashboardWindowProofs(stack, token,
   config)` → `DashboardWindowReport` (`presets` names what each preset handed the door and how it resolved;
   `summary.hardFailures` is what a gate reads); `formatDashboardWindowReport(report)`.
+- `runItem(config, { kind, name, input?, record?, as?, hostRoot? })` → `ItemRunReport`: boots the app and runs one hook,
+  action or job once, as `os run` does. `verdict` is `completed`, `refused`, `failed` or `not_run`; the report has the
+  result or the error, the place it was thrown at, the log lines and the writes.
 
 `bootStack` options: `admin`, `authSecret`, `security` (a custom `SecurityPlugin`
 for owner-scoped fixtures), `multiTenant` (also what decides the posture

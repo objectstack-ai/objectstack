@@ -15,4 +15,4 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).forma
 
 This is the day `today()` answers in a formula for a signed-in user of that organization. An inline hook `handler` run in process has the same key; an action `handler` registered in code does not.
 
-A job reads the zone of its organization, not the `timezone` of its schedule. In a record that a job, or a hook under a system write, saves or reads, a formula, a default value or an autonumber that names the day still uses the UTC day.
+A job reads the zone of its organization, not the `timezone` of its schedule. A record that a job, or a hook under a system write, saves or reads names that day too (#44419).

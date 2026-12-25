@@ -230,7 +230,7 @@ describe('object-map: B, only the newest run commits (objectui#10623)', () => {
 
     await act(async () => { ds.release('south'); });
     await settle();
-    expect(screen.queryByText('Loading map...'), 'the superseded run cleared the loading gate').not.toBeNull();
+    expect(screen.queryByText('Loading map…'), 'the superseded run cleared the loading gate').not.toBeNull();
     expect(markerLats()).toEqual([]);
 
     await act(async () => { ds.release('east'); });

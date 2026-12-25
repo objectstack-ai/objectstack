@@ -116,7 +116,7 @@ paths** — the API base path and `<basePath>/discovery` — so the two are the 
 not a redirect and not two shapes. In a REST-less composition the runtime dispatcher
 registers `<basePath>/discovery` as the fallback owner instead, and then serves its own
 `/.well-known/objectstack` payload there (see below); when `@objectstack/rest` is mounted
-the dispatcher cedes the route to it, so a single owner answers it (ADR-0076 D11).
+the dispatcher cedes the route to it, so a single owner answers it.
 
 **Response**:
 ```json
@@ -142,12 +142,13 @@ the dispatcher cedes the route to it, so a single owner answers it (ADR-0076 D11
     "cron": { "enabled": false },
     "automation": { "enabled": false },
     "search": { "enabled": false },
-    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" }
+    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" },
+    "idempotentBatch": { "enabled": false }
   }
 }
 ```
 
-`version` is the **serving artifact's** version, not the API version: the `OS_RUNTIME_VERSION` stamp when a deployment injects one, otherwise the resolved version of the package that built the response. It carried the configured `api.version` (the `v1` path segment) until #11292 removed that override — the API version is still readable here, as the base path every `routes` entry is prefixed with.
+`version` is the **serving artifact's** version, not the API version: the `OS_RUNTIME_VERSION` stamp when a deployment injects one, otherwise the resolved version of the package that built the response. It no longer carries the configured `api.version` (the `v1` path segment) — the API version is still readable here, as the base path every `routes` entry is prefixed with.
 
 Disabled/uninstalled route keys (e.g. `auth`, `analytics`, `workflow`) are omitted from `routes` entirely rather than set to `null`; check `services` to tell "not installed" apart from "installed but not yet mounted here." The sample above shows a minimal install: `analytics` reports `unavailable` and advertises no route until `@objectstack/service-analytics` registers the engine — the dispatcher then also mounts `/api/v1/analytics/*` (the routes are capability-conditional; an uninstalled capability answers 404 for every method).
 
@@ -155,14 +156,17 @@ Disabled/uninstalled route keys (e.g. `auth`, `analytics`, `workflow`) are omitt
 
 `capabilities` is a flat map of platform feature flags, one entry per well-known
 capability (`comments`, `automation`, `cron`, `search`, `export`, `chunkedUpload`,
-`transactionalBatch`), each derived from what is actually registered — never hardcoded.
-`transactionalBatch` (#3298, ADR-0034) is the one worth negotiating at connect time: it is
+`transactionalBatch`, `idempotentBatch`), each derived from what is actually registered — never hardcoded.
+`transactionalBatch` is the one worth negotiating at connect time: it is
 `true` **iff** the atomic cross-object batch route (`POST {basePath}/batch`) is mounted
 *and* the runtime engine can honour a transaction, so a client can decide once whether to
 send an atomic batch or fall back to client-side sequencing, instead of probing for
 `404`/`405`/`501`. See [Data API → batch](/docs/api/data-api).
+`idempotentBatch` is `true` where a batch sent twice under one `Idempotency-Key` header is
+stored once. Repeat a save by yourself only then: see
+[Batch Operations](/docs/protocol/kernel/http-protocol#batch-operations).
 
-`hierarchyScopes` (ADR-0057 D1, ADR-0168 R12) says whether the hierarchy record-scope
+`hierarchyScopes` says whether the hierarchy record-scope
 depths — `readScope` / `writeScope` of `unit`, `unit_and_below` or `own_and_reports` — are
 enforced on this runtime. It is `true` exactly when a hierarchy scope resolver is mounted
 (the enterprise `hierarchy-security` capability); without one such a grant is enforced

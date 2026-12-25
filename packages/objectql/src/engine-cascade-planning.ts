@@ -58,7 +58,7 @@ import {
 import type { ReferentialClearOption } from './engine-top-level.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { ORGANIZATION_UNIT_OBJECT } from './validation/unit-code-membership.js';
-import { forgetCollectedProbes, takeCollectedProbe } from './engine-delete-cascade.js';
+import { forgetCollectedProbes, nameRefusedCascadeChild, takeCollectedProbe } from './engine-delete-cascade.js';
 import type { CascadeDeleteSet } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
@@ -885,7 +885,7 @@ export class CascadePlanningFacet {
    * a `restrict` and a `set_null` consider only rows OUTSIDE it, and a row the
    * walk has already entered is not cascaded into again.
    */
-  static async walkReferencingRelations(this: Pick<CascadePlanningHost, 'cascadeIssuedDeletes' | 'cascadeRelationBehavior' | 'delete' | 'deleteRestrictedError' | 'fileReferenceCheckElevation' | 'find' | 'getDriver' | 'isTenantColumnSetNull' | 'logger' | 'probeReferencingRowsOfSet' | 'referenceProbeFilter' | 'refuseOrganizationDeleteWhileOwned' | 'update'>, object: string, ids: ReadonlyArray<string | number>, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
+  static async walkReferencingRelations(this: Pick<CascadePlanningHost, '_registry' | 'cascadeIssuedDeletes' | 'cascadeRelationBehavior' | 'delete' | 'deleteRestrictedError' | 'fileReferenceCheckElevation' | 'find' | 'getDriver' | 'isTenantColumnSetNull' | 'logger' | 'probeReferencingRowsOfSet' | 'referenceProbeFilter' | 'refuseOrganizationDeleteWhileOwned' | 'update' | 'validationMessageContext'>, object: string, ids: ReadonlyArray<string | number>, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
     // Entered before the first nested `delete()` can come back here: every
     // record of the set, so one member's cascade never deletes another.
     for (const id of ids) cascadeSetAdd(cascadeSet.entered, object, id);
@@ -1137,21 +1137,13 @@ export class CascadePlanningFacet {
               cascaded.push(depId);
             } else {
               // [#3023] Clear the FK as an engine-internal referential-integrity
-              // write, tagged so plugin-security's ownership-anchor guard (#3004)
-              // treats an `owner_id = null` cascade as integrity maintenance, not
-              // a user-initiated disown — otherwise deleting the referenced record
-              // trips the transfer guard and aborts the cascade mid-way. Marker
-              // rides a server-DERIVED context (set here, never from client input
-              // — same trust model as `__expandRead`), so it cannot be forged from
-              // a request to bypass the guard on an ordinary write.
-              //
-              // [commit 34ce8e7db] This same marker is what `update()`'s hook-context
-              // assembly projects onto the DECLARED `HookContext.
-              // referentialFieldClear` (see buildReferentialFieldClear), so an
-              // app guard can recognise the cleanup without reading an
-              // operation-private key — on the real request path the inherited
-              // caller envelope makes the cleanup otherwise indistinguishable
-              // from a hand-clear of the same lookup.
+              // write. What says so to plugin-security (an `owner_id = null`
+              // clear is integrity maintenance, not a user's disown) and to the
+              // holder's hooks (the DECLARED `HookContext.referentialFieldClear`,
+              // commit 34ce8e7db) is `REFERENTIAL_CLEAR_OPTION` below, on this
+              // one write. The context marker says only that the context was
+              // made for a cleanup, for `resolvePredicateRelated`: a write a
+              // hook issues during the clear inherits it, so it allows nothing.
               //
               // [#20006] `__referentialFieldClearCause` rides beside it: the
               // delete this cleanup serves and the reference it clears, which a
@@ -1175,7 +1167,7 @@ export class CascadePlanningFacet {
               // forged caller write and every holder kept the deleted row's id.
               // `update()` exempts exactly this key at exactly the value written
               // below; every other key is judged as before.
-              const referentialClear: ReferentialClearOption = { object: childName, id: String(depId), field: fieldName };
+              const referentialClear: ReferentialClearOption = { kind: 'clear', object: childName, id: String(depId), field: fieldName };
               const clearOptions = { context: referentialCtx, [REFERENTIAL_CLEAR_OPTION]: referentialClear };
               // [ruling 6893104201 c1] The walk's first write: its hooks may
               // write a row a later probe must see.
@@ -1225,7 +1217,16 @@ export class CascadePlanningFacet {
         if (cascaded.length > 0) {
           // [ruling 6893104201 c1] A write, and the children's hooks run with it.
           forgetCollectedProbes(cascadeSet);
-          await deleteCascadedChildren(this, childName, cascaded, context, cascadeSet);
+          try {
+            await deleteCascadedChildren(this, childName, cascaded, context, cascadeSet);
+          } catch (error) {
+            // [#45044] The person asked to delete the parent: say which related
+            // object they may not delete, if they can see the records in question.
+            const left = cascaded.filter((depId) => !cascadeSetHas(cascadeSet.entered, childName, depId));
+            await nameRefusedCascadeChild(this, childName, left, error, context, async (ids) =>
+              ids.length > 0 && await readDoorReturnsChunk(this, childName, ids.slice(0, ObjectQL.REFERENCE_PROBE_BATCH), context));
+            throw error;
+          }
         }
       }
     }

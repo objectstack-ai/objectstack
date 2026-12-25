@@ -246,4 +246,19 @@
   .dark {
     color-scheme: light;
   }
+
+  /* 8. A field's value prints whole (objectstack#44975). On screen a value
+   *    cell is one line cut with an ellipsis, and a hover shows the rest;
+   *    paper has no hover. `[data-detail-field]` is the row the record
+   *    detail block draws for each field (`DetailSection` in
+   *    `@object-ui/plugin-detail`), so its label and every value type wrap
+   *    here, while a data table outside such a row keeps the breaks its own
+   *    sheet gives it. `anywhere` also breaks a value with no space in it,
+   *    such as a URL or an e-mail address. */
+  [data-detail-field] .truncate {
+    overflow: visible !important;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal !important;
+  }
 }

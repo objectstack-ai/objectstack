@@ -60,10 +60,13 @@ import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedRequiredWhen, preserveAuditIgnoredOnInsertWarning, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import type { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
@@ -380,6 +383,10 @@ export class InsertFacet {
     // the value the driver stores (`normalizeNumericStringValues`).
     data = normalizeBlankTypedValues(this._registry.getObject(object), data);
     data = normalizeNumericStringValues(this._registry.getObject(object), data);
+    // A check judges the row that is written: reduce each row to its own
+    // columns, so every later reader of the write reads one image of the row
+    // (`writeDataOwnKeys`). An ordinary row is kept as it is, the same reference.
+    data = writeDataOwnKeys(data);
 
     // [#21682] What the CALLER sent, recorded before any write middleware
     // fills the payload. See `callerKeySets`.
@@ -1388,6 +1395,18 @@ export class InsertFacet {
             }
           }
         }
+        // [ADR-0158 U7 R2] The write-time base quantity, at the home amount's
+        // point and for its reasons. A refused row is culled under partial
+        // mode. Free for an object declaring no `baseQuantity`.
+        await projectBaseQuantitiesOntoRows(
+          object, schemaForValidation, rows,
+          {
+            readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+            organizationOf: unitOrganizationOf,
+          },
+          (i, e) => { if (!partialMode) throw e; rowErrors[i] = e; },
+          (i) => rowErrors[i] !== undefined,
+        );
         // [#4977] A `parent`-scoped `requiredWhen` ("once the header is Sent,
         // every line must carry a description") is a SERVER guarantee, and the
         // insert is where a line is first written empty — so unlike the
@@ -1443,6 +1462,9 @@ export class InsertFacet {
         const insertPermissionsFor = await this.resolveOptionPermissions(
           schemaForValidation, rows.filter((_, i) => rowErrors[i] === undefined), permissionResolution,
         );
+        // [#43730] A new row whose `tree` parent chain leads back to itself is
+        // refused, over the rows this batch admitted before it.
+        const treeParents = treeParentGuard(schemaForValidation as any, (o, q) => this.facade.find(o, q), opCtx.context, msgCtx);
         for (let i = 0; i < rows.length; i++) {
           if (rowErrors[i] !== undefined) continue;
           try {
@@ -1472,14 +1494,18 @@ export class InsertFacet {
             // would answer. A system write keeps the rules first
             // (`referencesCheckedBeforeRules`).
             const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
-            const checkReferences = () => this.assertReferencesResolve(
-              schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
-            );
+            const checkReferences = async () => {
+              await this.assertReferencesResolve(
+                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
+              );
+              await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
+            };
             if (referencesFirst) await checkReferences();
             emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
+            treeParents?.accept(rows[i]?.id, rows[i]);
           } catch (e) {
             if (!partialMode) throw e;
             rowErrors[i] = e;

@@ -142,8 +142,14 @@ does not serve `update`, or to a parent without Change Owner.
 ## Roll-up Summaries
 
 A parent `summary` field aggregates a child collection. The engine recomputes it
-**server-side** on every child insert/update/delete, in the write's
-transaction.
+**server-side**, in the write's transaction, on every child insert and delete.
+An update recomputes it only when it can move it: it writes the summed field
+(or one that field is computed or converted from), the relationship field or a
+field `filter` reads. (A few summaries recompute on every update, such as one
+whose `filter` holds `{today}`.) Any other update leaves the parent unwritten:
+its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows and
+audit entry do not run. Logic that must run on every line edit goes on the
+line's own object.
 
 ```json
 {
@@ -176,9 +182,8 @@ operator and compound forms work
 completion rate = a child count ÷ a capacity) is a `formula` over a working
 `summary` — author the summary first; the rate computes only once it does.
 
-**The recompute runs only on a child write.** A `summary` declared after its
-parent rows exist reads `NULL` on every existing parent until a child of it is
-written. The backfill is `os migrate summary-nulls --apply`
+A `summary` declared **after its parent rows exist** reads `NULL` on every
+existing parent until a child write that can move it. The backfill is `os migrate summary-nulls --apply`
 (`--recompute-undefined-on-empty OBJECT.FIELD` for a `min` / `max` / `avg`
 declared late) — never an edit to a child. Declare the summary with the object
 where you can; declared late, run the migration before you call the number ready.

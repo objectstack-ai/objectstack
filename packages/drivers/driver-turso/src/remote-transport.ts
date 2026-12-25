@@ -116,6 +116,9 @@ import {
 import { joinBalancedGroup, quoteSqliteIdentifier, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 import { asSingleStatementError } from './remote-batch-error.js';
+import { isReadStatement } from './remote-statement-kind.js';
+import { isUnitStep, type RemoteUnit, type RemoteUnitStream } from './remote-unit.js';
+import { RemoteWriteGate } from './remote-write-gate.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
 // under the same mark `SqlDriver.installQueryTiming()` feeds on the local face.
@@ -137,6 +140,42 @@ const DEFAULT_ID_LENGTH = 16;
  * Columns created unconditionally by syncSchema — skip when iterating fields.
  */
 const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
+
+/** [#44245] The most rows one `bulkCreate` request carries: as many as `driver-sql` puts in one SQLite INSERT. */
+const MAX_ROWS_PER_INSERT_REQUEST = 500;
+
+/**
+ * [#44245] The most row text, in bytes, one `bulkCreate` request carries. A
+ * libSQL server refuses an ANSWER above 10 MB by default (`--max-response-size`,
+ * `RESPONSE_TOO_LARGE`, the transaction rolled back), and the stored rows are
+ * the answer. Measured on sqld 0.24.32: 9 MB of rows pass, 11 MB do not. The
+ * rest of the room is for what an answer adds to a row: column names and types,
+ * and the columns the caller left out.
+ */
+const MAX_BYTES_PER_INSERT_REQUEST = 4 * 1024 * 1024;
+
+/**
+ * [#44245] The requests a batch of rows needs, in order: one, unless it is past
+ * either bound above. A single row larger than the bound goes alone, as
+ * `create` sends it. Each request is stored whole or not at all, and the batch
+ * only as long as it is one request.
+ */
+export function insertRequests<T>(rows: T[]): T[][] {
+  const requests: T[][] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    const size = Buffer.byteLength(JSON.stringify(row, (_key, value) => (typeof value === 'bigint' ? String(value) : value)) ?? '');
+    const open = requests[requests.length - 1];
+    if (open && open.length < MAX_ROWS_PER_INSERT_REQUEST && bytes + size <= MAX_BYTES_PER_INSERT_REQUEST) {
+      open.push(row);
+      bytes += size;
+    } else {
+      requests.push([row]);
+      bytes = size;
+    }
+  }
+  return requests;
+}
 
 /**
  * [#23847] ADR-0113's physical column constraint: does this field declare a
@@ -1781,15 +1820,25 @@ export class RemoteTransport {
     return rows;
   }
 
-  async create(object: string, data: Record<string, unknown>, table: string = object): Promise<Record<string, unknown>> {
+  /**
+   * `keyed`: the caller has given the row its key, so one without an `id` is
+   * sent without, and gets the number the database makes (#44882).
+   */
+  async create(object: string, data: Record<string, unknown>, table: string = object, keyed = false): Promise<Record<string, unknown>> {
     await this.ensureConnected();
+    const { toInsert, insert, readBack } = this.insertStatements(data, table, keyed);
+    const rows = this.mapRows(await this.sendRowWrite(insert, readBack));
+    return rows[0] || toInsert;
+  }
 
+  /** One row's INSERT, and the read of the stored row that answers its caller. */
+  private insertStatements(data: Record<string, unknown>, table: string, keyed: boolean): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
     const { _id, ...rest } = data as any;
     const toInsert = { ...rest };
 
     if (_id !== undefined && toInsert.id === undefined) {
       toInsert.id = _id;
-    } else if (toInsert.id === undefined) {
+    } else if (toInsert.id === undefined && !keyed) {
       toInsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
@@ -1797,15 +1846,16 @@ export class RemoteTransport {
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toInsert[col]));
 
-    const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+    const sql = columns.length === 0
+      ? `INSERT INTO ${this.tableSql(table)} DEFAULT VALUES`
+      : `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
 
-    // Read the inserted row back, to return the complete record.
-    const result = await this.sendRowWrite(
-      { sql, args: values },
-      { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] },
-    );
-    const rows = this.mapRows(result);
-    return rows[0] || toInsert;
+    // Read the inserted row back, to return the complete record. The database
+    // makes only a rowid key, so the last rowid of the connection names the row.
+    const readBack = toInsert.id === undefined
+      ? { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = last_insert_rowid()`, args: [] }
+      : { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
+    return { toInsert, insert: { sql, args: values }, readBack };
   }
 
   /**
@@ -1962,6 +2012,7 @@ export class RemoteTransport {
     table: string = object,
     insertOnlyColumns: readonly string[] = [],
     fence?: { column: string; value: unknown },
+    keyed = false,
   ): Promise<Record<string, unknown> | null> {
     await this.ensureConnected();
 
@@ -1970,14 +2021,23 @@ export class RemoteTransport {
 
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
-    } else if (toUpsert.id === undefined) {
+    } else if (toUpsert.id === undefined && !keyed) {
       toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
+    }
+
+    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
+    // [#44882] A row whose key the database makes, and that leaves its conflict
+    // key empty, matches no stored row, so it is a plain INSERT, as on the knex
+    // path (#43023): with a merge clause, a column default that meets a stored
+    // row would overwrite it. A target that nothing backs is still refused.
+    if (toUpsert.id === undefined && mergeKeys.some((k) => toUpsert[k] === undefined || toUpsert[k] === null)) {
+      if (!mergeKeys.includes('id')) await this.assertConflictTargetBacked(object, table, mergeKeys);
+      return this.create(object, toUpsert, table, true);
     }
 
     const columns = Object.keys(toUpsert);
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toUpsert[col]));
-    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
 
     // Build ON CONFLICT ... DO UPDATE SET
     const updateCols = columns.filter((c) => !mergeKeys.includes(c) && !insertOnlyColumns.includes(c));
@@ -2036,6 +2096,24 @@ export class RemoteTransport {
     const rows = this.mapRows(result);
     if (fence) return rows[0] ?? null;
     return rows[0] || toUpsert;
+  }
+
+  /**
+   * Refuse a conflict target no PRIMARY KEY or UNIQUE index backs, for an
+   * upsert that sends no `ON CONFLICT` clause of its own. SQLite judges the
+   * clause when it compiles, so an INSERT of no rows asks it and writes nothing.
+   */
+  private async assertConflictTargetBacked(object: string, table: string, mergeKeys: string[]): Promise<void> {
+    const target = mergeKeys.map((k) => `"${k}"`).join(', ');
+    try {
+      await this.sendStatement({
+        sql: `INSERT INTO ${this.tableSql(table)} (${target}) SELECT ${mergeKeys.map(() => 'NULL').join(', ')} WHERE 0 ON CONFLICT(${target}) DO NOTHING`,
+        args: [],
+      });
+    } catch (e) {
+      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
+      throw e;
+    }
   }
 
   async delete(
@@ -2112,17 +2190,34 @@ export class RemoteTransport {
   // Bulk Operations
   // ===================================
 
+  /**
+   * [#44245] Store every row, or none, in ONE request: each row's INSERT and
+   * read-back as {@link create} sends them, all in one `'write'` batch, which is
+   * one transaction on the server. The stored rows come back in the order given,
+   * and a refused row's error is the one its INSERT gives when sent alone.
+   *
+   * One INSERT per row and not one for all: a column a row leaves out keeps its
+   * database default, which a shared column list would write as NULL.
+   *
+   * The caller keeps the batch within what one request may carry
+   * ({@link insertRequests}).
+   */
   async bulkCreate(
     object: string,
     dataArray: Record<string, unknown>[],
     table: string = object,
+    keyed = false,
   ): Promise<Record<string, unknown>[]> {
-    const results: Record<string, unknown>[] = [];
-    for (const data of dataArray) {
-      const created = await this.create(object, data, table);
-      results.push(created);
+    if (dataArray.length === 0) return [];
+    await this.ensureConnected();
+    const rows = dataArray.map((data) => this.insertStatements(data, table, keyed));
+    let results: ResultSet[];
+    try {
+      results = await this.sendBatch(rows.flatMap(({ insert, readBack }) => [insert, readBack]), 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
     }
-    return results;
+    return rows.map(({ toInsert }, i) => this.mapRows(results[2 * i + 1]!)[0] || toInsert);
   }
 
   async bulkUpdate(
@@ -2217,9 +2312,54 @@ export class RemoteTransport {
   // `TursoDriver.supports.transactionsUnsupported` is true on this arm, and the
   // engine gates the transactional path on that declaration.
   //
-  // Implementing transactions here is a separate piece of work and a much
-  // larger one: it needs every data method to accept and thread a handle, which
-  // means a libSQL transport that can carry one at all.
+  // [#44244] What a short transaction has instead is a transport of its own:
+  // {@link forUnit} answers a view of this one whose statements go to that
+  // transaction's stream. So the data methods still take no `options`, and
+  // `TursoDriver.transportFor` picks the transport a handle belongs to.
+
+  /**
+   * [#44244] A stream for one short transaction. Opening it sends nothing. Each
+   * request on it is counted into Server-Timing, `COMMIT` and `ROLLBACK`
+   * included, under the text of its first statement behind the unit's own steps.
+   */
+  async openStream(): Promise<RemoteUnitStream> {
+    const client = await this.ensureConnected();
+    const stream = await client.transaction('write');
+    const shape = (statements: InStatement[]) => {
+      const asked = statements.filter((stmt) => !isUnitStep(RemoteTransport.statementShape(stmt)));
+      return asked.length === 1 ? RemoteTransport.statementShape(asked[0]!) : RemoteTransport.batchShape(asked);
+    };
+    return {
+      batch: (statements) => this.timed(() => shape(statements), () => stream.batch(statements)),
+      rollback: () => this.timed(() => 'ROLLBACK', () => stream.rollback()),
+      close: () => stream.close(),
+    };
+  }
+
+  /**
+   * [#44244] This transport, with every statement sent in `unit` for `handle`.
+   * The compilers and the row mapping are shared, so a statement in a short
+   * transaction is the statement outside it.
+   */
+  forUnit(unit: RemoteUnit, handle: object): RemoteTransport {
+    const view = Object.create(this) as RemoteTransport;
+    // The unit opened its stream on a client that was connected; no statement of it reconnects one.
+    view.ensureConnected = async () => this.client as Client;
+    // Counted into Server-Timing by the stream they leave on (see `openStream`).
+    view.sendStatement = (stmt) => unit.execute(handle, stmt);
+    view.sendBatch = (statements) => unit.batch(handle, statements);
+    return view;
+  }
+
+  /**
+   * [#44244] Let at most `limit` plain writes of this process wait at the
+   * database at once, or lift the bound with `null` (the default). See
+   * {@link RemoteWriteGate}. Statements of a short transaction are not counted.
+   */
+  boundWaitingWrites(limit: number | null): void {
+    this.writeGate = limit === null ? null : new RemoteWriteGate(limit);
+  }
+  private writeGate: RemoteWriteGate | null = null;
 
   // ===================================
   // Schema Management
@@ -2502,17 +2642,25 @@ export class RemoteTransport {
    * is kept as its shape: values travel in `args`, which are NEVER recorded.
    */
   private async sendStatement(stmt: InStatement): Promise<ResultSet> {
+    // Taken before any wait at the gate: after a disconnect the client answers for itself.
+    const client = this.client!;
+    const shape = () => RemoteTransport.statementShape(stmt);
+    const send = () => client.execute(stmt);
+    const gate = this.writeGate;
+    return this.timed(shape, gate && !isReadStatement(shape()) ? () => gate.run(send) : send);
+  }
+
+  /** Run one round trip and count it into Server-Timing, any wait before it included (see {@link sendStatement}). */
+  private async timed<T>(shape: () => string, send: () => Promise<T>): Promise<T> {
     const timing = currentPerfTiming();
-    if (!timing) return this.client!.execute(stmt);
+    if (!timing) return send();
     const t0 = perfNow();
     try {
-      return await this.client!.execute(stmt);
+      return await send();
     } finally {
       const dur = perfNow() - t0;
       timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        timing.recordDetail('db', RemoteTransport.statementShape(stmt), dur);
-      }
+      if (timing.detailEnabled) timing.recordDetail('db', shape(), dur);
     }
   }
 
@@ -2523,19 +2671,10 @@ export class RemoteTransport {
    * `batch(N): <first statement's shape>`, bindings never recorded.
    */
   private async sendBatch(statements: InStatement[], mode: 'read' | 'write'): Promise<ResultSet[]> {
-    const timing = currentPerfTiming();
-    if (!timing) return this.client!.batch(statements, mode);
-    const t0 = perfNow();
-    try {
-      return await this.client!.batch(statements, mode);
-    } finally {
-      const dur = perfNow() - t0;
-      timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        const first = statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : '';
-        timing.recordDetail('db', `batch(${statements.length}): ${first}`, dur);
-      }
-    }
+    const client = this.client!;
+    const send = () => client.batch(statements, mode);
+    const gate = this.writeGate;
+    return this.timed(() => RemoteTransport.batchShape(statements), gate && mode === 'write' ? () => gate.run(send) : send);
   }
 
   /**
@@ -2564,6 +2703,11 @@ export class RemoteTransport {
     } catch (error) {
       throw asSingleStatementError(error);
     }
+  }
+
+  /** The label of a batch in a detail sample: its size and its first statement's shape. */
+  private static batchShape(statements: InStatement[]): string {
+    return `batch(${statements.length}): ${statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : ''}`;
   }
 
   /** A statement's SQL text without its bindings: the shape a detail sample records. */

@@ -161,6 +161,12 @@ const ja = {
     ungroupedSection: "その他",
   },
   actions: {
+    nav: {
+      notConfigured: "このメニュー項目には実行する操作が設定されていません。",
+      loadFailed: "操作「{{name}}」を読み込めませんでした。",
+      notDefined: "操作「{{name}}」は定義されていません。",
+      runFailed: "操作「{{name}}」を実行できませんでした。",
+    },
     decisionOutput: {
       help: '決定の出力としてフローに渡されます。',
     },
@@ -653,6 +659,7 @@ const ja = {
     selectRow: "行を選択",
     selectAllRows: "すべての行を選択",
     rowActions: "行のアクション",
+    filterByColumn: "この列でフィルター",
     hideColumn: "列を非表示",
     pageInfo: "{{total}}ページ中{{current}}ページ",
     firstPage: "最初のページ",
@@ -1054,6 +1061,11 @@ const ja = {
     readOnly: {
       short: "読み取り専用",
     },
+    synced: {
+      title: '外部システムから同期',
+      body: 'これらのレコードは同期によって書き込まれるため、ここでは読み取り専用です。変更は元のシステムで行ってください。次の同期で反映されます。',
+      note: '外部システムから同期（ここでは読み取り専用）。変更は元のシステムで',
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -1097,6 +1109,10 @@ const ja = {
       attachments: "添付ファイル: {{count}}",
     },
     uncategorized: "未分類",
+    laneFull: "上限到達",
+    boardLabel: "カンバンボード",
+    swimlaneBoardLabel: "スイムレーン付きカンバンボード",
+    loadError: "カンバンデータの読み込みエラー: {{message}}",
     loadMore: "さらに読み込む",
     columns: "カラム",
     addCard: "カードを追加",
@@ -1156,6 +1172,9 @@ const ja = {
     unconfigured: {
       noDateAxis: "タイムラインの日付軸が必要です — このビューは日付フィールドを宣言しておらず、オブジェクト連動のタイムラインが日付フィールドを作り出すことはありません。次のいずれかを宣言してください: {{fields}}。最初のものが spec の記法で、残りは旧来のエイリアスです。",
     },
+    loadError: "タイムラインの読み込みエラー: {{message}}",
+    loading: "タイムラインを読み込み中…",
+    itemTitle: "タイムラインの項目",
   },
   gantt: {
     viewMode: {
@@ -1294,8 +1313,8 @@ const ja = {
     addView: "ビューを追加",
     moreViews: "あと {{count}} 件",
     manageViews: "ビューを管理",
-    manageAllViews: "すべてのビューを管理…",
-    manageViewsDescription: "このオブジェクトのすべてのビューを並べ替え、名前変更、固定、削除できます。",
+    manageAllViews: "共有ビューを管理…",
+    manageViewsDescription: "このオブジェクトの共有ビューを並べ替え、名前変更、固定、削除できます。自分のビューの名前変更と削除は、ビュー切り替えメニューの「マイビュー」で行います。",
     searchViews: "ビューを検索",
     addNewView: "新しいビューを追加",
     done: "完了",
@@ -1691,6 +1710,7 @@ const ja = {
     bodyTableRow: "{{row}} 行目",
     bodyTablesReadOnlyBulk: "編集中、これらの明細テーブルは読み取り専用です。レコードと一緒に保存するには、それぞれのオブジェクトで一括書き込みを有効にする必要があります。レコード自体のフィールドは引き続き編集・保存できます。",
     discardInlineEditsMessage: "このレコードの項目に未保存の変更があります。破棄してレコード全体を編集するか、編集を続けて先に保存してください。",
+    editWaitsForUpload: "ファイルをアップロード中です。完了すると編集できます。",
     writeStrippedTitle: "保存しました（一部の項目は反映されていません）",
     writeWarningsTitle: "保存しました（警告があります）",
     writeStrippedReadonly: "次の項目は読み取り専用のため反映されませんでした: {{fields}}",
@@ -1840,13 +1860,14 @@ const ja = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "まだデータがありません",
-      message: "このウィジェットは正常に読み込まれましたが、クエリはまだレコードを返していません。",
+      title: "表示する内容はありません",
+      message: "現在、ここには何もありません。",
       sourceLabel: "データソース:",
     },
     loading: "読み込み中…",
@@ -1946,6 +1967,13 @@ const ja = {
     drillTooMany: 'この値に関連するレコードが多すぎるため、ここには一覧表示できません。ダッシュボードのフィルターを絞り込んでから再度お試しください。',
     drillUnavailable: 'この値に対応するレコードはここでは一覧表示できません。',
     drillFailed: 'この値に対応するレコードを読み込めませんでした。しばらくしてから再度お試しください。',
+    dataLoadFailed: "データを読み込めませんでした",
+    metricLoadFailed: "指標を読み込めませんでした",
+    pivot: {
+      unsupportedAggregation: "集計「{{aggregation}}」には対応していません。このピボットテーブルで使えるのは {{supported}} です。",
+      drillHeader: "{{field}}: {{value}} の詳細を表示",
+      drillCell: "{{row}}、{{column}} の詳細を表示",
+    },
     config: {
       breadcrumb: {
         dashboard: "ダッシュボード",
@@ -2938,6 +2966,17 @@ const ja = {
       gridOnly: '複数のレコードの所有者をまとめて変更するには、グリッドビューに切り替えてください。',
     },
     objectView: {
+      installedItems: {
+        queue: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_one: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_other: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_one: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_other: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_one: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_other: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
@@ -3592,7 +3631,7 @@ const ja = {
         submitting: "更新しています…",
         mismatch: "新しいパスワードが一致しません。",
         sameAsTemporary: "仮パスワードとは異なる新しいパスワードを設定してください。",
-        wrongPassword: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+        wrongPassword: "現在のパスワードが正しくありません。確認してもう一度お試しください。",
         failed: "パスワードを変更できませんでした。",
       },
       mfa: {
@@ -3756,6 +3795,13 @@ const ja = {
     docConflictTitle: 'パッケージを選択',
     docConflictDescription: '{{name}} という名前のドキュメントを提供するパッケージが複数インストールされています。読みたいものを開いてください。',
     docConflictCandidates: 'このドキュメントを提供するパッケージ',
+    docAccessDenied: 'このドキュメントへのアクセス権がありません',
+    docNotFoundTitle: 'ドキュメントが見つかりません',
+    docNotFoundDescription: '{{name}} という名前のドキュメントはインストールされていません。インストールされていないパッケージのものか、新しいバージョンで削除された可能性があります。',
+    bookNotFoundTitle: 'ブックが見つかりません',
+    bookNotFoundDescription: '{{name}} という名前のブックはインストールされていません。',
+    bookOrDocNotFoundDescription: '{{name}} という名前のブックまたはドキュメントはインストールされていません。',
+    bookEmpty: 'このブックにはまだドキュメントがありません。',
     documentation: 'ドキュメント',
     uncategorized: '未分類',
     backToApp: '{{app}}に戻る',
@@ -4329,6 +4375,8 @@ const ja = {
     noAppsConfiguredDescription: "登録されているアプリケーションがありません。最初のアプリを作成するか、システム設定でシステムを構成してください。",
     appNotAvailable: "アプリを利用できません",
     appNotAvailableDescription: "このアプリは利用できません — しばらくしてからもう一度お試しください。",
+    componentNotRegistered: "コンポーネントが登録されていません",
+    componentNotRegisteredDescription: "{{ref}} に対応するコンポーネントが登録されていません。この画面を提供するプラグインがインストールされ、{{call}} を呼び出していることを確認してください。",
     appNotFound: "このアプリを開けません",
     appNotFoundDescription: "サーバーはお使いのアカウントに対してこのアプリを返しませんでした。",
     appUnreachable: "サーバーに接続できませんでした",
@@ -5777,6 +5825,20 @@ const ja = {
       revertAction: '取り消す',
       reverted: '取り消しました — 変更を元に戻しました。',
       revertFailed: '取り消しに失敗しました',
+      revertPartial: '取り消しは完了していません。取り消し済み: {{reverted}}。未取り消し: {{failed}}。',
+      revertedKept: '取り消しました — 後からの編集は残しました。',
+      keptAll: '何も取り消していません — 後からの編集は残しました。',
+      changedSince: {
+        title: '後からの変更が失われる可能性があります',
+        description:
+          'これらの項目は、このステップの後に変更されたか、変更されたかどうかを判別できません。取り消すとステップ前の内容に戻り、後からの変更があれば失われます。',
+        edited: '編集済み',
+        deleted: '削除済み',
+        recreated: '削除後に再作成',
+        unknown: '変更されたかどうか判別できません',
+        replace: 'すべて取り消す',
+        keep: '後からの編集を残す',
+      },
       revertUnavailable:
         'コミットストアに一時的に接続できません — この取り消しは適用されていない可能性があります。履歴を開き直して確認してから再試行してください。',
     },
@@ -6233,6 +6295,23 @@ const ja = {
       retry: "地図を再読み込み",
       listLabel: "場所",
       listEmpty: "表示する場所はありません。",
+      loading: "地図を読み込み中…",
+      searchPlaceholder: "場所を検索…",
+      showMyLocation: "現在地を表示",
+      yourLocation: "現在地",
+      geolocationUnavailable: "このブラウザーでは位置情報を利用できません。",
+      locationFailed: "位置情報を取得できませんでした。",
+      detailsTitle: "場所の詳細",
+      detailsLabel: "場所の詳細",
+      closeDetails: "詳細を閉じる",
+      untitledMarker: "マーカー",
+      clusterCount: "{{count}} 個のマーカー",
+      clusterCount_one: "{{count}} 個のマーカー",
+      clusterCount_other: "{{count}} 個のマーカー",
+      canvasLabel: "地図",
+      closePopup: "ポップアップを閉じる",
+      resetBearing: "ドラッグで地図を回転、クリックで北を上に戻す",
+      toggleAttribution: "地図の出典表示を切り替え",
     },
     timeline: {
       sourceUnresolved: "このタイムラインのデータソースを解決できませんでした",
@@ -6243,6 +6322,9 @@ const ja = {
       apiRefused: "このコンポーネントの API データソースは拒否されました",
       apiUnreadable: "このコンポーネントの API データソースを読み取れませんでした",
       unavailable: "ページのこの部分は表示できません。",
+      unknownType: "不明なコンポーネントの種類: {{type}}",
+      unknownTypeSuggestion: "不明なコンポーネントの種類: {{type}}。「{{suggestion}}」のことですか？",
+      pluginLoadFailed: "プラグインを読み込めませんでした: {{message}}",
     },
     metadataViewer: {
       missingKey: "このビューには {{key}} がありません。",

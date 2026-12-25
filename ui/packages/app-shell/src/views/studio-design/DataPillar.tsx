@@ -52,6 +52,7 @@ import {
   useObjectDesignerTab,
   type ObjectDesignerView,
 } from './objectDesignerTabs.js';
+import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
@@ -367,6 +368,10 @@ export function DataPillar({
   const extLoadedRef = React.useRef<string | null>(null);
   // objectstack#36726 — the pair the open extension buffer was read at (`null`: none was listed).
   const extReadAtRef = React.useRef<{ name: string; pair: string | null } | null>(null);
+  // objectstack#45312 — the extension that is live for the open buffer (as
+  // loaded, or as last saved; `null`: none): what a Save's field changes are
+  // judged against.
+  const extLiveRef = React.useRef<ObjectExtensionBody | null>(null);
   const extOpen = extendsBase && ext !== null && ext.for === current?.name ? ext : null;
   // Adding a field asks the ensure door for the pair once per base: its
   // answer names every write, ⛔ never a `<base>.custom` spelled here.
@@ -375,7 +380,10 @@ export function DataPillar({
   // objectstack#36505 (ADR-0146 D10) — an installed object's field layout is
   // arranged in its pair's extension: the 「字段布局」 tab is editable where
   // that extension is (not walled), and stays read-only where it is not.
-  const layoutWritable = extendsBase && extWritable;
+  // objectstack#44452 — of what a pair takes, the organization customization
+  // package takes the extension alone: no layout, action or translation.
+  const intoPair = extendsBase && customization.organization !== true;
+  const layoutWritable = intoPair && extWritable;
   const shownDraft = React.useMemo(
     () => (extOpen ? foldObjectExtension(objDraft, extOpen.body, extOpen.published) : objDraft),
     [objDraft, extOpen],
@@ -988,6 +996,7 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
+        extLiveRef.current = published;
         setExtRefused(null);
         setExt({
           for: name,
@@ -1352,6 +1361,19 @@ export function DataPillar({
   const doSaveExt = React.useCallback(async (): Promise<StudioSaveResult> => {
     if (!extOpen || !customization) return { kind: 'declined' };
     const { for: name, body } = extOpen;
+    // objectstack#45312 — a live field of the extension removed or retyped is
+    // asked about before anything is sent, as the object's Save asks. Judged on
+    // the live extension, not on a pending draft: this Save makes a draft that
+    // dropped a live field live too. A base field is never here to lose: the
+    // extension only patches how it is shown.
+    const liveExt = extLiveRef.current;
+    const changes = irreversibleFieldChanges(liveExt, body, new Set(extensionFieldNames(liveExt)), locale);
+    if (
+      changes.length > 0 &&
+      !window.confirm(tFormat('engine.studio.save.confirmIrreversible', locale, { changes: changes.join('\n') }))
+    ) {
+      return { kind: 'declined' };
+    }
     setSaving('draft');
     setError(null);
     const hadDraft = extHasDraft;
@@ -1398,6 +1420,7 @@ export function DataPillar({
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
+      extLiveRef.current = body;
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
@@ -1658,7 +1681,7 @@ export function DataPillar({
   // language, staged as that language's translation in the pair and written
   // by the same Save, after the extension.
   const fieldTranslations = useFieldDisplayTranslationBuffer({
-    active: !!current && extendsBase && extWritable,
+    active: !!current && intoPair && extWritable,
     label: current ? current.label || current.name : '',
     order: 2,
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
@@ -1677,7 +1700,7 @@ export function DataPillar({
   // objectstack#30088 — a base object's new actions are items of the pair;
   // objectstack#36511 — read and buffered here, as the hooks are.
   const pairDoor: PairActionsDoor | null =
-    extendsBase && customization
+    intoPair && customization
       ? {
           pairId: railPairId,
           ensure: customization.ensure,
@@ -1885,7 +1908,8 @@ export function DataPillar({
   // the five power panels are flat tabs beside them when the content column
   // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
-  const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
+  const dataTabs = OBJECT_DESIGNER_VIEWS.filter((v) => v.view !== 'sync' || (objDraft as { managedBy?: unknown } | null)?.managedBy === 'synced')
+    .map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
   const foldFirstTabs = advancedDataTabs.filter((tab) => OBJECT_DESIGNER_FOLD_FIRST.includes(tab.key));
   // objectui#12450 — the Records grid draws flush with the content column.
@@ -2122,7 +2146,7 @@ export function DataPillar({
             note={
               customization !== null && extOpen !== null && (extOpen.published.size > 0 || extHasDraft || extDirty) ? (
                 <SavedToCustomizationNote
-                  baseLabel={customization.baseLabel}
+                  baseLabel={customization.organization === true ? null : customization.baseLabel}
                   pairId={customization.pairId ?? pairIdOf(customization.base)}
                   testId="data-object-saved-to"
                 />
@@ -2342,6 +2366,8 @@ export function DataPillar({
                     />
                   </DraftVerdictBodyContext.Provider>
                 </DraftVerdictContext.Provider>
+              ) : viewMode === 'sync' ? (
+                <SyncRunsPanel objectName={current.name} locale={locale} />
               ) : viewMode === 'settings' ? (
                 <ObjectSettingsPanel
                   name={current.name}

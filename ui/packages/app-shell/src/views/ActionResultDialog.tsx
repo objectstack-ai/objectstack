@@ -19,11 +19,15 @@
  *     `I18nLabel` on the contract — a plain string OR an inline per-locale map
  *     — and every one is resolved against the display language before it
  *     reaches the DOM (`43c0d1710`).
- *   - The dialog has NO close button — the user must click acknowledge.
- *     This is the whole point: a toast would let them dismiss the value
- *     before reading it.
+ *   - Only a deliberate act closes the dialog (objectstack#45165): its
+ *     button, the cross in the corner, or Escape, and all three acknowledge.
+ *     A click outside does not, so a stray click never loses a value that is
+ *     shown once.
  *   - The handler installed by ObjectView/RecordDetailView is
  *     promise-based, mirroring the ActionParamDialog pattern.
+ *   - The dialog is at most 90vh tall (objectstack#45168). Its title and its
+ *     button always stay on screen, and everything between them is one
+ *     scrolling region, so no answer can push the way out off the screen.
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -34,6 +38,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  cn,
   Table,
   TableBody,
   TableCell,
@@ -130,40 +135,64 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   return (
     <Dialog
       open={state.open}
-      // Block click-outside / Escape: the user must explicitly acknowledge.
-      onOpenChange={(open) => { if (open === false) return; /* swallow */ }}
+      // The cross and Escape arrive here; a click outside is stopped below.
+      onOpenChange={(open) => { if (!open) onAcknowledge(); }}
     >
       <DialogContent
         ref={returnFocus.contentRef}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-        // Block the X close button's intent too.
         onPointerDownOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => e.preventDefault()}
-        className={drawsTable ? 'max-w-3xl' : 'max-w-lg'}
+        // The scrolling region takes focus so the keyboard can scroll it, but
+        // the dialog still opens on its first control. `preventScroll`: that
+        // control may be far down, and the answer opens at its start.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).querySelector('button')?.focus({ preventScroll: true });
+        }}
+        // A flex column at most 90vh tall, in which only the region below
+        // gives up height. Its children take the dialog's own width, so a wide
+        // table scrolls in its box instead of pushing past the dialog.
+        className={cn('flex max-h-[90vh] flex-col', drawsTable ? 'max-w-3xl' : 'max-w-lg')}
       >
         <DialogHeader>
           <DialogTitle>
-            {title || t('actions.resultDialog.defaultTitle') || 'Save this value now'}
+            {title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' })}
           </DialogTitle>
-          {description ? (
-            <DialogDescription>{description}</DialogDescription>
-          ) : null}
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          {fields.map(({ field, value }, idx) => (
-            <ResultField
-              key={`${field.path}-${idx}`}
-              field={field}
-              value={value}
-              defaultFormat={spec?.format}
-            />
-          ))}
+        {/* The scrolling region, the description in it because an author may
+            write a long one. A table keeps the box it scrolls sideways in.
+            `-mx-6 px-6` runs the region to the dialog's edges; the vertical
+            margins keep the description 6px under the title and a focus ring
+            unclipped. */}
+        <div
+          className={cn(
+            '-mx-6 -my-1 min-h-0 flex-1 space-y-4 overflow-y-auto break-words px-6 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            description && '-mt-3.5',
+          )}
+          role="region"
+          aria-label={title || t('actions.resultDialog.defaultTitle')}
+          tabIndex={0}
+          data-testid="action-result-body"
+        >
+          {description ? (
+            <DialogDescription className="text-center sm:text-start">{description}</DialogDescription>
+          ) : null}
+          <div className="space-y-4 py-2">
+            {fields.map(({ field, value }, idx) => (
+              <ResultField
+                key={`${field.path}-${idx}`}
+                field={field}
+                value={value}
+                defaultFormat={spec?.format}
+              />
+            ))}
+          </div>
         </div>
 
         <DialogFooter>
           <Button onClick={onAcknowledge}>
-            {acknowledge || t('actions.resultDialog.acknowledge') || 'I have saved this'}
+            {acknowledge || t('actions.resultDialog.acknowledge', { defaultValue: 'I have saved this' })}
           </Button>
         </DialogFooter>
       </DialogContent>

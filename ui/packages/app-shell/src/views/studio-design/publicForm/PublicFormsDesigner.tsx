@@ -35,6 +35,7 @@ import { SchemaRendererProvider, useAdapter, useMetadata } from '@object-ui/reac
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { useDiscardQuestion } from '../../../chrome/DiscardQuestion.js';
+import { useRegisterUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
@@ -294,6 +295,11 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     opened.current = name;
     void openForm(name, owners.get(name) ?? null);
   }, [name, owners, openForm]);
+
+  // objectstack#44713 — leaving asks first while the page holds something the
+  // author entered: a new form's first step, or an edit not saved yet.
+  const entered = creating !== null && !!(creating.object || creating.title || creating.slug);
+  useRegisterUnsavedEdits(entered || open?.dirty === true, t('engine.edit.unsavedLeaveConfirm', locale));
 
   const edit = (next: PublicFormModel) => setOpen((o) => (o ? { ...o, model: next, dirty: true } : o));
 
@@ -557,7 +563,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           {open ? open.model.title || open.model.name : t('engine.studio.publicForms.newTitle', locale)}
         </h2>
         {open && <span className="truncate font-mono text-xs text-muted-foreground">{open.model.name}</span>}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {open && (
             <>
               {open.hasDraft && !open.dirty && (
@@ -664,7 +670,19 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                   {t('engine.studio.publicForms.create', locale)}
                 </button>
                 {props.onDeleted && (
-                  <button type="button" className={smallBtn} onClick={() => props.onDeleted?.()}>
+                  <button
+                    type="button"
+                    className={smallBtn}
+                    onClick={() =>
+                      entered
+                        ? discardQuestion.ask({
+                            lost: [t('engine.studio.save.cancelLoses', locale)],
+                            onDiscard: () => props.onDeleted?.(),
+                          })
+                        : props.onDeleted?.()
+                    }
+                    data-testid="public-form-create-cancel"
+                  >
                     {t('engine.studio.publicForms.cancel', locale)}
                   </button>
                 )}

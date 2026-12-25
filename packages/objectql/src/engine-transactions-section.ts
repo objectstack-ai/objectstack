@@ -31,9 +31,10 @@
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import { redactPropagatedDriverFault } from '@objectstack/types';
-import type { EngineTransactionInfo, EngineTransactionOptions, IDataDriver } from '@objectstack/core';
+import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
@@ -59,7 +60,11 @@ export interface TransactionsSectionHost {
 
 /** The bodies of the "Transactions" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class TransactionsSectionFacet {
-  /** The body of `ObjectQL#transaction`; the method's docblock there is its contract. */
+  /**
+   * The body of `ObjectQL#transaction`; the method's docblock there is its contract.
+   * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
+   * only short transactions opens one.
+   */
   static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
@@ -86,7 +91,8 @@ export class TransactionsSectionFacet {
     // handle it produced covered nothing. `driverSupportsTransactions` is the
     // one definition (`@objectstack/spec`), shared with the ScopedContext trio
     // below so the engine's transaction entrances cannot drift apart.
-    if (!driverSupportsTransactions(drv)) {
+    const shortUnit = isForOneSave(opts) && opensShortUnit(drv);
+    if (!shortUnit && !driverSupportsTransactions(drv)) {
       const datasource = this.defaultDriver ?? drv?.name;
       if (opts?.require === true) {
         // Fail CLOSED (#5696 point 1): the caller declared it cannot tolerate
@@ -102,7 +108,7 @@ export class TransactionsSectionFacet {
       // rollback the callback may promise on the strength of it.
       return callback(baseContext, { owned: false });
     }
-    const trx = await drv.beginTransaction();
+    const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await drv.beginTransaction();
     const trxCtx = { ...(baseContext ?? {}), transaction: trx };
     // [#33760] The `async` after-hooks dispatched in this unit wait here for its outcome.
     const commitQueue = newUnitCommitQueue();
@@ -133,7 +139,8 @@ export class TransactionsSectionFacet {
       // is no longer true once this rollback has run: `rolledBackRefusal`.
       // [#29421] Nor is "rolled back" once the rollback threw:
       // `rollbackFailedRefusal`.
-      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(err) : rolledBackRefusal(err));
+      const cause = endedEarly(trx) ?? err;
+      throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(cause) : rolledBackRefusal(cause));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
     // does may reach the rollback path. Each run is started, never awaited,

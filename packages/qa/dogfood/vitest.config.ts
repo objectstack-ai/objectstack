@@ -498,6 +498,18 @@ export default defineConfig({
               find: /^@objectstack\/plugin-hono-server$/,
               replacement: path.resolve(__dirname, '../../plugins/plugin-hono-server/src/index.ts'),
             },
+            // `metadata-save-store-rounds-44844.dogfood.test.ts` composes a
+            // hosted kernel from service SOURCES it imports by relative path.
+            // The cache service imports these two, so they resolve to THIS
+            // checkout's source too.
+            {
+              find: /^@objectstack\/observability$/,
+              replacement: path.resolve(__dirname, '../../observability/src/index.ts'),
+            },
+            {
+              find: /^@objectstack\/service-cluster$/,
+              replacement: path.resolve(__dirname, '../../services/service-cluster/src/index.ts'),
+            },
           ],
         },
         test: {

@@ -1769,7 +1769,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "인터페이스(목록 페이지)",
-        description: "인터페이스 모드(Airtable 동등): 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
+        description: "인터페이스 모드: 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
       },
       advanced: {
         label: "고급",
@@ -2038,6 +2038,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "설명"
+      },
+      "widgets.emptyState": {
+        label: "빈 상태",
+        helpText: "목록이나 차트에 행이 없을 때 표시하는 내용으로, 제목, 메시지, 아이콘, 링크 하나입니다. 비워 두면 표준 문구를 표시합니다. 숫자 하나를 표시하는 위젯에는 사용할 수 없습니다."
       },
       "widgets.type": {
         label: "시각화 유형"
@@ -3360,21 +3364,140 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "백그라운드 작업",
-    fields: {
-      name: {
-        label: "이름"
-      },
-      label: {
-        label: "레이블"
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "작업의 이름과 실행 여부입니다."
       },
       schedule: {
-        label: "일정"
+        label: "실행 시점",
+        description: "작업이 여기서 정한 시점에 자동으로 실행됩니다."
       },
-      enabled: {
-        label: "사용"
+      pull: {
+        label: "가져올 데이터",
+        description: "실행할 때마다 작업이 하는 일입니다. 여기서 만든 작업은 가져오기 매핑 하나의 데이터를 가져옵니다."
+      },
+      limits: {
+        label: "시간 제한과 재시도",
+        description: "한 번의 시도에 허용하는 시간과 실행이 실패한 뒤의 동작입니다."
+      },
+      code: {
+        label: "패키지의 코드",
+        description: "패키지가 제공하는 작업이 실행하는 코드를 보여 줍니다. 코드가 있는 작업은 패키지에서 작성하며 여기서는 저장할 수 없습니다."
+      }
+    },
+    fields: {
+      label: {
+        label: "레이블",
+        helpText: "사람에게 보이는 이름입니다. 예: 야간 주문 가져오기."
+      },
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 작업을 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "작업을 관리하는 사람을 위해 하는 일과 이유를 적습니다."
+      },
+      enabled: {
+        label: "사용",
+        helpText: "끄면 작업은 남지만 실행되지 않습니다."
+      },
+      schedule: {
+        label: "일정",
+        helpText: "반복 방식을 고른 다음 나타나는 항목을 입력합니다."
+      },
+      "schedule.type": {
+        label: "반복",
+        helpText: "cron 식, 고정 간격 또는 한 번만 실행합니다.",
+        options: {
+          cron: "Cron 식",
+          interval: "고정 간격",
+          once: "한 번"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 식",
+        helpText: "분, 시, 일, 월, 요일을 공백으로 구분해 입력합니다. 예: 0 2 * * *는 매일 02:00에 실행합니다."
+      },
+      "schedule.timezone": {
+        label: "시간대",
+        helpText: "cron 식을 해석할 시간대입니다. 예: Asia/Shanghai, America/New_York. 비워 두면 UTC입니다."
+      },
+      "schedule.intervalMs": {
+        label: "간격(ms)",
+        helpText: "실행과 실행 사이의 시간(밀리초)입니다. 한 시간은 3600000입니다."
+      },
+      "schedule.at": {
+        label: "실행 시각",
+        helpText: "실행할 날짜와 시간(UTC)입니다. 예: 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "가져오기",
+        helpText: "실행할 때마다 데이터를 가져올 가져오기 매핑입니다."
+      },
+      "pull.mapping": {
+        label: "가져오기 매핑",
+        helpText: "가져오기 매핑의 이름(snake_case)입니다. 커넥터나 데이터 소스에서 읽는 매핑이어야 합니다. 어느 객체에 어떻게 기록할지는 매핑이 정합니다."
+      },
+      organization: {
+        label: "조직",
+        helpText: "작업을 실행할 조직의 ID입니다. 여러 조직이 쓰는 배포에서는 가져오기에 꼭 필요하며, 그 밖에는 비워 둡니다."
+      },
+      timeoutMs: {
+        label: "시간 제한(ms)",
+        helpText: "한 번의 시도에 허용하는 최장 시간(밀리초)입니다. 비워 두면 작업이 제한을 두지 않습니다."
+      },
+      retryPolicy: {
+        label: "재시도",
+        helpText: "실패하거나 시간을 초과한 실행을 다시 시도합니다. 모두 비워 두면 한 번만 실행하고 재시도하지 않습니다."
+      },
+      "retryPolicy.maxRetries": {
+        label: "재시도 횟수",
+        helpText: "다시 시도할 횟수(1~10)입니다. 여기의 다른 항목을 설정하면 반드시 입력합니다."
+      },
+      "retryPolicy.backoffMs": {
+        label: "첫 대기 시간(ms)",
+        helpText: "첫 번째 재시도 전에 기다리는 시간(밀리초)입니다."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "대기 배수",
+        helpText: "다음 대기 시간은 바로 앞 대기 시간에 이 수를 곱한 값입니다. 1이면 매번 같습니다."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "최대 대기 시간(ms)",
+        helpText: "재시도 사이의 대기 시간은 이 값(밀리초)을 넘지 않습니다."
+      },
+      "retryPolicy.jitter": {
+        label: "대기 시간 분산",
+        helpText: "대기 시간을 무작위로 줄여, 함께 실패한 작업이 한꺼번에 재시도하지 않게 합니다."
+      },
+      body: {
+        label: "스크립트",
+        helpText: "가져오기 대신 작업이 실행하는 스크립트입니다."
+      },
+      "body.language": {
+        label: "언어",
+        helpText: "작업은 JavaScript만 실행합니다.",
+        options: {
+          js: "JavaScript(샌드박스)"
+        }
+      },
+      "body.source": {
+        label: "소스",
+        helpText: "스크립트 본문입니다. 다른 파일을 불러올 수 없습니다."
+      },
+      "body.capabilities": {
+        label: "기능",
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append."
+      },
+      "body.memoryMb": {
+        label: "메모리 상한(MB)",
+        helpText: "한 번의 실행에서 쓸 수 있는 최대 메모리(MB)이며 256까지입니다."
+      },
+      handler: {
+        label: "핸들러",
+        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다."
       }
     }
   },
@@ -3728,8 +3851,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "백그라운드 트리거",
+        description: "다시 쓰기 객체의 레코드가 생성되거나 업데이트되면 에이전트를 자동으로 실행합니다."
       },
       access: {
         label: "안전",
@@ -3737,13 +3860,13 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "이름",
-        helpText: "고유 식별자(snake_case)"
-      },
       label: {
         label: "레이블",
         helpText: "표시 이름(예: \"영업 어시스턴트\")"
+      },
+      name: {
+        label: "이름",
+        helpText: "고유 식별자(snake_case)"
       },
       role: {
         label: "역할",
@@ -3815,8 +3938,21 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "트리거",
+        helpText: "에이전트가 백그라운드에서 실행되는 시점입니다. 다시 쓰기 대상이 필요합니다. 다시 쓰기 필드만 변경한 편집은 실행을 시작하지 않습니다. 배포 환경이 백그라운드 실행기를 제공하는 경우에만 실행됩니다."
+      },
+      "trigger.on": {
+        label: "실행 시점",
+        helpText: "실행을 시작하는 다시 쓰기 객체 레코드의 변경입니다.",
+        options: {
+          create: "레코드가 생성될 때",
+          update: "레코드가 업데이트될 때",
+          write: "레코드가 생성되거나 업데이트될 때"
+        }
+      },
+      "trigger.condition": {
+        label: "조건",
+        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 비워 두면 해당 변경이 있을 때마다 실행합니다."
       },
       guardrails: {
         label: "보호 장치",

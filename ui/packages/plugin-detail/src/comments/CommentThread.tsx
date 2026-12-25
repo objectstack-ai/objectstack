@@ -339,7 +339,7 @@ export const CommentThread: React.FC<RecordCommentThreadProps> = ({
       )}
       {itemOf(root, true, summary || undefined, resolved && !open ? 'opacity-70' : undefined)}
       {open && (
-        <div className="ml-2.5 mt-2 space-y-3 border-l-2 border-border pl-4" data-comment-replies="">
+        <div className="ms-2.5 mt-2 space-y-3 border-s-2 border-border ps-4" data-comment-replies="">
           {replies.map((reply) => itemOf(reply, false))}
           {onAddReply && (
             <CommentComposer

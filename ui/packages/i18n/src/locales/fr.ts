@@ -163,6 +163,12 @@ const fr = {
     ungroupedSection: "Autres",
   },
   actions: {
+    nav: {
+      notConfigured: "Cet élément de menu n’est pas configuré pour exécuter une action.",
+      loadFailed: "Impossible de charger l’action « {{name}} ».",
+      notDefined: "L’action « {{name}} » n’est pas définie.",
+      runFailed: "L’action « {{name}} » n’a pas pu être exécutée.",
+    },
     decisionOutput: {
       help: 'Transmis au flux comme sortie de décision.',
     },
@@ -657,6 +663,7 @@ const fr = {
     selectRow: "Sélectionner la ligne",
     selectAllRows: "Sélectionner toutes les lignes",
     rowActions: "Actions de la ligne",
+    filterByColumn: "Filtrer par cette colonne",
     hideColumn: "Masquer la colonne",
     pageInfo: "Page {{current}} sur {{total}}",
     firstPage: "Première page",
@@ -1073,6 +1080,11 @@ const fr = {
     readOnly: {
       short: "Lecture seule",
     },
+    synced: {
+      title: 'Synchronisé depuis un autre système',
+      body: 'Une synchronisation écrit ces enregistrements, ils sont donc en lecture seule ici. Modifiez-les dans le système source ; la prochaine synchronisation reprendra la modification.',
+      note: 'Synchronisé d’un autre système, lecture seule ici. À modifier là-bas',
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
@@ -1116,6 +1128,10 @@ const fr = {
       attachments: "Pièces jointes : {{count}}",
     },
     uncategorized: "Non catégorisé",
+    laneFull: "Pleine",
+    boardLabel: "Tableau Kanban",
+    swimlaneBoardLabel: "Tableau Kanban avec couloirs",
+    loadError: "Erreur de chargement des données du tableau Kanban : {{message}}",
     loadMore: "Charger plus",
     columns: "colonnes",
     addCard: "Ajouter une carte",
@@ -1175,6 +1191,9 @@ const fr = {
     unconfigured: {
       noDateAxis: "Axe de dates requis pour la timeline — cette vue ne déclare aucun champ de date, et une timeline liée à un objet n'en invente pas. Déclarez l'un de : {{fields}}. Le premier est l'orthographe de la spec, les autres sont des alias hérités.",
     },
+    loadError: "Erreur de chargement de la chronologie : {{message}}",
+    loading: "Chargement de la chronologie…",
+    itemTitle: "Élément de la chronologie",
   },
   gantt: {
     viewMode: {
@@ -1316,8 +1335,8 @@ const fr = {
     addView: "Ajouter une vue",
     moreViews: "{{count}} de plus",
     manageViews: "Gérer les vues",
-    manageAllViews: "Gérer toutes les vues…",
-    manageViewsDescription: "Réorganiser, renommer, épingler ou supprimer toutes les vues de cet objet.",
+    manageAllViews: "Gérer les vues partagées…",
+    manageViewsDescription: "Réorganiser, renommer, épingler ou supprimer les vues partagées de cet objet. Vos propres vues se renomment et se suppriment dans le sélecteur de vues, sous « Mes vues ».",
     searchViews: "Rechercher des vues",
     addNewView: "Ajouter une nouvelle vue",
     done: "Terminé",
@@ -1649,6 +1668,7 @@ const fr = {
     bodyTableRow: "Ligne {{row}}",
     bodyTablesReadOnlyBulk: "Ces tableaux de lignes restent en lecture seule pendant la modification : les enregistrer avec la fiche exige que les écritures en masse soient activées sur leurs objets. Les champs de la fiche elle-même restent modifiables et enregistrables.",
     discardInlineEditsMessage: "Vous avez des modifications non enregistrées dans les champs de cet enregistrement. Ignorez-les pour modifier l'enregistrement entier, ou continuez la modification et enregistrez-les d'abord.",
+    editWaitsForUpload: "Un fichier est encore en cours de téléversement. Vous pourrez modifier une fois celui-ci terminé.",
     writeStrippedTitle: "Enregistré — mais certains champs n'ont pas été appliqués",
     writeWarningsTitle: "Enregistré — avec des avertissements",
     writeStrippedReadonly: "En lecture seule, donc non appliqué : {{fields}}",
@@ -1888,13 +1908,14 @@ const fr = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Pas encore de données",
-      message: "Ce widget s'est chargé correctement, mais la requête n'a encore renvoyé aucun enregistrement.",
+      title: "Rien à afficher",
+      message: "Il n'y a rien ici pour le moment.",
       sourceLabel: "Source de données :",
     },
     loading: "Chargement…",
@@ -1994,6 +2015,13 @@ const fr = {
     drillTooMany: 'Trop d’enregistrements sont liés à cette valeur pour les lister ici. Affinez les filtres du tableau de bord et réessayez.',
     drillUnavailable: 'Les enregistrements correspondant à cette valeur ne peuvent pas être listés ici.',
     drillFailed: 'Les enregistrements correspondant à cette valeur n’ont pas pu être chargés. Réessayez plus tard.',
+    dataLoadFailed: "Impossible de charger les données",
+    metricLoadFailed: "Impossible de charger l’indicateur",
+    pivot: {
+      unsupportedAggregation: "Agrégation « {{aggregation}} » non prise en charge : ce tableau croisé accepte {{supported}}.",
+      drillHeader: "Voir le détail de {{field}} : {{value}}",
+      drillCell: "Voir le détail de {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Tableau de bord",
@@ -2998,6 +3026,20 @@ const fr = {
       gridOnly: 'Pour changer le propriétaire de plusieurs enregistrements à la fois, passez à une vue en grille.',
     },
     objectView: {
+      installedItems: {
+        queue: '{{count}} files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        queue_one: '{{count}} file de travail des applications installées est en vigueur et ne figure pas dans cette liste.',
+        queue_many: '{{count}} de files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        queue_other: '{{count}} files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule: '{{count}} règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule_one: '{{count}} règle d’attribution des applications installées est en vigueur et ne figure pas dans cette liste.',
+        assignmentRule_many: '{{count}} de règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule_other: '{{count}} règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule: '{{count}} règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule_one: '{{count}} règle de partage des applications installées est en vigueur et ne figure pas dans cette liste.',
+        sharingRule_many: '{{count}} de règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule_other: '{{count}} règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Géré depuis le cloud : ajoutez les personnes ici, sur cette page. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
@@ -3656,7 +3698,7 @@ const fr = {
         submitting: "Mise à jour…",
         mismatch: "Les nouveaux mots de passe ne correspondent pas.",
         sameAsTemporary: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
-        wrongPassword: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+        wrongPassword: "Le mot de passe actuel est incorrect. Vérifiez-le et réessayez.",
         failed: "Impossible de changer le mot de passe.",
       },
       mfa: {
@@ -3820,6 +3862,13 @@ const fr = {
     docConflictTitle: 'Choisissez un package',
     docConflictDescription: 'Plusieurs packages installés fournissent un document nommé {{name}}. Ouvrez celui que vous voulez lire.',
     docConflictCandidates: 'Packages qui fournissent ce document',
+    docAccessDenied: 'Vous n’avez pas accès à cette documentation',
+    docNotFoundTitle: 'Documentation introuvable',
+    docNotFoundDescription: 'Aucun document nommé {{name}} n’est installé. Il appartient peut-être à un package qui n’est pas installé, ou il a été supprimé dans une version plus récente.',
+    bookNotFoundTitle: 'Manuel introuvable',
+    bookNotFoundDescription: 'Aucun manuel nommé {{name}} n’est installé.',
+    bookOrDocNotFoundDescription: 'Aucun manuel ni document nommé {{name}} n’est installé.',
+    bookEmpty: 'Ce manuel ne contient encore aucun document.',
     documentation: 'Documentation',
     uncategorized: 'Non classé',
     backToApp: 'Retour à {{app}}',
@@ -4405,6 +4454,8 @@ const fr = {
     noAppsConfiguredDescription: "Aucune application n'est enregistrée. Créez votre première application ou configurez votre système dans les paramètres système.",
     appNotAvailable: "Application non disponible",
     appNotAvailableDescription: "Cette application n'est pas disponible — réessayez dans un instant.",
+    componentNotRegistered: "Composant non enregistré",
+    componentNotRegisteredDescription: "Aucun composant n’est enregistré pour {{ref}}. Vérifiez que le plugin qui fournit cet écran est installé et qu’il a appelé {{call}}.",
     appNotFound: "Impossible d'ouvrir cette application",
     appNotFoundDescription: "Le serveur n'a pas renvoyé cette application pour votre compte.",
     appUnreachable: "Impossible de joindre le serveur",
@@ -5920,6 +5971,20 @@ const fr = {
       revertAction: 'Annuler',
       reverted: 'Annulé — la modification a été retirée.',
       revertFailed: 'Échec de l\'annulation',
+      revertPartial: 'L\'annulation est incomplète. Annulé : {{reverted}}. Non annulé : {{failed}}.',
+      revertedKept: 'Annulé — les modifications ultérieures ont été conservées.',
+      keptAll: 'Rien n\'a été annulé — les modifications ultérieures ont été conservées.',
+      changedSince: {
+        title: 'Des modifications ultérieures pourraient être perdues',
+        description:
+          'Ces éléments ont été modifiés après cette étape, ou il est impossible de savoir s\'ils l\'ont été. Les annuler rétablit ce qui existait avant l\'étape et supprime toute modification ultérieure.',
+        edited: 'Modifié',
+        deleted: 'Supprimé',
+        recreated: 'Supprimé puis recréé',
+        unknown: 'Impossible de savoir s\'il a été modifié',
+        replace: 'Tout annuler',
+        keep: 'Conserver les modifications ultérieures',
+      },
       revertUnavailable:
         'Magasin de commits temporairement injoignable — l\'annulation n\'a peut-être pas été appliquée. Rouvrez cet historique pour le vérifier avant de réessayer.',
     },
@@ -6386,6 +6451,24 @@ const fr = {
       retry: "Réessayer la carte",
       listLabel: "Lieux",
       listEmpty: "Aucun lieu à afficher.",
+      loading: "Chargement de la carte…",
+      searchPlaceholder: "Rechercher des lieux…",
+      showMyLocation: "Afficher ma position",
+      yourLocation: "Votre position",
+      geolocationUnavailable: "La géolocalisation n’est pas disponible dans ce navigateur.",
+      locationFailed: "Impossible d’obtenir la position.",
+      detailsTitle: "Détails du lieu",
+      detailsLabel: "Détails du lieu",
+      closeDetails: "Fermer les détails",
+      untitledMarker: "Marqueur",
+      clusterCount: "{{count}} marqueurs",
+      clusterCount_one: "{{count}} marqueur",
+      clusterCount_many: "{{count}} de marqueurs",
+      clusterCount_other: "{{count}} marqueurs",
+      canvasLabel: "Carte",
+      closePopup: "Fermer la fenêtre contextuelle",
+      resetBearing: "Faites glisser pour faire pivoter la carte, cliquez pour la réorienter vers le nord",
+      toggleAttribution: "Afficher ou masquer les attributions",
     },
     timeline: {
       sourceUnresolved: "La source de données de cette chronologie n’a pas pu être résolue",
@@ -6396,6 +6479,9 @@ const fr = {
       apiRefused: "La source de données API de ce composant est refusée",
       apiUnreadable: "La source de données API de ce composant n’a pas pu être lue",
       unavailable: "Cette partie de la page ne peut pas être affichée.",
+      unknownType: "Type de composant inconnu : {{type}}",
+      unknownTypeSuggestion: "Type de composant inconnu : {{type}}. Vouliez-vous dire « {{suggestion}} » ?",
+      pluginLoadFailed: "Impossible de charger le plugin : {{message}}",
     },
     metadataViewer: {
       missingKey: "{{key}} manquant pour cette vue.",

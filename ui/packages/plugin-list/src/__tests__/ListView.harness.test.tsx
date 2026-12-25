@@ -49,7 +49,7 @@ import { render, waitFor, cleanup, screen, fireEvent, act, within } from '@testi
 import '@testing-library/jest-dom';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { SchemaRendererProvider, FilterScopeProvider } from '@object-ui/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { ActiveListRecordProvider } from '@object-ui/components';
 import {
   ComponentRegistry,
@@ -61,7 +61,7 @@ import {
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import type { ListViewSchema } from '@object-ui/types';
 import { ListView, LIST_DEFAULT_TRANSLATIONS, viewFilterRequiresOwner } from '../ListView';
-import type { ListToolbarTrailingState } from '../ListView';
+import type { ListToolbarTrailingState, ListViewProps } from '../ListView';
 import { filterNamesCurrentUser } from '../ListEmptyState';
 import { openAdvancedSort } from './conditionPanels';
 
@@ -823,12 +823,14 @@ describe('ListView.emptyStateFilteredCopy', () => {
   async function emptyState(
     schema: ListViewSchema,
     session: Pick<React.ComponentProps<typeof ListView>, 'initialFilters' | 'initialSearchTerm'> = {},
+    wrapper?: React.ComponentType<{ children: React.ReactNode }>,
   ): Promise<HTMLElement> {
     const ds = emptyDataSource();
     const { container } = render(
       <SchemaRendererProvider dataSource={ds as any}>
         <ListView schema={schema} dataSource={ds as any} {...session} />
       </SchemaRendererProvider>,
+      { wrapper },
     );
     await waitFor(() => {
       expect(container.querySelector('[data-testid="empty-state"]')).not.toBeNull();
@@ -939,6 +941,208 @@ describe('ListView.emptyStateFilteredCopy', () => {
 
       expect(panel.textContent).toMatch(/No open work orders/);
       expect(panel.textContent).not.toMatch(/No matching records/i);
+    });
+  });
+
+  // objectstack#44879 — the declared text is about a list that is empty without
+  // the reader's query. A reader who mistyped a search in an approvals list was
+  // told that nothing waits for them, while something did.
+  //
+  // RED before the fix: every row that applies a reader's query. GREEN in both
+  // worlds: the two that apply none, which pin that the declared text is kept.
+  describe('ListView empty state — the declared text is not said over the reader\'s own query (objectstack#44879)', () => {
+    const TITLE = 'Nothing waiting for your approval here';
+    const MESSAGE = 'A request appears here once it is sent to you.';
+    const DECLARED = authored({
+      ...BASE,
+      emptyState: {
+        title: TITLE,
+        message: MESSAGE,
+        icon: 'package',
+        link: { label: 'How approvals work', url: '/docs/approvals' },
+      },
+    });
+    const SEARCH = { initialSearchTerm: 'zzz' };
+    const READER_FILTER = {
+      initialFilters: {
+        id: 'root',
+        logic: 'and',
+        conditions: [{ id: 'c1', field: 'name', operator: 'contains', value: 'zzz' }],
+      } as never,
+    };
+    const titleOf = (panel: HTMLElement) => panel.querySelector('h3')?.textContent;
+    const messageOf = (panel: HTMLElement) => panel.querySelector('p')?.textContent;
+    const NO_MATCHES = LIST_DEFAULT_TRANSLATIONS['list.noMatches'];
+    const NO_MATCHES_MESSAGE = LIST_DEFAULT_TRANSLATIONS['list.noMatchesMessage'];
+
+    /** The markup once the glyph, which may load after the first paint, has drawn. */
+    async function drawn(panel: HTMLElement): Promise<string> {
+      await waitFor(() => expect(panel.querySelector('svg')?.childElementCount ?? 0).toBeGreaterThan(0));
+      return panel.outerHTML;
+    }
+
+    it.each([
+      ['search', SEARCH, 'empty-state-clear-search'],
+      ['filter', READER_FILTER, 'empty-state-clear-filters'],
+    ])('the reader\'s %s: the platform\'s "no matches" words and the way out', async (_kind, session, clear) => {
+      const panel = await emptyState(DECLARED, session);
+
+      expect(titleOf(panel)).toBe(NO_MATCHES);
+      expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+      expect(panel.querySelector(`[data-testid="${clear}"]`)).not.toBeNull();
+    });
+
+    it('under a search the whole face, icon and link included, is the one an undeclared list draws', async () => {
+      const declared = await drawn(await emptyState(DECLARED, SEARCH));
+      cleanup();
+      const undeclared = await drawn(await emptyState(BASE, SEARCH));
+
+      expect(declared).toBe(undeclared);
+      expect(declared).not.toContain('How approvals work');
+    });
+
+    it('the view\'s own filter is not the reader\'s: the declared text is drawn', async () => {
+      const panel = await emptyState(authored({ ...DECLARED, filter: [['status', '=', 'pending']] }));
+
+      expect(titleOf(panel)).toBe(TITLE);
+      expect(messageOf(panel)).toBe(MESSAGE);
+    });
+
+    it('no query at all: the declared text and its link are drawn', async () => {
+      const panel = await emptyState(DECLARED);
+
+      expect(titleOf(panel)).toBe(TITLE);
+      expect(messageOf(panel)).toBe(MESSAGE);
+      expect(panel.textContent).toContain('How approvals work');
+    });
+
+    it('a locale map as the declared text: its entry without a query, the platform\'s words under a search', async () => {
+      const mapped = authored({
+        ...BASE,
+        emptyState: {
+          title: { en: TITLE, 'zh-CN': '这里没有待你审批的内容' },
+          message: { en: MESSAGE, 'zh-CN': '有人提交给你后会显示在这里。' },
+        },
+      });
+      const zh = ({ children }: { children: React.ReactNode }) => (
+        <LocalizationProvider value={{ locale: 'zh-CN' }}>{children}</LocalizationProvider>
+      );
+
+      const plain = await emptyState(mapped, {}, zh);
+      expect(titleOf(plain)).toBe('这里没有待你审批的内容');
+      expect(messageOf(plain)).toBe('有人提交给你后会显示在这里。');
+      cleanup();
+
+      const searched = await emptyState(mapped, SEARCH, zh);
+      expect(titleOf(searched)).toBe(NO_MATCHES);
+      expect(messageOf(searched)).toBe(NO_MATCHES_MESSAGE);
+    });
+
+    // What the view turns on by itself is the view, not the reader. RED before
+    // `hasUserQuery` compared the chips and the panel rows with the view's own:
+    // every untouched row, and the one that returns to the default tab. GREEN
+    // in both worlds: the reader's added chip value and changed saved row.
+    describe('what the view itself turns on is not the reader\'s query', () => {
+      const FIELD = {
+        field: 'status',
+        options: [{ label: 'Pending', value: 'pending' }, { label: 'Done', value: 'done' }],
+      };
+      const chips = (element: 'dropdown' | 'toggle', defaultValues?: string[]) => ({
+        userFilters: { element, fields: [{ ...FIELD, ...(defaultValues ? { defaultValues } : {}) }] },
+      });
+      const TABS = {
+        userFilters: {
+          element: 'tabs',
+          tabs: [
+            { name: 'pending', label: 'Pending', isDefault: true, filter: [{ field: 'status', operator: 'equals', value: 'pending' }] },
+            { name: 'done', label: 'Done', filter: [{ field: 'status', operator: 'equals', value: 'done' }] },
+          ],
+        },
+      };
+      const FIRST_TAB = { userFilters: { ...TABS.userFilters, showAllRecords: false, tabs: TABS.userFilters.tabs.map(({ isDefault: _, ...tab }) => tab) } };
+      const rows = (value: string) => ({
+        id: 'root',
+        logic: 'and',
+        conditions: [{ id: `row-${value}`, field: 'status', operator: 'equals', value }],
+      }) as never;
+      /** A saved view as the console hands it: its rows in the panel, and named as the view's own. */
+      const SAVED = { initialFilters: rows('pending'), viewDefaults: { filters: rows('pending') } };
+
+      /**
+       * The empty state once the list has ASKED with `value`: the chip bar
+       * reports its defaults after the first paint, so an earlier reading would
+       * judge a list no filter had reached yet.
+       */
+      async function settled(node: Record<string, unknown>, value: string, props: Partial<ListViewProps> = {}) {
+        const ds = emptyDataSource();
+        const { container } = render(
+          <SchemaRendererProvider dataSource={ds as any}>
+            <ListView schema={authored(node)} dataSource={ds as any} {...props} />
+          </SchemaRendererProvider>,
+        );
+        const asked = async (wanted: string) => {
+          await waitFor(() => {
+            expect(JSON.stringify(ds.find.mock.calls.at(-1))).toContain(wanted);
+            expect(container.querySelector('[data-testid="empty-state"]')).not.toBeNull();
+          });
+          return container.querySelector('[data-testid="empty-state"]') as HTMLElement;
+        };
+        return { panel: await asked(value), asked, container };
+      }
+
+      it.each<[string, Record<string, unknown>, Partial<ListViewProps>]>([
+        ['a default dropdown chip', chips('dropdown', ['pending']), {}],
+        ['a default toggle', chips('toggle', ['pending']), {}],
+        ['a default tab', TABS, {}],
+        ['the first tab, where no tab lists all records', FIRST_TAB, {}],
+        ['a saved view\'s own filter rows', {}, SAVED],
+      ])('%s, untouched: the declared text', async (_kind, node, props) => {
+        const { panel } = await settled({ ...DECLARED, ...node }, 'pending', props);
+
+        expect(titleOf(panel)).toBe(TITLE);
+        expect(messageOf(panel)).toBe(MESSAGE);
+        expect(panel.textContent).toContain('How approvals work');
+      });
+
+      it.each<[string, Record<string, unknown>, Partial<ListViewProps>]>([
+        ['a default tab', TABS, {}],
+        ['a saved view\'s own filter rows', {}, SAVED],
+      ])('%s on a list that declares no text names the view\'s filter, not the reader\'s and not a first record', async (_kind, node, props) => {
+        const { panel } = await settled({ ...BASE, ...node }, 'pending', props);
+
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(LIST_DEFAULT_TRANSLATIONS['list.viewFilterNoMatchesMessage']);
+      });
+
+      it('the reader adds a value to the default chip: the platform\'s words', async () => {
+        const { asked, container } = await settled({ ...DECLARED, ...chips('dropdown', ['pending']) }, 'pending');
+        fireEvent.click(container.querySelector('[data-testid="filter-badge-status"]')!);
+        fireEvent.click((await screen.findByTestId('filter-options-status')).querySelectorAll('input')[1]);
+
+        const panel = await asked('done');
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+        expect(panel.querySelector('[data-testid="empty-state-clear-filters"]')).not.toBeNull();
+      });
+
+      it('the reader moves to another tab: the platform\'s words, and the declared text again on the default one', async () => {
+        const { asked } = await settled({ ...DECLARED, ...TABS }, 'pending');
+        fireEvent.click(screen.getByTestId('filter-tab-done'));
+
+        const moved = await asked('done');
+        expect(titleOf(moved)).toBe(NO_MATCHES);
+        expect(messageOf(moved)).toBe(NO_MATCHES_MESSAGE);
+
+        fireEvent.click(screen.getByTestId('filter-tab-pending'));
+        expect(titleOf(await asked('pending'))).toBe(TITLE);
+      });
+
+      it('the panel holds other rows than the saved view: the platform\'s words', async () => {
+        const { panel } = await settled(DECLARED, 'done', { ...SAVED, initialFilters: rows('done') });
+
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+      });
     });
   });
 });
@@ -4272,5 +4476,72 @@ describe('ListView.refreshOnlyDisplay-36002', () => {
     mount({ userActions: { group: false, rowHeight: true, hideFields: false } } as Partial<ListViewSchema>);
     await screen.findByTestId('kanban-stub');
     expect(screen.getByTestId('toolbar-display-trigger')).toBeInTheDocument();
+  });
+});
+
+// ── ListView.userConditionChip-45048 ───────────────────────────────────────────
+
+/**
+ * objectstack#45048 — a condition on a `user` field names the person whether or
+ * not the definition writes `reference` out: the type fixes the target
+ * (`sys_user`). The chip printed the raw id for the short spelling.
+ *
+ * Controls: the written-out spelling, and a lookup, which keeps its own target.
+ * A `reference` that is no name leaves that chip its id and the list standing.
+ */
+describe('ListView.userConditionChip-45048', () => {
+  restoreAfterBlock();
+
+  const RECORDS: Record<string, Array<Record<string, unknown>>> = {
+    work_order: [{ id: 'w1', name: 'Replace belt' }],
+    sys_user: [{ id: 'usr_omar', name: 'Omar Haddad' }],
+    account: [{ id: 'acc_1', name: 'Globex' }],
+  };
+
+  function mountWith(field: Record<string, unknown>, value: string) {
+    const find = vi.fn(async (object: string) => {
+      if (!RECORDS[object]) throw new Error(`Object '${object}' not found`);
+      return { data: RECORDS[object], total: RECORDS[object].length };
+    });
+    const dataSource = {
+      find,
+      findOne: vi.fn(async () => null),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async (object: string) => ({
+        name: object,
+        nameField: 'name',
+        fields: { name: { type: 'text', label: 'Name' }, ...(object === 'work_order' ? { target: { label: 'Target', ...field } } : {}) },
+      })),
+    };
+    render(
+      <SchemaRendererProvider dataSource={dataSource as never}>
+        <ListView
+          schema={{ type: 'list-view', objectName: 'work_order', viewType: 'grid', columns: ['name'] } as unknown as ListViewSchema}
+          dataSource={dataSource as never}
+          initialFilters={{ id: 'root', logic: 'and', conditions: [{ id: 'c1', field: 'target', operator: 'equals', value }] } as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    return find;
+  }
+
+  it.each([
+    ['a `user` field without `reference`', { type: 'user' }, 'usr_omar', 'Omar Haddad'],
+    ['control: a `user` field that writes it out', { type: 'user', reference: 'sys_user' }, 'usr_omar', 'Omar Haddad'],
+    ['control: a lookup, by its own target', { type: 'lookup', reference: 'account' }, 'acc_1', 'Globex'],
+  ])('%s: the chip shows the name', async (_name, field, id, shown) => {
+    mountWith(field, id);
+    const chip = await screen.findByTestId('filter-chip-target');
+    await waitFor(() => expect(chip).toHaveTextContent(shown));
+    expect(chip).not.toHaveTextContent(id);
+  });
+
+  it('a `reference` that is no name: the chip keeps the id and the list still draws', async () => {
+    const find = mountWith({ type: 'lookup', reference: { object: 'account' } }, 'acc_1');
+    const chip = await screen.findByTestId('filter-chip-target');
+    await waitFor(() => expect(find).toHaveBeenCalledWith('work_order', expect.anything()));
+    expect(chip).toHaveTextContent('acc_1');
   });
 });

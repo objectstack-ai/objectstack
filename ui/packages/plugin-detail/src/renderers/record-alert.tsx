@@ -86,8 +86,19 @@ import {
   toPredicateInput,
   usePredicateRecordContext,
   useActionEngine,
+  useRecordActionHold,
 } from '@object-ui/react';
-import { Alert, AlertTitle, AlertDescription, ALERT_SEVERITY_CLASSES, Button, cn, LazyIcon } from '@object-ui/components';
+import {
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  ALERT_SEVERITY_CLASSES,
+  Button,
+  cn,
+  DisabledReasonTrigger,
+  LazyIcon,
+  useDisabledReason,
+} from '@object-ui/components';
 // The config bag this renderer reads — its own module so this file keeps
 // exporting components only; the reader's contract and its pin live there
 // (objectui#6790).
@@ -297,6 +308,10 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     } as any,
   });
 
+  // objectstack#44855 — the CTA waits while the page holds unsaved changes or a
+  // save is under way, as the same action in the page header does.
+  const ctaHeld = useDisabledReason(false, undefined, useRecordActionHold()(ctaAction));
+
   // Hide if dismissed, if record hasn't loaded yet (avoids false alerts
   // during the empty initial-render frame — same `recordLoaded` the
   // predicate evaluation above is gated on, see its comment), or if the
@@ -328,7 +343,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     // alert block — no variant class or `default` fallback lands under it.
     <Alert
       variant={null}
-      className={cn('relative pr-12', ALERT_SEVERITY_CLASSES[severity], className)}
+      className={cn('relative pe-12', ALERT_SEVERITY_CLASSES[severity], className)}
       data-severity={severity}
       role={severity === 'error' ? 'alert' : 'status'}
       aria-live={severity === 'error' ? 'assertive' : 'polite'}
@@ -339,13 +354,17 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
         <AlertDescription>
           {body ? <p className="mb-2 last:mb-0">{body}</p> : null}
           {ctaAction ? (
-            <Button
-              size="sm"
-              variant={(props.action?.variant as any) || (severity === 'error' ? 'destructive' : 'default')}
-              onClick={handleCta}
-            >
-              {ctaLabel || ctaAction.label || ctaAction.name}
-            </Button>
+            <DisabledReasonTrigger reason={ctaHeld}>
+              <Button
+                size="sm"
+                variant={(props.action?.variant as any) || (severity === 'error' ? 'destructive' : 'default')}
+                disabled={ctaHeld !== undefined}
+                aria-describedby={ctaHeld?.id}
+                onClick={handleCta}
+              >
+                {ctaLabel || ctaAction.label || ctaAction.name}
+              </Button>
+            </DisabledReasonTrigger>
           ) : null}
         </AlertDescription>
       ) : null}
@@ -357,7 +376,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
           // pack. It borrows the dismissible home banner's key rather than
           // adding a second key for the same name.
           aria-label={t('home.recoveryReminder.dismiss', { defaultValue: 'Dismiss' })}
-          className="absolute right-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          className="absolute end-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <LazyIcon name="X" className="h-4 w-4" aria-hidden="true" />
         </button>

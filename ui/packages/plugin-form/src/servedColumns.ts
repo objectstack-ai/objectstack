@@ -17,12 +17,13 @@
  */
 
 import { servedFieldTest, type ServedFieldsPrincipal } from '@object-ui/core';
+import { operandsOf } from './deriveMasterDetail';
 
 export interface ServedColumn {
   name?: unknown;
   computed?: unknown;
   expr?: unknown;
-  readonlyWhen?: unknown;
+  uiReadonly?: unknown;
 }
 
 export interface ServedColumnsOptions {
@@ -37,10 +38,6 @@ function readableFieldTest({ objectName, objectSchema, perms }: ServedColumnsOpt
   const isServed = servedFieldTest(objectSchema, perms);
   return (name) => isServed(name) && (!perms.isLoaded || perms.checkField(objectName, name, 'read'));
 }
-
-/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
-const operandsOf = (expr: unknown): string[] =>
-  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
 
 /**
  * The columns this reader has values for.
@@ -65,7 +62,7 @@ export function servedColumns<T extends ServedColumn>(columns: T[], options: Ser
     if (c.computed !== true) return isReadable(c.name) ? [c] : [];
     if (perms.isLoaded && !perms.checkField(objectName, c.name, 'read')) return [];
     if (hasOperands(c)) return [c];
-    return isReadable(c.name) ? [{ ...c, computed: undefined, expr: undefined, readonlyWhen: 'true' }] : [];
+    return isReadable(c.name) ? [{ ...c, computed: undefined, expr: undefined, uiReadonly: true }] : [];
   });
 }
 

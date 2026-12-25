@@ -40,7 +40,7 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
 import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
-import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
+import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
@@ -619,6 +619,15 @@ function isPlainObjectValue(value: unknown): value is Record<string, unknown> {
 
 import { resolveFieldCurrency, summaryDeclaresCurrency } from './currency.js';
 export { withFollowedParentObject, FOLLOWED_PARENT_OBJECT_KEY } from './currency.js';
+// ADR-0144 D6, ADR-0158 U7 R1 — which totals are honest over a measure whose
+// unit each record names, for every face that totals one.
+export {
+  isMeasureAggregate,
+  recordMeasureUnit,
+  recordMeasureUnitField,
+  requiredAggregateGrouping,
+  type MeasureFieldLike,
+} from './recordMeasureUnit.js';
 import { resolveFormulaValueType } from './formulaValueType.js';
 // The face a `formula` / `summary` cell draws its result as, for a surface
 // that decides something before the cell draws (objectstack#37008).
@@ -654,7 +663,7 @@ export { formatNumberFieldValue };
  * the one formatter. Exported so a host face that draws a quantity outside a
  * cell makes the same calls.
  */
-export { QuantityText, UnitCodeText };
+export { QuantityFace, QuantityText, UnitCodeText };
 export { formatQuantity, quantityDisplayPlaces, type QuantityDisplay } from './widgets/quantity-format.js';
 export { useQuantityUnit, useStandardUnitLabel, useUnitCatalog, readUnitCatalog } from './widgets/useQuantityUnit.js';
 export { UnitCodeField } from './widgets/UnitCodeField.js';
@@ -1384,12 +1393,7 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   //
   // Two renderers for the same data family disagreeing about the same input
   // is the shape this repo keeps paying for, so the closer neighbour is
-  // authoritative. The cost is declared: the raw string was reachable on
-  // hover through the `title` below, and the invalid branch no longer draws
-  // that span. Measured before the change (objectui#8581): nothing in this
-  // repo reads that `title` — no test, no selector, no export path; the only
-  // occurrences of `isoString` are its assignment and its one use. A
-  // PARSEABLE value keeps its `title` unchanged.
+  // authoritative.
   //
   // `toDisplayDate(safe)` IS `formatDate`'s own parse step (it receives
   // `safe`, and `coerceToSafeValue` never returns a `Date`), so this branch
@@ -1401,14 +1405,10 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   // let it through to `formatDate`'s bare dash — objectui#8581's defect back,
   // on the refusal's own input.
   //
-  // ⚠️ The `title` keeps the engine's `new Date(safe)`: for a date-only value
-  // the parse step answers LOCAL midnight, whose `toISOString()` names the
-  // previous day east of UTC (its own doc says so). So `displayDate` answers
-  // validity and the overdue day — the day the text went through
-  // (objectui#10183) — and `date` answers the `title` only.
+  // `displayDate` answers validity and the overdue day: the day the text went
+  // through (objectui#10183).
   const displayDate = safe != null ? toDisplayDate(safe as string | number) : null;
   if (displayDate === null || isNaN(displayDate.getTime())) return <EmptyValue />;
-  const date = new Date(safe as string | number);
 
   const dateField = field as any;
   const declaredStyle: string | undefined = dateField.format || undefined;
@@ -1432,11 +1432,12 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
 
   // The relative phrase the grid default no longer paints ("Yesterday",
   // "Overdue 3d") is the tooltip instead. Outside the ±7-day window the phrase
-  // IS the absolute face, which says nothing new, so the ISO `title` stays.
+  // IS the absolute face, which says nothing new, so there is none: the stored
+  // instant is not a text the reader has seen (objectstack#44685).
   const relative = absoluteByDefault && declaredStyle === undefined
     ? formatDate(safe as string | Date, 'relative', options)
     : undefined;
-  const title = relative !== undefined && relative !== formatted ? relative : date.toISOString();
+  const title = relative !== undefined && relative !== formatted ? relative : undefined;
 
   return (
     <span
@@ -5440,7 +5441,8 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
@@ -5528,6 +5530,10 @@ export { useUploadingScope, UploadingScopeProvider } from './widgets/uploadingSc
 // "tell my host I am uploading" would reach only half the sinks.
 export { useUploadingSignal } from './widgets/useUploadingSignal.js';
 export type { UploadingScope } from './widgets/uploadingScope.js';
+// What a host that saves a record does with that answer: the gate, the Save
+// label and the visible reason, one copy for the record forms and the record page.
+export { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './widgets/uploadGate.js';
+export type { UploadGate } from './widgets/uploadGate.js';
 
 // The headings a markdown value's `document` face draws, read from the face's
 // own parse (`./widgets/markdownHeadings.ts`, objectstack#37562): a reader that

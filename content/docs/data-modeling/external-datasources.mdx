@@ -117,6 +117,18 @@ refused the same way over any number column, decimals included, because MySQL re
 the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
 `"1abc"` are ordinary keys.
 
+**A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
+keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
+Such a column, key or not, reads as a lower-case UUID with hyphens, and it is filtered and
+written by that string or by its 32 hex digits, in either case. Declare the field as `text`,
+or as a `lookup` for a related record's key. Any other value is refused with a `400` before
+the statement is sent. `$contains` and the other pattern operators compare the stored bytes,
+so they do not match the UUID as it reads. A table filled with `UUID_TO_BIN(id, 1)` stores the
+parts of the UUID in another order and reads as a different UUID than its own application
+shows; each one still names its own row. The type is all the driver goes by, so a `BINARY(16)`
+column that holds something else, such as a digest or an address, reads and is written as a
+UUID too. `VARBINARY(16)` is left as it is.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
@@ -150,7 +162,7 @@ table does not have, both are refused with the same two codes and the reason
 remote column.
 
 The object's **own** `datasource` must name a datasource declared
-`schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
+`schemaMode: 'external'` or `'validate-only'`. An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,
 which sees only the object. A binding on either `'default'` or a `managed` datasource is refused
 by `defineStack` and `composeStacks` (for a datasource the stack, or another input of the
@@ -162,12 +174,22 @@ remove `external` from the objects before making it managed.
 
 <Callout type="warn">
 **`field.columnName` no longer exists.** It was removed from `FieldSchema` in the
-16.x line (#2377, ADR-0049) — the SQL driver always used the field key as the
+16.x line — the SQL driver always used the field key as the
 physical column, so a custom column name was silently ignored — and the
-ADR-0062 D7 lint that rejected it on external objects was removed with it.
+lint that rejected it on external objects was removed with it.
 `external.columnMap` (`remoteColumn → localField`) is the single, authoritative
 column mapping for a federated object.
 </Callout>
+
+How a column name in `external.columnMap` is matched follows the database. SQLite, MySQL,
+SQL Server and Redshift ignore the case of a column name, so an entry may spell the column
+in another case than the table does. PostgreSQL and Oracle compare names exactly, so there
+an entry must spell the column as the table does.
+
+When an entry gives a column to a field of another name, a field spelled as that column has
+no column of its own. A filter on such a field, and a write that carries it or finds its
+records by it, is refused with `400` before the statement is sent. To use the field, name its
+own column in `external.columnMap`.
 
 ## 3. Auto-connect — no `onEnable` needed
 
@@ -222,8 +244,8 @@ it holds, as at the `/meta` doors ([tenancy modes](/docs/deployment/tenancy-mode
 An object that binds explicitly via `datasource: '…'` has **no fallback** — it
 never falls through to the `default` driver, so an unconnected datasource means
 every read and write of that object fails. The boot therefore **refuses to start**
-when a datasource in that position cannot be connected
-([#3758](https://github.com/objectstack-ai/objectstack/issues/3758)), rather than
+when a datasource in that position cannot be connected,
+rather than
 leaving a server that looks healthy and errors only on the affected pages:
 
 | Gate | Connect fails at boot |
@@ -263,8 +285,7 @@ declaring a datasource name the runtime already holds is refused `409`.
 ### Seeing the state of a datasource
 
 Every connect attempt's verdict is retained, so a datasource that is down no
-longer has to be diagnosed by restarting the server and re-reading boot logs
-([#3827](https://github.com/objectstack-ai/objectstack/issues/3827)).
+longer has to be diagnosed by restarting the server and re-reading boot logs.
 
 **Setup → Integrations & Developer → Datasources** and `GET /api/v1/datasources` report a
 `status` per datasource:
@@ -289,7 +310,7 @@ pull an otherwise-working replica out of the load balancer.
 
 An object bound to a datasource with no live driver fails with
 `ERR_DATASOURCE_UNAVAILABLE` (HTTP **503**), and the message says which situation
-it is ([#3828](https://github.com/objectstack-ai/objectstack/issues/3828)):
+it is:
 refused by policy, or a connect that failed. A failed connect is recorded the
 same way whether it failed at startup under `OS_ALLOW_DRIVER_CONNECT_FAILURE`,
 at a package install or in Setup, so the message names no origin; it says a
@@ -427,7 +448,7 @@ An **API-backed** datasource, one served by a plugin driver such as the
 [OData driver](/docs/data-modeling/odata-datasources), has a second channel. When a
 [connector instance](/docs/automation/connectors#declaring-a-provider-bound-instance)
 already authorizes the vendor, name it in `external.connector` and the datasource
-borrows that instance's credential (ADR-0015 amendment D7). The credential is set once,
+borrows that instance's credential. The credential is set once,
 where the connector's own is set
 ([What `credentialRef` resolves through](/docs/automation/connectors#what-credentialref-resolves-through)),
 and it serves both the connector's flow actions and the datasource's records.
@@ -523,9 +544,10 @@ not. See the full object above.
 A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
 `created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
 `fields` declares them or an `external.columnMap` entry names them. A row created without
-an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier` or `RAW(16)`
-key, the database's own number for a key it generates (an identity, `serial`,
+an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
+MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
+An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**
@@ -538,8 +560,7 @@ an `external` block whose `schemaMode` is `managed` — and
 A managed datasource has **no** platform read-only gate, deliberately: read-only
 for a database ObjectStack owns is a database account privilege (`GRANT SELECT`).
 See [Read-only: grant it at the database, not in metadata](/docs/data-modeling/drivers#read-only-grant-it-at-the-database-not-in-metadata)
-for why an application-layer flag is the wrong boundary
-([#4584](https://github.com/objectstack-ai/objectstack/issues/4584)).
+for why an application-layer flag is the wrong boundary.
 </Callout>
 
 ## 6. Analytics over external objects
@@ -649,9 +670,8 @@ the process's own time zone. Run the server with `TZ=UTC` and there is no such h
   a `lookup` keyed by one. A UUID is accepted with hyphens (the form a read returns)
   or as its 32 hex digits, in either case. Any other value is refused before the
   statement is sent: in a filter with `INVALID_FILTER`, in a write with
-  `VALIDATION_ERROR`. So is a create that gives no id on an object keyed by such a
-  column, because the id the driver would mint is not a UUID. A `VARCHAR2` column
-  that holds UUIDs is still compared as text.
+  `VALIDATION_ERROR`. A create that gives no id on an object keyed by such a column
+  gets a new UUID. A `VARCHAR2` column that holds UUIDs is still compared as text.
 - **Pattern operators on a `RAW(16)` column** (`$contains`, `$startsWith`, `$like`
   and the rest) are sent as text patterns. Oracle compares them with the column's
   hex text: 32 upper-case digits, no hyphens. A fragment of the UUID as it reads
@@ -773,4 +793,3 @@ default allows all connects (subject to the gating above).
   a plugin driver you write, for a remote that is not a database.
 - [Datasource reference](/docs/references/data/datasource) — every `defineDatasource` field.
 - The `examples/app-showcase` `showcase_external` datasource — a runnable end-to-end demo.
-- ADR-0015 (federation spec) and ADR-0062 (external-datasource runtime).

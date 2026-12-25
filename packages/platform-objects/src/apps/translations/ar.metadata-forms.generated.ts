@@ -1769,7 +1769,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "الواجهة (صفحات القوائم)",
-        description: "وضع الواجهة (مماثل لـ Airtable): تعرّف الصفحة سطح بياناتها مباشرة — الأعمدة وعوامل التصفية والتصورات وشريط الأدوات — دون وراثة من طريقة عرض منفصلة."
+        description: "وضع الواجهة: تعرّف الصفحة سطح بياناتها مباشرة — الأعمدة وعوامل التصفية والتصورات وشريط الأدوات — دون وراثة من طريقة عرض منفصلة."
       },
       advanced: {
         label: "متقدم",
@@ -2038,6 +2038,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "الوصف"
+      },
+      "widgets.emptyState": {
+        label: "الحالة الفارغة",
+        helpText: "ما تقوله قائمة أو مخطط عند عدم وجود صفوف: عنوان، ورسالة، وأيقونة، ورابط واحد. اتركها فارغة لاستخدام النص القياسي. الأداة التي تعرض رقمًا واحدًا لا تقبلها."
       },
       "widgets.type": {
         label: "نوع التصور"
@@ -3360,21 +3364,140 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "مهمة خلفية",
-    fields: {
-      name: {
-        label: "الاسم"
-      },
-      label: {
-        label: "التسمية"
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم المهمة وما إذا كانت تعمل."
       },
       schedule: {
-        label: "الجدول الزمني"
+        label: "متى تعمل",
+        description: "تعمل المهمة من تلقاء نفسها في هذه الأوقات."
       },
-      enabled: {
-        label: "مُفعَّل"
+      pull: {
+        label: "البيانات المراد استيرادها",
+        description: "ما تفعله المهمة في كل تشغيل. المهمة المنشأة هنا تستورد بيانات تعيين استيراد واحد."
+      },
+      limits: {
+        label: "حد الوقت وإعادة المحاولة",
+        description: "المدة القصوى للمحاولة الواحدة وما يحدث بعد فشل التشغيل."
+      },
+      code: {
+        label: "شيفرة من حزمة",
+        description: "تعرض الشيفرة التي تشغّلها مهمة مرفقة بحزمة. المهمة التي تتضمن شيفرة تُكتب في الحزمة نفسها ولا يمكن حفظها هنا."
+      }
+    },
+    fields: {
+      label: {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: استيراد الطلبات الليلي."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. لا يمكن تغييره بعد إنشاء المهمة."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "ما تفعله المهمة ولماذا، لمن يتولى صيانتها."
+      },
+      enabled: {
+        label: "مُفعَّل",
+        helpText: "أوقف التفعيل للاحتفاظ بالمهمة دون تشغيلها."
+      },
+      schedule: {
+        label: "الجدول الزمني",
+        helpText: "اختر كيفية تكرار المهمة، ثم املأ الحقول التي تظهر."
+      },
+      "schedule.type": {
+        label: "التكرار",
+        helpText: "وفق تعبير cron، أو بفاصل ثابت، أو مرة واحدة فقط.",
+        options: {
+          cron: "تعبير cron",
+          interval: "فاصل ثابت",
+          once: "مرة واحدة"
+        }
+      },
+      "schedule.expression": {
+        label: "تعبير cron",
+        helpText: "الدقيقة والساعة ويوم الشهر والشهر ويوم الأسبوع، تفصل بينها مسافات. مثلًا 0 2 * * * يعمل كل يوم في الساعة 02:00."
+      },
+      "schedule.timezone": {
+        label: "المنطقة الزمنية",
+        helpText: "المنطقة الزمنية التي يُقرأ بها تعبير cron، مثل Asia/Shanghai أو America/New_York. إذا تُرك فارغًا: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "الفاصل (مللي ثانية)",
+        helpText: "الوقت بين تشغيلين بالمللي ثانية. الساعة الواحدة تساوي 3600000."
+      },
+      "schedule.at": {
+        label: "وقت التشغيل",
+        helpText: "تاريخ التشغيل ووقته بتوقيت UTC، مثل 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "الاستيراد",
+        helpText: "تعيين الاستيراد الذي يجلب كل تشغيل بياناته."
+      },
+      "pull.mapping": {
+        label: "تعيين الاستيراد",
+        helpText: "اسم تعيين الاستيراد بصيغة snake_case. يجب أن يقرأ من موصل أو من مصدر بيانات، وهو الذي يحدد الكائن الذي تُكتب فيه الصفوف وطريقة كتابتها."
+      },
+      organization: {
+        label: "المؤسسة",
+        helpText: "معرّف المؤسسة التي تعمل المهمة باسمها. مطلوب للاستيراد عندما يخدم النشر أكثر من مؤسسة، وإلا فاتركه فارغًا."
+      },
+      timeoutMs: {
+        label: "حد الوقت (مللي ثانية)",
+        helpText: "أطول مدة يمكن أن تستغرقها المحاولة الواحدة بالمللي ثانية. إذا تُرك فارغًا: لا تضع المهمة حدًا."
+      },
+      retryPolicy: {
+        label: "إعادة المحاولة",
+        helpText: "إعادة تشغيل ما فشل أو تجاوز الوقت. اترك كل الحقول فارغة للتشغيل مرة واحدة دون إعادة."
+      },
+      "retryPolicy.maxRetries": {
+        label: "عدد مرات الإعادة",
+        helpText: "كم مرة تُعاد المحاولة، من 1 إلى 10. املأه كلما ضبطت أي شيء آخر هنا."
+      },
+      "retryPolicy.backoffMs": {
+        label: "الانتظار الأول (مللي ثانية)",
+        helpText: "مدة الانتظار قبل أول إعادة بالمللي ثانية."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "مضاعف الانتظار",
+        helpText: "كل انتظار لاحق يساوي سابقه مضروبًا في هذا الرقم. مع 1 تبقى كل المدد متساوية."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "أطول انتظار (مللي ثانية)",
+        helpText: "لا يتجاوز أي انتظار بين إعادتين هذه المدة بالمللي ثانية."
+      },
+      "retryPolicy.jitter": {
+        label: "تنويع الانتظار",
+        helpText: "يقصّر كل انتظار عشوائيًا حتى لا تُعاد المهام التي فشلت معًا كلها في اللحظة نفسها."
+      },
+      body: {
+        label: "النص البرمجي",
+        helpText: "النص البرمجي الذي تشغّله المهمة بدلًا من الاستيراد."
+      },
+      "body.language": {
+        label: "اللغة",
+        helpText: "لا تشغّل المهام إلا JavaScript.",
+        options: {
+          js: "JavaScript (في بيئة معزولة)"
+        }
+      },
+      "body.source": {
+        label: "المصدر",
+        helpText: "النص البرمجي نفسه. لا يمكنه استيراد ملفات أخرى."
+      },
+      "body.capabilities": {
+        label: "القدرات",
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append."
+      },
+      "body.memoryMb": {
+        label: "حد الذاكرة (ميغابايت)",
+        helpText: "أقصى ذاكرة يستخدمها التشغيل الواحد بالميغابايت، حتى 256."
+      },
+      handler: {
+        label: "المعالج",
+        helpText: "اسم دالة الحزمة التي تشغّلها المهمة. هذه طريقة قديمة لإعطاء المهمة شيفرتها، وإذا ضُبط نص برمجي أيضًا فهو المستخدم."
       }
     }
   },
@@ -3728,8 +3851,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "مشغّل الخلفية",
+        description: "يشغّل الوكيل تلقائيًا عند إنشاء سجل في كائن الكتابة الخاص به أو تحديثه."
       },
       access: {
         label: "السلامة",
@@ -3737,13 +3860,13 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "الاسم",
-        helpText: "معرّف فريد (snake_case)"
-      },
       label: {
         label: "التسمية",
         helpText: "اسم العرض (مثل \"مساعد المبيعات\")"
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد (snake_case)"
       },
       role: {
         label: "الدور",
@@ -3815,8 +3938,21 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "المشغّل",
+        helpText: "متى يعمل الوكيل في الخلفية. يتطلب هدفًا للكتابة. التعديل الذي يغيّر حقول الكتابة فقط لا يبدأ أي تشغيل. يعمل فقط حيث يوفر النشر مشغّلًا في الخلفية."
+      },
+      "trigger.on": {
+        label: "التشغيل عند",
+        helpText: "التغيير في سجل من كائن الكتابة الذي يبدأ التشغيل.",
+        options: {
+          create: "إنشاء سجل",
+          update: "تحديث سجل",
+          write: "إنشاء سجل أو تحديثه"
+        }
+      },
+      "trigger.condition": {
+        label: "الشرط",
+        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
       },
       guardrails: {
         label: "حواجز الحماية",

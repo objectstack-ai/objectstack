@@ -3,20 +3,10 @@
 import type { PluginContext } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { IJobService, JobRunOutcome } from '@objectstack/spec/contracts';
-import type { AutomationEngine, SuspendedRunStore } from '../engine.js';
+import type { AutomationEngine, SuspendedRun, SuspendedRunStore } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
 import { describeThrownForLog, type ThrownCauseMeta } from '../thrown-cause-diagnostics.js';
-
-/**
- * The one-shot wake-up job's name for a timer `wait` pause — and, by
- * construction, the `correlation` that pause suspends with. One declaration, so
- * the three sites that must agree on it cannot drift: the arming path, the
- * cold-boot re-arm ({@link rearmSuspendedWaitTimers}), and the teardown when the
- * run leaves the node (#5512).
- */
-function waitTimerJobName(runId: string, nodeId: string): string {
-  return `flow-wait:${runId}:${nodeId}`;
-}
+import { timerWake, unarmedWaitCorrelation, waitTimerJobName } from '../timed-wait-admission.js';
 
 /**
  * The `error` line {@link makeWaitTimerJobHandler} owes on the one outcome where
@@ -99,6 +89,8 @@ function makeWaitTimerJobHandler(
   job: IJobService,
   runId: string,
   jobName: string,
+  /** The correlation the pause this job wakes was suspended with. */
+  correlation: string | undefined,
   logger: WaitTimerLogger,
 ): () => Promise<void | JobRunOutcome> {
   return async () => {
@@ -116,7 +108,7 @@ function makeWaitTimerJobHandler(
     // the job still stays ARMED and `active` exactly as #5529 fixed it.
     let outcome: JobRunOutcome | undefined;
     try {
-      const result = await engine.resume(runId);
+      const result = await engine.resume(runId, timerWake(correlation));
       if (result?.code === 'STORE_UNAVAILABLE') {
         keepArmed = true;
         outcome = { outcome: 'degraded', reason: 'STORE_UNAVAILABLE' };
@@ -135,13 +127,12 @@ function makeWaitTimerJobHandler(
         // `STORE_UNAVAILABLE` return of `resumeInternal`).
         const cause: ThrownCauseMeta = { error: result.error ?? 'store unavailable' };
         logger.error(
-          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': the durable suspended-run store was ` +
-            `unreachable, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
+          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': the resume could not be made ` +
+            `yet, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
             `and this one-shot has already had its single shot, so nothing will wake it on its own. The job is left ARMED on ` +
             `purpose (its 'sys_job' row stays active) so the stuck run stays visible and the wake-up re-firable: once the ` +
-            `store is reachable, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
-            `resume('${runId}') — a process restart also picks it up as overdue. The resume envelope's own reason is in ` +
-            `this record's meta.`,
+            `reason in this record's meta is gone, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
+            `resume('${runId}') — a process restart also picks it up as overdue. The reason is the resume envelope's own.`,
           undefined,
           cause,
         );
@@ -175,9 +166,11 @@ function makeWaitTimerJobHandler(
  * `waitEventConfig.eventType`:
  *
  *  - **timer** — schedule a one-shot job (`IJobService`, `{ type: 'once', at }`)
- *    that calls `engine.resume(runId)` when the duration elapses. With no job
- *    service the node still suspends, but resumption must come from an external
- *    `resume(runId)` (logged) — never silently no-ops or fails the flow,
+ *    that wakes the run when the duration elapses. The wait ends then: before
+ *    its time only an operator may continue the run (`timed-wait-admission.ts`).
+ *    With no job service the node still suspends, and the run is continued
+ *    through the resume route (logged), by an operator or, once the time has
+ *    come, by whoever may resume it — never silently no-ops or fails the flow,
  *    matching the platform's degrade-don't-crash convention.
  *  - **signal / webhook / manual / condition** — suspend with the signal name as
  *    the correlation key; an external producer resumes the run when the event
@@ -372,7 +365,7 @@ export function registerWaitNode(engine: AutomationEngine, ctx: PluginContext): 
             await job.schedule(
               jobName,
               { type: 'once', at },
-              makeWaitTimerJobHandler(engine, job, String(runId), jobName, ctx.logger),
+              makeWaitTimerJobHandler(engine, job, String(runId), jobName, jobName, ctx.logger),
             );
             return { success: true, suspend: true, correlation: jobName, ...output };
           } catch (err) {
@@ -384,19 +377,21 @@ export function registerWaitNode(engine: AutomationEngine, ctx: PluginContext): 
             // #4632 note on the `no job service` branch in the re-arm pass.
             ctx.logger.warn(
               `[wait] node '${node.id}': failed to schedule timer resume — suspending without auto-resume ` +
-                `(resume it via resume(runId)). The job service's own failure is in this record's meta.`,
+                `(an operator may continue the run through the resume route, and whoever may resume it once its time has ` +
+                `come). The job service's own failure is in this record's meta.`,
               describeThrownForLog(err),
             );
           }
         } else if (!job) {
           ctx.logger.warn(
             `[wait] node '${node.id}': no job service registered — suspending without an auto-resume timer ` +
-              `(resume it via resume(runId), or install the job service for durable timers)`,
+              `(an operator may continue the run through the resume route, and whoever may resume it once its time has ` +
+              `come; or install the job service for durable timers)`,
           );
         }
         // Degrade: still suspend; resumption comes from an external resume()
         // (or a later boot's re-arm pass, when the deadline was persisted).
-        return { success: true, suspend: true, correlation: `timer:${node.id}`, ...output };
+        return { success: true, suspend: true, correlation: unarmedWaitCorrelation(node.id), ...output };
       }
 
       // signal / webhook / manual / condition — suspend; an external producer
@@ -471,13 +466,15 @@ interface RearmLogger extends WaitTimerLogger {
  * idempotency absorbs it. Returns how many runs were resumed or re-armed.
  *
  * Called by `AutomationServicePlugin.start()` *after* the flow pull, because
- * `resume()` needs the flow definitions registered.
+ * `resume()` needs the flow definitions registered. A run that `leave` names is
+ * not touched: the plugin comes back for it once every plugin has started.
  */
 export async function rearmSuspendedWaitTimers(
   engine: Pick<AutomationEngine, 'resume'>,
   store: SuspendedRunStore,
   job: IJobService | undefined,
   logger: RearmLogger,
+  leave?: (run: SuspendedRun) => boolean | Promise<boolean>,
 ): Promise<number> {
   let runs;
   try {
@@ -509,11 +506,14 @@ export async function rearmSuspendedWaitTimers(
     if (typeof wakeAt !== 'string' || !wakeAt) continue; // not a timer wait
     const atMs = Date.parse(wakeAt);
     if (Number.isNaN(atMs)) continue;
+    if (await leave?.(run)) continue;
 
     if (atMs <= Date.now()) {
       // Deadline elapsed while the process was down — resume immediately.
       try {
-        await engine.resume(run.runId);
+        const result = await engine.resume(run.runId, timerWake(run.correlation));
+        // Still parked, as after a throw: a read the resume needs failed.
+        if (result?.code === 'STORE_UNAVAILABLE') throw new Error(result.error);
         rearmed++;
       } catch (err) {
         // #4632 — this run's deadline already passed, so nothing else will ever
@@ -543,7 +543,7 @@ export async function rearmSuspendedWaitTimers(
       // unreadable in the first place.
       logger.warn(
         `[wait] timer re-arm: run '${run.runId}' waits until ${wakeAt} but no job service is registered — ` +
-          `resume it externally via resume(runId)`,
+          `an operator may continue it through the resume route, and whoever may resume it once that time has come`,
       );
       continue;
     }
@@ -556,7 +556,7 @@ export async function rearmSuspendedWaitTimers(
         // Same settle-the-one-shot rule as the arming path, and the site where
         // `STORE_UNAVAILABLE` is actually reachable: this process's hot cache is
         // empty, so the resume reads the durable store (#5529).
-        makeWaitTimerJobHandler(engine, job, run.runId, jobName, logger),
+        makeWaitTimerJobHandler(engine, job, run.runId, jobName, run.correlation, logger),
       );
       rearmed++;
     } catch (err) {

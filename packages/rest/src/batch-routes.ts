@@ -50,9 +50,10 @@ import type {
 } from '@objectstack/spec/api';
 import { zodIssuesToFields } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { omitInternalFieldsFromWriteResponse } from '@objectstack/core';
+import { engineStoresSaveOnce, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -79,6 +80,7 @@ import {
     type RestServer,
 } from './rest-server.js';
 import { earnedWriteDespiteStaleSummary } from './stale-summary-answer.js';
+import { answeringFailedSave, operationRefusalStatus, repeatedBatchAnswer, repeatedSave, saveReceiptOf, saveSizeLimit } from './save-once.js';
 import { sendError } from '@objectstack/types';
 
 /**
@@ -247,22 +249,6 @@ function bulkReportStatus(report: unknown): 200 | 207 {
 type FailedBatchOperation = { index: number; object: string };
 
 /**
- * `res` as the shared error door writes to it (`res.status(s).json(body)`),
- * with `failedOperation` added to the JSON body. The door still decides the
- * status, the code and the sentence; this adds one key to what it decided.
- * With no failed operation it is `res` itself.
- */
-function namingFailedOperation(res: any, failedOperation: FailedBatchOperation | undefined): any {
-    if (!failedOperation) return res;
-    const named = Object.create(res);
-    named.status = (code: number) => { res.status(code); return named; };
-    named.json = (body: unknown) => res.json(
-        body && typeof body === 'object' && !Array.isArray(body) ? { ...body, failedOperation } : body,
-    );
-    return named;
-}
-
-/**
  * Register batch operation endpoints — `RestServer#registerBatchEndpoints`'
  * body, called by that method with the server as `this`. The method's own
  * docblock, which the published declaration carries, names it.
@@ -293,6 +279,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
             // [#35726] The op being run when a throw left the transaction; see
             // {@link FailedBatchOperation}.
             let failedOperation: FailedBatchOperation | undefined;
+            // [#44544] The save runs in a short transaction, if in any; and it has begun.
+            let inShortTransaction = false;
+            let entered = false;
             // [#42729] Set only while the version phase runs: its refusal is
             // the single-record door's, so it is answered for the op's object
             // as `PATCH` / `DELETE /data/:object/:id` answer it (`object` in
@@ -370,7 +359,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 );
                 // [#32604] One body for both "no transaction" answers: below, and the engine's refusal on a driver that cannot roll back.
                 const refuseNoTransaction = () => { res.status(501).json({ error: 'Transactional batch not supported by this runtime', code: 'NOT_IMPLEMENTED' }); };
-                if (!ql || typeof ql.transaction !== 'function') {
+                // [#44542] `transaction()`, or a short one where the driver has only that (ADR-0119 D4).
+                if (!saveUnitOf(ql)) {
                     // Typed like every other 501 on this server (clone/search,
                     // #4067) so a client can key on the code, not the prose.
                     refuseNoTransaction();
@@ -405,7 +395,11 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#3939] Same check, same envelope as every other bulk route
                 // now — this one used to be the only one that capped at all,
                 // and it answered without a `code` for clients to key on.
-                if (this.enforceBatchSize(res, ops.length, maxBatch)) return;
+                if (this.enforceBatchSize(res, ops.length, saveSizeLimit(ql, maxBatch))) return;
+                // [#44544] The caller's key for this save, where a repeat is told apart.
+                const named = saveReceiptOf(req, res, ql, context, ['POST /batch', ops]);
+                if (named === 'refused') return;
+                inShortTransaction = engineStoresSaveOnce(ql);
 
                 // update/delete need a target id — the schema can't express this
                 // conditionally, so surface it as a 400 up front. "Missing" is
@@ -476,7 +470,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // as `bulk ∧ child(op.action)` — the object must grant the
                     // `bulk` primitive AND the specific write it performs.
                     const denial = apiAccessDenialFromEnable(obj.enable, op.object, 'bulk', { bulkChild: op.action });
-                    if (denial) { res.status(denial.status).json(denial.body); return; }
+                    if (denial) { res.status(operationRefusalStatus(denial.status, inShortTransaction)).json(denial.body); return; }
                 }
 
                 // A write to `sys_api_key` from a request an API key
@@ -540,8 +534,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // refuses BEFORE the callback runs, and the refusal answers the
                 // same typed 501 as an engine without `transaction()` above.
                 // Discovery's `transactionalBatch` reads the same default driver
-                // through the same predicate (`engineCanRollBack` →
-                // `driverSupportsTransactions`), so the advertisement and this
+                // through the same predicate (`engineCanSaveWhole` →
+                // `driverSupportsTransactions`, or a short transaction), so the advertisement and this
                 // refusal agree wherever a default driver resolves. With none
                 // resolved, discovery still says `true` and this answers 501:
                 // the refusal side, so nothing is written.
@@ -549,7 +543,6 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // `entered` keeps the mapping to the engine's own up-front
                 // refusal: an error carrying that code from inside the callback
                 // is not "this runtime cannot roll back", and keeps its own answer.
-                let entered = false;
                 // [#43202] Asked as the caller, and before the transaction opens
                 // (`batch-version-lock.ts`): which versioned rows it may lock.
                 const lockable = await lockableVersionedRows(
@@ -558,6 +551,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         .map((op) => ({ object: op.object, id: String(batchOpRowAddress(op, op.data)) })),
                     context,
                 );
+                const stored: StoredSaveRecord[] = [];
+                const openSave = saveUnitOf(ql, named && { ...named, records: () => stored })!;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
                     // [#42729] The version phase: every operation that carries
@@ -598,6 +593,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     for (const [index, op] of ops.entries()) {
                         failedOperation = { index, object: op.object };
                         const data = resolveRefs(op.data, out);
+                        const wrote = (id: unknown) => { stored.push({ object: op.object, id: String(id ?? ''), action: op.action }); };
                         if (op.action === 'create') {
                             // [#3835] Go through the protocol's create ingress —
                             // the SAME one `POST /data/:object` uses — rather than
@@ -628,6 +624,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                                 dropped.push({ ...e, index });
                             }
                             out.push(created?.record);
+                            wrote(created?.record?.id ?? created?.id);
                         } else if (op.action === 'update') {
                             // Update needs no ingress detour for the WRITE half:
                             // the engine enforces both static `readonly` (#2948)
@@ -647,6 +644,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             // without it would skip silently. FAIL CLOSED: with
                             // no registered schema to judge the fields by, only
                             // the id is echoed.
+                            wrote(id);
                             const updateSchema = (ql as any).registry?.getObject?.(op.object);
                             if (!updateSchema) {
                                 out.push(updated && typeof updated === 'object' ? { id: (updated as any).id ?? id } : updated);
@@ -656,6 +654,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             }
                         } else { // 'delete'
                             out.push(await ql.delete(op.object, { where: { id: batchOpRowAddress(op, data) }, context: trxCtx }));
+                            wrote(batchOpRowAddress(op, data));
                         }
                     }
                     // Every op ran: a failure from here on (the roll-up
@@ -688,10 +687,15 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 try {
-                    results = await ql.transaction(runOnce, context, { require: true });
+                    results = await openSave(runOnce, context, { require: true });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();
+                        return;
+                    }
+                    const first = repeatedSave(res, error);
+                    if (first) {
+                        res.json({ results: first.map(({ id }) => ({ id })) });
                         return;
                     }
                     throw error;
@@ -714,7 +718,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#32250] A package-scoped refusal names its candidates
                 // (`details.candidates`), as on every `/data` door.
                 // [#35726] An op's own failure names that op (`failedOperation`).
-                handleRouteError(namingFailedOperation(res, failedOperation), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
+                handleRouteError(answeringFailedSave(res, error, failedOperation, entered && inShortTransaction), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
             }
         },
         metadata: {
@@ -757,13 +761,23 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         });
                         return;
                     }
+                    // [#44544] An atomic batch is one save, with a save's size
+                    // limit and the caller's key for it.
+                    const engine = parsedBatch.data.options?.atomic === true && this.objectQLProvider
+                        ? await wiredEngineOrLoud(true, async () => this.objectQLProvider!(await this.resolveRequestEnvironmentId(environmentId, req)))
+                        : undefined;
                     // [#3939] Cap AFTER the shape check, so a caller gets the
                     // more specific answer first.
-                    if (this.enforceBatchSize(res, parsedBatch.data.records.length, maxBatch, req.params?.object)) return;
+                    if (this.enforceBatchSize(res, parsedBatch.data.records.length, saveSizeLimit(engine, maxBatch), req.params?.object)) return;
                     if (parsedBatch.data.operation !== 'create' && refuseRowVersionToken(res, parsedBatch.data.records)) return;
-                    const batchRequest: ServerScopedDataRequest<BatchDataRequest> = {
+                    const receipt = saveReceiptOf(req, res, engine, context, ['POST /data/:object/batch', req.params.object, req.body]);
+                    if (receipt === 'refused') return;
+                    // `receipt` is for the platform's own protocol. Another
+                    // implementation that ignores it stores a repeat again.
+                    const batchRequest: ServerScopedDataRequest<BatchDataRequest> & { receipt?: SaveReceipt } = {
                         object: req.params.object,
                         request: req.body,
+                        ...(receipt ? { receipt } : {}),
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
                     };
@@ -773,7 +787,12 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     applyDroppedFieldsHeader(res, result, (result as { results?: unknown[] } | null)?.results);
                     res.status(bulkReportStatus(result)).json(result);
                 } catch (error: any) {
-                    handleRouteError(res, error, req.params?.object);
+                    const first = repeatedSave(res, error);
+                    if (first) {
+                        res.json(repeatedBatchAnswer(first, req.body?.operation));
+                        return;
+                    }
+                    handleRouteError(answeringFailedSave(res, error), error, req.params?.object);
                 }
             },
             metadata: {

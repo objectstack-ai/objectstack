@@ -161,6 +161,12 @@ const ko = {
     ungroupedSection: "기타",
   },
   actions: {
+    nav: {
+      notConfigured: "이 메뉴 항목에는 실행할 작업이 설정되어 있지 않습니다.",
+      loadFailed: "작업 “{{name}}”을(를) 불러오지 못했습니다.",
+      notDefined: "작업 “{{name}}”이(가) 정의되어 있지 않습니다.",
+      runFailed: "작업 “{{name}}”을(를) 실행하지 못했습니다.",
+    },
     decisionOutput: {
       help: '결정 출력으로 플로우에 전달됩니다.',
     },
@@ -653,6 +659,7 @@ const ko = {
     selectRow: "행 선택",
     selectAllRows: "모든 행 선택",
     rowActions: "행 작업",
+    filterByColumn: "이 열로 필터링",
     hideColumn: "열 숨기기",
     pageInfo: "{{total}} 페이지 중 {{current}} 페이지",
     firstPage: "첫 페이지",
@@ -1054,6 +1061,11 @@ const ko = {
     readOnly: {
       short: "읽기 전용",
     },
+    synced: {
+      title: '외부 시스템에서 동기화됨',
+      body: '이 레코드는 동기화로 기록되므로 여기서는 읽기 전용입니다. 원본 시스템에서 수정하면 다음 동기화 때 반영됩니다.',
+      note: '외부 시스템에서 동기화됨, 여기서는 읽기 전용. 수정은 원본 시스템에서',
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",
@@ -1097,6 +1109,10 @@ const ko = {
       attachments: "첨부 파일: {{count}}",
     },
     uncategorized: "미분류",
+    laneFull: "가득 참",
+    boardLabel: "칸반 보드",
+    swimlaneBoardLabel: "스윔레인이 있는 칸반 보드",
+    loadError: "칸반 데이터 로딩 오류: {{message}}",
     loadMore: "더 보기",
     columns: "열",
     addCard: "카드 추가",
@@ -1156,6 +1172,9 @@ const ko = {
     unconfigured: {
       noDateAxis: "타임라인 날짜 축이 필요합니다 — 이 뷰는 날짜 필드를 선언하지 않았으며, 객체 바인딩 타임라인은 날짜 필드를 지어내지 않습니다. 다음 중 하나를 선언하세요: {{fields}}. 첫 번째가 spec 표기이고 나머지는 레거시 별칭입니다.",
     },
+    loadError: "타임라인 로딩 오류: {{message}}",
+    loading: "타임라인을 불러오는 중…",
+    itemTitle: "타임라인 항목",
   },
   gantt: {
     viewMode: {
@@ -1294,8 +1313,8 @@ const ko = {
     addView: "뷰 추가",
     moreViews: "{{count}}개 더",
     manageViews: "보기 관리",
-    manageAllViews: "모든 보기 관리…",
-    manageViewsDescription: "이 객체의 모든 보기를 재정렬, 이름 변경, 고정 또는 삭제합니다.",
+    manageAllViews: "공유 보기 관리…",
+    manageViewsDescription: "이 객체의 공유 보기를 재정렬, 이름 변경, 고정 또는 삭제합니다. 본인의 보기는 보기 전환 메뉴의 '내 뷰'에서 이름을 바꾸거나 삭제합니다.",
     searchViews: "보기 검색",
     addNewView: "새 보기 추가",
     done: "완료",
@@ -1607,6 +1626,7 @@ const ko = {
     bodyTableRow: "{{row}}행",
     bodyTablesReadOnlyBulk: "편집하는 동안 이 항목 표는 읽기 전용입니다. 레코드와 함께 저장하려면 해당 개체에서 일괄 쓰기를 사용하도록 설정해야 합니다. 레코드 자체의 필드는 계속 편집하고 저장할 수 있습니다.",
     discardInlineEditsMessage: "이 레코드의 필드에 저장하지 않은 변경 사항이 있습니다. 변경 사항을 버리고 레코드 전체를 편집하거나, 계속 편집하여 먼저 저장하세요.",
+    editWaitsForUpload: "파일을 업로드하는 중입니다. 완료되면 편집할 수 있습니다.",
     writeStrippedTitle: "저장되었지만 일부 필드는 적용되지 않았습니다",
     writeWarningsTitle: "저장되었지만 경고가 있습니다",
     writeStrippedReadonly: "다음 필드는 읽기 전용이므로 적용되지 않았습니다: {{fields}}",
@@ -1840,13 +1860,14 @@ const ko = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "아직 데이터가 없습니다",
-      message: "이 위젯은 정상적으로 로드되었지만 쿼리가 아직 레코드를 반환하지 않았습니다.",
+      title: "표시할 내용이 없습니다",
+      message: "현재 여기에는 아무것도 없습니다.",
       sourceLabel: "데이터 소스:",
     },
     loading: "로딩 중…",
@@ -1946,6 +1967,13 @@ const ko = {
     drillTooMany: '이 값과 관련된 레코드가 너무 많아 여기에 나열할 수 없습니다. 대시보드 필터 범위를 좁힌 후 다시 시도하세요.',
     drillUnavailable: '이 값에 해당하는 레코드는 여기에서 나열할 수 없습니다.',
     drillFailed: '이 값에 해당하는 레코드를 불러오지 못했습니다. 잠시 후 다시 시도하세요.',
+    dataLoadFailed: "데이터를 불러오지 못했습니다",
+    metricLoadFailed: "지표를 불러오지 못했습니다",
+    pivot: {
+      unsupportedAggregation: "집계 “{{aggregation}}”은(는) 지원되지 않습니다. 이 피벗 테이블은 {{supported}}을(를) 사용합니다.",
+      drillHeader: "{{field}}: {{value}} 상세 보기",
+      drillCell: "{{row}}, {{column}} 상세 보기",
+    },
     config: {
       breadcrumb: {
         dashboard: "대시보드",
@@ -2936,6 +2964,17 @@ const ko = {
       gridOnly: '여러 레코드의 소유자를 한 번에 변경하려면 그리드 보기로 전환하세요.',
     },
     objectView: {
+      installedItems: {
+        queue: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_one: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_other: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_one: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_other: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_one: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_other: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "클라우드에서 관리됩니다. 이 페이지에서 멤버를 추가하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
@@ -3590,7 +3629,7 @@ const ko = {
         submitting: "업데이트 중…",
         mismatch: "새 비밀번호가 일치하지 않습니다.",
         sameAsTemporary: "임시 비밀번호와 다른 새 비밀번호를 설정하세요.",
-        wrongPassword: "입력한 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
+        wrongPassword: "현재 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
         failed: "비밀번호를 변경할 수 없습니다.",
       },
       mfa: {
@@ -3754,6 +3793,13 @@ const ko = {
     docConflictTitle: '패키지 선택',
     docConflictDescription: '{{name}} 문서를 제공하는 설치된 패키지가 둘 이상 있습니다. 읽을 문서를 여세요.',
     docConflictCandidates: '이 문서를 제공하는 패키지',
+    docAccessDenied: '이 문서에 접근할 권한이 없습니다',
+    docNotFoundTitle: '문서를 찾을 수 없습니다',
+    docNotFoundDescription: '이름이 {{name}}인 문서가 설치되어 있지 않습니다. 설치되지 않은 패키지의 문서이거나 새 버전에서 제거되었을 수 있습니다.',
+    bookNotFoundTitle: '책을 찾을 수 없습니다',
+    bookNotFoundDescription: '이름이 {{name}}인 책이 설치되어 있지 않습니다.',
+    bookOrDocNotFoundDescription: '이름이 {{name}}인 책이나 문서가 설치되어 있지 않습니다.',
+    bookEmpty: '이 책에는 아직 문서가 없습니다.',
     documentation: '문서',
     uncategorized: '미분류',
     backToApp: '{{app}}(으)로 돌아가기',
@@ -4326,6 +4372,8 @@ const ko = {
     noAppsConfiguredDescription: "등록된 앱이 없습니다. 첫 번째 앱을 만들거나 시스템 설정에서 시스템을 구성하세요.",
     appNotAvailable: "앱을 사용할 수 없습니다",
     appNotAvailableDescription: "이 앱을 사용할 수 없습니다 — 잠시 후 다시 시도하세요.",
+    componentNotRegistered: "구성 요소가 등록되지 않음",
+    componentNotRegisteredDescription: "{{ref}}에 등록된 구성 요소가 없습니다. 이 화면을 제공하는 플러그인이 설치되어 있고 {{call}}을(를) 호출했는지 확인하세요.",
     appNotFound: "이 앱을 열 수 없습니다",
     appNotFoundDescription: "서버가 회원님의 계정에 대해 이 앱을 반환하지 않았습니다.",
     appUnreachable: "서버에 연결할 수 없습니다",
@@ -5774,6 +5822,20 @@ const ko = {
       revertAction: '되돌리기',
       reverted: '되돌렸습니다 — 변경이 취소되었습니다.',
       revertFailed: '되돌리기 실패',
+      revertPartial: '되돌리기가 완료되지 않았습니다. 되돌림: {{reverted}}. 되돌리지 못함: {{failed}}.',
+      revertedKept: '되돌렸습니다 — 이후의 편집은 유지했습니다.',
+      keptAll: '되돌린 항목이 없습니다 — 이후의 편집은 유지했습니다.',
+      changedSince: {
+        title: '이후 변경이 사라질 수 있음',
+        description:
+          '이 항목들은 이 단계 이후에 변경되었거나 변경 여부를 알 수 없습니다. 되돌리면 단계 이전의 내용으로 돌아가고 이후의 변경이 있으면 사라집니다.',
+        edited: '편집됨',
+        deleted: '삭제됨',
+        recreated: '삭제 후 다시 생성됨',
+        unknown: '변경 여부를 알 수 없음',
+        replace: '모두 되돌리기',
+        keep: '이후의 편집 유지',
+      },
       revertUnavailable:
         '커밋 저장소에 일시적으로 연결할 수 없습니다 — 되돌리기가 적용되지 않았을 수 있습니다. 이 기록을 다시 열어 확인한 후 재시도하세요.',
     },
@@ -6230,6 +6292,23 @@ const ko = {
       retry: "지도 다시 시도",
       listLabel: "위치",
       listEmpty: "표시할 위치가 없습니다.",
+      loading: "지도를 불러오는 중…",
+      searchPlaceholder: "위치 검색…",
+      showMyLocation: "내 위치 표시",
+      yourLocation: "내 위치",
+      geolocationUnavailable: "이 브라우저에서는 위치 정보를 사용할 수 없습니다.",
+      locationFailed: "위치를 가져오지 못했습니다.",
+      detailsTitle: "위치 상세 정보",
+      detailsLabel: "위치 상세 정보",
+      closeDetails: "상세 정보 닫기",
+      untitledMarker: "마커",
+      clusterCount: "마커 {{count}}개",
+      clusterCount_one: "마커 {{count}}개",
+      clusterCount_other: "마커 {{count}}개",
+      canvasLabel: "지도",
+      closePopup: "팝업 닫기",
+      resetBearing: "드래그하여 지도 회전, 클릭하여 북쪽으로 재설정",
+      toggleAttribution: "지도 출처 표시 전환",
     },
     timeline: {
       sourceUnresolved: "이 타임라인의 데이터 소스를 확인할 수 없습니다",
@@ -6240,6 +6319,9 @@ const ko = {
       apiRefused: "이 구성 요소의 API 데이터 소스가 거부되었습니다",
       apiUnreadable: "이 구성 요소의 API 데이터 소스를 읽을 수 없습니다",
       unavailable: "페이지의 이 부분을 표시할 수 없습니다.",
+      unknownType: "알 수 없는 구성 요소 유형: {{type}}",
+      unknownTypeSuggestion: "알 수 없는 구성 요소 유형: {{type}}. “{{suggestion}}”을(를) 찾으셨나요?",
+      pluginLoadFailed: "플러그인을 불러오지 못했습니다: {{message}}",
     },
     metadataViewer: {
       missingKey: "이 보기에 {{key}}이(가) 없습니다.",

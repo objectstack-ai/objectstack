@@ -7,6 +7,7 @@
  */
 
 import React from 'react';
+import type { ResolvedUnit } from '@object-ui/core';
 import type { FieldMetadata } from '@object-ui/types';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useQuantityUnit } from './useQuantityUnit.js';
@@ -31,8 +32,26 @@ export function QuantityText({
   record?: Readonly<Record<string, unknown>> | null;
   className?: string;
 }): React.ReactElement {
+  return <QuantityFace value={value} field={field} unit={useQuantityUnit(field, record)} className={className} />;
+}
+
+/**
+ * The face of {@link QuantityText} for a unit the caller already knows, and
+ * nothing is read for it: the shared-record page, whose server names the unit
+ * because its visitor may not read the units (objectstack#45179).
+ */
+export function QuantityFace({
+  value,
+  field,
+  unit,
+  className,
+}: {
+  value: number;
+  field: FieldMetadata;
+  unit: ResolvedUnit | undefined;
+  className?: string;
+}): React.ReactElement {
   const locale = useDisplayLocale();
-  const unit = useQuantityUnit(field, record);
   const display = formatQuantity(value, field, unit, locale);
   return (
     <span className={className} data-quantity-unit={unit?.code}>
@@ -40,9 +59,7 @@ export function QuantityText({
       {display.unit ? (
         <>
           {'\u00a0'}
-          <span className="text-muted-foreground" title={unit?.label ? unit.code : undefined}>
-            {display.unit}
-          </span>
+          <span className="text-muted-foreground">{display.unit}</span>
         </>
       ) : null}
     </span>
@@ -51,8 +68,9 @@ export function QuantityText({
 
 /**
  * A unit-code field (`text` with `unitConfig: { unitMode: 'code' }`, ADR-0158
- * Open item 8 ruled A): the code's label, with the code itself as its title,
- * or the bare code when the unit has no label to show.
+ * Open item 8 ruled A): the code's label, or the bare code when the unit has
+ * no label to show. No hint carries the code: the reader has never seen it
+ * (objectstack#44685).
  */
 export function UnitCodeText({
   value,
@@ -67,7 +85,7 @@ export function UnitCodeText({
 }): React.ReactElement {
   const unit = useQuantityUnit(field, record, value);
   return (
-    <span className={className} data-quantity-unit={unit?.code} title={unit?.label ? unit.code : undefined}>
+    <span className={className} data-quantity-unit={unit?.code}>
       {unit?.label ?? value}
     </span>
   );

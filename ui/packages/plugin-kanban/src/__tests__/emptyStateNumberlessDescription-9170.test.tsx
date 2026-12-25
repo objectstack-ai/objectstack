@@ -148,7 +148,8 @@ const SILENT = '(no live region)';
 async function settledAnnouncement(find: ReturnType<typeof vi.fn>): Promise<string> {
   await waitFor(() => expect(find).toHaveBeenCalled());
   const mounted = await pumpUntil(
-    () => !!document.querySelector('[role="region"][aria-label="Kanban board"]'),
+    // The board's name in each language this file reads.
+    () => !!document.querySelector('[aria-label="Kanban board"], [aria-label="Канбан-доска"]'),
   );
   expect(mounted, 'RIG SELF-CHECK: the board itself must be on screen').toBe(true);
   const painted = await pumpUntil(() => announcement().trim().length > 0);

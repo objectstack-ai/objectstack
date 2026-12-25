@@ -10,7 +10,7 @@ description: Map a real access requirement onto the right layer — object CRUD,
 
 ## Recommended solution
 
-Authorization splits into three decoupled concerns (ADR-0066): **capability** (what can be done), **assignment** (who holds it — permission sets / positions, maintained at runtime), and **requirement** (what a resource declares it needs). A resource declares *what is required*; it never bakes in *who*.
+Authorization splits into three decoupled concerns: **capability** (what can be done), **assignment** (who holds it — permission sets / positions, maintained at runtime), and **requirement** (what a resource declares it needs). A resource declares *what is required*; it never bakes in *who*.
 
 Pick the layer that matches the requirement:
 
@@ -42,8 +42,8 @@ definePermissionSet({
 ```
 
 - **Declare `check` on a write policy.** When no applicable policy declares `check`, each policy's `using` stands in as the write check, OR-combined with the platform's ownership floor (`created_by == current_user.id`) wherever the write's row gate keeps it, so a USING-only `owner_id` policy also admits an update by the deal's creator; once any applicable policy declares `check`, only the declared checks decide and the USING-only policies and the floor leave the check, so a creator who is not the owner loses update unless a `check` admits them.
-- **"My own"** vs **"my team's"** vs **"the org's"** is the RLS *depth* axis (`readScope` / `writeScope`: `own | own_and_reports | unit | unit_and_below | org`, ADR-0057). A manager set uses `unit`; a rep uses `own`. The hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`) need the enterprise hierarchy resolver and **fail closed to `own`** without it — see [Access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
-- Grants combine **most-permissively** across a user's sets; the tenant-isolation policy `AND`s on top; the superuser bypass (`viewAllRecords` / `modifyAllRecords`) short-circuits RLS where the object's posture allows it (ADR-0066).
+- **"My own"** vs **"my team's"** vs **"the org's"** is the RLS *depth* axis (`readScope` / `writeScope`: `own | own_and_reports | unit | unit_and_below | org`). A manager set uses `unit`; a rep uses `own`. The hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`) need the enterprise hierarchy resolver and **fail closed to `own`** without it — see [Access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
+- Grants combine **most-permissively** across a user's sets; the tenant-isolation policy `AND`s on top; the superuser bypass (`viewAllRecords` / `modifyAllRecords`) short-circuits RLS where the object's posture allows it.
 - For genuinely sensitive objects, set `access: { default: 'private' }` so they are **not** covered by blanket wildcard grants — access needs an explicit grant.
 
 ### Data: lock fields for a position once a record reaches a stage
@@ -96,7 +96,7 @@ Full semantics, including how a write with no judgeable row is treated: [Row-con
 Two separate questions:
 
 1. **Who can configure it?** Editing flows/automations needs `manage_metadata`, whose holder [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator). Don't expose automation config to end users — see [audience-based interfaces](/docs/ui/audience-based-interfaces).
-2. **As whom does it run?** A flow's `runAs` (ADR-0049):
+2. **As whom does it run?** A flow's `runAs`:
    - `runAs: 'user'` (default) — runs as the triggering user; CRUD nodes respect that user's RLS. **Safer default.**
    - `runAs: 'system'` — elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall ([system context](/docs/permissions/system-context)). Make elevation *explicit*, and surface it in the UI as "runs as system".
 
@@ -104,15 +104,15 @@ Two separate questions:
 
 ### Interface: gate the app, the nav, and the action
 
-`App.requiredPermissions` gates the whole app; permission-set `tabPermissions` controls per-app/tab visibility; each nav item carries `requiredPermissions` / `visible` / `requiresObject`. Action gates are **dual-surface** (ADR-0066 D4): hidden/disabled in the UI **and** rejected by the server — UI gating is derived from the same declaration, server is the source of truth.
+`App.requiredPermissions` gates the whole app; permission-set `tabPermissions` controls per-app/tab visibility; each nav item carries `requiredPermissions` / `visible` / `requiresObject`. Action gates are **dual-surface**: hidden/disabled in the UI **and** rejected by the server — UI gating is derived from the same declaration, server is the source of truth.
 
 ## Why
 
-Keeping capability, assignment and requirement decoupled means resources stay stable (`requiredPermissions: ['export_data']`) while admins re-assign who holds `export_data` at runtime, with no code change. The fixed precedence (AND-gates → most-permissive grant union → RLS; an explicit deny/muting layer is reserved but [not yet implemented](/docs/permissions/authorization#combination-semantics-the-fixed-order)) is specified in ADR-0066, so combinations are predictable rather than ad-hoc.
+Keeping capability, assignment and requirement decoupled means resources stay stable (`requiredPermissions: ['export_data']`) while admins re-assign who holds `export_data` at runtime, with no code change. The fixed precedence (AND-gates → most-permissive grant union → RLS; an explicit deny/muting layer is reserved but [not yet implemented](/docs/permissions/authorization#combination-semantics-the-fixed-order)) is specified, so combinations are predictable rather than ad-hoc.
 
 ## Runnable example
 
-- Built-in permission sets: [`default-permission-sets.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/plugins/plugin-security/src/objects/default-permission-sets.ts) (`member_default` shows owner-scoped RLS; tenant isolation is now the Layer 0 tenant wall in `tenant-layer.ts`, ADR-0095 D1).
+- Built-in permission sets: [`default-permission-sets.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/plugins/plugin-security/src/objects/default-permission-sets.ts) (`member_default` shows owner-scoped RLS; tenant isolation is now the Layer 0 tenant wall in `tenant-layer.ts`).
 - Security objects: [`packages/plugins/plugin-security/src/objects`](https://github.com/objectstack-ai/objectstack/tree/main/packages/plugins/plugin-security/src/objects).
 
 ## Anti-patterns
@@ -123,6 +123,5 @@ Keeping capability, assignment and requirement decoupled means resources stay st
 
 ## See also
 
-- Decision records: **ADR-0066** (unified authorization), **ADR-0057** (access depth), **ADR-0049** (`runAs`).
 - Cheatsheet: [Permissions matrix](/docs/permissions/permissions-matrix); guide: [Security](/docs/permissions).
 - Reference: [Permission](/docs/references/security/permission), [RLS](/docs/references/security/rls), [Sharing](/docs/references/security/sharing).

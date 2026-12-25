@@ -1769,7 +1769,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Интерфейс (страницы списков)",
-        description: "Режим интерфейса (как в Airtable): страница сама определяет свою поверхность данных — столбцы, фильтры, визуализации и панель инструментов — без наследования от отдельного представления."
+        description: "Режим интерфейса: страница сама определяет свою поверхность данных — столбцы, фильтры, визуализации и панель инструментов — без наследования от отдельного представления."
       },
       advanced: {
         label: "Дополнительно",
@@ -2038,6 +2038,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "Описание виджета"
+      },
+      "widgets.emptyState": {
+        label: "Пустое состояние",
+        helpText: "Что показывает список или диаграмма без строк: заголовок, сообщение, значок и одна ссылка. Оставьте пустым, чтобы показывался стандартный текст. Виджет, который показывает одно число, его не принимает."
       },
       "widgets.type": {
         label: "Тип визуализации"
@@ -3360,21 +3364,140 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Фоновое задание",
-    fields: {
-      name: {
-        label: "Имя"
-      },
-      label: {
-        label: "Метка"
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется задание и выполняется ли оно."
       },
       schedule: {
-        label: "Расписание"
+        label: "Когда выполняется",
+        description: "Задание запускается само в это время."
       },
-      enabled: {
-        label: "Включено"
+      pull: {
+        label: "Импортируемые данные",
+        description: "Что задание делает при каждом запуске. Созданное здесь задание импортирует данные одного сопоставления импорта."
+      },
+      limits: {
+        label: "Лимит времени и повторы",
+        description: "Сколько может длиться одна попытка и что происходит после сбоя."
+      },
+      code: {
+        label: "Код из пакета",
+        description: "Показывает код, который выполняет задание из пакета. Задание с кодом пишется в самом пакете, сохранить его здесь нельзя."
+      }
+    },
+    fields: {
+      label: {
+        label: "Метка",
+        helpText: "Имя, которое видят люди, например «Ночной импорт заказов»."
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case. После создания задания его нельзя изменить."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Что делает задание и зачем, для того, кто его сопровождает."
+      },
+      enabled: {
+        label: "Включено",
+        helpText: "Выключите, чтобы сохранить задание, но не запускать его."
+      },
+      schedule: {
+        label: "Расписание",
+        helpText: "Выберите, как повторяется задание, и заполните появившиеся поля."
+      },
+      "schedule.type": {
+        label: "Повторение",
+        helpText: "По выражению cron, через равные промежутки или один раз.",
+        options: {
+          cron: "Выражение cron",
+          interval: "Равные промежутки",
+          once: "Один раз"
+        }
+      },
+      "schedule.expression": {
+        label: "Выражение cron",
+        helpText: "Минута, час, день месяца, месяц и день недели через пробел. Например, 0 2 * * * запускает задание каждый день в 02:00."
+      },
+      "schedule.timezone": {
+        label: "Часовой пояс",
+        helpText: "Часовой пояс, в котором читается выражение cron, например Asia/Shanghai или America/New_York. Пусто: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Промежуток (мс)",
+        helpText: "Время между двумя запусками в миллисекундах. Один час — 3600000."
+      },
+      "schedule.at": {
+        label: "Время запуска",
+        helpText: "Дата и время запуска в UTC, например 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Импорт",
+        helpText: "Сопоставление импорта, данные которого загружает каждый запуск."
+      },
+      "pull.mapping": {
+        label: "Сопоставление импорта",
+        helpText: "Имя сопоставления импорта в snake_case. Оно должно читать данные из коннектора или источника данных; оно определяет, в какой объект и как записываются строки."
+      },
+      organization: {
+        label: "Организация",
+        helpText: "ID организации, от имени которой выполняется задание. Обязателен для импорта, если развёртывание обслуживает несколько организаций; иначе оставьте пустым."
+      },
+      timeoutMs: {
+        label: "Лимит времени (мс)",
+        helpText: "Сколько может длиться одна попытка, в миллисекундах. Пусто: задание не задаёт лимит."
+      },
+      retryPolicy: {
+        label: "Повторы",
+        helpText: "Повторять запуск после сбоя или превышения времени. Если все поля пусты, задание выполняется один раз без повторов."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Число повторов",
+        helpText: "Сколько раз повторить попытку, от 1 до 10. Заполните, если задаёте здесь что-либо ещё."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Первая пауза (мс)",
+        helpText: "Пауза перед первым повтором в миллисекундах."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Множитель паузы",
+        helpText: "Каждая следующая пауза равна предыдущей, умноженной на это число. При 1 все паузы одинаковы."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Самая долгая пауза (мс)",
+        helpText: "Пауза между двумя повторами не превышает этого значения в миллисекундах."
+      },
+      "retryPolicy.jitter": {
+        label: "Менять паузу",
+        helpText: "Случайно сокращает каждую паузу, чтобы задания, давшие сбой вместе, не повторялись все в один момент."
+      },
+      body: {
+        label: "Скрипт",
+        helpText: "Скрипт, который задание выполняет вместо импорта."
+      },
+      "body.language": {
+        label: "Язык",
+        helpText: "Задания выполняют только JavaScript.",
+        options: {
+          js: "JavaScript (в песочнице)"
+        }
+      },
+      "body.source": {
+        label: "Исходный код",
+        helpText: "Сам скрипт. Он не может импортировать другие файлы."
+      },
+      "body.capabilities": {
+        label: "Возможности",
+        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send или activity.append."
+      },
+      "body.memoryMb": {
+        label: "Лимит памяти (МБ)",
+        helpText: "Сколько памяти может использовать один запуск, в мегабайтах, до 256."
+      },
+      handler: {
+        label: "Обработчик",
+        helpText: "Имя функции пакета, которую выполняет задание. Это прежний способ задать код; если указан и скрипт, используется скрипт."
       }
     }
   },
@@ -3728,8 +3851,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Фоновый триггер",
+        description: "Запускает агента автоматически, когда запись его объекта обратной записи создаётся или обновляется."
       },
       access: {
         label: "Безопасность",
@@ -3737,13 +3860,13 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Имя",
-        helpText: "Уникальный идентификатор (snake_case)"
-      },
       label: {
         label: "Метка",
         helpText: "Отображаемое имя (например, \"Ассистент по продажам\")"
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case)"
       },
       role: {
         label: "Роль",
@@ -3815,8 +3938,21 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Триггер",
+        helpText: "Когда агент запускается в фоновом режиме. Требуется цель обратной записи. Изменение, затрагивающее только поля обратной записи, никогда не запускает агента. Работает только там, где развёртывание предоставляет фоновый исполнитель."
+      },
+      "trigger.on": {
+        label: "Запускать, когда",
+        helpText: "Изменение записи объекта обратной записи, которое запускает агента.",
+        options: {
+          create: "Запись создана",
+          update: "Запись обновлена",
+          write: "Запись создана или обновлена"
+        }
+      },
+      "trigger.condition": {
+        label: "Условие",
+        helpText: "Необязательно. Выражение CEL, которое должно быть истинным для запуска: record — сохранённая запись, previous — запись до изменения (например, record.status == 'open'). Оставьте пустым, чтобы запускать при каждом таком изменении."
       },
       guardrails: {
         label: "Меры защиты",

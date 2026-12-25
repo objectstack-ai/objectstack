@@ -47,7 +47,7 @@ import { groupNotifications, type InboxNotification } from '../../layout/inboxGr
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
 import { ChangedFieldLine } from '../approval-decision/ChangedFields.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
-import { ActivityLineText } from '../../layout/activityLineText.js';
+import { ActivityChangeText, ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
 import {
@@ -410,7 +410,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
             <span>
               {t('notifications.approvalsPending', { defaultValue: '{{count}} pending approvals', count: counts.approvals })}
             </span>
-            <span className="ml-auto">{t('inboxPage.goApprove', { defaultValue: 'Review ›' })}</span>
+            <span className="ms-auto">{t('inboxPage.goApprove', { defaultValue: 'Review ›' })}</span>
           </button>
         )}
         {groups.length === 0 ? (
@@ -494,7 +494,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         <>
           <InboxDetailHeader
             meta={<><ActivityObjectLabel objectName={a.objectName} /> · {a.user}</>}
-            title={<ActivityLineText item={a} />}
+            title={<ActivityChangeText item={a} />}
             onOpenFull={a.recordId ? () => leaveTo(`/apps/${host}/${a.objectName}/record/${encodeURIComponent(a.recordId!)}`) : undefined}
             onBack={back}
           />
@@ -604,7 +604,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
             );
           })}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2 pb-2">
+        <div className="ms-auto flex flex-wrap items-center gap-2 pb-2">
           {tab === 'notifications' && (
             <>
               <Button

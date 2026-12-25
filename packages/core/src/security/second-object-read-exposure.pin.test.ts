@@ -428,6 +428,14 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
   },
+  // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
+  'packages/objectql/src/package-upgrade-seed-keys.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "resolves the references a package's seed rows are keyed on, by the seed loader's own rule and under the " +
+      "upgrade preview's system identity, only to match a seed row to its record; the preview answers counts of " +
+      'rows, never a field of the target',
+  },
   // [#33795] The batch scope's rule-read test (ruling 6928862195 B).
   'packages/objectql/src/summary-rule-reads.ts': {
     kind: 'not-a-served-read',
@@ -435,6 +443,14 @@ const CALLERS: Record<string, Classification> = {
       "names the object a validation rule's or a computed field's one hop reaches, from the declarations in the " +
       'registry, only to decide whether a roll-up recompute inside a bulk update runs at once or at the end of the ' +
       'batch; it reads no record and serves nothing of the target to any caller',
+  },
+  // [#44447] The judge of a roll-up an administrator declares.
+  'packages/objectql/src/roll-up-refusal.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a roll-up's written `relationshipField` refers to, only to refuse at the metadata save a field " +
+      'that is no reference to the object declaring the roll-up; it reads declarations from the registry, no record, ' +
+      'and serves nothing of the target. Pinned by `packages/objectql/src/roll-up-refusal.test.ts`',
   },
   // ADR-0100: the credential-column guard's filter / sort half.
   'packages/objectql/src/credential-evaluation-guard.ts': {

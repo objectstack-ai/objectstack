@@ -374,6 +374,21 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     ['surface', "the agent form no longer offers the product-surface pick (cloud#5023 slice 1, the card's item 3): an administrator's agent takes the schema default 'ask'. The key stays declared and authorable in source or through the metadata API"],
   ] as const).map(([key, why]): OmitEntry => ({ kind: 'omit', type: 'agent', path: ROOT_PATH, key, why })),
 
+  // [#13718] The three keys of a bundled `handler`: they exist in source only.
+  ...([
+    ['hook', 'capabilities'],
+    ['action', 'handler'],
+    ['action', 'capabilities'],
+    ['action', 'timeoutMs'],
+    ['job', 'capabilities'],
+  ] as const).map(([type, key]): OmitEntry => ({
+    kind: 'omit',
+    type,
+    path: ROOT_PATH,
+    key,
+    why: 'authored in source beside (or as) a `handler` function, which a form cannot hold: the build moves it into `body`, whose own control the form offers, so no stored row and no artifact carries the key, and the parse refuses it without the function',
+  })),
+
   // Platform-written, never authored.
   {
     kind: 'omit',
@@ -871,6 +886,13 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     path: ROOT_PATH,
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
+  },
+  {
+    kind: 'omit',
+    type: 'job',
+    path: 'body',
+    key: 'timeoutMs',
+    why: "refused on a job: `JobSchema` bans the script body's own limit, because one attempt of a job is one sandbox run and the job's `timeoutMs` is its one limit. The key is in the shape only because hooks and actions share that body, so a row here would offer a value every save refuses",
   },
 ];
 
@@ -1914,5 +1936,14 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
         expect(e.why, `${label(e)}: name the arm the form cannot reach`).toContain(`\`${String(value)}\``);
       }
     }
+  });
+});
+
+// Everything above judges the forms that exist, so a form taken out of the
+// registry would pass it. Studio then draws the type from its JSON Schema,
+// whose texts are English in every locale (#44830).
+describe('a type drawn from its declared form keeps it (#44830)', () => {
+  it.each(['job'])('`%s` has a declared form', (type) => {
+    expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

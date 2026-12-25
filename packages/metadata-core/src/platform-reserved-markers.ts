@@ -56,15 +56,15 @@
  * report them.
  */
 
-import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/kernel';
+import {
+    customizationBasePackageId,
+    ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    PLATFORM_RESERVED_NAMESPACES,
+} from '@objectstack/spec/kernel';
 import { ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE, isOrganizationCustomizationManifest } from './organization-customization-package.js';
 
-/**
- * The platform-reserved namespaces (`ManifestSchema.namespace`'s rule:
- * "Platform-reserved namespaces: "base", "system", "sys""), which many
- * packages share, so none can carry one copy's names.
- */
-export const PLATFORM_RESERVED_NAMESPACES: ReadonlySet<string> = new Set(['base', 'system', 'sys']);
+/** The platform-reserved namespaces; declared once, beside the namespace grammar in `@objectstack/spec/kernel`. */
+export { PLATFORM_RESERVED_NAMESPACES };
 
 /** The `id` prefix of the platform's own packages (`com.objectstack.plugin-auth`, `com.objectstack.audit`). */
 export const PLATFORM_PACKAGE_ID_PREFIX = 'com.objectstack.';

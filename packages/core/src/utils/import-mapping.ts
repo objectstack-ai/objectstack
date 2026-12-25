@@ -20,7 +20,7 @@ import {
     type ImportMappingTargetHead,
     type UnknownImportMappingTarget,
 } from '@objectstack/spec/data';
-import { isBlank } from './import-coerce.js';
+import { defineOwnColumn, isBlank } from './import-coerce.js';
 
 export interface MappingArtifactLike {
     name: string;
@@ -179,6 +179,20 @@ export interface ApplyMappingOptions {
     nullValues?: string[];
 }
 
+/**
+ * A value the mapping declares, as one row takes it: objects, arrays and dates
+ * are copied, and every other value (a primitive, a function or an instance of
+ * a class in a mapping written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
+
 type CompoundPart = { field: string; part: string };
 
 /**
@@ -197,7 +211,7 @@ function compoundPartsOfRow(options: ApplyMappingOptions) {
             // A later cell naming the same part wins, blank included, as a
             // repeated flat target's last write does.
             if (isBlank(value, options.nullValues)) { delete parts[at.part]; return; }
-            parts[at.part] = trim && typeof value === 'string' ? value.trim() : value;
+            defineOwnColumn(parts, at.part, trim && typeof value === 'string' ? value.trim() : value);
         },
     };
 }
@@ -256,13 +270,13 @@ export function assembleFieldKeyedParts(
         const compound = compoundPartsOfRow(options);
         for (const [key, value] of Object.entries(row)) {
             const at = partOf.get(key);
-            if (at) compound.write(at, value); else next[key] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(next, key, value);
             if (isBlank(value, options.nullValues)) continue;
             if (at && !partAt.has(at.field)) partAt.set(at.field, { row: i + 1, key });
             if (compoundFields.has(key) && !wholeAt.has(key)) wholeAt.set(key, i + 1);
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) next[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(next, field, value);
         }
         return next;
     });
@@ -311,6 +325,10 @@ export function assembleFieldKeyedParts(
  *
  * The dry run and the commit both arrive here through `prepareImportRequest`,
  * so they judge the same assembled row.
+ *
+ * Each row gets its own copy of a mapping's value: an object or array a
+ * `constant` or a `valueMap` declares is copied for every row that takes it.
+ * A cell the `valueMap` does not list itself passes through unchanged.
  */
 export function applyMappingToRows(
     rows: Array<Record<string, unknown>>,
@@ -337,7 +355,7 @@ export function applyMappingToRows(
         const compound = compoundPartsOfRow(options);
         const write = (target: string, value: unknown): void => {
             const at = partOf.get(target);
-            if (at) compound.write(at, value); else mapped[target] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(mapped, target, value);
         };
         for (const entry of artifact.fieldMapping) {
             const transform = entry.transform ?? 'none';
@@ -349,7 +367,7 @@ export function applyMappingToRows(
                     break;
                 }
                 case 'constant': {
-                    write(first(entry.target), entry.params?.value);
+                    write(first(entry.target), ownCopy(entry.params?.value));
                     break;
                 }
                 case 'trim':
@@ -366,7 +384,7 @@ export function applyMappingToRows(
                 case 'map': {
                     const raw = cell(row, first(entry.source));
                     const valueMap = entry.params?.valueMap ?? {};
-                    write(first(entry.target), typeof raw === 'string' && raw in valueMap ? valueMap[raw] : raw);
+                    write(first(entry.target), typeof raw === 'string' && Object.prototype.hasOwnProperty.call(valueMap, raw) ? ownCopy(valueMap[raw]) : raw);
                     break;
                 }
                 case 'split': {
@@ -391,7 +409,7 @@ export function applyMappingToRows(
             }
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) mapped[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(mapped, field, value);
         }
         out.push(mapped);
     }

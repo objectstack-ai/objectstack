@@ -12,8 +12,8 @@ description: Declare an ownership queue and an assignment rule, park new records
 
 Two declarations, both in your stack, and no hook:
 
-1. A **queue** — a named set of people that records can wait in (ADR-0142 D1).
-2. An **assignment rule** — per object, which inserted rows go to which queue (or user), and how one member is chosen (ADR-0142 D5).
+1. A **queue** — a named set of people that records can wait in.
+2. An **assignment rule** — per object, which inserted rows go to which queue (or user), and how one member is chosen.
 
 The platform does the rest: it stamps the record's owner or parks it in the queue, lets the queue's members see what is parked, and turns "I'll take this one" into one ordinary update that only one person can win.
 
@@ -106,6 +106,10 @@ The record is validated on save, one `VALIDATION_FAILED` naming every field at f
 `least_loaded` counts each member's **open** rows of the object, and only you know what "open" means for it — `status != "closed"` for cases, `is_converted == false` for leads. So `load` is **required** with `least_loaded` and has no default: a default such as "every row" would count closed work and quietly make the busiest historical owner look the most loaded. `load` on any other strategy is refused, because nothing reads it.
 
 `load` is a **pushdown** predicate: it is lowered to a query filter, so it may use only what the CEL → filter compiler can lower (comparisons, `&&`, `||`, `in` over the object's own columns). A `load` the compiler cannot lower is an authoring-time error, never a rule that silently counts everything. `criteria`, by contrast, is read against the in-memory row and may use any CEL.
+
+### 4. Where an administrator sees them
+
+Setup → Work Queues and Setup → Assignment Rules list the organization's own records only. When installed apps have queues or rules in force, a line above the list says how many, and an administrator who can open Studio follows its link to Studio's list of that type across every package. A disabled app's items, and an item that is switched off, are not counted. The line needs read access to `sys_metadata_activation`, where those switches are kept: an administrator without it sees no line, so an empty list is not proof that nothing is in force.
 
 ## What a parked record is, and who sees it
 

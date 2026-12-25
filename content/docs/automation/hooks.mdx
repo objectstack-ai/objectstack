@@ -77,7 +77,7 @@ listed, with no diagnostic. (`['']` failed the other way — an object name
 nothing matches, a hook that could never fire.) All three are now a parse
 error naming the two spellings that work. A wildcard hook stays entirely
 legitimate; it just has to be **spelled** `'*'`, so it is a choice a reviewer
-sees in the diff rather than a default someone fell into ([#4001](https://github.com/objectstack-ai/objectstack/issues/4001)).
+sees in the diff rather than a default someone fell into.
 </Callout>
 
 ### Wildcard hooks earn a higher review bar
@@ -118,6 +118,10 @@ await ctx.api.object('stock').update(
 );
 ```
 
+When the write also stores a computed value, `ctx.previous` in an `after*` hook
+is the record as the write replaced it, with what other people stored since the
+`before*` hooks ran.
+
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
 MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
@@ -130,7 +134,7 @@ A declarative hook can carry a CEL `condition`, evaluated **before** the handler
 the hook fires only when it is true. Three things about it changed in protocol 17,
 and the first is breaking.
 
-**An unevaluable condition aborts the operation (#4775).** A condition the platform
+**An unevaluable condition aborts the operation.** A condition the platform
 could not work out used to emit a `logger.warn` and `return false` — the hook simply
 did not fire. "The condition said no" and "the platform could not evaluate the
 condition" carry *opposite* risks depending on the hook: swallowed into a `before*`
@@ -142,7 +146,7 @@ find out they were never enforcing anything. Over the API the refused write answ
 never the condition's source — the same status a validation rule that cannot be
 evaluated answers.
 
-**The condition reads the record, not the payload (#4770).** It used to evaluate
+**The condition reads the record, not the payload.** It used to evaluate
 against `ctx.input.data` — only the fields the current write happened to carry — so
 `condition: "record.done == true"` did **not** run on the most ordinary updates there
 are (change the status, change the assignee), because `done` was not in the payload.
@@ -151,7 +155,7 @@ write's data, total over the object's declared fields (`null` for a declared fie
 neither), with the payload winning for the fields it carries. Undeclared or typo'd
 keys stay unresolvable — `record.stauts` is an error, not a silent `false`.
 
-**`previous` is bound, so a condition can express a transition (#4784).** The scope
+**`previous` is bound, so a condition can express a transition.** The scope
 was a single `{ record }` root, which made the published `previous` form
 (`previous.status != 'escalated' && record.status == 'escalated'`, and the legacy
 `OLD.x` / `ISCHANGED(x)` mappings) abort with `No such key: previous`. It is now
@@ -293,8 +297,7 @@ handler: async (ctx) => {
 
 This applies to every read of these names through `ctx.input` — direct
 access, `Object.keys`/`for-in`, spread, and `Object.entries` all agree on the
-envelope's value for a reserved name (`packages/objectql/src/hook-wrappers.ts`,
-#12601).
+envelope's value for a reserved name.
 </Callout>
 
 <Callout type="warn" title="A symbol key is refused, not stored">
@@ -312,8 +315,7 @@ handler: async (ctx) => {
 
 This most often happens by accident — spreading an object that carries a
 symbol-keyed cache entry onto the payload. Use a string key, or keep the value
-off the payload entirely if it is not meant to be stored (`packages/objectql/src/hook-wrappers.ts`,
-#12603).
+off the payload entirely if it is not meant to be stored.
 </Callout>
 
 ```typescript
@@ -389,7 +391,7 @@ hook, the default. An `async: true` hook is dispatched there too, but does not
 run there: see [`async: true` after hooks run after the
 commit](#async-true-after-hooks-run-after-the-commit).
 
-Five ordinary operations put a write inside such a unit:
+Six ordinary operations put a write inside such a unit:
 
 | Operation | What is inside the transaction |
 | :--- | :--- |
@@ -397,6 +399,7 @@ Five ordinary operations put a write inside such a unit:
 | Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit |
 | A by-id `delete()` that cascades to dependent records | Each **cascaded child's** `afterDelete`. The parent's own `afterDelete` runs after that unit closes, unless the row above opened one around the whole delete |
 | `batchData` / `deleteManyData` with `atomic: true` | Every member's `after*` — the batch aborts and rolls back on the first failure |
+| A flow step that [creates a list of records](/docs/automation/flows#create-record-list) | The records of one group, with every hook of theirs. When one of them is refused, the group rolls back and its records are created one by one, so a hook can run **twice** for a record that is created once. Not opened on an object outside the default datasource, or on a store without savepoints: there the records are created one by one from the start |
 | Any write you wrapped yourself in `ctx.api.transaction(...)` or `engine.transaction(...)` | Everything in the callback |
 
 What this means when you write a blocking handler:
@@ -454,7 +457,7 @@ condition before writing, or make that write from an `after*` hook with
 `async: true`.
 
 <Callout type="info">
-For a blocking hook this is a deliberate, ruled semantics ([#7477](https://github.com/objectstack-ai/objectstack/issues/7477)),
+For a blocking hook this is a deliberate, ruled semantics,
 not an implementation detail awaiting a fix. Deferring a blocking `after*` to
 commit time would move its own `ctx.api` writes *outside* the transaction the
 write ran in, which is a worse guarantee than the one documented here. An
@@ -493,6 +496,16 @@ open, join it and roll back with it. Its bounds:
   `ctx.api.transaction(fn, { require: true })` is refused with
   `ERR_TRANSACTION_UNSUPPORTED` before `fn` runs. Joining an open unit satisfies
   it.
+- **Turso's remote transport with `shortTransactions: true`** opens a short unit
+  that ends by itself after 5 seconds, because every other write to the database
+  waits meanwhile. Collect what the callback needs before it, and call no other
+  service inside. A refused unit stored nothing and can be run again:
+  `409 ERR_TRANSACTION_BUSY` (it did not get its turn),
+  `409 ERR_TRANSACTION_TIME_LIMIT` or `409 ERR_TRANSACTION_ENDED`.
+  When the answer to the commit is lost, the platform asks the database whether
+  the unit was stored and answers with that. `500 ERR_TRANSACTION_OUTCOME_UNKNOWN`
+  means that it could not find out: look for the records before you save them
+  again.
 
 ### `async: true` after hooks run after the commit
 

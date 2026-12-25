@@ -375,7 +375,7 @@ function PublicFormsSetupBody() {
       data-testid="public-forms-refresh"
     >
       <RefreshCw className={`h-3.5 w-3.5 ${read.kind === 'loading' ? 'animate-spin' : ''}`} />
-      <span className="ml-1.5">{t('publicFormsSetup.refresh')}</span>
+      <span className="ms-1.5">{t('publicFormsSetup.refresh')}</span>
     </Button>
   );
 

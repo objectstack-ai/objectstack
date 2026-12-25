@@ -93,7 +93,7 @@ const TreeNodeComponent = ({
           <button
             type="button"
             onClick={() => onNodeClick(node)}
-            className="flex min-w-0 flex-1 cursor-pointer items-center rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 cursor-pointer items-center rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {nodeBody}
           </button>

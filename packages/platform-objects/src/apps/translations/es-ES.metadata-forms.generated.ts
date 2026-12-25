@@ -1769,7 +1769,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo Interface (paridad con Airtable): la página define directamente su propia superficie de datos — columnas, filtros, visualizaciones y barra de herramientas — sin heredar de una vista aparte."
+        description: "Modo Interface: la página define directamente su propia superficie de datos — columnas, filtros, visualizaciones y barra de herramientas — sin heredar de una vista aparte."
       },
       advanced: {
         label: "Avanzado",
@@ -2038,6 +2038,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "Descripción"
+      },
+      "widgets.emptyState": {
+        label: "Estado vacío",
+        helpText: "Lo que dice una lista o un gráfico cuando no tiene filas: un título, un mensaje, un icono y un enlace. Déjelo vacío para usar el texto estándar. Un widget que muestra un solo número no lo admite."
       },
       "widgets.type": {
         label: "Tipo de visualización"
@@ -3360,21 +3364,140 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   job: {
     label: "Trabajo en segundo plano",
-    fields: {
-      name: {
-        label: "Nombre"
-      },
-      label: {
-        label: "Etiqueta"
+    sections: {
+      basics: {
+        label: "Aspectos básicos",
+        description: "Cómo se llama el trabajo y si se ejecuta."
       },
       schedule: {
-        label: "Programación"
+        label: "Cuándo se ejecuta",
+        description: "El trabajo se ejecuta por sí solo en estos momentos."
       },
-      enabled: {
-        label: "Habilitado"
+      pull: {
+        label: "Datos que se importan",
+        description: "Lo que hace el trabajo en cada ejecución. Un trabajo creado aquí importa los datos de un mapeo de importación."
+      },
+      limits: {
+        label: "Límite de tiempo y reintentos",
+        description: "Cuánto puede durar un intento y qué ocurre tras una ejecución fallida."
+      },
+      code: {
+        label: "Código de un paquete",
+        description: "Muestra el código que ejecuta un trabajo incluido en un paquete. Un trabajo con código se escribe en el propio paquete y no se puede guardar aquí."
+      }
+    },
+    fields: {
+      label: {
+        label: "Etiqueta",
+        helpText: "El nombre que ven las personas, por ejemplo: Importación nocturna de pedidos."
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case. No se puede cambiar después de crear el trabajo."
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Qué hace el trabajo y por qué, para quien lo mantenga."
+      },
+      enabled: {
+        label: "Habilitado",
+        helpText: "Desactívelo para conservar el trabajo sin ejecutarlo."
+      },
+      schedule: {
+        label: "Programación",
+        helpText: "Elija cómo se repite el trabajo y rellene los campos que aparezcan."
+      },
+      "schedule.type": {
+        label: "Repetición",
+        helpText: "Con una expresión cron, a intervalos fijos o una sola vez.",
+        options: {
+          cron: "Expresión cron",
+          interval: "Intervalo fijo",
+          once: "Una vez"
+        }
+      },
+      "schedule.expression": {
+        label: "Expresión cron",
+        helpText: "Minuto, hora, día del mes, mes y día de la semana, separados por espacios. Por ejemplo, 0 2 * * * se ejecuta cada día a las 02:00."
+      },
+      "schedule.timezone": {
+        label: "Zona horaria",
+        helpText: "La zona horaria en la que se lee la expresión cron, por ejemplo Asia/Shanghai o America/New_York. En blanco: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Intervalo (ms)",
+        helpText: "Tiempo entre dos ejecuciones, en milisegundos. Una hora son 3600000."
+      },
+      "schedule.at": {
+        label: "Ejecutar el",
+        helpText: "Fecha y hora de la ejecución en UTC, por ejemplo 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Importación",
+        helpText: "El mapeo de importación cuyos datos trae cada ejecución."
+      },
+      "pull.mapping": {
+        label: "Mapeo de importación",
+        helpText: "Nombre del mapeo de importación, en snake_case. Debe leer de un conector o de una fuente de datos; determina en qué objeto se escriben las filas y cómo."
+      },
+      organization: {
+        label: "Organización",
+        helpText: "ID de la organización con la que se ejecuta el trabajo. Es obligatorio para una importación cuando el despliegue atiende a más de una organización; si no, déjelo en blanco."
+      },
+      timeoutMs: {
+        label: "Límite de tiempo (ms)",
+        helpText: "Lo máximo que puede durar un intento, en milisegundos. En blanco: el trabajo no fija ningún límite."
+      },
+      retryPolicy: {
+        label: "Reintentos",
+        helpText: "Vuelve a intentar una ejecución que falló o agotó el tiempo. Deje todo en blanco para ejecutar una sola vez, sin reintentos."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Número de reintentos",
+        helpText: "Cuántas veces volver a intentarlo, de 1 a 10. Rellénelo siempre que configure cualquier otro valor aquí."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Primera espera (ms)",
+        helpText: "Cuánto esperar antes del primer reintento, en milisegundos."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Multiplicador de espera",
+        helpText: "Cada espera posterior es la anterior multiplicada por este número. Con 1, todas son iguales."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Ninguna espera entre dos reintentos supera este valor, en milisegundos."
+      },
+      "retryPolicy.jitter": {
+        label: "Variar la espera",
+        helpText: "Acorta cada espera al azar para que los trabajos que fallaron a la vez no se reintenten todos en el mismo momento."
+      },
+      body: {
+        label: "Script del trabajo",
+        helpText: "El script que ejecuta el trabajo en lugar de una importación."
+      },
+      "body.language": {
+        label: "Lenguaje",
+        helpText: "Los trabajos solo ejecutan JavaScript.",
+        options: {
+          js: "JavaScript (en entorno aislado)"
+        }
+      },
+      "body.source": {
+        label: "Código fuente",
+        helpText: "El script en sí. No puede importar otros archivos."
+      },
+      "body.capabilities": {
+        label: "Capacidades",
+        helpText: "Lo que puede usar el script: api.read, api.write, api.transaction, crypto.uuid, log, email.send o activity.append."
+      },
+      "body.memoryMb": {
+        label: "Límite de memoria (MB)",
+        helpText: "La memoria máxima que puede usar una ejecución, en megabytes, hasta 256."
+      },
+      handler: {
+        label: "Manejador",
+        helpText: "Nombre de la función del paquete que ejecuta el trabajo. Es una forma antigua de darle código; si también hay un script, se usa el script."
       }
     }
   },
@@ -3737,13 +3860,13 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nombre",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Etiqueta",
         helpText: "Nombre mostrado (p. ej., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Rol del agente",
@@ -3816,7 +3939,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "Disparador",
-        helpText: "Cuándo se ejecuta el agente en segundo plano: al crear (create), actualizar (update) o cualquiera de los dos (write) un registro del objeto de escritura, si se cumple la condición CEL opcional sobre record y previous. Requiere un destino de escritura. Una edición que solo cambia el campo de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+        helpText: "Cuándo se ejecuta el agente en segundo plano. Requiere un destino de escritura. Una edición que solo cambia los campos de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+      },
+      "trigger.on": {
+        label: "Ejecutar cuando",
+        helpText: "El cambio en un registro del objeto de escritura que inicia una ejecución.",
+        options: {
+          create: "Se crea un registro",
+          update: "Se actualiza un registro",
+          write: "Se crea o actualiza un registro"
+        }
+      },
+      "trigger.condition": {
+        label: "Condición",
+        helpText: "Opcional. Una expresión CEL que debe ser verdadera para que se inicie una ejecución: record es el registro tal como se guardó, previous es el registro antes del cambio (p. ej., record.status == 'open'). Déjalo vacío para ejecutar en cada cambio de ese tipo."
       },
       guardrails: {
         label: "Reglas de protección",

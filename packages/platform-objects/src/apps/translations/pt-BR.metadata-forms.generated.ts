@@ -1769,7 +1769,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo interface (paridade com o Airtable): a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
+        description: "Modo interface: a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
       },
       advanced: {
         label: "Avançado",
@@ -2038,6 +2038,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "Descrição do widget"
+      },
+      "widgets.emptyState": {
+        label: "Estado vazio",
+        helpText: "O que uma lista ou um gráfico mostra quando não tem linhas: um título, uma mensagem, um ícone e um link. Deixe vazio para usar o texto padrão. Um widget que mostra um único número não o aceita."
       },
       "widgets.type": {
         label: "Tipo de visualização"
@@ -3360,21 +3364,140 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   job: {
     label: "Tarefa em segundo plano",
-    fields: {
-      name: {
-        label: "Nome"
-      },
-      label: {
-        label: "Rótulo"
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como a tarefa se chama e se ela é executada."
       },
       schedule: {
-        label: "Agendamento"
+        label: "Quando é executada",
+        description: "A tarefa é executada sozinha nestes momentos."
       },
-      enabled: {
-        label: "Ativado"
+      pull: {
+        label: "Dados a importar",
+        description: "O que a tarefa faz a cada execução. Uma tarefa criada aqui importa os dados de um mapeamento de importação."
+      },
+      limits: {
+        label: "Limite de tempo e novas tentativas",
+        description: "Quanto tempo uma tentativa pode levar e o que acontece depois de uma falha."
+      },
+      code: {
+        label: "Código de um pacote",
+        description: "Mostra o código executado por uma tarefa que vem em um pacote. Uma tarefa com código é escrita no próprio pacote e não pode ser salva aqui."
+      }
+    },
+    fields: {
+      label: {
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem, por exemplo: Importação noturna de pedidos."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case. Não pode ser alterado depois que a tarefa é criada."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "O que a tarefa faz e por quê, para quem cuida dela."
+      },
+      enabled: {
+        label: "Ativado",
+        helpText: "Desative para manter a tarefa sem executá-la."
+      },
+      schedule: {
+        label: "Agendamento",
+        helpText: "Escolha como a tarefa se repete e preencha os campos que aparecerem."
+      },
+      "schedule.type": {
+        label: "Repetição",
+        helpText: "Por expressão cron, em intervalo fixo ou uma única vez.",
+        options: {
+          cron: "Expressão cron",
+          interval: "Intervalo fixo",
+          once: "Uma vez"
+        }
+      },
+      "schedule.expression": {
+        label: "Expressão cron",
+        helpText: "Minuto, hora, dia do mês, mês e dia da semana, separados por espaços. Por exemplo, 0 2 * * * executa todos os dias às 02:00."
+      },
+      "schedule.timezone": {
+        label: "Fuso horário",
+        helpText: "O fuso em que a expressão cron é lida, por exemplo Asia/Shanghai ou America/New_York. Em branco: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Intervalo (ms)",
+        helpText: "Tempo entre duas execuções, em milissegundos. Uma hora são 3600000."
+      },
+      "schedule.at": {
+        label: "Executar em",
+        helpText: "Data e hora da execução em UTC, por exemplo 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Importação",
+        helpText: "O mapeamento de importação cujos dados cada execução traz."
+      },
+      "pull.mapping": {
+        label: "Mapeamento de importação",
+        helpText: "Nome do mapeamento de importação, em snake_case. Ele precisa ler de um conector ou de uma fonte de dados e define em qual objeto as linhas são gravadas e como."
+      },
+      organization: {
+        label: "Organização",
+        helpText: "ID da organização para a qual a tarefa é executada. Obrigatório para uma importação quando a implantação atende mais de uma organização; caso contrário, deixe em branco."
+      },
+      timeoutMs: {
+        label: "Limite de tempo (ms)",
+        helpText: "O tempo máximo de uma tentativa, em milissegundos. Em branco: a tarefa não define limite."
+      },
+      retryPolicy: {
+        label: "Novas tentativas",
+        helpText: "Tenta de novo uma execução que falhou ou excedeu o tempo. Deixe tudo em branco para executar uma vez, sem novas tentativas."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Número de novas tentativas",
+        helpText: "Quantas vezes tentar de novo, de 1 a 10. Preencha sempre que definir qualquer outro valor aqui."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Primeira espera (ms)",
+        helpText: "Quanto esperar antes da primeira nova tentativa, em milissegundos."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Multiplicador da espera",
+        helpText: "Cada espera seguinte é a anterior vezes este número. Com 1, todas são iguais."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Nenhuma espera entre duas novas tentativas passa deste valor, em milissegundos."
+      },
+      "retryPolicy.jitter": {
+        label: "Variar a espera",
+        helpText: "Encurta cada espera de forma aleatória, para que tarefas que falharam juntas não tentem de novo todas no mesmo momento."
+      },
+      body: {
+        label: "Script executado",
+        helpText: "O script que a tarefa executa no lugar de uma importação."
+      },
+      "body.language": {
+        label: "Linguagem",
+        helpText: "As tarefas executam apenas JavaScript.",
+        options: {
+          js: "JavaScript (em sandbox)"
+        }
+      },
+      "body.source": {
+        label: "Código-fonte",
+        helpText: "O script em si. Ele não pode importar outros arquivos."
+      },
+      "body.capabilities": {
+        label: "Recursos",
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+      },
+      "body.memoryMb": {
+        label: "Limite de memória (MB)",
+        helpText: "A memória máxima de uma execução, em megabytes, até 256."
+      },
+      handler: {
+        label: "Função do pacote",
+        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado."
       }
     }
   },
@@ -3728,8 +3851,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Gatilho em segundo plano",
+        description: "Executa o agente sozinho quando um registro do seu objeto de gravação é criado ou atualizado."
       },
       access: {
         label: "Segurança",
@@ -3737,13 +3860,13 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nome",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Rótulo",
         helpText: "Nome de exibição (por exemplo, \"Assistente de vendas\")"
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Função",
@@ -3815,8 +3938,21 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Gatilho",
+        helpText: "Quando o agente é executado em segundo plano. Requer um destino de gravação. Uma edição que altera apenas os campos de gravação nunca inicia uma execução. Só funciona onde a implantação oferece um executor em segundo plano."
+      },
+      "trigger.on": {
+        label: "Executar quando",
+        helpText: "A alteração em um registro do objeto de gravação que inicia uma execução.",
+        options: {
+          create: "Um registro é criado",
+          update: "Um registro é atualizado",
+          write: "Um registro é criado ou atualizado"
+        }
+      },
+      "trigger.condition": {
+        label: "Condição",
+        helpText: "Opcional. Uma expressão CEL que precisa ser verdadeira para iniciar uma execução: record é o registro como foi salvo, previous é o registro antes da alteração (ex.: record.status == 'open'). Deixe em branco para executar a cada alteração desse tipo."
       },
       guardrails: {
         label: "Salvaguardas",

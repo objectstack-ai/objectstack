@@ -5,7 +5,8 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -574,6 +575,10 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
+  // The filter of a clicked mark of a dataset chart, and the parts of the
+  // dataset answer it is written from (`splitChartDrill.ts`).
+  const [datasetDrillFilter, setDatasetDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
+  const [datasetDrill, setDatasetDrill] = useState<DatasetDrillAnswer | undefined>(undefined);
   // P3: semantic per-category colors. The category dimension is usually a
   // select field whose options carry colors (e.g. project health
   // green=#10B981 / red=#EF4444). Charts otherwise paint categories from the
@@ -899,6 +904,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
                   setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
+                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges, drillScopes: res?.drillScopes });
                   setDatasetFields(Array.isArray(res?.fields) ? res.fields : null);
                   setDatasetObject(typeof res?.object === 'string' && res.object ? res.object : undefined);
               }
@@ -1195,6 +1201,11 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // rows, and every click handler reads it back as `categoryId`.
   // NOTE: declared above any conditional early returns to keep hook order stable.
   const datasetDrillRows = schema.dataset && rawData === fetchedData ? datasetRawRows : undefined;
+  // The object whose records a drill lists: the one the author wrote, else the
+  // one the answer behind the drawn rows names for the dataset. Every step of
+  // the drill reads this value. Without it there is nothing to open.
+  const drillObject = schema.objectName
+    || (schema.dataset && rawData === fetchedData ? datasetObject : undefined);
   const { rows: drillableRows, rawByLabel, rawByBucketId } = useMemo(() => {
     const rawByLabel = new Map<string, unknown>();
     const rawByBucketId = new Map<string, unknown>();
@@ -1256,12 +1267,20 @@ export const ObjectChart = (props: ObjectChartProps) => {
     | { ok: false; refusal: FilterOperatorError }
     | undefined => {
     if (!drillEvent) return undefined;
+    // A dataset query reads a `relationship.field` key and the record list
+    // refuses it, so a dataset chart's filter is written nested, as on a dashboard.
+    const own = schema.dataset
+      ? nestWidgetFilterPaths(schema.filter)
+      : { status: 'resolved' as const, filter: schema.filter };
+    if (own.status !== 'resolved') {
+      return { ok: false, refusal: new FilterOperatorError(`no list condition says the chart filter on "${own.field}" (${own.reason}).`) };
+    }
     try {
       return {
         ok: true,
         filter: composeDrillFilter(
-          schema.filter,
-          computeDrillFilter(drillDown, drillEvent, { groupByField }),
+          own.filter,
+          datasetDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
         ),
       };
     } catch (error) {
@@ -1269,7 +1288,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, drillDown, groupByField, filterKey]);
+  }, [drillEvent, datasetDrillFilter, drillDown, groupByField, filterKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1301,13 +1320,13 @@ export const ObjectChart = (props: ObjectChartProps) => {
     !onSegmentClick &&
     !!drillEvent &&
     !drillRefused &&
-    !!schema.objectName &&
+    !!drillObject &&
     drillDown?.target === 'navigate' &&
     !!openRecordList &&
-    (!canOpenRecordList || canOpenRecordList(schema.objectName, drillFilter));
+    (!canOpenRecordList || canOpenRecordList(drillObject, drillFilter));
   useEffect(() => {
     if (!navigateOnly) return;
-    openRecordList!(schema.objectName as string, drillFilter);
+    openRecordList!(drillObject as string, drillFilter);
     setDrillEvent(null);
     // Fires on the transition into `navigateOnly` only — the drawer does the
     // same. Widening the deps would re-navigate on every unrelated re-render
@@ -1530,7 +1549,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
    * whole object into one `'Unknown'` bar. Which of those a reader saw was
    * decided by the data source, not by this component — and neither says the
    * binding is missing. The only loud states here are a fetch `error`
-   * (`chart-error`) and a generic "No data yet"; neither is a statement about
+   * (`chart-error`) and a generic "Nothing to show"; neither is a statement about
    * an absent binding.
    *
    * ## Why it keys on the CATEGORY alone
@@ -1673,15 +1692,14 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // added, and when #7132 converges the defaults this call site collapses the
   // same way the other four do.
   //
-  // The copy is the keys #7124 landed in all ten packs — no new key, and no
-  // promise of recovery: it states that the load SUCCEEDED, which is the one
-  // fact the reader of a blank tile cannot otherwise get. `role="status"`
+  // The copy is the keys #7124 landed in every pack: no new key, no promise of
+  // recovery, and no claim that records were to be expected. `role="status"`
   // against the `role="alert"` on the `chart-error` box above is the machine
   // check that the two states are distinct.
   //
   // Gated on a QUERY-backed chart: a chart handed inline `data: []` by its
-  // author never ran a query, so "its query returned no records" would be
-  // false of it, and those charts render byte-for-byte as before.
+  // author never ran a query, so there is no empty result to state, and those
+  // charts render byte-for-byte as before.
   const isQueryBacked = !!(schema.objectName || schema.dataset);
   if (isQueryBacked && !boundData && !schema.data && finalData.length === 0) {
       return (
@@ -1691,11 +1709,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
           className={"h-full w-full gap-2 p-4 [&>h3]:text-sm [&>h3]:font-medium [&>p]:text-xs " + (schema.className || '')}
           icon={<Inbox className="h-5 w-5 text-muted-foreground/70" />}
           iconWrapperClassName="flex size-9 items-center justify-center rounded-lg bg-muted"
-          title={tt('dashboard.empty.title', 'No data yet')}
-          description={tt(
-            'dashboard.empty.message',
-            'This widget loaded successfully and its query returned no records yet.',
-          )}
+          title={tt('dashboard.empty.title', 'Nothing to show')}
+          description={tt('dashboard.empty.message', 'There is nothing here at the moment.')}
         >
           <ChartEmptySource
             dataSource={dataSource}
@@ -1707,18 +1722,39 @@ export const ObjectChart = (props: ObjectChartProps) => {
       );
   }
 
-  const internalChartClick = isDrillEnabled(drillDown)
+  // A dataset chart whose answer names no object is not offered as clickable.
+  const internalChartClick = isDrillEnabled(drillDown) && (!schema.dataset || drillObject)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
+        // A chart with one grouping resolves its click only for the filter it
+        // derives; an authored `drillDown.filter` reads the event below.
+        if (splitByDimension || (datasetChart && !drillDown?.filter)) {
+          drillDatasetMark(
+            ev,
+            {
+              rows: datasetRows,
+              bucketRows,
+              dimensions: schema.dimensions ?? [],
+              values: schema.values ?? [],
+              nullCategoryLabel: tt('chart.nullCategory', '(None)'),
+              answer: rawData === fetchedData ? datasetDrill : undefined,
+            },
+            { objectName: drillObject, authoredFilter: drillDown?.filter, dataSource },
+          ).then((drill) => {
+            if (!drill) return;
+            setDatasetDrillFilter(drill.filter);
+            setDrillEvent(drill.event);
+          });
+          return;
+        }
         const rawCategory = ev.categoryId != null && rawByBucketId.has(ev.categoryId)
           ? rawByBucketId.get(ev.categoryId)
           : labelCategory != null && rawByLabel.has(String(labelCategory))
             ? rawByLabel.get(String(labelCategory))
             : labelCategory;
+        setDatasetDrillFilter(undefined);
         setDrillEvent({
           ...ev,
-          // A split series' key may be an id; the drawer's title says its label.
-          ...(splitByDimension ? { series: ev.seriesLabel ?? ev.series } : {}),
           // Use the raw value for filter matching; expose label separately for the title.
           category: rawCategory as any,
           categoryLabel: labelCategory,
@@ -1731,7 +1767,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
 
   // `navigateOnly` renders nothing: the effect above has already handed the
   // drill to the host's list page, so the in-place drawer must not flash.
-  const drillDrawer = !onSegmentClick && drillEvent && !drillRefused && schema.objectName && !navigateOnly ? (() => {
+  const drillDrawer = !onSegmentClick && drillEvent && !drillRefused && drillObject && !navigateOnly ? (() => {
     const merged = drillFilter ?? {};
     // `schema.title` is the drill drawer's heading FALLBACK, and it is not a
     // plain string: `@objectstack/spec`'s `ChartConfigSchema.title` is
@@ -1759,12 +1795,28 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // read sites that agree. ⛔ Do not reintroduce a local pick at either end.
     // The event states a dataset group's stored value for the filter; the title
     // says the group's name, so a record's id is never read out.
-    const titleEvent = datasetChart ? { ...drillEvent, category: drillEvent.categoryLabel ?? drillEvent.category } : drillEvent;
-    const title = resolveDrillTitle(drillDown, titleEvent, pickLocalized(schema.title, language) || 'Details');
+    const titleEvent = datasetChart
+      ? {
+          ...drillEvent,
+          category: drillEvent.categoryLabel ?? drillEvent.category,
+          ...(splitByDimension ? { series: drillEvent.seriesLabel as string | undefined } : {}),
+        }
+      : drillEvent;
+    // Without a second grouping the series is a measure, by its machine name.
+    // `${event.series}` in an authored title stays that name. The heading this
+    // chart writes itself says the measure's label instead, and only when there
+    // are several measures to tell apart.
+    const measures = datasetChart && !splitByDimension ? datasetChart.series : undefined;
+    const measure = measures && measures.length > 1 ? measures.find((s) => s.dataKey === drillEvent.series) : undefined;
+    const headingEvent = measures
+      ? { ...titleEvent, series: measure?.label === measure?.dataKey ? undefined : measure?.label }
+      : titleEvent;
+    const title = interpolate(drillDown?.title ?? '', titleEvent).trim()
+      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || 'Details');
     const target = drillDown?.target ?? 'drawer';
     const tableSchema: ObjectDataTableSchema = {
       type: 'object-data-table',
-      objectName: schema.objectName,
+      objectName: drillObject,
       filter: merged,
       pagination: true,
       pageSize: drillDown?.maxRows,
@@ -1783,17 +1835,16 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // its list route can say that filter exactly (`canOpenRecordList`).
     const escapeHatch =
       openRecordList &&
-      schema.objectName &&
-      (!canOpenRecordList || canOpenRecordList(schema.objectName, merged)) ? (
+      (!canOpenRecordList || canOpenRecordList(drillObject, merged)) ? (
       <Button
         type="button"
         variant="ghost"
         size="sm"
         data-testid="drill-open-in-list"
-        onClick={() => { openRecordList(schema.objectName!, merged); setDrillEvent(null); }}
+        onClick={() => { openRecordList(drillObject, merged); setDrillEvent(null); }}
       >
         {tt('dashboard.openInList', 'Open in list')}
-        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+        <ArrowUpRight className="ms-1 h-3.5 w-3.5" />
       </Button>
     ) : null;
     if (target === 'dialog') {
@@ -1980,6 +2031,6 @@ ComponentRegistry.register('object-chart', ObjectChartBlock, {
         // `view` / `sort` are gone from `DrillDownConfig` entirely
         // (objectui#3354) — no renderer ever read them, so there is no longer a
         // key to advertise or withhold.
-        { name: 'drillDown', type: 'object', description: "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category." },
+        { name: 'drillDown', type: 'object', description: "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category, and on a chart split by a second dimension by the clicked series too; there ${event.series} in `filter` is the stored value of that second grouping." },
     ]
 });
