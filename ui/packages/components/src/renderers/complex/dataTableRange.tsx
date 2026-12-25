@@ -308,12 +308,19 @@ export function useTableRange(table: RangeTable): TableRange {
     }
     if (refused) {
       const left = marksOf(gathered, refused, now.keyOf);
-      const own = cells.filter(({ rowKey, column }) => !overtaken.get(rowKey)?.has(column.accessorKey));
-      for (const { rowKey, column } of own) overtake(before, rowKey, column.accessorKey);
-      // What this write says of its cells, beside the marks other writes left on theirs.
+      // The cells it wrote or says something of, unless something later did. One
+      // it found holding the value already, which an earlier write may still be
+      // saving, stays that write's.
+      const sent = new Map(gathered.rows.map(({ rowKey, changes }) => [rowKey, changes]));
+      const own = cells.flatMap(({ rowKey, column: { accessorKey: columnKey } }) => {
+        const reason = left.get(rowKey)?.[columnKey];
+        const says = reason !== undefined || columnKey in (sent.get(rowKey) ?? {});
+        return says && !overtaken.get(rowKey)?.has(columnKey) ? [{ rowKey, columnKey, reason }] : [];
+      });
+      for (const { rowKey, columnKey } of own) overtake(before, rowKey, columnKey);
       setMarks((prev) => {
         const next = new Map(prev);
-        for (const { rowKey, column } of own) setMark(next, rowKey, column.accessorKey, left.get(rowKey)?.[column.accessorKey]);
+        for (const { rowKey, columnKey, reason } of own) setMark(next, rowKey, columnKey, reason);
         return next;
       });
     }

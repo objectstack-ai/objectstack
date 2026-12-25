@@ -137,7 +137,8 @@ function GridRangeStrings(): null {
  */
 export function useGridRangeSave(): {
   bind: (inputs: GridRangeSaveInputs) => void;
-  saveRange: (write: GridRangeWrite) => Promise<GridRangeRefusal[] | null>;
+  /** `objectName` is the object the write was made on: the grid may show another by its turn. */
+  saveRange: (write: GridRangeWrite, objectName: string | undefined) => Promise<GridRangeRefusal[] | null>;
   undoRange: (entry: RangeSaveUndo) => Promise<void>;
   renderDialog: () => React.ReactNode;
 } {
@@ -283,8 +284,13 @@ export function useGridRangeSave(): {
     };
   };
 
-  const saveRange = (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => inTurn(
-    write.rows.flatMap(({ row }) => latest.current.recordIdOf(row) ?? []).map(String), () => writeRange(write),
+  const saveRange = (write: GridRangeWrite, madeOn: string | undefined): Promise<GridRangeRefusal[] | null> => inTurn(
+    write.rows.flatMap(({ row }) => latest.current.recordIdOf(row) ?? []).map(String), async () => {
+      const { objectName, toast } = latest.current;
+      if (madeOn === objectName) return writeRange(write);
+      toast.warning(t('grid.range.nothing'));
+      return null;
+    },
   );
   const writeRange = async (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => {
     const { objectName, objectSchema, objectFields, recordIdOf, currentRowOf, versionToSend, undoStack, labelOf, showsField, stateLabel, toast } = latest.current;

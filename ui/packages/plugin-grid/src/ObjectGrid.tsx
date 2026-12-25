@@ -1795,7 +1795,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
         // objectstack#45404 — a block pasted into the list, or a range cleared.
-        ...(savesRanges ? { saveRange: (write: GridRangeWrite) => latestCellHooks.current.saveRange(write) } : {}),
+        ...(savesRanges ? { saveRange: (write: GridRangeWrite) => latestCellHooks.current.saveRange(write, objectName) } : {}),
         // objectstack#45197 — a refused edit the table keeps goes with its record.
         isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.

@@ -228,6 +228,21 @@ describe('ObjectGrid saves a pasted block', () => {
     expect(ds.store.d1).toMatchObject({ amount: 1, name: 'one' });
   });
 
+  it('a paste still waiting is not sent to another object the grid shows by its turn', async () => {
+    const ds = makeDataSource();
+    const { paste, showObject } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'amount', '1\n2');
+    await paste(0, 'name', 'one\ntwo');
+    await act(async () => { showObject('another'); });
+    await act(async () => { land(); });
+    expect((await told('warning')).title).toBe('Nothing was changed');
+    expect(ds.updateRecords).toHaveBeenCalledTimes(1);
+    expect(ds.store.d1).toMatchObject({ amount: 1, name: 'alpha' });
+  });
+
   it('two pastes over a state field ask one after the other', async () => {
     const ds = makeDataSource();
     const { paste } = await renderGrid(ds);

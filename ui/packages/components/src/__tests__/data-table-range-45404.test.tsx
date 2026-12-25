@@ -266,6 +266,42 @@ describe('copying, pasting and clearing a range', () => {
       await waitFor(() => expect(t.saveRange).toHaveBeenCalledTimes(2));
       expect(await t.marked()).toEqual(['1:1']);
     });
+    const OVER = [{ row: ROWS[0], columnKey: 'amount', reason: 'Over the limit.' }];
+    it('keeps the mark of the first when the next one found the value there, and ended after it', async () => {
+      const t = await held('One\t8');
+      fireEvent.click(t.cell(0, 0));
+      await t.paste('Two\t8');
+      await t.land(OVER);
+      await waitFor(() => expect(t.saveRange).toHaveBeenCalledTimes(2));
+      expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { name: 'Two' }]]);
+      expect(await t.marked()).toEqual(['0:1']);
+    });
+    it('or before it', async () => {
+      const t = await held('One\t8');
+      fireEvent.click(t.cell(0, 1));
+      await t.paste('8\n8');
+      expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['2', { amount: 8 }]]);
+      await t.land(OVER);
+      expect(await t.marked()).toEqual(['0:1']);
+    });
+    it('or when the next one wrote nothing and marked nothing', async () => {
+      const t = await held('One\t8');
+      fireEvent.click(t.cell(0, 1));
+      await t.paste('x\nx');
+      await t.land(OVER);
+      expect(await t.marked()).toEqual(['0:1']);
+    });
+    it('or when an editor opened on it is left without a change', async () => {
+      const t = await held('One\t8');
+      fireEvent.click(t.cell(0, 1));
+      t.key('F2');
+      const input = t.cell(0, 1).querySelector('input')!;
+      expect(input).toHaveValue(8);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await t.land(OVER);
+      expect(await t.marked()).toEqual(['0:1']);
+      expect(t.onRowSave).not.toHaveBeenCalled();
+    });
     it('and has the mark of the first when nothing else wrote it', async () => {
       const t = await held();
       fireEvent.click(t.cell(1, 0));

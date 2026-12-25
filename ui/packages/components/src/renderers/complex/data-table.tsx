@@ -294,6 +294,15 @@ function stageCellChange(
 }
 
 /**
+ * Whether a value committed in a cell is one of its own. The value a running
+ * save sends is not, by the same reading as `removeSentEdits`: it stands or
+ * goes with that save.
+ */
+function changesCell(row: any, columnKey: string, value: unknown, inFlight: Record<string, unknown> | undefined): boolean {
+  return inFlight && columnKey in inFlight ? !Object.is(value, inFlight[columnKey]) : !isUnchangedCellValue(value, row?.[columnKey]);
+}
+
+/**
  * The pending edits once a save of `sent` (record key -> the changes it
  * handed over) has landed (objectui#12322). For each record sent, each column
  * whose staged value is still the very value sent is removed, and the
@@ -3221,7 +3230,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // save that settled since this render is not undone (objectui#12322).
     const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, editingCell.row, inFlight));
-    range.written(rowKey, columnKey);
+    if (changesCell(row, columnKey, valueToStage, inFlight)) range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     // objectstack#35685 — the select-first model saves the commit at once.
     requestAutosave(rowKey);
@@ -4249,7 +4258,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     }
     const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, confirmedOn ?? held, inFlight));
-    range.written(rowKey, columnKey);
+    if (changesCell(held, columnKey, value, inFlight)) range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     schema.onCellChange?.(rowIndexOf(rowKey), columnKey, value, held);
     requestAutosave(rowKey);
