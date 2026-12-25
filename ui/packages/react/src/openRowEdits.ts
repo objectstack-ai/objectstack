@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 
 /**
  * The records with a cell edit under way (objectstack#44385): from the editor's
@@ -21,13 +21,19 @@ export interface OpenRowEdits {
   has(recordId?: string): boolean;
   /** Hear of every edit that is over. Answers the unsubscribe. */
   onClose(hear: () => void): () => void;
+  /**
+   * The registry of a record page, not of a list (objectstack#44608): the page
+   * reads its record again on its own, and the lists on it only with the record.
+   */
+  readonly ofRecordPage?: boolean;
 }
 
-/** A fresh registry: one per list that holds the rows. */
-export function createOpenRowEdits(): OpenRowEdits {
+/** A fresh registry: one per list that holds the rows, or per record page. */
+export function createOpenRowEdits({ ofRecordPage = false }: { ofRecordPage?: boolean } = {}): OpenRowEdits {
   const editors = new Map<string, number>();
   const listeners = new Set<() => void>();
   return {
+    ofRecordPage,
     open(recordId) {
       editors.set(recordId, (editors.get(recordId) ?? 0) + 1);
       return () => {
@@ -47,5 +53,16 @@ export function createOpenRowEdits(): OpenRowEdits {
   };
 }
 
-/** The registry of the list a table draws into. Null outside such a list. */
+/** The registry of the list or record page an editor draws into. Null outside both. */
 export const OpenRowEditsContext = createContext<OpenRowEdits | null>(null);
+
+/**
+ * Say that an edit of the record is under way, for as long as `underway` holds
+ * and the caller is mounted: whoever holds the record does not read it again on
+ * its own meanwhile. Nothing outside a list or a record page.
+ */
+export function useOpenRowEdit(recordId: string | number | null | undefined, underway: boolean): void {
+  const edits = useContext(OpenRowEditsContext);
+  const id = recordId == null ? null : String(recordId);
+  useEffect(() => (underway && edits && id !== null ? edits.open(id) : undefined), [underway, edits, id]);
+}

@@ -194,3 +194,23 @@ describe("deriveDetail — whose columns win (objectstack#44853)", () => {
     expect(namesOf(d.columns)).toEqual(['part', 'code', 'note', 'quantity', 'unit_price']);
   });
 });
+
+/** objectstack#45096: the group's `amountField` is a formula its `formColumns` leave out. */
+describe('RecordBodyTableEditor totals an amount its declared columns leave out (objectstack#45096)', () => {
+  const amountNotDeclared = { amountField: 'total_price', formColumns: [{ name: 'code' }, { name: 'quantity' }, { name: 'unit_price' }] };
+  const total = () => screen.getByTestId('line-items-total').textContent;
+
+  it('follows an edit and a new line, and names the amount it adds', async () => {
+    const { view, rows } = await mount(amountNotDeclared);
+    expect(headerNames(view)).toEqual(['Code', 'Quantity', 'Unit Price']);
+    expect(total()).toBe('520');
+    fireEvent.change(screen.getAllByLabelText('Quantity')[0], { target: { value: '10' } });
+    expect(total()).toBe('70');
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    fireEvent.change(screen.getAllByLabelText('Quantity')[2], { target: { value: '6' } });
+    fireEvent.change(screen.getAllByLabelText('Unit Price')[2], { target: { value: '10' } });
+    expect(total()).toBe('130');
+    expect(rows().map((r) => r.total_price)).toEqual([50, 20, 60]);
+    expect(view.container.querySelectorAll('tfoot td')).toHaveLength(1);
+  });
+});

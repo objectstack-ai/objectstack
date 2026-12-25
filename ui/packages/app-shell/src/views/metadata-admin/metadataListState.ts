@@ -28,6 +28,7 @@
  */
 
 import { compareChangedAt } from './listChangedAt.js';
+import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 
 /** The search text. */
 export const LIST_QUERY_PARAM = 'q';
@@ -296,6 +297,8 @@ export interface ListScope {
   unscoped: boolean;
   /** The package the list is scoped to; `null` shows nothing (fail closed). */
   activePackage: string | null;
+  /** The type listed: the organization customization package lists platform objects among its objects (objectstack#44452). */
+  type: string;
   /** The active package's `.custom` pair, whose rows the area's list also holds (ADR-0146 D3). */
   pairId: string | null;
 }
@@ -311,7 +314,11 @@ export function scopeListRows<R extends { item: Record<string, unknown> }>(rows:
     if (scope.unscoped) return true;
     if (!scope.activePackage) return false;
     const pkg = row.item._packageId;
-    return pkg === scope.activePackage || (scope.pairId !== null && pkg === scope.pairId);
+    return (
+      pkg === scope.activePackage ||
+      (scope.pairId !== null && pkg === scope.pairId) ||
+      isPlatformObjectOfPackage(scope.activePackage, scope.type, row.item.name)
+    );
   });
 }
 

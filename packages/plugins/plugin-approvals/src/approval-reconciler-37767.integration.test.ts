@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -78,6 +79,8 @@ const decided = (a: string, b: string) => [edge(a, b, 'approve'), edge(a, 'end',
 
 /** A start node whose condition never holds: the flow is skipped and starts no run. */
 const GATED_START = { id: 'start', type: 'start', label: 'Start', config: { condition: '1 == 2' } };
+/** The signal of an operator, who may continue a timed wait before its time. */
+const OPERATOR = { [RESUME_OPERATOR_ADMISSION]: async () => true };
 const WAIT = { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } };
 
 const FLOWS = [
@@ -1623,7 +1626,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
               const judged = (await svc.reconcileMarkedApprovals()).judged;
               inside = { readAs, judged, marks: await marks('t_s14_live') };
             });
-            await automation.resume(runId);
+            await automation.resume(runId, OPERATOR);
             // [#38708] The engine reports the run it is advancing as running,
             // which the plugin cannot tell at any age.
             expect(inside, 'inside the passage the run reports running with its pause gone, and the judgement cannot tell').toEqual({
@@ -1653,7 +1656,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
                 inside.push({ readAs, judged: (await svc.reconcileMarkedApprovals()).judged, marks: await marks('t_38708_held') });
               }
             });
-            await automation.resume(runId);
+            await automation.resume(runId, OPERATOR);
             expect(inside, 'both judgements inside the passage read the run as running and cannot tell; nothing is placed').toEqual([
               { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
               { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
@@ -1755,7 +1758,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
             expect(await marks('t_s14')).toEqual([true]);
 
             // The engine resumes the batch, which goes on to its next item.
-            await automation.resume(batch);
+            await automation.resume(batch, OPERATOR);
             const next = await itemOf(batch);
             expect(next, 'the batch waits on another item').not.toBe(item);
             expect(await statusOf(next)).toBe('paused');
@@ -1806,7 +1809,7 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
             trimmed.delete(runId);
             // The run goes on: the second request opens and is decided, with
             // no door judging, and the run reaches its end.
-            await automation.resume(runId);
+            await automation.resume(runId, OPERATOR);
             await withoutDoor(() => decide('t_s14_later', 'approve', 'approver2'));
             expect(await statusOf(runId)).toBe('completed');
             expect(await marks('t_s14_later')).toEqual([false, true]);

@@ -212,6 +212,7 @@ export {
   FLOW_TEMPLATE_UNKNOWN_FIELD,
   FLOW_TEMPLATE_LOOKUP_TRAVERSAL,
   FLOW_TEMPLATE_FIELD_UNPROVISIONED,
+  FLOW_TEMPLATE_LIST_CREATE_RECORD,
 } from './validate-flow-template-paths.js';
 export type {
   FlowTemplatePathFinding,
@@ -885,6 +886,12 @@ export {
   PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
 } from './validate-page-field-bindings.js';
 export type { PageFieldFinding, PageFieldSeverity } from './validate-page-field-bindings.js';
+export {
+  validatePageObjectBindings,
+  PAGE_OBJECT_OUTSIDE_CLOSURE,
+  PAGE_OBJECT_UNKNOWN,
+} from './validate-page-object-bindings.js';
+export type { PageObjectBindingOptions, PageObjectFinding } from './validate-page-object-bindings.js';
 
 // [#14073] The PAGE door's visualization whitelist, one layer out from the key
 // resolution above. `appearance.allowedVisualizations` names a RENDERER, not a
@@ -1136,6 +1143,8 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateDeciderWriteUngranted, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
+export type { DeciderWriteUngrantedFinding, DeciderWriteUngrantedSeverity } from './validate-decider-write-ungranted.js';
 export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
 export type {
   CallerWriteUngrantedFinding,

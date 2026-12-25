@@ -40,7 +40,7 @@ export function RatingField({ value, onChange, field, readonly, className, error
             }`}
           />
         ))}
-        <span className="ml-2 text-sm text-muted-foreground">
+        <span className="ms-2 text-sm text-muted-foreground">
           {currentValue} / {max}
         </span>
       </div>
@@ -93,7 +93,7 @@ export function RatingField({ value, onChange, field, readonly, className, error
         </button>
       ))}
       {!inCell && (
-        <span className="ml-2 text-sm text-muted-foreground">
+        <span className="ms-2 text-sm text-muted-foreground">
           {currentValue} / {max}
         </span>
       )}

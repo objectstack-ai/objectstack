@@ -166,7 +166,7 @@ export function ConsoleBootShell() {
               // Where the app menu (and the collapse button), the search and
               // the bell will be: grey, since the app list decides the app.
               <SidebarHeader className="gap-0 p-0" data-boot-sidebar-head="">
-                <div className={cn('flex shrink-0 items-center gap-2 border-b pl-3.5 pr-2', PAGE_BAR_HEIGHT)}>
+                <div className={cn('flex shrink-0 items-center gap-2 border-b ps-3.5 pe-2', PAGE_BAR_HEIGHT)}>
                   <Skeleton className="size-5 rounded-md" />
                   <Skeleton className="h-4 w-24" />
                   <Skeleton className="ms-auto size-7 rounded-md" />

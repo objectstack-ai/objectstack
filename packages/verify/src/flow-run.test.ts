@@ -677,3 +677,16 @@ describe('runFlowProof — a trigger that never binds', () => {
     expect(report.summary.hardFailures).toBe(1);
   });
 });
+
+describe('runFlowProof — an app that requires no automation', () => {
+  it('is reported as such', async () => {
+    const { requires: _none, ...app } = unboundStack;
+    const stack = await bootStack(app as never);
+    try {
+      const report = await runFlowProof(stack, app, { flow: UNBOUND });
+      expect(report.firstFailure).toMatchObject({ kind: 'no_automation' });
+    } finally {
+      await stack.stop();
+    }
+  }, BOOT_TIMEOUT);
+});

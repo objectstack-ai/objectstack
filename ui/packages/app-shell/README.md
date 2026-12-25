@@ -1299,6 +1299,9 @@ Config keys come in three editable shapes so authors never hand-write JSON:
   stored as the CEL value envelope `{ dialect: 'cel', source }`, and a malformed
   envelope shows the spec's `AssignmentValueSchema` refusal inline
   (objectui#7588, `flow-value-envelope.ts`).
+  On a record node the key is picked from the target object's fields, by label;
+  a **Filter** also lists the record's own `id`, as **Record ID**
+  (objectstack#45137).
 - **String arrays** — a script's **Recipients** / **Output variables** — use a
   single-column **string-list editor** (`stringList` kind).
 - **Arrays of objects** — a `screen` node's **Fields** (a list of

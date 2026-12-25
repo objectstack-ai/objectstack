@@ -87,7 +87,7 @@ export function StudioAiDraftNotice({
           onClick={onDiscard}
           disabled={busy}
           title={aiDraftDiscardTitle(locale, published)}
-          className="ml-auto font-medium text-amber-700 hover:underline disabled:opacity-50 dark:text-amber-300"
+          className="ms-auto font-medium text-amber-700 hover:underline disabled:opacity-50 dark:text-amber-300"
         >
           {t('engine.studio.aiDraft.discard', locale)}
         </button>

@@ -165,6 +165,33 @@ Interpolated targets (`${…}`, `{…}`) are skipped — they resolve at render 
 Action names get no third-party softening: the runtime ships no built-in action
 names, so a name resolving nowhere is always an **error**.
 
+**The object a page shows.** A page, and each block on it, may show an object of
+the page's own package, of a package its manifest declares in `dependencies`, or
+of the platform. Any other object is reported at the key that names it (a stack
+that declares no object at all is not judged):
+
+| Where | The object… | Result |
+|---|---|---|
+| `os validate`, `os build`, `os lint` | is defined nowhere, and no declared dependency or plugin could define it | **error** `page-object-unknown` |
+| | belongs to another package of the same artifact, which the page's package does not declare | **warning** `page-object-outside-closure` |
+| | carries a platform prefix, but no known package registers it | **warning** `page-object-unknown` |
+| | may come from a declared dependency or a plugin the command does not load | **information**, not judged; `--strict` does not count it |
+| saving or publishing a page into a package | is outside those three | **refused** (`422`) `page-object-outside-closure`; a draft still saves |
+| | is held by no installed package, and is named by a related list or an entry of a reference rail on a record page | ✓ — the Console leaves that list out of a record page, so no other object the list names is checked. On any other page the list is refused |
+
+A rollback, a move into a package, a package copy and an unmanaged import check a
+page the same way as a save.
+
+To fix it, declare the package that defines the object in the `dependencies` of
+the page's own package, or show another object:
+
+```ts
+// the manifest of the package the page is saved into
+dependencies: { 'com.example.crm': '^1.0.0' }
+```
+
+While the object is wrong, the block's fields are not checked (next section).
+
 ### 5. Page components bound to fields that don't exist
 
 A page component's `properties` is an untyped bag, so the schema accepts a column,
@@ -979,19 +1006,21 @@ dataset's dimensions name is refused there just as it is on a dataset inside the
 closure. No other write type keeps it, so a flow or a list view never
 reaches an outside object through a dataset.
 That changes what a rule can **resolve**, never which rules run, and nothing at
-this door walks `packages[]`. Two rules are told the closure is in force. A flow
-whose trigger object is outside it is refused with `flow-trigger-unknown-object`
-instead of advised, as is a flow with a start input declared a record of
-an object outside it, with `flow-input-unknown-object`, and a list
-view bound to an object outside it is refused with
+this door walks `packages[]`. The rules that judge a binding are told the closure
+is in force. A flow whose trigger object is outside it is refused with
+`flow-trigger-unknown-object` instead of advised, as is a flow with a start input
+declared a record of an object outside it, with `flow-input-unknown-object`. A
+list view bound to an object outside it is refused with
 `list-view-object-outside-closure` instead of having its field references
-skipped. With no closure in force — a write that names no package —
-the context is the whole collection the deployment serves, so the same rule
-refuses a list view bound to an object that exists nowhere in it with
-`list-view-object-unknown`; the three CLI doors keep skipping such a
-binding, because there it may be a dependency package's object. So "runs per
-package" names one thing at the three
-CLI doors and another one here, and the `runtime publish` column says neither.
+skipped, and so is a page, or a block on it, with
+`page-object-outside-closure` (section 4 names its one exception). With no closure
+in force — a write that names no package — the context is the whole collection the
+deployment serves, so the same rules refuse a list view or a page bound to an
+object that exists nowhere in it with `list-view-object-unknown` and
+`page-object-unknown`. The three CLI doors keep skipping such a list view, because
+there the object may be a dependency package's, and judge such a page as section 4
+says. So "runs per package" names one thing at the three CLI doors and another one
+here, and the `runtime publish` column says neither.
 
 A clean run walks the registry and reports timing:
 

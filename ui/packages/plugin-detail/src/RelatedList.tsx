@@ -99,10 +99,12 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  formatDate,
+  toDisplayDate,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, withFollowedParent } from '@object-ui/i18n';
+import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, recordCurrencyReadField, withFollowedParent } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment';
 import {
@@ -512,6 +514,11 @@ function keepReadableColumns<T>(
  */
 function dropParentKeyColumn<T>(cols: T[], referenceField: string | undefined, fields: FieldContainerLike): T[] {
   return referenceField ? cols.filter((c) => readColumnKey(c, fields) !== referenceField) : cols;
+}
+
+/** What a row must carry for the currency of the amount `key` names (ADR-0144 D2), in either container shape. */
+function currencyReadOf(fields: FieldContainerLike, key: string): ReturnType<typeof recordCurrencyReadField> {
+  return recordCurrencyReadField(parentRelationshipFieldDef(fields, key) as Parameters<typeof recordCurrencyReadField>[0]);
 }
 
 /** Drop the columns the block redacts (objectui#9053) — an authoring preference. */
@@ -1859,13 +1866,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           )
           .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0)
       : [];
-    const expandable = buildExpandFields(
-      objectSchema?.fields,
-      authored.length > 0 ? authored : undefined,
-    ).filter((f) => f !== referenceField);
     const relatedObjectName = objectName || api || '';
-    if (!perms?.isLoaded || !relatedObjectName) return expandable;
-    return expandable.filter((f) => perms.checkField(relatedObjectName, f, 'read'));
+    const readable = (field: string): boolean =>
+      !perms?.isLoaded || !relatedObjectName || perms.checkField(relatedObjectName, field, 'read');
+    // [ADR-0144 D2] An authored amount that follows a parent's currency reads
+    // the code off that `master_detail` expanded, whether or not a column
+    // shows it. The page's own record is not re-read: `parentRecord` has it.
+    const currencyParents = authored
+      .filter(readable)
+      .map((key) => currencyReadOf(objectSchema?.fields, key))
+      .flatMap((read) => (read?.expand ? [read.field] : []));
+    return buildExpandFields(
+      objectSchema?.fields,
+      authored.length > 0 ? [...authored, ...currencyParents] : undefined,
+    ).filter((f) => f !== referenceField && readable(f));
   }, [columns, objectSchema, referenceField, objectName, api, perms]);
   /**
    * Content key for the fetch effect, for the same reason `defaultSortKey` and
@@ -1934,6 +1948,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    *    order. Nothing is harvested without the child schema, because
    *    nothing can be validated; the fetch waits for it to settle
    *    (objectui#10690), so the first query carries the operands;
+   *  - the field a drawn record-mode amount reads its currency off
+   *    (ADR-0144 D2), through the same declared-and-readable gate;
    *  - the mobile card gallery's cover (`MOBILE_GALLERY_COVER_FIELD`), which
    *    no column shows and the gallery reads off every row — through the same
    *    declared-and-readable gate, once the child schema has landed;
@@ -2015,6 +2031,16 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         if (!declared && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
         if (declared && !readable(field)) continue;
         projection.add(field);
+      }
+      // [ADR-0144 D2] A drawn record-mode amount's code: the sibling field the
+      // cell reads its currency off, named by the reader `ListView` and
+      // `ObjectGrid` ask too. A parent's code arrives with the `$expand` roots
+      // above. Declared, readable, and not one the block redacts.
+      for (const key of drawnKeys) {
+        const read = currencyReadOf(fields, key);
+        if (!read || read.expand || redactedFields.has(read.field)) continue;
+        if (parentRelationshipFieldDef(fields, read.field) === undefined || !readable(read.field)) continue;
+        projection.add(read.field);
       }
       // The mobile card gallery's cover: no column shows it, but the gallery
       // reads it off every row. Asked for when the child DECLARES it (either
@@ -4584,11 +4610,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         | { type?: unknown; options?: unknown }
         | undefined;
       if (def?.type === 'date' || def?.type === 'datetime') {
-        const date = new Date(row[key]);
-        if (Number.isNaN(date.getTime())) return null;
+        if (Number.isNaN(toDisplayDate(row[key]).getTime())) return null;
         return (
           <span className="shrink-0 text-xs text-muted-foreground" data-related-card-chip="date">
-            {date.toLocaleDateString(displayLocale, { month: 'short', day: 'numeric' })}
+            {formatDate(row[key], undefined, { locale: displayLocale })}
           </span>
         );
       }
