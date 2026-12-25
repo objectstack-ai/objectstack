@@ -278,7 +278,7 @@ export function renderDeletion(repo, rows) {
     '',
     `${rows.filter((r) => r.result === 'deleted').length} of ${rows.length} deleted. The last column brings one back while GitHub still has the commit.`,
     '',
-    ...(rows.length ? ['| branch | merged in | result | restore |', '|---|---|---|---|', ...rows.map((r) => `| \`${r.branch}\` | #${r.pr} | ${r.result} | \`${restoreCommand(repo, r)}\` |`), ''] : []),
+    ...(rows.length ? ['| branch | newest merge | result | restore |', '|---|---|---|---|', ...rows.map((r) => `| \`${r.branch}\` | #${r.pr} | ${r.result} | \`${restoreCommand(repo, r)}\` |`), ''] : []),
   ].join('\n');
 }
 
