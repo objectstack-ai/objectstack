@@ -127,6 +127,20 @@ export async function readMembersData(
   return { rows, truncated, people, units };
 }
 
+/**
+ * One person's rows of `position`, read by person, so the answer is neither as
+ * old as the tab's list nor short of what lies past its first page. A refused
+ * read rejects.
+ */
+export async function readPersonAssignments(source: MembersReadSource, position: string, userId: string): Promise<MemberRow[]> {
+  return memberRowsOf(
+    await source.find(MEMBER_OBJECT, {
+      $filter: { [MEMBER_POSITION_FIELD]: position, user_id: userId },
+      $top: MEMBER_PAGE_SIZE,
+    }),
+  );
+}
+
 /** The people the admin may add, and whether the list stops short. */
 export interface MemberCandidates {
   people: MemberPerson[];

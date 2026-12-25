@@ -86,6 +86,10 @@ const units = [
 ];
 const members = ['u_1', 'u_2', 'u_3', 'u_4', 'u_5'].map((u, i) => ({ id: `m_${i}`, user_id: u, organization_id: 'org_1' }));
 let readRefusal: Error | null = null;
+/** Refuses the read of one person's assignments, and not the tab's own list. */
+let personReadRefusal: Error | null = null;
+/** Rows the tab's list stops short of, as past its first page; a read of one person's assignments has them. */
+const pastFirstPage = new Set<string>();
 let createRefusal: ((body: Row) => unknown) | null = null;
 let updateRefusal: Error | null = null;
 /** Refuses op `index` of a batch, as the server's atomic `POST /batch` does: nothing lands. */
@@ -99,7 +103,9 @@ const adapter = {
     if (object === 'sys_user_position') {
       if (readRefusal) throw readRefusal;
       const f = query?.$filter ?? {};
-      return { data: rows.filter((r) => Object.entries(f).every(([k, v]) => inFilter(v)?.includes(String(r[k])) ?? r[k] === v)) };
+      if (f.user_id && personReadRefusal) throw personReadRefusal;
+      const served = f.user_id ? rows : rows.filter((r) => !pastFirstPage.has(String(r.id)));
+      return { data: served.filter((r) => Object.entries(f).every(([k, v]) => inFilter(v)?.includes(String(r[k])) ?? r[k] === v)) };
     }
     if (object === 'sys_user') {
       const ids = inFilter(query?.$filter?.id);
@@ -273,6 +279,8 @@ beforeEach(() => {
   locale.value = 'en';
   delegableRead = async () => null;
   readRefusal = null;
+  personReadRefusal = null;
+  pastFirstPage.clear();
   createRefusal = null;
   updateRefusal = null;
   batchRefusal = null;
@@ -496,6 +504,112 @@ describe('one person in several departments (objectstack#44073)', () => {
       ['delete', 'up_e5'],
       ['create', null],
     ]);
+  });
+
+  describe('compares with the assignments read again, not with the list the tab loaded', () => {
+    const removedBySomeoneElse = (id: string) => {
+      rows = rows.filter((r) => r.id !== id);
+    };
+
+    it('an assignment someone else removed meanwhile does not stand in the way of Edit', async () => {
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(toasts).toEqual(['Saved']));
+      expect(adapter.update).toHaveBeenCalledWith('sys_user_position', 'up_2', { business_unit_id: 'bu_south' });
+    });
+
+    it('nor of Add again', async () => {
+      rows.push(inSouth, endedInFinance);
+      await mount();
+      removedBySomeoneElse('up_s');
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      await settings('u_2', 'Finance', 'bu_south', 'position-members-re-add');
+      await waitFor(() => expect(toasts).toEqual(['Li Na was added again, effective now']));
+    });
+
+    it('Remove and Move do not name it either: the person loses what the position grants', async () => {
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-move'));
+      await waitFor(() => expect(screen.getByTestId('position-members-move-where')).toHaveTextContent('Li Na leaves “Sales manager”'));
+      cleanup();
+      rows.push(inSouth);
+      await mount();
+      removedBySomeoneElse('up_s');
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Li Na loses what this position grants at once.'));
+      expect(screen.queryByTestId('position-members-keeps')).toBeNull();
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(toasts).toEqual(['Li Na was removed']));
+    });
+
+    it('an assignment past the first page of the list is named by Remove and Move, with its department', async () => {
+      rows.push(inSouth);
+      pastFirstPage.add('up_s');
+      await mount();
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-move'));
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      cleanup();
+      await mount();
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      expect(screen.getByTestId('position-members-remove-dialog')).not.toHaveTextContent('loses what this position grants');
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(toasts).toEqual(['This assignment of Li Na was removed; another one of the position stays']));
+    });
+
+    it('and it stands in the way of Edit, in words that name the reason', async () => {
+      rows.push(inSouth);
+      pastFirstPage.add('up_s');
+      await mount();
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+      expect(adapter.update).not.toHaveBeenCalled();
+    });
+
+    it('Remove says nothing about what the person loses, and does not remove, until they are read', async () => {
+      rows.push(inSouth);
+      await mount();
+      let answer: () => void = () => undefined;
+      const find = adapter.find.getMockImplementation()!;
+      adapter.find.mockImplementationOnce(async (object, query) => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return find(object, query);
+      });
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+      const dialog = await screen.findByTestId('position-members-remove-dialog');
+      expect(dialog).toHaveTextContent('Loading…');
+      expect(dialog).not.toHaveTextContent('loses what this position grants');
+      expect(screen.getByTestId('position-members-remove-confirm')).toBeDisabled();
+      answer();
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-confirm')).toBeEnabled());
+      expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)');
+    });
+
+    it('a refused read stops no write: the server judges the edit, and Remove goes by the list it has', async () => {
+      rows.push(inSouth);
+      await mount();
+      personReadRefusal = new Error('read refused');
+      updateRefusal = Object.assign(new Error('duplicate key'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+      await settings('u_2', 'East sales', 'bu_south');
+      await waitFor(() => expect(screen.getByTestId('position-members-notice')).toHaveTextContent('Someone else just changed the members'));
+      expect(adapter.update).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+      await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+      fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+      await waitFor(() => expect(adapter.delete).toHaveBeenCalledWith('sys_user_position', 'up_2'));
+    });
+
+    it('Remove reads the clock when it opens: an assignment that ended while the page stood open is not named', async () => {
+      rows.push({ ...inSouth, valid_until: iso(NOW + DAY) });
+      await mount();
+      vi.setSystemTime(NOW + 2 * DAY);
+      fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+      await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Li Na loses what this position grants at once.'));
+    });
   });
 });
 

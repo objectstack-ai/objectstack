@@ -350,7 +350,6 @@ export interface MoveTarget {
 /** Move a person to another position in one request: pick the position, keep or change the row's settings. */
 export function MoveMemberDialog({
   view,
-  keeps,
   positionLabel,
   targets,
   zone,
@@ -363,15 +362,15 @@ export function MoveMemberDialog({
   onMove,
   onClose,
 }: SettingsDialogBase & {
-  /** The person's other assignments of this position, which the move leaves in force. */
-  keeps: KeptAssignment[];
   targets: MoveTarget[];
-  loadPersonRows: () => Promise<MemberRow[]>;
+  /** The person's assignments of every position, and of these the other ones of this position, which the move leaves in force. */
+  loadPersonRows: () => Promise<{ rows: MemberRow[]; keeps: KeptAssignment[] }>;
   onMove: (target: MoveTarget, rowsOfPerson: MemberRow[], choice: MemberSettingsChoice) => Promise<string | null>;
 }): React.ReactElement {
   const { c } = useMembersCopy();
   const [state, setState] = React.useState(() => settingsOf(view.row, zone, nowMs));
   const [personRows, setPersonRows] = React.useState<MemberRow[] | null>(null);
+  const [keeps, setKeeps] = React.useState<KeptAssignment[]>([]);
   const [rowsFailed, setRowsFailed] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [picked, setPicked] = React.useState('');
@@ -383,7 +382,11 @@ export function MoveMemberDialog({
   React.useEffect(() => {
     let cancelled = false;
     loadRef.current().then(
-      (answer) => !cancelled && setPersonRows(answer),
+      (answer) => {
+        if (cancelled) return;
+        setPersonRows(answer.rows);
+        setKeeps(answer.keeps);
+      },
       (err) => !cancelled && setRowsFailed(saidRef.current(err)),
     );
     return () => {
@@ -470,10 +473,12 @@ export function MoveMemberDialog({
             unitRequired={unitRequired === true}
           />
           {target?.administrator && <AdministratorCapabilityNotice />}
-          <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground" data-testid="position-members-move-where">
-            <p>{c(keeps.length > 0 ? 'move.whereKeeps' : 'move.where', { name: view.personLabel, position: positionLabel })}</p>
-            <KeptAssignments keeps={keeps} />
-          </div>
+          {personRows !== null && (
+            <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground" data-testid="position-members-move-where">
+              <p>{c(keeps.length > 0 ? 'move.whereKeeps' : 'move.where', { name: view.personLabel, position: positionLabel })}</p>
+              <KeptAssignments keeps={keeps} />
+            </div>
+          )}
           {error && (
             <p className="whitespace-pre-line text-sm text-destructive" role="alert" data-testid="position-members-move-error">
               {error}
