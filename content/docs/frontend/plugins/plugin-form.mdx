@@ -43,8 +43,7 @@ types:
 | `record:line_items` | none — `skipFallback: true` | `LineItemsPanel` — child grid bound to the record on the page |
 
 `ComponentRegistry.register` publishes `namespace:type`, and — unless the call
-passes `skipFallback: true` — the bare `type` as a back-compat fallback
-(`packages/core/src/registry/Registry.ts:194`, fallback at `:226`). The two
+passes `skipFallback: true` — the bare `type` as a back-compat fallback. The two
 `skipFallback` calls here are deliberate: bare `form` stays the basic
 `@object-ui/components` form, and bare `line_items` is left to whoever else
 claims it.

@@ -125,7 +125,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "Escolha pelo menos um gatilho. Um webhook ativo sem gatilho nunca envia nada. Para mantê-lo sem gatilhos, desative \"Ativo\"."
       }
     },
     _relatedLists: {

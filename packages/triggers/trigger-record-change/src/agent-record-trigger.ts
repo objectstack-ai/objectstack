@@ -58,8 +58,9 @@
  *  6. the condition holds, when there is one: evaluated by the automation
  *     engine's `evaluateCondition`, the evaluator a record-change flow's start
  *     condition goes through, over the same `record` / `previous` roots
- *     (`RecordChangeTrigger.conditionRoots`). A condition that cannot be
- *     evaluated is a fault, never a pass: nothing is dispatched, and the fault
+ *     (`RecordChangeTrigger.conditionRoots`) and on the same calendar:
+ *     `today()` is the day in the save's organization ({@link conditionTimezone}).
+ *     A condition that cannot be evaluated is a fault, never a pass: nothing is dispatched, and the fault
  *     is logged with its source;
  *  7. the bounds of D6 — asked last, on the chain the write carried
  *     (`provenance.agentChain`, {@link agentChainBoundOf}): not the agent
@@ -174,6 +175,8 @@ export interface AgentConditionEvaluator {
     evaluateCondition(
         expression: string | { dialect?: string; source?: string },
         variables: Map<string, unknown>,
+        /** The IANA time zone whose calendar `today()` reads; absent is UTC. */
+        context?: { timezone?: string },
     ): boolean;
 }
 
@@ -195,6 +198,13 @@ export interface AgentRecordTriggerOptions {
     /** The roots builder; absent, a trigger with a `condition` dispatches nothing and logs the fault. */
     readonly conditionRoots?: AgentConditionRoots;
 }
+
+/**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
 
 type AnyRec = Record<string, unknown>;
 
@@ -660,7 +670,8 @@ export class AgentRecordTrigger {
                 ['$record', record],
                 ['previous', previous],
             ]);
-            return evaluator.evaluateCondition({ dialect: 'cel', source }, variables) === true;
+            const timezone = await this.conditionTimezone(binding, ctx);
+            return evaluator.evaluateCondition({ dialect: 'cel', source }, variables, { timezone }) === true;
         } catch (err) {
             const msg = (err as Error)?.message ?? String(err);
             this.logError(
@@ -668,6 +679,30 @@ export class AgentRecordTrigger {
                     + (msg.includes('source:') ? msg : `${msg} — source: \`${source}\``),
             );
             return false;
+        }
+    }
+
+    /**
+     * [ADR-0053 D-D1 item 16] The zone `today()` reads in the condition: the
+     * one a record-change flow this save starts reads its own start condition
+     * in. It is asked of the data engine's own step, as the system, for the
+     * save's organization and user; `undefined` is UTC. A read that throws is
+     * UTC too, as it is for a flow's run, and the log says so.
+     */
+    private async conditionTimezone(binding: AgentTriggerBinding, ctx: HookContext): Promise<string | undefined> {
+        const complete = (this.engine as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+        if (typeof complete !== 'function') return undefined;
+        const tenantId = nonEmpty(ctx.session?.organizationId);
+        const userId = nonEmpty(ctx.session?.userId);
+        const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+        try {
+            return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
+        } catch (err) {
+            this.logger.warn(
+                `[agent-trigger] agent '${binding.agent}': its organization's time zone could not be read — `
+                    + `today() names the UTC day in its condition for this save: ${(err as Error)?.message ?? String(err)}`,
+            );
+            return undefined;
         }
     }
 

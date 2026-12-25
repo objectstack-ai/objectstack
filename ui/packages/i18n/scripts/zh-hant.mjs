@@ -121,6 +121,7 @@ export const STRADDLE_OVERRIDES = Object.freeze([
  */
 export const MENU_PATHS = Object.freeze([
   ['账户 → 日历订阅', '帳戶 → 行事曆訂閱'],
+  ['用户与组织 → 当前组织', '使用者與組織 → 目前組織'],
 ].map((pair) => Object.freeze(pair)));
 
 /**
@@ -132,7 +133,7 @@ export const MENU_PATHS = Object.freeze([
  * @type {ReadonlyArray<readonly [RegExp, string]>}
  */
 export const LOCATIVE_LI = Object.freeze([
-  [/(指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式)里(?!程)/g, '$1裡'],
+  [/(指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式|組織)里(?!程)/g, '$1裡'],
   [/(知道|報道|頻道|通道)里(?!程)/g, '$1裡'],
 ].map((pair) => Object.freeze(pair)));
 
@@ -437,6 +438,11 @@ export const ZH_HANT_TARGETS = Object.freeze([
   Object.freeze({
     source: 'src/namespaces/settings-pages/zh-Hans.ts',
     target: 'src/namespaces/settings-pages/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/setup-access/zh-Hans.ts',
+    target: 'src/namespaces/setup-access/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
 ]);

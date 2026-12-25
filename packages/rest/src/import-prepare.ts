@@ -19,6 +19,34 @@ import {
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
 import { assembleFieldKeyedParts, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+
+/**
+ * [#44370] The refusal of a match key that names a declared part of a compound
+ * field (`mailing_address.street`), or `undefined`. The parts a row fills are
+ * assembled into the field's one value, so no row carries the part's own key,
+ * and the field itself is no match key either: an upsert matched by a part
+ * would find nothing and create every row again. Judged with a saved mapping
+ * and without one, whichever of `matchFields` and `upsertKey` named it.
+ */
+function partMatchKeyRefusal(
+    matchFields: string[] | string[][],
+    objectSchema: unknown,
+    keyedBy: string,
+): ImportRefusal | undefined {
+    const index = indexImportMappingTargets(objectSchema);
+    if (!index) return undefined;
+    for (const name of (matchFields as Array<string | string[]>).flat()) {
+        const verdict = judgeImportMappingTarget(index, name);
+        if (verdict.kind !== 'part') continue;
+        return {
+            ok: false, status: 400, code: 'INVALID_REQUEST',
+            error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
+                + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
+        };
+    }
+    return undefined;
+}
 
 /**
  * Minimal RFC-4180-style CSV parser used by the bulk-import endpoint
@@ -723,6 +751,8 @@ export async function prepareImportRequest(
     if (writeMode !== 'insert') {
         const refusedKey = multiValueMatchKeyRefusal(matchFields, metaMap, matchFieldsFrom);
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
+        const refusedPart = partMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
+        if (refusedPart) return refusedPart;
     }
 
     if (mappingArtifact) {
@@ -750,17 +780,6 @@ export async function prepareImportRequest(
         if (!assembled.ok) return assembled;
         rows = assembled.rows;
         const { partFields } = assembled;
-        // No row carries a part's own key any more, so an upsert matched by one
-        // would create every row again.
-        const partKey = writeMode === 'insert' ? undefined
-            : (matchFields as Array<string | string[]>).flat().find((name) => partFields.has(name));
-        if (partKey !== undefined) {
-            return {
-                ok: false, status: 400, code: 'INVALID_REQUEST',
-                error: `matchFields names "${partKey}", a part of the field "${partFields.get(partKey)}", which holds a structured value, `
-                    + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
-            };
-        }
         const createOnly = new Set(createOnlyFields);
         for (const [part, field] of partFields) {
             // An entry for the whole field counts too: left blank it gives way

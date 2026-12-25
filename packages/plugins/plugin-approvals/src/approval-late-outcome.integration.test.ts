@@ -1812,6 +1812,18 @@ describe('an approval does not open a further request once a newer approval was 
       expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
     });
 
+    it('leaves the values to an approval that opened after the stop and before the put-back, and they go back where that one ends', async () => {
+      const id = await record(object);
+      await withoutDoorOf(() => betweenSteps(object, id, newerDecided(id, 'reject')));
+      await approved('one_step_no_field', object, id, 1200, null);
+
+      expect(await judged()).toEqual({ abandoned: 1 });
+
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 1200 });
+      await svc.decide((await requestOf(id, 'pending')).id, { decision: 'reject', actorId: 'ann', comment: 'no' }, as('ann'));
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
+    });
+
     it('keeps a value that somebody else has written since', async () => {
       const id = await record(object);
 
@@ -1924,6 +1936,9 @@ describe('an approval does not open a further request once a newer approval was 
 
       await svc.reconcileMarkedApprovals();
 
+      expect(await putBacks(first.id)).toEqual([]);
+      expect(notices.filter((n) => n.dedupKey === `approval-restore-refused-${first.id}`)).toEqual([]);
+      expect(toldOf(first.id)).toHaveLength(1);
       expect(await runStatus(first.flow_run_id)).toBe('cancelled');
       expect(await marks(id)).toEqual([false, false]);
     });

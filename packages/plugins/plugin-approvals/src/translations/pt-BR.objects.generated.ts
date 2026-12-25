@@ -36,8 +36,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Origem da solicitação — `flow:<flowName|nodeId>` para aprovações conduzidas por nó"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "Aplicativo de origem",
+        help: "O aplicativo de onde vem o fluxo que abriu esta solicitação. Preenchido pela plataforma; vazio nos fluxos criados aqui."
       },
       process_label: {
         label: "Fluxo",
@@ -432,12 +432,23 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Encerrar delegação",
+        successMessage: "A delegação agora termina no momento que você definiu.",
+        params: {
+          valid_until: {
+            helpText: "O novo término deve ser anterior ao atual. Para remover uma delegação que ainda não começou, exclua-a."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "\"Válido até\" deve ser posterior a \"Válido a partir de\". A delegação vale de \"Válido a partir de\" até \"Válido até\", sem incluí-lo; portanto, um período que termina quando começa, ou antes, nunca redireciona uma aprovação. Deixe um dos dois vazio para um período sem limite."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "O delegado deve ser uma pessoa diferente do delegante. Uma delegação passa suas aprovações para outro usuário enquanto você está fora; portanto, indicar a si mesmo como delegado nunca redireciona uma aprovação."
       }
     }
   },

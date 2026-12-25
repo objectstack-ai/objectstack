@@ -202,4 +202,5 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_user._actions.import_sso_users.params.csv.label": "bfb77802b66a9222",
   "objects.sys_work_calendar.fields.id.label": "00b0385c9c152888",
   "objects.sys_work_calendar_exception.fields.id.label": "00b0385c9c152888",
+  "objects.sys_write_receipt.fields.id.label": "00b0385c9c152888",
 };

@@ -3170,6 +3170,15 @@ function isMissing(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 }
 
+/**
+ * Whether a `requiredWhen` field that is required now holds no value. An
+ * `address` is judged as `required` judges it, so one with no filled part is
+ * missing here too.
+ */
+function isMissingForRequiredWhen(def: ConditionalFieldDef, v: unknown): boolean {
+  return def.type === 'address' ? isEmptyForRequired({ type: def.type }, v) : isMissing(v);
+}
+
 /** True when any field declares a conditional rule that needs the merged/prior
  *  record to evaluate (so the engine fetches `previous` on update). Per-option
  *  `visibleWhen` counts too — a cascade predicate can reference an unchanged
@@ -3977,14 +3986,14 @@ export function evaluateValidationRules(
         errors.push(unevaluableFieldRuleError('requiredWhen', name, res.error, pred, fields, previous));
         continue;
       }
-      if (res.value === true && isMissing(merged[name])) {
+      if (res.value === true && isMissingForRequiredWhen(def, merged[name])) {
         // Pre-state check (update only; on insert the pre state complies
         // vacuously). If the predicate cannot be evaluated over the previous
         // record, treat the pre state as COMPLIANT — enforcement stays on
         // unless a legacy violation is proven.
         if (mode === 'update' && previous) {
           const pre = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(previous, previous, opts.timezone, prevParentExtra));
-          const preViolated = pre.ok && pre.value === true && isMissing(previous[name]);
+          const preViolated = pre.ok && pre.value === true && isMissingForRequiredWhen(def, previous[name]);
           if (preViolated) continue; // legacy rows rest
         }
         errors.push(buildFieldError({ field: name, code: 'required', def }, opts.messages));
