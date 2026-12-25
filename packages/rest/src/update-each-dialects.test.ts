@@ -39,10 +39,13 @@ const COUNTER = 'rest_each_counter_44290';
 /** Its base quantity and its home amount are converted at every write. */
 const LINE = 'rest_each_line_44290';
 const RATE = 'sys_exchange_rate';
+/** A record of it may not come to stand under itself. */
+const NODE = 'rest_each_node_44290';
 const PACKAGE = 'com.objectstack.qa.update-each';
 
 const OBJECTS = [
   { name: COUNTER, label: 'Counter', fields: { qty: { name: 'qty', type: 'number' as const } } },
+  { name: NODE, label: 'Node', fields: { parent: { name: 'parent', type: 'tree' as const } } },
   {
     name: RATE, label: 'Rate',
     fields: {
@@ -312,7 +315,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN, COUNTER, LINE, RATE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -485,6 +488,17 @@ for (const cell of CELLS) {
         });
         expect(joined).toEqual(alone);
         expect(sent.filter((name) => name === 'bulkUpdate')).toHaveLength(1);
+      });
+
+      it('two entries cannot put two records under each other through a `tree` field', async () => {
+        await engine.insert(NODE, ['a', 'b', 'c'].map((id) => ({ id })) as never, { context: system } as never);
+        const under = (id: string, parent: string) => ({ where: { id }, data: { parent } });
+        const parents = async () => ((await all(NODE)) as Array<Record<string, unknown>>).map((r) => r.parent ?? null);
+        const list = (entries: Entry[]) => engine.updateEach(NODE, entries as never, { context: system } as never);
+        await expect(list([under('a', 'b'), under('b', 'a')])).rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'parent', code: 'invalid_value' }] });
+        expect(await parents()).toEqual([null, null, null]);
+        expect(await list([under('a', 'b'), under('b', 'c')])).toEqual({ changed: 2, unchanged: [] });
+        expect(await parents()).toEqual(['b', 'c', null]);
       });
 
       it('writes of other callers in the meantime do not split the list', async () => {

@@ -72,6 +72,10 @@
  * them the entries run one by one as ordinary conditional updates, hooks and
  * write of one before those of the next. That is slower, and a before hook then
  * sees what earlier entries wrote.
+ *
+ * So does every list on an object with a `tree` field: `update` refuses a write
+ * that puts a record under itself, and judges it on the stored rows, so each
+ * entry must find what the earlier ones wrote (`tree-parent-cycle.ts`).
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
@@ -202,7 +206,8 @@ export async function updateEach(
   const context = options?.context;
   const threaded = context?.transaction;
   const open = (threaded !== undefined && !unit.isClosedUnitHandle(threaded)) || unit.txStore.getStore()?.transaction !== undefined;
-  const joins = driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
+  const tree = Object.values(host.getSchema(object)?.fields ?? {}).some((field) => field?.type === 'tree');
+  const joins = !tree && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
     if (inTransaction && joins && entries.length > 1) await runJoined(host, driver, object, entries, inContext, outcome);

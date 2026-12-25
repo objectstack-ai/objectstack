@@ -704,7 +704,9 @@ export interface IDataEngine {
    * The rows are read together in a transaction on a driver that declares
    * `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
    * one before those of the next: slower, and a before hook sees what earlier
-   * entries wrote. So does a list in which one entry spells the `id` of a row
+   * entries wrote. So does every list on an object with a `tree` field, where a
+   * write that puts a record under itself is refused.
+   * So does a list in which one entry spells the `id` of a row
    * that was read unlike the row does (`07` for 7, upper case for a stored
    * lower case): all of it, or, where a row is named twice, the part between two
    * such repeats. Two spellings of one `id` are not put in order when neither
