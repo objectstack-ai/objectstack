@@ -91,6 +91,13 @@ describe('objectstack#43804: the full-page create form of a duplicated record', 
     expect(seen.location.state).toEqual({ from: { pathname: '/apps/ops/page_order', label: 'Page orders' } });
   });
 
+  // objectstack#44545 — a plain create returns to the list; this one was asked to show the record.
+  it('"Open saved version" opens the record an earlier attempt had stored', () => {
+    open();
+    act(() => seen.schema.onSuccess({ id: 'new-1' }, { openSaved: true }));
+    expect(seen.location.pathname).toBe('/apps/ops/page_order/record/new-1');
+  });
+
   it('CONTROL: a plain create opens empty, with no line', () => {
     open();
     expect(seen.schema.initialValues).toBeUndefined();

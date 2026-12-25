@@ -99,7 +99,7 @@ const TESTID = 'timeline-unusable-date-range';
 
 /** The axis header cells the gantt branch emits, in order. */
 const axisOf = (container: HTMLElement): string[] =>
-  Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map(
+  Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map(
     (n) => n.textContent ?? '',
   );
 
@@ -260,7 +260,7 @@ describe('pin 2 — an inverted pinned range refuses instead of drawing nonsense
     // 1st, 61 days now that a date-only end is drawn through its day
     // (objectui#11112), starting 31 days before it, so it overhangs the pinned
     // range on both sides, as any bar wider than a pinned range does.
-    expect(barStylesOf(container)).toEqual(['left: -106.89655172413792%; width: 210.3448275862069%;']);
+    expect(barStylesOf(container)).toEqual(['inset-inline-start: -106.89655172413792%; width: 210.3448275862069%;']);
   });
 });
 
@@ -371,9 +371,9 @@ describe('pin 6 — the healthy path and #6750 are untouched (objectui#6759)', (
     // objectui#11112, which draws a date-only end through its day: see
     // #6750's pin 4.
     expect(barStylesOf(container)).toEqual([
-      'left: 0%; width: 34.065934065934066%;',
-      'left: 34.065934065934066%; width: 65.93406593406593%;',
-      'left: 15.384615384615385%; width: 35.16483516483517%;',
+      'inset-inline-start: 0%; width: 34.065934065934066%;',
+      'inset-inline-start: 34.065934065934066%; width: 65.93406593406593%;',
+      'inset-inline-start: 15.384615384615385%; width: 35.16483516483517%;',
     ]);
   });
 

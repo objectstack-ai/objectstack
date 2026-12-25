@@ -273,7 +273,7 @@ describe('ObjectGantt resolves only contract-declared target spellings (objectui
       // MOCK CALL — `find('task', { $expand })` was ISSUED — and that is one
       // promise resolution EARLIER than the `setLoading(false)` in `reload()`'s
       // `finally`. So on return from `mount()` `ObjectGantt` may still be
-      // painting its `loading` branch (`Loading Gantt chart...`), and a
+      // painting its `loading` branch (`Loading Gantt chart…`), and a
       // SYNCHRONOUS `getByTestId` here races it. It lost that race twice in
       // fifteen minutes in the merge queue — a heavier runner than PR CI —
       // ejecting two PRs that do not touch `plugin-gantt` at all.

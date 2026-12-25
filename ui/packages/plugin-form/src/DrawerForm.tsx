@@ -23,14 +23,6 @@ import {
   SheetDescription,
   Button,
   cn,
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
   Skeleton,
   toast,
   ComputedDefaultsContext,
@@ -81,7 +73,8 @@ import {
 } from './loadFailure';
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
-import { FormDirtyReportContext } from './formDirtyReport';
+import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { CloseGuardAlert } from './CloseGuardAlert';
 import { useRecordFormFocus } from './initialFieldFocus';
 
 // Localized strings for the unsaved-changes guard and, since objectui#11039,
@@ -222,7 +215,7 @@ export interface DrawerFormSchema {
    */
   submitHandler?: ObjectFormSchema['submitHandler'];
 
-  onSuccess?: (data: any) => void | Promise<void>;
+  onSuccess?: (data: any, outcome?: { openSaved?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   onCancel?: () => void;
   className?: string;
@@ -318,6 +311,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // dialog shown when the user tries to close a dirty form.
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // The master-detail body's save got no answer: every close asks first, Cancel too.
+  const [saveUnknown, setSaveUnknown] = useState(false);
   // OCC-guarded edit save + its conflict dialog (see occSave.tsx).
   const { saveWithOcc, conflictDialog } = useOccSave();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -719,12 +714,18 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // instead of discarding the user's input. `viaCancel` marks the Cancel button.
   const attemptClose = useCallback((viaCancel: boolean) => {
     cancelIntentRef.current = viaCancel;
-    if (confirmOnDiscard && isDirty) {
+    if (saveUnknown || (confirmOnDiscard && isDirty)) {
       setDiscardOpen(true);
     } else {
       finalizeClose();
     }
-  }, [confirmOnDiscard, isDirty, finalizeClose]);
+  }, [confirmOnDiscard, isDirty, saveUnknown, finalizeClose]);
+
+  // Cancel of the master-detail body.
+  const closeMasterDetail = useCallback(() => {
+    if (saveUnknown) attemptClose(false);
+    else schema.onOpenChange?.(false);
+  }, [saveUnknown, attemptClose, schema]);
 
   // Browser-native "leave site?" prompt on tab close / reload while the form
   // is dirty. The in-app guard above only covers Radix close paths (backdrop,
@@ -978,6 +979,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const subforms = (schema as any).subforms as any[] | undefined;
   const drawerBody = subforms?.length && schema.mode !== 'view' ? (
     <FormDirtyReportContext.Provider value={setIsDirty}>
+    <SaveUnknownReportContext.Provider value={setSaveUnknown}>
     <MasterDetailForm
       schema={{
         type: 'object-master-detail-form',
@@ -989,12 +991,13 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
         submitText: schema.submitText,
         cancelText: cancelLabel,
         details: subforms as any,
-        onSuccess: async (rec: any) => { await schema.onSuccess?.(rec); schema.onOpenChange?.(false); },
+        onSuccess: async (...saved: [any, { openSaved?: boolean }?]) => { await schema.onSuccess?.(...saved); schema.onOpenChange?.(false); },
         onError: schema.onError,
-        onCancel: () => schema.onOpenChange?.(false),
+        onCancel: closeMasterDetail,
       }}
       dataSource={dataSource}
     />
+    </SaveUnknownReportContext.Provider>
     </FormDirtyReportContext.Provider>
   ) : (
     <>
@@ -1117,24 +1120,14 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
             so the still-open drawer swallowed its button clicks and "Keep
             editing" did nothing. Nesting lets Radix stack the two overlays
             correctly: the alert becomes the topmost layer and its buttons work. */}
-        <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('form.discardTitle')}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('form.discardMessage')}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => { cancelIntentRef.current = false; }}>
-                {t('form.keepEditing')}
-              </AlertDialogCancel>
-              <AlertDialogAction onClick={finalizeClose}>
-                {t('form.discard')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <CloseGuardAlert
+          open={discardOpen}
+          onOpenChange={setDiscardOpen}
+          saveUnknown={saveUnknown}
+          t={t}
+          onKeep={() => { cancelIntentRef.current = false; }}
+          onClose={finalizeClose}
+        />
         {/* Same nesting rationale as the discard guard above: inside
             SheetContent the conflict alert stacks as the topmost Radix layer,
             so its buttons receive clicks while the drawer stays open. */}

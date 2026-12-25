@@ -251,7 +251,7 @@ ComponentRegistry.register('text', ElementTextRenderer, {
         'One of the nine text styles ui:text uses: h1-h6 (rendered as that heading level), body, caption or overline. '
         + 'The earlier spellings heading and subheading are refused; write h2 or h3 instead.',
     },
-    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'] },
+    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'], description: 'Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from' },
   ],
 });
 
