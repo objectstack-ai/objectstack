@@ -3103,9 +3103,9 @@ function sameWireValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Read a single-record write answer's `warnings` — the advisory validation-rule
- * hits the spec declares on `CreateDataResponseSchema` /
- * `UpdateDataResponseSchema` (objectui#12107).
+ * Read a write answer's `warnings` — the advisory validation-rule hits the spec
+ * declares on `CreateDataResponseSchema` / `UpdateDataResponseSchema`
+ * (objectui#12107), and on a cross-object batch's answer.
  *
  * Each entry is PARSED through the spec's `ValidateDataIssueSchema`, never
  * asserted into it: an entry the schema refuses is not shown, because what the
@@ -4801,7 +4801,6 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     operations: BatchTransactionOperation[],
     payload: unknown,
   ): void {
-    this.notifyBatchNotices(operations, payload);
     const dropped = (payload as { droppedFields?: unknown } | null | undefined)?.droppedFields;
     if (!Array.isArray(dropped) || dropped.length === 0) return;
     const results = (payload as { results?: unknown[] } | null | undefined)?.results;
@@ -4870,40 +4869,63 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * The same batch answer's `notices` (objectstack-ai/objectstack#45421): what a
-   * hook on an operation's write told the person who saves, each tagged with
-   * the `index` of its operation. Each becomes the event a single write's
-   * `notice` does, naming its record (a create's from the echo), so the save
-   * surface that claims its write shows it on that write's one toast.
+   * The same batch answer's `notices` (objectstack-ai/objectstack#45421) and
+   * `warnings` (objectstack-ai/objectstack#45523): what a hook on an operation's
+   * write told the person who saves, and the advisory validation-rule hits of
+   * its record, each tagged with the `index` of its operation. They become the
+   * event a single write's do, naming its record (a create's from the echo), so
+   * the save surface that claims its write shows them on that write's one toast.
    *
-   * A sentence several records of one object share is emitted once: a hook on
-   * the lines of a document runs for every line saved.
+   * A hook or a rule on the lines of a document runs for every line saved, so a
+   * sentence several records of one object share is said once, and the warnings
+   * of one object's records go out on one event, the first record's.
    */
-  private notifyBatchNotices(operations: BatchTransactionOperation[], payload: unknown): void {
-    const { notices, results } = (payload ?? {}) as { notices?: unknown; results?: unknown };
-    if (!Array.isArray(notices)) return;
-    const said = new Set<string>();
-    for (const entry of notices) {
-      const notice = readWriteNotice(entry);
-      const index = (entry as { index?: unknown } | null)?.index;
-      const op = typeof index === 'number' ? operations[index] : undefined;
-      if (notice === undefined || !op) continue;
-      const operation: 'create' | 'update' = (op.action ?? 'create') === 'create' ? 'create' : 'update';
-      const key = JSON.stringify([operation, op.object, notice]);
-      if (said.has(key)) continue;
-      said.add(key);
+  private async notifyBatchFeedback(operations: BatchTransactionOperation[], payload: unknown): Promise<void> {
+    const { notices, warnings, results } = (payload ?? {}) as { notices?: unknown; warnings?: unknown; results?: unknown };
+    const events = new Map<number, WriteWarningEvent>();
+    const eventAt = (index: number, op: BatchTransactionOperation): WriteWarningEvent => {
+      const known = events.get(index);
+      if (known) return known;
       const echo = Array.isArray(results)
-        ? (results[index as number] as { id?: string; _id?: string } | null | undefined)
+        ? (results[index] as { id?: string; _id?: string } | null | undefined)
         : undefined;
       const id = op.id ?? echo?.id ?? echo?._id;
-      this.emitWriteWarning({
-        operation,
+      const event: WriteWarningEvent = {
+        operation: (op.action ?? 'create') === 'create' ? 'create' : 'update',
         resource: op.object,
         ...(id !== undefined && id !== null ? { id } : {}),
         droppedFields: [],
-        notice,
-      });
+      };
+      events.set(index, event);
+      return event;
+    };
+    const indexed = (entry: unknown): { index: number; op: BatchTransactionOperation; kind: string } | undefined => {
+      const index = (entry as { index?: unknown } | null)?.index;
+      const op = typeof index === 'number' ? operations[index] : undefined;
+      return op && { index: index as number, op, kind: JSON.stringify([op.action ?? 'create', op.object]) };
+    };
+
+    const said = new Set<string>();
+    for (const entry of Array.isArray(notices) ? notices : []) {
+      const at = indexed(entry);
+      const notice = readWriteNotice(entry);
+      if (!at || notice === undefined || said.has(at.kind + notice)) continue;
+      said.add(at.kind + notice);
+      eventAt(at.index, at.op).notice = notice;
     }
+
+    const warned = new Map<string, WriteWarningEvent>();
+    for (const entry of Array.isArray(warnings) ? warnings : []) {
+      const at = indexed(entry);
+      const [warning] = at ? await readWriteWarnings({ warnings: [entry] }) : [];
+      if (!at || !warning) continue;
+      const event = warned.get(at.kind) ?? eventAt(at.index, at.op);
+      warned.set(at.kind, event);
+      if (event.warnings?.some((w) => w.message === warning.message)) continue;
+      event.warnings = [...(event.warnings ?? []), warning];
+    }
+
+    for (const [, event] of [...events].sort(([a], [b]) => a - b)) this.emitWriteWarning(event);
   }
 
   /**
@@ -5648,6 +5670,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       payload.results = await this.readStored(operations, payload.results);
     }
     this.emitBatchMutations(operations, payload?.results);
+    // Before the save answers: its surface takes the feedback right after.
+    await this.notifyBatchFeedback(operations, payload);
     this.notifyBatchDroppedFields(operations, payload);
     return payload;
   }

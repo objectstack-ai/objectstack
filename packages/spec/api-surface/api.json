@@ -412,6 +412,8 @@
     "CrossObjectBatchRequestSchema (const)",
     "CrossObjectBatchResponse (type)",
     "CrossObjectBatchResponseSchema (const)",
+    "CrossObjectBatchWarning (type)",
+    "CrossObjectBatchWarningSchema (const)",
     "CrudEndpointsConfig (type)",
     "CrudEndpointsConfigParsed (type)",
     "CrudEndpointsConfigSchema (const)",
