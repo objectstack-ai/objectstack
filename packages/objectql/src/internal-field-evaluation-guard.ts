@@ -45,7 +45,9 @@
  *    and every cross-field `{ $field }` comparand, at any depth;
  *  - a NESTED-RELATION condition inside any of those
  *    (`{ LOOKUP: { RELATED_FIELD: … } }`), judged against the RELATED object's
- *    own flagged fields at `PARAM.LOOKUP`;
+ *    own flagged fields at `PARAM.LOOKUP`. Its `{ $field }` comparands are
+ *    judged on the queried object too, except where the engine reads the
+ *    condition on the related object alone ({@link conditionsReadElsewhere});
  *  - `orderBy` (`sort`), `groupBy`, and `aggregations[i].field`;
  *  - every `expand` entry's own `where` / `orderBy`, at every depth, judged
  *    against that level's TARGET object.
@@ -58,7 +60,8 @@
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { REFERENCE_VALUE_TYPES, isFilterAST, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
 import type { InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
-import { relationConditionSites } from '@objectstack/core';
+import { relationConditionSites, type RelationConditionSite } from '@objectstack/core';
+import { isNoOperatorObject } from './no-operator-object-door.js';
 import { collectInternalReadFields } from './secret-fields.js';
 
 /** A backstop against a self-referential in-process value. */
@@ -94,19 +97,39 @@ function gateOf(schemaOf: SchemaOf, object: string): ObjectGate | null {
   return { fields: fields as Record<string, any>, internal: new Set(collectInternalReadFields(schema as never)) };
 }
 
+/** The conditions a filter puts on another object, by the key each stands under. */
+export type ConditionsElsewhere = ReadonlyMap<string, ReadonlySet<unknown>>;
+
+/**
+ * Which of a filter's nested-relation conditions the engine reads on the
+ * RELATED object alone: the ones with no operator beside the related fields
+ * ({@link isNoOperatorObject}, the test the engine's own lowering asks). The
+ * one home of that rule, for this guard and for a roll-up's
+ * (`summary-read-guard.ts`). A condition that mixes the two is not one of
+ * them: its names stay judged on the queried object as well.
+ */
+export function conditionsReadElsewhere(sites: readonly RelationConditionSite[]): ConditionsElsewhere {
+  const elsewhere = new Map<string, Set<unknown>>();
+  for (const { field, condition } of sites) {
+    if (!isNoOperatorObject(condition)) continue;
+    elsewhere.set(field, (elsewhere.get(field) ?? new Set<unknown>()).add(condition));
+  }
+  return elsewhere;
+}
+
 /**
  * Every column a filter READS: each condition key's head and every `{ $field }`
  * comparand's head, at any depth, combinators and operator bags descended.
- * `elsewhere`: the values under a key that hold a condition on another object,
- * whose names are that object's and are not taken.
+ * The names in a condition `elsewhere` holds are another object's and are not
+ * taken; the same value under any other key is still read.
  */
-export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: ReadonlySet<unknown>): void {
+export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: ConditionsElsewhere): void {
   const seenAsCondition = new WeakSet<object>();
   const seenAsComparand = new WeakSet<object>();
   const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];
   while (pending.length > 0) {
     const { node, condition } = pending.pop() as { node: unknown; condition: boolean };
-    if (node === null || typeof node !== 'object' || (!condition && elsewhere?.has(node))) continue;
+    if (node === null || typeof node !== 'object') continue;
     const seen = condition ? seenAsCondition : seenAsComparand;
     if (seen.has(node)) continue;
     seen.add(node);
@@ -119,7 +142,7 @@ export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: 
     for (const [key, value] of Object.entries(record)) {
       if (condition && !key.startsWith('$')) {
         out.add(headSegment(key));
-        pending.push({ node: value, condition: false });
+        if (!elsewhere?.get(key)?.has(value)) pending.push({ node: value, condition: false });
       } else {
         pending.push({ node: value, condition });
       }
@@ -188,12 +211,16 @@ function judgeFilter(
   const gate = gateOf(schemaOf, object);
   if (!gate) return;
   const condition = isFilterAST(where) ? parseFilterAST(where) : where;
+  const sites = relationConditionSites(gate.fields, condition);
   if (gate.internal.size > 0) {
+    // A condition leaves this object's judgement only where the related
+    // object's own judgement, below, takes it over.
+    const judgedThere = sites.filter((site) => depth < INTERNAL_FIELD_WALK_DEPTH && gateOf(schemaOf, site.target) !== null);
     const reads = new Set<string>();
-    collectFilterReads(condition, reads);
+    collectFilterReads(condition, reads, conditionsReadElsewhere(judgedThere));
     refuseInternalNames(object, [...reads], gate.internal, param);
   }
-  for (const site of relationConditionSites(gate.fields, condition)) {
+  for (const site of sites) {
     const position = `${param}.${site.field}`;
     options?.beforeRelationTarget?.(site.target, position);
     judgeFilter(site.target, site.condition, position, depth + 1, schemaOf, options);
