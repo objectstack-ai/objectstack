@@ -5354,6 +5354,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "소스",
         help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
       },
+      source_label: {
+        label: "소스 이름",
+        help: "작성자가 지정한 소스 자체의 레이블. 소스가 다른 레이블로 등록될 때마다 다시 기록됩니다."
+      },
       package_id: {
         label: "패키지",
         help: "소스를 보유한 패키지. 어떤 패키지에도 속하지 않는 소스는 비어 있습니다."

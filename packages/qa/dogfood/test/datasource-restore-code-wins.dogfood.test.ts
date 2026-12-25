@@ -296,7 +296,9 @@ describe('[#21922 / #21944] a stored datasource row never displaces a code datas
     expect(entries(EXTERNAL)).toHaveLength(1);
     expect(entries(EXTERNAL)[0]).toMatchObject({ origin: 'code', label: EXTERNAL_LABEL, _packageId: SHOWCASE_PACKAGE });
     expect(entries('default')).toHaveLength(1);
-    expect(entries('default')[0]).toMatchObject({ origin: 'code', label: def.json.item?.label });
+    expect(entries('default')[0]).toMatchObject({ origin: 'code' });
+    // The showcase host gives its database no label, so both answers carry none.
+    expect(entries('default')[0]?.label).toBe(def.json.item?.label);
 
     // Control: a runtime datasource's row is still what both doors serve.
     const runtime = await call('GET', `/meta/datasource/${RUNTIME}`);

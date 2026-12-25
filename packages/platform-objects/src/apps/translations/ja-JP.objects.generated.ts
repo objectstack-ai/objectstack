@@ -5354,6 +5354,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ソース",
         help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
       },
+      source_label: {
+        label: "ソース名",
+        help: "作成者が付けたソース自身のラベル。別のラベルで登録されるたびに書き直されます。"
+      },
       package_id: {
         label: "パッケージ",
         help: "ソースを保持するパッケージ。どのパッケージにも属さないソースでは空です。"

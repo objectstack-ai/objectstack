@@ -5354,6 +5354,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "المصدر",
         help: "المصدر كما يسمّيه المستدعون: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد في غير ذلك."
       },
+      source_label: {
+        label: "اسم المصدر",
+        help: "تسمية المصدر نفسه كما كتبها مؤلفه. تُكتَب من جديد كلما سُجِّل المصدر بتسمية أخرى."
+      },
       package_id: {
         label: "الحزمة",
         help: "الحزمة التي تحتوي المصدر. فارغ لمصدر لا يتبع أي حزمة."
