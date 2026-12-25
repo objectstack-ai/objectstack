@@ -837,6 +837,7 @@ const fr = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Accès refusé",
+      fieldGone: "{{column}} (ce champ n’existe plus)",
       sortUnsupported: "Le tri par un champ associé n’est pas encore pris en charge",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2362,7 +2363,7 @@ const fr = {
     },
     objectData: {
       badge: "Données",
-      description: "Extrait de données défini par l'URL — non lié à une vue enregistrée.",
+      description: "Affiche uniquement les enregistrements qui correspondent aux filtres ci-dessous.",
       filteredBy: "Filtré par",
       removeFilter: "Supprimer le filtre {{field}}",
       saveAsView: "Enregistrer comme vue",

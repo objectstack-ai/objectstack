@@ -1537,7 +1537,7 @@ const ImportUndoOutcomeNotice: React.FC<{
     <div className="text-xs text-destructive" role="alert" data-testid={partialTestId}>
       {outcome.answer.failed > 0 && <p>{t('grid.import.undoPartial', { count: outcome.answer.failed })}</p>}
       {refusals.length > 0 && (
-        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        <ul className="mt-1 list-disc space-y-0.5 ps-4">
           {refusals.slice(0, UNDO_REFUSAL_LIMIT).map((refusal) => <li key={refusal}>{refusal}</li>)}
         </ul>
       )}
@@ -1716,7 +1716,7 @@ const StepUpload: React.FC<{
             onClick={() => { void handleDownloadTemplate(); }}
             data-testid="import-download-template"
           >
-            <Download className="mr-1 h-4 w-4" /> {t('grid.import.downloadTemplate')}
+            <Download className="me-1 h-4 w-4" /> {t('grid.import.downloadTemplate')}
           </Button>
           <p className="text-xs text-muted-foreground/70">{t('grid.import.downloadTemplateHint')}</p>
         </div>
@@ -2398,7 +2398,7 @@ const ImportOptions: React.FC<{
               <Checkbox checked={backgroundImport} onCheckedChange={(v) => onBackgroundImport(v === true)} />
               <span>
                 {t('grid.import.optBackground')}
-                <span className="ml-1 text-xs text-muted-foreground">{t('grid.import.optBackgroundHint')}</span>
+                <span className="ms-1 text-xs text-muted-foreground [unicode-bidi:isolate]">{t('grid.import.optBackgroundHint')}</span>
               </span>
             </label>
           )}
@@ -2496,7 +2496,7 @@ const SharedMappingSave: React.FC<{
             aria-describedby={refusal !== null ? reasonId : undefined}
             data-testid="import-shared-mapping-open"
           >
-            <Save className="mr-1 h-4 w-4" /> {t('grid.import.sharedSave')}
+            <Save className="me-1 h-4 w-4" /> {t('grid.import.sharedSave')}
           </Button>
           {refusal !== null && (
             <span id={reasonId} className="text-xs text-muted-foreground" data-testid="import-shared-mapping-refusal">
@@ -2714,7 +2714,7 @@ const ImportHistoryPanel: React.FC<{
                   {job.errors > 0 && <span className="text-destructive"> · {t('grid.import.errorCount', { count: job.errors })}</span>}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">{formatImportJobTime(job.completedAt ?? job.createdAt, displayLocale)}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   {isImportJobActive(job.status) && typeof ds?.cancelImportJob === 'function' && (
                     <Button
                       variant="ghost"
@@ -2722,7 +2722,7 @@ const ImportHistoryPanel: React.FC<{
                       onClick={() => void handleCancel(job.jobId)}
                       data-testid={`import-history-cancel-${job.jobId}`}
                     >
-                      <X className="mr-1 h-3.5 w-3.5" /> {t('grid.import.cancelImport')}
+                      <X className="me-1 h-3.5 w-3.5" /> {t('grid.import.cancelImport')}
                     </Button>
                   )}
                   {job.revertedAt && (
@@ -2742,7 +2742,7 @@ const ImportHistoryPanel: React.FC<{
                       disabled={undoingId === job.jobId}
                       data-testid={`import-history-undo-${job.jobId}`}
                     >
-                      <Undo2 className="mr-1 h-3.5 w-3.5" />
+                      <Undo2 className="me-1 h-3.5 w-3.5" />
                       {undoingId === job.jobId ? t('grid.import.undoing') : t('grid.import.undoImport')}
                     </Button>
                   )}
@@ -4009,7 +4009,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 </p>
                 {jobId && typeof (dataSource as Partial<DataSource> | undefined)?.cancelImportJob === 'function' && (
                   <Button variant="outline" size="sm" onClick={handleCancelImport} data-testid="import-cancel-async">
-                    <X className="mr-1 h-4 w-4" /> {t('grid.import.cancelImport')}
+                    <X className="me-1 h-4 w-4" /> {t('grid.import.cancelImport')}
                   </Button>
                 )}
               </div>
@@ -4063,7 +4063,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 disabled={undoingId === finishedJob.jobId}
                 data-testid="import-cancelled-undo"
               >
-                <Undo2 className="mr-1 h-4 w-4" />
+                <Undo2 className="me-1 h-4 w-4" />
                 {undoingId === finishedJob.jobId ? t('grid.import.undoing') : t('grid.import.undoImport')}
               </Button>
             )}
@@ -4112,7 +4112,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 </div>
                 {result.errors.some((e) => e.row >= 1) && (
                   <Button variant="outline" size="sm" onClick={handleDownloadFailed} data-testid="import-download-failed">
-                    <Download className="mr-1 h-4 w-4" /> {t('grid.import.downloadFailed')}
+                    <Download className="me-1 h-4 w-4" /> {t('grid.import.downloadFailed')}
                   </Button>
                 )}
               </>
@@ -4129,16 +4129,16 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         <DialogFooter className="gap-2 sm:gap-0">
           {showHistory ? (
             <Button variant="outline" onClick={() => setShowHistory(false)}>
-              <ArrowLeft className="mr-1 h-4 w-4" /> {t('grid.import.historyBack')}
+              <ArrowLeft className="me-1 h-4 w-4" /> {t('grid.import.historyBack')}
             </Button>
           ) : result ? (
             <Button onClick={handleClose} data-testid="import-close-btn">{t('grid.import.close')}</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={handleClose} disabled={importing}><X className="mr-1 h-4 w-4" /> {t('grid.import.cancel')}</Button>
+              <Button variant="ghost" onClick={handleClose} disabled={importing}><X className="me-1 h-4 w-4" /> {t('grid.import.cancel')}</Button>
               {(step === 'mapping' || step === 'preview') && (
                 <Button variant="outline" onClick={() => setStep(step === 'mapping' ? 'upload' : 'mapping')} disabled={importing}>
-                  <ArrowLeft className="mr-1 h-4 w-4" /> {t('grid.import.back')}
+                  <ArrowLeft className="me-1 h-4 w-4" /> {t('grid.import.back')}
                 </Button>
               )}
               {step === 'mapping' && (() => {
@@ -4149,7 +4149,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     aria-describedby={nextHeldByRequired ? missingRequiredHintId : undefined}
                     data-testid="import-next-btn"
                   >
-                    {t('grid.import.next')} <ArrowRight className="ml-1 h-4 w-4" />
+                    {t('grid.import.next')} <ArrowRight className="ms-1 h-4 w-4" />
                   </Button>
                 );
                 if (!nextHeldByRequired) return next;

@@ -14,4 +14,4 @@ On the pages of permission sets, English and Chinese now say "system" (系统) w
 
 The words are a new group of the namespace `@object-ui/i18n/namespaces/setup-access`, `setupAccess.permissionSets`, loaded when a page opens and not with the console's first download.
 
-Still in English outside Chinese: one permission set's own page, with its dialogs, and the datasource pages in Setup.
+Still in English outside Chinese: the datasource pages in Setup.
