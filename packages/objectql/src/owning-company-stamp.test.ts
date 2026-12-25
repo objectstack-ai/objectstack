@@ -227,7 +227,7 @@ describe('[ADR-0117] the company of a new record', () => {
     });
 
     it('in an organization with no company costs one read for all of them', async () => {
-      for (const [id, unit] of d.storeFor('sys_business_unit')) if (unit.organization_id === ORG) unit.kind = 'department';
+      for (const unit of d.storeFor('sys_business_unit').values()) if (unit.organization_id === ORG) unit.kind = 'department';
       await inOne(async (context) => {
         d.reads.length = 0;
         const quote = await create('quote', { name: 'q' }, context);
