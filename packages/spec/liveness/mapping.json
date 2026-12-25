@@ -116,7 +116,7 @@
               "status": "live",
               "verifiedAt": "2026-12-22",
               "evidence": "packages/services/service-automation/src/connector-page-read.ts#readConnectorPages (read in each response)",
-              "note": "Where the next cursor, or the \"more pages\" marker, is read. Absent, null, false or empty text ends the read. Absent from the first page with records of a read from the source's start, the run is `degraded`, records `unjudged, next page marker not found`, marks nothing by absence and commits no position. Without `nextPath` a `page` / `offset` read ends at the first page with no records."
+              "note": "Where the next cursor, or the \"more pages\" marker, is read. Absent, null, false or empty text ends the read. Absent from the first page with records of a read from the source's start, the run is `degraded`, marks nothing by absence (a full pull under `'mark'` records `unjudged, next page marker not found`) and commits no position. Without `nextPath` a `page` / `offset` read ends at the first page with no records."
             }
           }
         },

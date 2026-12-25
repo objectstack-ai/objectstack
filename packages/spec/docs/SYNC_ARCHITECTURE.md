@@ -275,11 +275,12 @@ Complete, production-grade integration with external systems. Includes authentic
 >   page of a read from the source's start has records and its response has no key at
 >   `nextPath`, the rows it read are written, but the pull cannot tell whether the source
 >   has more. The run ends `degraded` with a warning naming the path, marks no row deleted
->   for being absent (`deletes: unjudged, next page marker not found`) and commits no read
->   position, so nothing is lost once the path is corrected. A key that is there, `null`,
->   `false` or empty text included, ends the read as complete. A source that leaves the key
->   out when everything fits on one page reads as a misspelt path until it has a second
->   page. An incremental pull that starts from a committed position is not judged this way.
+>   for being absent (a full pull under `deletePolicy: 'mark'` records
+>   `deletes: unjudged, next page marker not found`) and commits no read position, so
+>   nothing is lost once the path is corrected. A key that is there, `null`, `false` or
+>   empty text included, ends the read as complete. A source that leaves the key out when
+>   everything fits on one page reads as a misspelt path until it has a second page. An
+>   incremental pull that starts from a committed position is not judged this way.
 > - ⚠️ **Prefer `cursor`.** It is the safe style: a `page` / `offset` list can shift while
 >   its pages are read. A record that moves onto a page already read is not read, the
 >   position is committed past it, and no later incremental pull asks for it. A full pull

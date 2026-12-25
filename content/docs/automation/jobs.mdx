@@ -318,9 +318,11 @@ export const OrdersPullJob = defineJob({
     With no `paging` it makes one call and reads one response, and logs a warning
     when that response held records, so declare it for
     every endpoint that pages, and `style: 'none'` for one that does not. When
-    the first page has records and nothing at all at `paging.nextPath`, the path
-    may be misspelt: the rows are written, and the `sys_sync_run` row reads
-    `degraded` (the job run itself does not say so) — see
+    the first page of a read from the source's start has records and nothing at
+    all at `paging.nextPath`, the path may be misspelt: the rows are written, and
+    the `sys_sync_run` row reads `degraded` (the job run itself does not say so).
+    A run that reads on from a stored position is not judged this way, so its
+    `completed` does not prove the path right. See
     [Data sync is defined on the target](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/SYNC_ARCHITECTURE.md#data-sync-is-defined-on-the-target)
     for the paging styles, what ends a read, and the watermark. The input it sends is judged
     against the action's `inputSchema` first, as a `connector_action` step's is:
@@ -371,8 +373,9 @@ export const OrdersPullJob = defineJob({
     skipped that way is lost to every later incremental run, so use
     `paging: { style: 'cursor' }` where the source offers it. The next run sends that value as `watermark.param`. A run that is
     refused or stopped before its last page stores nothing, so the next one reads
-    the same records again, and the upsert writes them again harmlessly. Nor does
-    a run from the source's start whose first page held no next-page marker. The
+    the same records again, and the upsert writes them again harmlessly. A run
+    from the source's start whose first page has records and nothing at all at
+    `paging.nextPath` stores nothing either. The
     first run, and a run whose mapping now names another connector, watermark
     target field or target object, reads from the source's start. A record with
     no value in `watermark.field` is refused (`source_watermark_missing`).

@@ -1,12 +1,12 @@
 ---
-'@objectstack/service-automation': patch
+'@objectstack/service-automation': minor
 '@objectstack/spec': patch
 ---
 
 fix(automation): a connector pull whose next-page marker is nowhere in the answer no longer marks unread records deleted
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: semantic — no key and no accepted value changes, but an unchanged mapping whose source sends nothing at `paging.nextPath` on its first page now ends `degraded`, judges no deletion and stores no read position.
 
 A mapping that pulls from a web service says where the next page is found in `connectorSource.paging.nextPath`. When that path was misspelt, a full pull read the first page only, reported `completed`, and marked every record after that page deleted.
 
