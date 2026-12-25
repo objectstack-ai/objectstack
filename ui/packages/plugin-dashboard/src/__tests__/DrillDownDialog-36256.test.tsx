@@ -142,6 +142,69 @@ describe('drill dialog over the standard list (#36256)', () => {
   });
 });
 
+describe('the maximize button (#45624)', () => {
+  beforeEach(() => {
+    seenProps.mockClear();
+    ComponentRegistry.register('list-view', StubList as any);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister('list-view');
+  });
+  const drill = (props: Record<string, any> = {}) => (
+    <DrillNavigationProvider value={{ openRecord: vi.fn(), openRecordList: vi.fn(), canOpenRecordList: () => true }}>
+      <DrillDownDrawer open target="dialog" onClose={vi.fn()} title="Technology" objectName="opportunity" dataSource={dataSource} {...props} />
+    </DrillNavigationProvider>
+  );
+
+  it.each([
+    ['dialog', 'w-[95vw]', 'w-[70vw]'],
+    ['drawer', 'sm:max-w-full', 'lg:max-w-4xl'],
+  ])('fills the window and brings the %s back, over the same mounted list', async (target, large, normal) => {
+    render(drill({ target }));
+    const row = await screen.findByTestId('stub-row');
+    const box = screen.getByRole('dialog');
+    expect(box.className).toContain(normal);
+    // A new function on every render of the drill's list.
+    const handed = lastProps()?.onRowsChange;
+    expect(handed).toBeTypeOf('function');
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize' }));
+    expect(box.className).toContain(large);
+    expect(box.className).not.toContain(normal);
+    expect(screen.getByTestId('stub-row')).toBe(row);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore size' }));
+    expect(box.className).toContain(normal);
+    expect(screen.getByTestId('stub-row')).toBe(row);
+    // Rendered again, the list would read its records again.
+    expect(lastProps()?.onRowsChange).toBe(handed);
+  });
+
+  it('opens in its normal size again after it was closed', async () => {
+    const { rerender } = render(drill());
+    fireEvent.click(await screen.findByRole('button', { name: 'Maximize' }));
+    rerender(drill({ open: false }));
+    rerender(drill());
+    expect(screen.getByTestId('drill-down-dialog').className).toContain('w-[70vw]');
+  });
+
+  it('takes the place of 「Open in list」, whatever the host offers', async () => {
+    render(drill());
+    await screen.findByTestId('stub-row');
+    expect(screen.queryByText('Open in list')).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Maximize', 'row', 'Close']);
+  });
+
+  it('is not drawn on a phone, where the panel fills the screen', async () => {
+    viewport.phone = true;
+    try {
+      render(drill());
+      await screen.findByTestId('stub-row');
+      expect(screen.queryByTestId('drill-maximize')).toBeNull();
+    } finally {
+      viewport.phone = false;
+    }
+  });
+});
+
 describe('a count over the record id (#44995)', () => {
   beforeEach(() => {
     seenProps.mockClear();
@@ -151,13 +214,13 @@ describe('a count over the record id (#44995)', () => {
     ComponentRegistry.unregister('list-view');
   });
 
-  it('shows no id column and no id condition, in the list and behind 「Open in list」', async () => {
+  it('shows no id column and no id condition, nor does a drill that goes straight to the list page', async () => {
     const openRecordList = vi.fn();
-    render(
+    const drill = (target: 'dialog' | 'navigate') => (
       <DrillNavigationProvider value={{ openRecordList }}>
         <DrillDownDrawer
           open
-          target="dialog"
+          target={target}
           onClose={vi.fn()}
           title="Open"
           objectName="opportunity"
@@ -165,14 +228,16 @@ describe('a count over the record id (#44995)', () => {
           defaultColumns={['stage', 'id']}
           dataSource={dataSource}
         />
-      </DrillNavigationProvider>,
+      </DrillNavigationProvider>
     );
+    const { unmount } = render(drill('dialog'));
     await waitFor(() => expect(lastProps()).not.toBeNull());
     const { schema, initialFilters } = lastProps()!;
     expect(schema.columns).toEqual(['name', 'stage']);
     expect(schema.filter).toBeUndefined();
     expect(initialFilters.conditions.map((c: any) => c.field)).toEqual(['stage']);
-    fireEvent.click(screen.getByTestId('drill-open-in-list'));
+    unmount();
+    render(drill('navigate'));
     expect(openRecordList).toHaveBeenCalledWith('opportunity', { $and: [{ stage: 'open' }] });
   });
 });
