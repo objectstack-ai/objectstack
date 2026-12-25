@@ -29,7 +29,7 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, sameRelatedRows, useRelatedReader, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -336,6 +336,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     sortKey: string;
   } | null>(null);
   const heldReloadRef = useRef(false);
+  // The query the last run sent, whose answer the panel shows once it settled.
+  const sentQueryRef = useRef<Record<string, unknown> | null>(null);
   const [heldReplay, setHeldReplay] = useState(0);
   // objectui#11958 — on a page that declares `print`, the row cap is not
   // allowed to cut lines off in silence: a printed document that carries part
@@ -636,14 +638,16 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       const prunedListFilter = withheld.size > 0
         ? omitFilterFieldsNamed(listFilterNode, withheld, new Set<string>())
         : listFilterNode;
-      const res = await dataSource.find(schema.childObject, {
+      const query = {
         $filter:
           prunedListFilter === undefined
             ? parentScope
             : mergeFilterNodes(parentScope, prunedListFilter),
         ...(orderBy ? { $orderby: orderBy } : {}),
         ...(printing ? { $top: top + 1, $count: true } : { $top: top }),
-      });
+      };
+      sentQueryRef.current = query;
+      const res = await dataSource.find(schema.childObject, query);
       // objectui#10712 — a run a newer one has superseded (another `parentId`,
       // say, while this read was in flight) commits nothing: not the rows, not
       // their owner, not the banner, and not the end of the loading state the
@@ -735,6 +739,23 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   useEffect(() => {
     void load('inputs');
   }, [load, heldReplay, invalidationNonce]);
+
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's). The lines are the panel's own question (the page's one
+  // request holds no line grid), so it sends its query again; the page tells it
+  // to load on the bus when a line differs. Lines being edited are left alone:
+  // the page asks nothing while an edit is open.
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      const query = sentQueryRef.current;
+      if (!dataSource || !query || !linesRead || dirty || loading || refreshing) return [];
+      const res = await dataSource.find(schema.childObject, query);
+      const read = (res?.data ?? []) as Record<string, any>[];
+      const rowsRead = rowCap ? read.slice(0, rowCap.shown) : read;
+      return sameRelatedRows({ rows: original, total: rowCap?.total }, { rows: rowsRead, total: res?.total }) ? [] : [schema.childObject];
+    },
+  });
 
   const onChange = useCallback((next: Record<string, any>[]) => {
     setRows(next);
