@@ -24,8 +24,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "在席 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and their presence status (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーとその在席状況（読み取り時に計算）"
       },
       created_at: {
         label: "作成日時"

@@ -41,8 +41,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "L’organisation à laquelle appartient cet octroi."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "Application de l’ensemble d’autorisations",
+        help: "L’application dont provient l’ensemble d’autorisations. Un octroi la nomme pour choisir entre des applications qui fournissent un ensemble de même nom ; sinon, la plateforme la renseigne. Vide lorsque l’ensemble a été créé ici, ou lorsque plusieurs applications fournissent un ensemble de ce nom et que l’octroi n’en nomme aucune."
       },
       granted_by: {
         label: "Accordé par",
