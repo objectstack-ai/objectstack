@@ -167,7 +167,10 @@ interface KeptEdit {
 /**
  * A committed value the host still asks about (objectstack#44659). It stays
  * staged and drawn as being saved, and is sent once the answer is yes; `kept`
- * is what a no puts back. `row` is the record as the table held it then.
+ * is what a no puts back, or `replaced`, the unanswered commit it took the
+ * place of, which is then asked about again. `row` is the record as the table
+ * held it then; `ownSave`: the table's own save of the cell, or of the row,
+ * has landed since, so a stored value that moves with it is not the host's.
  */
 interface AskedCommit {
   rowKey: PendingRowKey;
@@ -176,6 +179,8 @@ interface AskedCommit {
   row: any;
   startedOn: any;
   kept: KeptEdit;
+  replaced?: AskedCommit;
+  ownSave?: 'cell' | 'row';
   declined?: boolean;
 }
 
@@ -3249,9 +3254,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * `opened` is what an editor opened on: an injected editor stages every
    * keystroke, so what is staged says nothing of a change by its commit. A
    * commit without an editor compares with what is staged. The same value again
-   * leaves its question open; another one takes its place.
+   * leaves its question open; another one takes its place. `replaced` is the
+   * commit a value asked about again had itself taken the place of.
    */
-  const holdForAnswer = (rowKey: PendingRowKey, row: any, columnKey: string, value: unknown, startedOn: any, opened?: KeptEdit): boolean => {
+  const holdForAnswer = (rowKey: PendingRowKey, row: any, columnKey: string, value: unknown, startedOn: any, opened?: KeptEdit, replaced?: AskedCommit): boolean => {
     const older = askOn(rowKey, columnKey);
     const staged = pendingChanges.get(rowKey)?.changes ?? {};
     const kept = older?.kept ?? opened ?? (columnKey in staged
@@ -3264,7 +3270,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const inFlight = inFlightRef.current.get(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, same ? older.value : value, startedOn, inFlight));
     if (!asked) return true;
-    const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept };
+    const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept, replaced: older ?? replaced };
     asksRef.current.add(ask);
     clearCellError(rowKey, columnKey);
     setCellSaveState(rowKey, [columnKey], 'saving');
@@ -3418,7 +3424,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     };
     const editing = editingCellRef.current;
     if (editing && editing.rowKey === rowKey) settle(editing.columnKey, editRevertRef.current);
-    for (const ask of asksRef.current) if (ask.rowKey === rowKey) settle(ask.columnKey, ask.kept);
+    for (const ask of asksRef.current) {
+      if (ask.rowKey !== rowKey) continue;
+      settle(ask.columnKey, ask.kept);
+      if (!errors) ask.ownSave = ask.columnKey in sent ? 'cell' : 'row';
+    }
   };
 
   /**
@@ -3556,18 +3566,33 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   };
 
   // objectstack#44659 — the host said no: the cell goes back to what it held,
-  // a refused value with its error. A host may have written the value on its own
-  // (the fill-in dialog); then the row's value shows, and nothing is kept over it.
+  // a refused value with its error, and one still to be sent asks for its save
+  // again (the row's saves left it out meanwhile). A host may have written the
+  // value on its own (the fill-in dialog); then the row's value shows, and
+  // nothing is kept over it. What the table's own save brought is not that: it
+  // comes with the save's render, or, for the cell itself, with a later read.
   useEffect(() => {
     for (const ask of Array.from(asksRef.current)) {
+      const { rowKey, columnKey, kept, replaced } = ask;
+      const held = heldRowOf(rowKey);
+      const moved = held !== undefined && !isUnchangedCellValue(held[columnKey], ask.row?.[columnKey]);
+      const own = moved && ask.ownSave !== undefined && !isUnchangedCellValue(held[columnKey], ask.value);
+      if (own) ask.row = held;
+      if (own || ask.ownSave === 'row') ask.ownSave = undefined;
       if (!ask.declined) continue;
       endAsk(ask);
-      const { rowKey, columnKey, kept } = ask;
-      const held = heldRowOf(rowKey);
-      const written = held !== undefined && !isUnchangedCellValue(held[columnKey], ask.row?.[columnKey]);
-      const back: KeptEdit = kept.had && (isOnTheWire(rowKey, columnKey) || !written) ? kept : { had: false, value: undefined };
-      if (back.had) revertEditSession({ rowKey, columnKey, row: ask.startedOn }, back);
-      else discardCellChange(rowKey, columnKey);
+      const written = moved && !own;
+      const sending = isOnTheWire(rowKey, columnKey) && Object.is(inFlightRef.current.get(rowKey)![columnKey], kept.value);
+      let back: KeptEdit = kept.had && (sending || !written) ? kept : { had: false, value: undefined };
+      if (replaced && !written) {
+        back = { had: true, value: replaced.value };
+        if (!holdForAnswer(rowKey, held ?? replaced.row, columnKey, replaced.value, replaced.startedOn, kept, replaced.replaced)) {
+          commitCellValue(replaced.row, columnKey, replaced.value, replaced.startedOn);
+        }
+      } else if (back.had) {
+        revertEditSession({ rowKey, columnKey, row: ask.startedOn }, back);
+        if (back.error === undefined && !sending) requestAutosave(rowKey);
+      } else discardCellChange(rowKey, columnKey);
       // The cell opened again meanwhile: on the value just taken back it closes.
       const editing = editingCellRef.current;
       if (!editing || editing.rowKey !== rowKey || editing.columnKey !== columnKey) continue;

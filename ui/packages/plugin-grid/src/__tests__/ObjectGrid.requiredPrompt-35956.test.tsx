@@ -624,6 +624,141 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     expect(g.at(1)).toHaveAttribute('data-cell-error', 'Region is closed');
   });
 
+  /** Holds the next update; `land` lets it through (as `rewrite` has it), `refuse` answers it with an error. */
+  const holdNextUpdate = (ds: any, rewrite: (changes: any) => any = (changes) => changes) => {
+    const write = ds.update.getMockImplementation()!;
+    const held = {} as { land: () => Promise<void>; refuse: () => Promise<void> };
+    ds.update.mockImplementationOnce((object: string, id: string, changes: any) => new Promise((resolve, reject) => {
+      held.land = () => act(async () => resolve(await write(object, id, rewrite(changes))));
+      held.refuse = () => act(async () => reject(new Error('Name is taken')));
+    }));
+    return held;
+  };
+  const sentOf = (ds: any) => ds.update.mock.calls.map((call: any[]) => call[2]);
+
+  describe('Cancel over an earlier value of the cell that still waits for a running save', () => {
+    it.each(['typed', 'pasted'])('writes the earlier value once the save of another cell has landed (%s)', async (how) => {
+      const g = setup();
+      await screen.findByText('beta');
+      const put = async (text: string) => {
+        if (how === 'pasted') pasteInto(document.body, g.at(1), text);
+        else {
+          await g.type(1, text);
+          await g.commit();
+        }
+        await act(async () => {});
+      };
+      const save = holdNextUpdate(g.ds);
+      await g.type(0, 'gamma');
+      await g.commit();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      await put('latam');
+      await put('emea');
+      await screen.findByTestId('required-fields-dialog');
+      await save.land();
+      expect(g.ds.update).toHaveBeenCalledTimes(1);
+      await g.cancel();
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      expect(sentOf(g.ds)).toEqual([{ name: 'gamma' }, { region: 'latam' }]);
+      await waitFor(() => expect(g.saveState(1)).toBe('saved'));
+      expect(g.at(1)).toHaveTextContent('latam');
+    });
+
+    it('writes the earlier value also when the save of the other cell is refused', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const g = setup();
+      await screen.findByText('beta');
+      const save = holdNextUpdate(g.ds);
+      await g.type(0, 'gamma');
+      await g.commit();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(1, 'emea');
+      await g.commit();
+      await screen.findByTestId('required-fields-dialog');
+      await save.refuse();
+      await g.cancel();
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      await waitFor(() => expect(g.saveState(1)).toBe('saved'));
+      expect(g.at(1)).toHaveTextContent('latam');
+    });
+
+    /** Name on its way, `latam` in Region behind it, `emea` asked about, then the Name save lands. */
+    const behindName = async (rewrite: (changes: any) => any) => {
+      const g = setup();
+      await screen.findByText('beta');
+      const save = holdNextUpdate(g.ds, rewrite);
+      await g.type(0, 'gamma');
+      await g.commit();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(1, 'emea');
+      await g.commit();
+      const dialog = await screen.findByTestId('required-fields-dialog');
+      await save.land();
+      return { g, dialog };
+    };
+
+    it('writes the earlier value also when the save of the other cell brought another stored value', async () => {
+      const { g } = await behindName((changes) => ({ ...changes, region: 'mel' }));
+      expect(g.ds.store.d1.region).toBe('mel');
+      await g.cancel();
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      await waitFor(() => expect(g.at(1)).toHaveTextContent('latam'));
+    });
+
+    it('Save there leaves what the server made of the last value, and the earlier one is not sent after it', async () => {
+      const { g, dialog } = await behindName((changes) => changes);
+      const save = holdNextUpdate(g.ds, (changes) => ({ ...changes, region: 'EMEA' }));
+      fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(2));
+      await save.land();
+      await waitFor(() => expect(screen.queryByTestId('required-fields-dialog')).toBeNull());
+      await act(async () => {});
+      expect(g.ds.update).toHaveBeenCalledTimes(2);
+      expect(g.ds.store.d1.region).toBe('EMEA');
+      expect(g.at(1)).toHaveTextContent('EMEA');
+    });
+
+    /** Region: `latam` on its way, `syd` behind it, `emea` asked about, then `latam` lands. */
+    const threeValues = async (landsAs: string) => {
+      const g = setup();
+      await screen.findByText('beta');
+      const save = holdNextUpdate(g.ds, () => ({ region: landsAs }));
+      await g.type(1, 'latam');
+      await g.commit();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      await g.type(1, 'syd');
+      await g.commit();
+      await g.type(1, 'emea');
+      await g.commit();
+      const dialog = await screen.findByTestId('required-fields-dialog');
+      await save.land();
+      return { g, dialog };
+    };
+
+    it.each([['as sent', 'latam'], ['rewritten by the server', 'LATAM']])(
+      'writes the middle one of three values once the first has landed (%s)', async (_how, landsAs) => {
+        const { g } = await threeValues(landsAs);
+        await g.cancel();
+        await waitFor(() => expect(g.ds.store.d1.region).toBe('syd'));
+        expect(g.ds.update).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(g.at(1)).toHaveTextContent('syd'));
+      });
+
+    it('Save there leaves the last of the three values, and the middle one is not sent after it', async () => {
+      const { g, dialog } = await threeValues('latam');
+      fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByTestId('required-fields-dialog')).toBeNull());
+      await act(async () => {});
+      expect(sentOf(g.ds)).toEqual([{ region: 'latam' }, { region: 'emea', win_reason: 'Better price' }]);
+      expect(g.ds.store.d1.region).toBe('emea');
+      expect(g.at(1)).toHaveTextContent('emea');
+    });
+  });
+
   describe('while the record is still being read for the question', () => {
     it('the typed value stays in its cell, marked as being saved, and is written when nothing is asked', async () => {
       const g = setup();
@@ -819,6 +954,46 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       await waitFor(() => expect(g.editor()).toBeNull());
       expect(g.at(1)).toHaveTextContent('apac');
       expect(g.ds.update).not.toHaveBeenCalled();
+    });
+
+    it('Cancel over a value replaced before its own read answered judges that one again and writes it', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(1, 'emea');
+      await g.commit();
+      await letThrough(1);
+      await screen.findByTestId('required-fields-dialog');
+      await g.cancel();
+      await waitFor(() => expect(g.at(1)).toHaveTextContent('latam'));
+      expect(g.saveState(1)).toBe('saving');
+      expect(g.ds.update).not.toHaveBeenCalled();
+      await letThrough(0);
+      await letThrough(2);
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      expect(sentOf(g.ds)).toEqual([{ region: 'latam' }]);
+    });
+
+    it('Cancel over the last of three waiting values goes back to the one before it only', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(2, '5');
+      await g.commit();
+      await g.type(2, '4');
+      await g.commit();
+      await g.type(2, '5');
+      await g.commit();
+      await letThrough(2);
+      await screen.findByTestId('required-fields-dialog');
+      await g.cancel();
+      await waitFor(() => expect(g.ds.findOne).toHaveBeenCalledTimes(4));
+      await letThrough(3);
+      await waitFor(() => expect(g.ds.store.d1.headcount).toBe(4));
+      expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+      expect(sentOf(g.ds)).toEqual([{ headcount: 4 }]);
     });
   });
 });
