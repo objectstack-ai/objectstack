@@ -111,8 +111,9 @@ form (read-only, and beside the edited box). A record-mode quantity, for example
   filtering, copying and exporting use the code.
 - **Choosing a unit.** In a form, in a list cell and on the record page, a unit code field is a searchable
   unit picker, never a typed box: the organization's non-retired units, then the standard codes, each by name
-  and limited to the declared `unitDimension`. In a form, the `record` quantity that points at the field must
-  be on the same form. The picker stores the code. Read-only, the field shows the unit's name.
+  and limited to the declared `unitDimension`. A record form asks every quantity of the object, so one the form
+  does not draw, such as a read-only one, still names its unit field; a standalone `form` asks its own fields.
+  The picker stores the code. Read-only, the field shows the unit's name.
   A document's line grid offers the same units in the cell: type a few letters of the name or the code and
   press Enter, or paste a code or an exact name.
 - **Which label.** A standard code (`KGM`, `H87`, …) shows the platform's name for it in the reader's
