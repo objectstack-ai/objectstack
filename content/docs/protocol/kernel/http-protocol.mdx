@@ -994,7 +994,7 @@ Idempotency-Key: 5f0c9a1e-6d0b-4a57-9d0f-0b7a3c1f2e88
 
 - The batch is stored once. The repeat answers `200` with the header
   `Idempotent-Replayed: true` and, in `results`, the `id` of each record in
-  order, without its other fields.
+  order, always as text, without its other fields.
 - The same key with other operations is refused with
   `422 ERR_IDEMPOTENCY_KEY_REUSED`. A key belongs to the user who sent it, so
   without a user the answer is `400`. It is kept for 7 days.

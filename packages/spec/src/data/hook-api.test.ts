@@ -100,6 +100,15 @@ describe('HookApi — the published hook ctx.api face', () => {
       );
     });
 
+    it('takes `lockRows` on a read, and not on a count', () => {
+      const held: HookQuery = { where: { id: 'x' }, lockRows: true };
+      // @ts-expect-error a boolean only
+      const waits: HookQuery = { where: { id: 'x' }, lockRows: 'wait' };
+      // @ts-expect-error a count answers no record to hold
+      const counted: HookCountQuery = { where: { id: 'x' }, lockRows: true };
+      expect([held, waits, counted]).toHaveLength(3);
+    });
+
     it('refuses the alias spellings at compile time', () => {
       const withFilter: HookQuery = {
         where: { status: 'active' },

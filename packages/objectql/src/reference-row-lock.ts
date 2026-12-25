@@ -59,6 +59,7 @@ import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
 import { keepsFlowWriteReferenceCheck } from '@objectstack/core';
+import { beginUnit } from './begin-unit.js';
 import { storedReferencesCallerReads } from './engine-referential-integrity.js';
 import type { StoredReferenceRows } from './engine-referential-integrity.js';
 import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js';
@@ -387,7 +388,7 @@ async function inTransaction<T>(
   if (isOpen(driverOptions)) return work(driverOptions);
   // As in `predicate-write-rows.ts`: only the driver's own statements run in
   // it, so there is no engine work to enrol.
-  const transaction = await driver.beginTransaction();
+  const transaction = await beginUnit(driver);
   let answer: T;
   try {
     answer = await work({ ...driverOptions, transaction } as DriverOptions & { transaction: unknown });

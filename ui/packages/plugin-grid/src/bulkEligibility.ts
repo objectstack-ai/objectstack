@@ -46,6 +46,14 @@
  * hidden. The run then leaves the key off its dispatches, because the action
  * runner would judge it again with no selected record in scope. A `disabled`
  * that reads no record is not a per-record question and stays the runner's.
+ *
+ * ## The record's own edit right (objectstack#45546)
+ *
+ * A field update (`operation: 'update'`) writes each record as an edit does, so
+ * it also asks the per-record `update` answer the row menu's Edit reads
+ * (`useRecordCrudVerdicts`). A record the server says the caller may not edit
+ * is left out and counted as skipped, declared `visible` or not. An unanswered
+ * record stays in: the server judges its write.
  */
 
 import {
@@ -57,6 +65,8 @@ import {
 import { hasDeclaredVisibilityGate } from '@object-ui/components';
 import type { BulkActionDef } from '@object-ui/types';
 import { isRowActionDisabled } from './components/RowActionMenu';
+import type { BulkRecordVerdicts } from './components/BulkActionBar';
+import { rowRecordId } from './objectGridLinkCell';
 
 export interface BulkEligibility<TRow> {
   /** Records whose `visible` and `disabled` passed — the ones the action actually runs on. */
@@ -76,6 +86,8 @@ export interface BulkEligibility<TRow> {
  */
 export type BulkEligibilityDef = Pick<BulkActionDef, 'name'> & {
   visible?: BulkActionDef['visible'] | boolean;
+  /** Only `'update'` is read: a field update asks each record's edit answer. */
+  operation?: BulkActionDef['operation'];
   /** The source action: a bulk def declares no `disabled` of its own. */
   actionDef?: BulkActionDef['actionDef'];
 };
@@ -89,6 +101,8 @@ interface BulkPredicateOptions {
    * fetch. See `toPredicateRecord`.
    */
   fields?: FieldContainerLike;
+  /** The per-record answers the row menu reads. Absent: nothing was asked, every record is unanswered. */
+  recordVerdict?: BulkRecordVerdicts;
 }
 
 /**
@@ -150,18 +164,25 @@ export function partitionBulkRows<TRow extends Record<string, unknown>>(
   return { eligible, skipped: rows.length - eligible.length };
 }
 
-/** The `visible` half of {@link partitionBulkRows}: what decides whether the button is there. */
+/**
+ * The half of {@link partitionBulkRows} that decides whether the button is
+ * there: `visible`, and for a field update each record's edit answer.
+ */
 export function partitionVisibleRows<TRow extends Record<string, unknown>>(
   def: BulkEligibilityDef | null | undefined,
   rows: readonly TRow[],
   opts: BulkPredicateOptions = {},
 ): BulkEligibility<TRow> {
-  return partitionRowsByPredicate(hasVisibilityGate(def) ? (def?.visible as never) : undefined, rows, {
+  const visible = partitionRowsByPredicate(hasVisibilityGate(def) ? (def?.visible as never) : undefined, rows, {
     scope: opts.scope,
     fields: opts.fields,
     warnOnError: true,
     label: def?.name,
   });
+  const { recordVerdict } = opts;
+  if (def?.operation !== 'update' || !recordVerdict) return visible;
+  const eligible = visible.eligible.filter((row) => recordVerdict(rowRecordId(row), 'update') !== false);
+  return { eligible, skipped: rows.length - eligible.length };
 }
 
 /** `record` (or its older spelling `data`) as a root, never as a member such as `ctx.record`. */

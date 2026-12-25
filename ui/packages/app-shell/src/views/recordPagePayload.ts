@@ -815,6 +815,16 @@ function seedRecordPageRelatedList(
 }
 
 /**
+ * objectstack#45359 — hand the lists of an answer already here to the parts that
+ * show them, as the reads those parts take next. Each badge takes its count from
+ * it too. `lists` is what the answer was asked, in order.
+ */
+export function seedRecordPageRelatedLists(page: RecordPagePayload, recordId: string, lists: RecordPageRelatedList[]): void {
+  const answered = Promise.resolve(page);
+  lists.forEach((list, index) => seedRecordPageRelatedList(answered, recordId, list, index));
+}
+
+/**
  * Hand each part of the payload to the reader that asks it. Call it before any
  * reader's effect runs (a layout effect of the page), so each reader joins its
  * part instead of reading. Idempotent for one payload. The record's field
