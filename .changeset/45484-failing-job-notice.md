@@ -1,7 +1,7 @@
 ---
-'@objectstack/service-job': minor
-'@objectstack/platform-objects': minor
-'@objectstack/plugin-security': minor
+'@objectstack/service-job': patch
+'@objectstack/platform-objects': patch
+'@objectstack/plugin-security': patch
 ---
 
 feat(service-job): the administrators get one notice when a background job keeps failing
