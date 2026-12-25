@@ -414,14 +414,12 @@ export function gateFormFields<T extends Record<string, any>>(
 }
 
 /**
- * The CEL predicate a line-items cell reads as "locked on every row".
+ * The CEL predicate a STORED line's cell reads as "locked". The form half's
+ * `disabled` / `readOnly` marks are keys a grid column does not carry.
  *
- * A grid column has exactly one per-cell lock channel: `readonlyWhen`, which
- * the grid evaluates per row and renders as a disabled control when TRUE. The
- * form half's `disabled` / `readOnly` marks are keys a grid column does not
- * carry, so handing the grid {@link applyFieldPermissions}' output would drop
- * the unreadable columns and lock nothing. A field-level refusal does not
- * depend on the row, so the predicate that expresses it is the constant one.
+ * The grid does not judge `readonlyWhen` on a new line (objectstack#45082), so
+ * the predicate alone would open a refused cell there. `writeDenied`, set
+ * beside it, is what locks the cell on every row.
  */
 const LOCKED_ON_EVERY_ROW = 'true';
 
@@ -437,6 +435,11 @@ const LOCKED_ON_EVERY_ROW = 'true';
  * every row a narrower lock would. Rows are untouched: whether a line may be
  * added or removed stays the container's own answer.
  *
+ * A refused column also carries `writeDenied`, an in-memory mark the grid's
+ * lookup pick reads: it must not fill a cell whose value the save leaves out
+ * (objectstack#44719). The lock alone cannot say that, because an author's own
+ * `readonlyWhen` locks cells a pick does fill.
+ *
  * `mode` is the form the grid sits in, and picks the question the cells ask
  * the same way it does for a form's fields (objectui#12082): a CREATE form's
  * lines are all new child records, so their cells ask the create question. A
@@ -451,5 +454,6 @@ export function applyColumnPermissions<T extends Record<string, any>>(
   return gateByPermission(columns, perms, objectName, mode, (c) => ({
     ...c,
     readonlyWhen: LOCKED_ON_EVERY_ROW,
+    writeDenied: true,
   }));
 }

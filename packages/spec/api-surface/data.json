@@ -1123,6 +1123,7 @@
     "dollarFilterOperatorOf (function)",
     "driverConfigJsonSchema (function)",
     "driverHasLocalDefault (function)",
+    "driverSupportsShortTransactions (function)",
     "driverSupportsTransactions (function)",
     "dynamicRollupChainDefectOf (function)",
     "effectiveOperationsArray (function)",

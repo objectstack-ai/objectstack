@@ -117,6 +117,27 @@ describe('the record-currency code select (CurrencyCodeField)', () => {
     expect(codes).toEqual([TENANT.currency, 'GBP', 'EUR']);
   });
 
+  it('a field that takes a foreign currency only offers the home currency nowhere, and still shows one a record holds', () => {
+    const iso = ['CNY', 'EUR', 'USD'];
+    expect(currencyCodeGroups({ home: 'CNY', used: ['CNY', 'USD'], iso, foreignOnly: true })).toEqual({ available: ['USD'], all: ['EUR'] });
+    expect(currencyCodeGroups({ home: 'CNY', current: 'CNY', iso, foreignOnly: true })).toEqual({ available: ['CNY'], all: ['EUR', 'USD'] });
+
+    render(
+      <LocalizationProvider value={TENANT}>
+        <CurrencyCodeField
+          value=""
+          onChange={() => {}}
+          field={{ name: 'currency', type: 'text', valueDomain: 'iso_4217_currency', usedCurrencyCodes: ['GBP'], foreignCurrencyOnly: true } as any}
+        />
+      </LocalizationProvider>,
+    );
+    fireEvent.click(screen.getByRole('combobox'));
+    const offered = screen.getAllByRole('option').map((o) => o.textContent?.slice(0, 3));
+    expect(offered[0]).toBe('GBP');
+    expect(offered).toContain('EUR');
+    expect(offered).not.toContain(TENANT.currency);
+  });
+
   it('a text field declaring the ISO 4217 domain renders the select, not a free-text box', () => {
     render(
       <LocalizationProvider value={TENANT}>

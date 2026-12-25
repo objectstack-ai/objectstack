@@ -72,13 +72,13 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         provider: {
           label: 'Provedor',
-          options: { log: 'Nenhum (apenas log — sem entrega real)', aliyun: 'Aliyun SMS (阿里云短信)', twilio: 'Twilio' },
+          options: { log: 'Nenhum (apenas log — sem entrega real)', aliyun: 'Aliyun SMS', twilio: 'Twilio' },
         },
         aliyun_access_key_id: { label: 'AccessKey ID' },
         aliyun_access_key_secret: { label: 'AccessKey Secret' },
-        aliyun_sign_name: { label: 'Nome de assinatura (短信签名)' },
+        aliyun_sign_name: { label: 'Nome de assinatura' },
         aliyun_template_code: {
-          label: 'Código de modelo padrão (短信模板)',
+          label: 'Código de modelo padrão',
           help: 'Usado quando um envio não informa um modelo explícito. Um modelo genérico com uma única variável ${content} permite SMS de notificação genéricos.',
         },
         twilio_account_sid: { label: 'Account SID' },
@@ -520,7 +520,7 @@ export const ptBR: PlatformTranslationData = {
           description: 'API compatível com OpenAI em https://api.deepseek.com. A Base URL é preenchida automaticamente.',
         },
         dashscope: {
-          title: '阿里通义 DashScope',
+          title: 'Alibaba Cloud DashScope',
           description: 'Endpoint compatível com OpenAI em dashscope.aliyuncs.com/compatible-mode/v1. A Base URL é preenchida automaticamente.',
         },
         cloudflare: {
@@ -528,7 +528,7 @@ export const ptBR: PlatformTranslationData = {
           description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
         },
         siliconflow: {
-          title: '硅基流动 SiliconFlow',
+          title: 'SiliconFlow',
           description: 'Endpoint compatível com OpenAI em api.siliconflow.cn/v1. A Base URL é preenchida automaticamente.',
         },
         openrouter: {
@@ -561,9 +561,9 @@ export const ptBR: PlatformTranslationData = {
             anthropic: 'Anthropic',
             google: 'Google Generative AI',
             deepseek: 'DeepSeek (compatível com OpenAI)',
-            dashscope: '阿里通义 DashScope (compatível com OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (compatível com OpenAI)',
             cloudflare: 'Cloudflare AI Gateway (compatível com OpenAI)',
-            siliconflow: '硅基流动 SiliconFlow (compatível com OpenAI)',
+            siliconflow: 'SiliconFlow (compatível com OpenAI)',
             openrouter: 'OpenRouter (compatível com OpenAI)',
           },
         },
@@ -648,9 +648,9 @@ export const ptBR: PlatformTranslationData = {
         anthropic_enabled: { label: 'Anthropic' },
         google_enabled: { label: 'Google Generative AI' },
         deepseek_enabled: { label: 'DeepSeek' },
-        dashscope_enabled: { label: '阿里通义 DashScope' },
+        dashscope_enabled: { label: 'Alibaba Cloud DashScope' },
         cloudflare_enabled: { label: 'Cloudflare AI Gateway' },
-        siliconflow_enabled: { label: '硅基流动 SiliconFlow' },
+        siliconflow_enabled: { label: 'SiliconFlow' },
         openrouter_enabled: { label: 'OpenRouter' },
         gateway_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
         openai_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
@@ -670,10 +670,10 @@ export const ptBR: PlatformTranslationData = {
             none: 'Desativado (sem embeddings)',
             openai: 'OpenAI',
             azure: 'Azure OpenAI',
-            dashscope: '阿里通义 DashScope',
-            zhipu: '智谱 BigModel',
-            siliconflow: '硅基流动 SiliconFlow',
-            doubao: '火山引擎 Doubao',
+            dashscope: 'Alibaba Cloud DashScope',
+            zhipu: 'Zhipu BigModel',
+            siliconflow: 'SiliconFlow',
+            doubao: 'Volcano Engine Doubao',
             minimax: 'MiniMax',
             ollama: 'Ollama (local)',
             custom: 'Personalizado (compatível com OpenAI)',
@@ -685,7 +685,7 @@ export const ptBR: PlatformTranslationData = {
         },
         embedder_model: {
           label: 'Modelo',
-          help: 'Exemplos — OpenAI: text-embedding-3-small · 阿里通义: text-embedding-v3 · 智谱: embedding-3 · 硅基流动: BAAI/bge-m3 · Ollama: bge-m3',
+          help: 'Exemplos — OpenAI: text-embedding-3-small · DashScope: text-embedding-v3 · Zhipu: embedding-3 · SiliconFlow: BAAI/bge-m3 · Ollama: bge-m3',
         },
         embedder_base_url: {
           label: 'Base URL',

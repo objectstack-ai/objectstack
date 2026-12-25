@@ -217,6 +217,10 @@ type _FloatingBarShape = Expect<Equal<Declared<DataTableSchema>['floatingBar'], 
 type _OnColumnHideIsDeclared = Expect<IsDeclaredOn<'onColumnHide'>>;
 type _OnColumnHideShape = Expect<Equal<Declared<DataTableSchema>['onColumnHide'], ((columnKey: string) => void) | undefined>>;
 
+/** objectstack#43834: the same menu's "Filter by this column", asked per column. */
+type _OnColumnFilterIsDeclared = Expect<IsDeclaredOn<'onColumnFilter'>>;
+type _OnColumnFilterShape = Expect<Equal<Declared<DataTableSchema>['onColumnFilter'], ((columnKey: string) => (() => void) | undefined) | undefined>>;
+
 describe('objectui#6882 — DataTableSchema declares the two keys data-table reads', () => {
   /**
    * The runtime half exists only so the compile-time pins above have a file

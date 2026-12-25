@@ -712,3 +712,79 @@ describe('computeAccessImpact: a change to the row-level rules on an object', ()
       .toEqual({ notices: [['record_rules_changed', ['rr_scoped_check']]], lost: by('rr_scoped_check'), gained: undefined });
   });
 });
+
+/**
+ * The object's own `requiredPermissions` (ADR-0066 D3) are asked of each
+ * person: a verb they refuse is not reported as given by the edited grant.
+ */
+describe('computeAccessImpact: a capability the object requires', () => {
+  const ORG = 'org_required_caps';
+  const CAP = 'manage_platform_settings';
+  const SCHEMAS: Record<string, any> = {
+    sys_sso_provider: { name: 'sys_sso_provider', requiredPermissions: [CAP] },
+    qa_purgeable: { name: 'qa_purgeable', requiredPermissions: { delete: [CAP] } },
+    qa_open: { name: 'qa_open' },
+  };
+  const SUPER = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
+  const MEMBER = { name: 'caps_member', objects: { qa_open: { allowRead: true } } };
+  const ADMIN = { name: 'caps_admin', objects: { '*': SUPER }, systemPermissions: [CAP] };
+  // Modify All stated on the object itself, and nothing beside it.
+  const OWNER = { name: 'caps_owner', objects: { qa_purgeable: { modifyAllRecords: true } }, systemPermissions: [CAP] };
+  const definitions = { permissions: [MEMBER, ADMIN, OWNER], positions: [] };
+
+  async function impact(set: Record<string, any>, after: Record<string, any>) {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const recording = makeRecordingQl({
+      sys_user: [{ id: 'u_caps', name: 'u_caps', email: 'u_caps@example.com' }],
+      sys_member: [{ id: 'm_caps', user_id: 'u_caps', organization_id: ORG, role: 'member' }],
+      sys_user_position: [],
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: [{ id: 'ups_caps', user_id: 'u_caps', permission_set: set.name, organization_id: ORG }],
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    });
+    const ql: any = bindStaticSecurityCatalog(recording, definitions);
+    ql.registry = { ...ql.registry, getAllObjects: () => Object.values(SCHEMAS), getObject: (name: string) => SCHEMAS[name] };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, limit: 50, offset: 0,
+      resolveSets: async (ctx: Record<string, any>) => (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined),
+      plan: { kind: 'permission_set', name: set.name, packageId: null, before: set, after },
+    });
+    return answer.people.find((p) => p.userId === 'u_caps')!;
+  }
+
+  it('a read grant on an object whose capability the person lacks gives them nothing', async () => {
+    const grant = { ...MEMBER, objects: { ...MEMBER.objects, sys_sso_provider: { allowRead: true } } };
+    expect(await impact(MEMBER, grant)).toMatchObject({ changed: false, gained: { objects: [] }, lost: { objects: [] } });
+    // CONTROL: the same edit with the capability gives the read.
+    expect(await impact(MEMBER, { ...grant, systemPermissions: [CAP] })).toMatchObject({
+      changed: true, gained: { objects: [{ object: 'sys_sso_provider', cells: ['allowRead'] }], systemPermissions: [CAP] },
+    });
+  });
+
+  it('taking the capability from a Modify All holder names the objects it gated, and no other', async () => {
+    const person = await impact(ADMIN, { ...ADMIN, systemPermissions: [] });
+    expect(person.lost.systemPermissions).toEqual([CAP]);
+    const lost = Object.fromEntries(person.lost.objects.map((o) => [o.object, o.cells]));
+    expect(Object.keys(lost).sort()).toEqual(['qa_purgeable', 'sys_sso_provider']);
+    expect(lost.sys_sso_provider).toEqual(expect.arrayContaining(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete']));
+    expect(lost.qa_purgeable).toEqual(['allowDelete']);
+    expect(person.gained.objects).toEqual([]);
+  });
+
+  it('Modify All lowered to the cells it still gives is no gain, and raised back is no loss', async () => {
+    const without = { ...OWNER, systemPermissions: [] };
+    const taken = await impact(OWNER, without);
+    expect(taken.lost.objects).toEqual([{ object: 'qa_purgeable', cells: ['modifyAllRecords'] }]);
+    expect(taken.gained.objects).toEqual([]);
+    definitions.permissions[2] = without as typeof OWNER;
+    try {
+      const given = await impact(without, OWNER);
+      expect(given.gained.objects).toEqual([{ object: 'qa_purgeable', cells: ['modifyAllRecords'] }]);
+      expect(given.lost.objects).toEqual([]);
+    } finally {
+      definitions.permissions[2] = OWNER;
+    }
+  });
+});

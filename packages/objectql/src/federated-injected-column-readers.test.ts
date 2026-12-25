@@ -492,6 +492,29 @@ const READERS: Record<string, Row> = {
   'engine-compatibility-api.ts#syncObjectSchema :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-compatibility-api.ts#syncSchemas :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-secret-internal-fields.ts#encryptSecretFields :: created_at': { disposition: 'not-a-read', why: PLATFORM_ROW },
+  // [ADR-0158 U7 R2] The base quantity recompute picks its columns in `resolveRun`, and the walk uses only those.
+  'base-quantity-recompute.ts#resolveRun :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the recompute never selects an injected column a federated object does not provision',
+  },
+  'base-quantity-recompute.ts#resolveRun :: organization_id': {
+    disposition: 'skips',
+    why: 'leaves the column out of the read on a federated object, and refuses a run limited to one organization there',
+  },
+  'base-quantity-recompute.ts#resolveRun :: updated_at': {
+    disposition: 'skips',
+    why: 'leaves the stamp out of the read on a federated object',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: organization_id': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'filters the walk only for a run limited to one organization, which resolveRun refuses where the column is not stored',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: updated_at': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
   'home-amount-recompute.ts#recomputeHomeAmounts :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'the recompute never selects an injected column a federated object does not provision',
@@ -586,6 +609,14 @@ const READERS: Record<string, Row> = {
   'no-operator-object-door.ts#relationWords :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'names the related object in refusal text',
+  },
+  'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
+    disposition: 'not-a-read',
+    why: 'leaves the tenant column out of the columns a filter may compare with one another, when a declaration is judged; it reads no row',
   },
   'registry.ts#<module> :: organization_id': {
     disposition: 'not-a-read',
@@ -943,13 +974,15 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
         .map(([key]) => siteKeyOf(key)),
     );
     expect([...skipping].sort()).toEqual([
+      'base-quantity-recompute.ts#recomputeBaseQuantities',
+      'base-quantity-recompute.ts#resolveRun',
       'engine-cascade-planning.ts#cascadeRelationBehavior',
       'engine-cascade-planning.ts#organizationOwnedRowCounts',
       'engine-cascade-planning.ts#planCascadeAtomicity',

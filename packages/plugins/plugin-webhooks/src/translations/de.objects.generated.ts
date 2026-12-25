@@ -125,7 +125,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "Wählen Sie mindestens einen Auslöser. Ein aktiver Webhook ohne Auslöser sendet nie etwas. Um ihn ohne Auslöser zu behalten, schalten Sie „Aktiv“ aus."
       }
     },
     _relatedLists: {

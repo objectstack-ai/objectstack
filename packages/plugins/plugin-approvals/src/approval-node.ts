@@ -32,6 +32,7 @@ import {
   RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
 } from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import type { ResumingRun } from './approval-service/flow-after-approval.js';
 import { ApprovalStoppedError, StepNotJudgedError } from './approval-service/stopped-approval.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
@@ -65,6 +66,13 @@ export interface ApprovalAutomationSurface {
       correlation?: string;
       reason: 'resumed' | 'failed' | 'cancelled';
     }): Promise<void> | void;
+    /**
+     * The engine's question before a run that passed an approval step goes on
+     * from a pause (`NodeExecutor.judgeResume` in
+     * `@objectstack/service-automation`). An engine without it never asks, and
+     * the run goes on.
+     */
+    judgeResume?(resuming: Omit<ResumingRun, 'rootRunId' | 'recordRunId'>): Promise<{ ended: string } | undefined>;
   }): void;
   resume?(runId: string, signal?: { output?: Record<string, unknown>; branchLabel?: string }): Promise<unknown>;
   /** [#31696] The key the run `context`'s flow is filed under (`AutomationEngine.flowKeyOfRun`). */
@@ -323,6 +331,9 @@ export function registerApprovalNode(
           // `vars.*` root for `expression` approvers; `record` above doubles as
           // their `trigger.*` snapshot root.
           variables: nestVariables(variables),
+          // [ADR-0053 D-D1 item 16] The zone the engine seeded on this run or
+          // resumed segment, which the flow's own CEL names days in.
+          timezone: typeof context?.timezone === 'string' ? context.timezone : undefined,
           // The node object this run executes: a step naming the platform
           // administrators opens only when it belongs to the armed body.
           node,
@@ -414,6 +425,12 @@ export function registerApprovalNode(
         });
       }
     },
+    // Whether the flow after an approval goes on (`approval-service/flow-after-approval.ts`).
+    judgeResume: (resuming) => service.judgeResumingFlow({
+      ...resuming,
+      rootRunId: automation.rootRunOf?.(resuming.context)?.runId,
+      recordRunId: automation.recordRunOf?.(resuming.context)?.runId,
+    }),
   });
 
   logger?.info?.('[approvals] approval node executor registered');

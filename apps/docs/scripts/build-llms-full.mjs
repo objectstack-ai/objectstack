@@ -57,6 +57,7 @@ import { register } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docsVersionInputs } from '../docs-version-inputs.mjs';
 
 const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = join(APP_ROOT, 'public', 'llms-full.txt');
@@ -81,6 +82,10 @@ await postInstall();
 register('./llms-full/resolve-hooks.mjs', import.meta.url);
 const { register: registerMdx } = await import('fumadocs-mdx/node');
 registerMdx();
+
+// The build inputs `lib/version.ts` reads, which `next.config.mjs` hands to the
+// Next build. Without a channel the import below throws and the build stops here.
+Object.assign(process.env, docsVersionInputs());
 
 const { source, getLLMText } = await import('@/lib/source');
 
