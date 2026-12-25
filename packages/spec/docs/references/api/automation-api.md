@@ -261,7 +261,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +408 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +413 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -416,6 +416,10 @@ const result = AutomationApiErrorCode.parse(data);
 * `ERR_SUMMARY_RECOMPUTE`
 * `ERR_SYNC_PROVENANCE_WRITE_REFUSED`
 * `ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`
+* `ERR_TRANSACTION_BUSY`
+* `ERR_TRANSACTION_ENDED`
+* `ERR_TRANSACTION_OUTCOME_UNKNOWN`
+* `ERR_TRANSACTION_TIME_LIMIT`
 * `ERR_TRANSACTION_UNSUPPORTED`
 * `ERR_UNIT_CODE_REQUIRED`
 * `ERR_UNIT_CODE_RETIRED`
@@ -461,6 +465,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `HOOK_ABORTED`
 * `HOOK_UNSCOPED_DATA_ACCESS`
 * `IMPORT_JOB_CREATE_FAILED`
+* `IMPORT_JOB_INTERRUPTED`
 * `IMPORT_ROW_FAILED`
 * `INCREMENT_OUT_OF_BOUNDS`
 * `INEXACT_MATCH_KEY`

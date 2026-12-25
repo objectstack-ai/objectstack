@@ -117,6 +117,18 @@ refused the same way over any number column, decimals included, because MySQL re
 the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
 `"1abc"` are ordinary keys.
 
+**A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
+keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
+Such a column, key or not, reads as a lower-case UUID with hyphens, and it is filtered and
+written by that string or by its 32 hex digits, in either case. Declare the field as `text`,
+or as a `lookup` for a related record's key. Any other value is refused with a `400` before
+the statement is sent. `$contains` and the other pattern operators compare the stored bytes,
+so they do not match the UUID as it reads. A table filled with `UUID_TO_BIN(id, 1)` stores the
+parts of the UUID in another order and reads as a different UUID than its own application
+shows; each one still names its own row. The type is all the driver goes by, so a `BINARY(16)`
+column that holds something else, such as a digest or an address, reads and is written as a
+UUID too. `VARBINARY(16)` is left as it is.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
@@ -532,9 +544,10 @@ not. See the full object above.
 A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
 `created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
 `fields` declares them or an `external.columnMap` entry names them. A row created without
-an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier` or `RAW(16)`
-key, the database's own number for a key it generates (an identity, `serial`,
+an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
+MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
+An `id` sent as `null` or as an empty text counts as none, except on a remote Turso database.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**
@@ -657,9 +670,8 @@ the process's own time zone. Run the server with `TZ=UTC` and there is no such h
   a `lookup` keyed by one. A UUID is accepted with hyphens (the form a read returns)
   or as its 32 hex digits, in either case. Any other value is refused before the
   statement is sent: in a filter with `INVALID_FILTER`, in a write with
-  `VALIDATION_ERROR`. So is a create that gives no id on an object keyed by such a
-  column, because the id the driver would mint is not a UUID. A `VARCHAR2` column
-  that holds UUIDs is still compared as text.
+  `VALIDATION_ERROR`. A create that gives no id on an object keyed by such a column
+  gets a new UUID. A `VARCHAR2` column that holds UUIDs is still compared as text.
 - **Pattern operators on a `RAW(16)` column** (`$contains`, `$startsWith`, `$like`
   and the rest) are sent as text patterns. Oracle compares them with the column's
   hex text: 32 upper-case digits, no hyphens. A fragment of the UUID as it reads

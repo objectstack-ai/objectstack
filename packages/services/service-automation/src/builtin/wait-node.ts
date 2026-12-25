@@ -3,7 +3,7 @@
 import type { PluginContext } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { IJobService, JobRunOutcome } from '@objectstack/spec/contracts';
-import type { AutomationEngine, SuspendedRunStore } from '../engine.js';
+import type { AutomationEngine, SuspendedRun, SuspendedRunStore } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
 import { describeThrownForLog, type ThrownCauseMeta } from '../thrown-cause-diagnostics.js';
 
@@ -135,13 +135,12 @@ function makeWaitTimerJobHandler(
         // `STORE_UNAVAILABLE` return of `resumeInternal`).
         const cause: ThrownCauseMeta = { error: result.error ?? 'store unavailable' };
         logger.error(
-          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': the durable suspended-run store was ` +
-            `unreachable, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
+          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': the resume could not be made ` +
+            `yet, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
             `and this one-shot has already had its single shot, so nothing will wake it on its own. The job is left ARMED on ` +
             `purpose (its 'sys_job' row stays active) so the stuck run stays visible and the wake-up re-firable: once the ` +
-            `store is reachable, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
-            `resume('${runId}') — a process restart also picks it up as overdue. The resume envelope's own reason is in ` +
-            `this record's meta.`,
+            `reason in this record's meta is gone, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
+            `resume('${runId}') — a process restart also picks it up as overdue. The reason is the resume envelope's own.`,
           undefined,
           cause,
         );
@@ -471,13 +470,15 @@ interface RearmLogger extends WaitTimerLogger {
  * idempotency absorbs it. Returns how many runs were resumed or re-armed.
  *
  * Called by `AutomationServicePlugin.start()` *after* the flow pull, because
- * `resume()` needs the flow definitions registered.
+ * `resume()` needs the flow definitions registered. A run that `leave` names is
+ * not touched: the plugin comes back for it once every plugin has started.
  */
 export async function rearmSuspendedWaitTimers(
   engine: Pick<AutomationEngine, 'resume'>,
   store: SuspendedRunStore,
   job: IJobService | undefined,
   logger: RearmLogger,
+  leave?: (run: SuspendedRun) => boolean | Promise<boolean>,
 ): Promise<number> {
   let runs;
   try {
@@ -509,11 +510,14 @@ export async function rearmSuspendedWaitTimers(
     if (typeof wakeAt !== 'string' || !wakeAt) continue; // not a timer wait
     const atMs = Date.parse(wakeAt);
     if (Number.isNaN(atMs)) continue;
+    if (await leave?.(run)) continue;
 
     if (atMs <= Date.now()) {
       // Deadline elapsed while the process was down — resume immediately.
       try {
-        await engine.resume(run.runId);
+        const result = await engine.resume(run.runId);
+        // Still parked, as after a throw: a read the resume needs failed.
+        if (result?.code === 'STORE_UNAVAILABLE') throw new Error(result.error);
         rearmed++;
       } catch (err) {
         // #4632 — this run's deadline already passed, so nothing else will ever

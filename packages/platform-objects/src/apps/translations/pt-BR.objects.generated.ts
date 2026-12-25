@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela. Suas chaves de API, seus links de calendário e seus aplicativos conectados nesta organização param de funcionar definitivamente: se entrar de novo, você precisará configurá-los novamente.",
         successMessage: "Você saiu da organização"
       }
     },
@@ -982,7 +982,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remover membro",
-        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização.",
+        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização. As chaves de API, os links de calendário e os aplicativos conectados dele nesta organização param de funcionar definitivamente: se for adicionado de novo, ele precisará configurá-los novamente.",
         successMessage: "Membro removido"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo da falha"
+      },
+      error_code: {
+        label: "Código da falha",
+        help: "Código ao lado do motivo da falha, definido quando a importação foi interrompida (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por linha (amostra)",

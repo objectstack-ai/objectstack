@@ -25,7 +25,7 @@
  *    `actorOf` below
  *  - The object is named by its served label in the Object column and the
  *    drawer: see `objectLabelOf` below
- *  - Paginated table (50/page)
+ *  - Paginated table (50/page); on a phone each row stacks (objectstack#45076)
  *  - Row click opens a side drawer with full event details + the changed
  *    fields, before → after, with the stored JSON behind a disclosure
  *    (`AuditRowChanges`, `auditLogChanges.tsx`); a record write whose
@@ -777,8 +777,12 @@ export function AuditLogPage() {
               </Empty>
             </div>
           ) : (
-            <Table>
-              <TableHeader>
+            // objectstack#45076 — on a phone the row stacks into the Approvals
+            // Inbox card's shape: object and action, the record, actor and time.
+            // Five columns do not fit 390 px: the Object column broke after
+            // every character. From `md` up the table is unchanged.
+            <Table className="max-md:block">
+              <TableHeader className="max-md:hidden">
                 <TableRow>
                   <TableHead className="w-[180px]">{t('console.system.auditLog.timestamp', { defaultValue: 'Timestamp' })}</TableHead>
                   <TableHead className="w-[130px]">{t('console.system.auditLog.action', { defaultValue: 'Action' })}</TableHead>
@@ -787,18 +791,18 @@ export function AuditLogPage() {
                   <TableHead>{t('console.system.auditLog.actor', { defaultValue: 'Actor' })}</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="max-md:block">
                 {rows.map((r) => {
                   const variant = actionBadgeVariant(r.action);
                   return (
                     <TableRow
                       key={r.id}
-                      className="cursor-pointer"
+                      className="cursor-pointer max-md:grid max-md:grid-cols-[minmax(0,1fr)_5rem_auto] max-md:items-start max-md:gap-x-3 max-md:gap-y-1.5 max-md:p-4"
                       onClick={() => setSelected(r)}
                     >
-                      <TableCell className="font-mono text-xs">{formatDate(r.created_at, displayLocale)}</TableCell>
-                      <TableCell><Badge variant={variant}>{actionLabelOf(actionOptions, r.action) ?? '—'}</Badge></TableCell>
-                      <TableCell>
+                      <TableCell className="font-mono text-xs max-md:order-5 max-md:col-span-2 max-md:justify-self-end max-md:whitespace-nowrap max-md:p-0 max-md:text-muted-foreground">{formatDate(r.created_at, displayLocale)}</TableCell>
+                      <TableCell className="max-md:order-2 max-md:justify-self-end max-md:p-0"><Badge variant={variant}>{actionLabelOf(actionOptions, r.action) ?? '—'}</Badge></TableCell>
+                      <TableCell className="max-md:order-1 max-md:col-span-2 max-md:p-0 max-md:font-medium">
                         {objectLabelOf(objects, r.object_name) ?? '—'}
                         {auditRowDetailsWithheld(r) && (
                           <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="audit-row-details-not-shown">
@@ -806,7 +810,7 @@ export function AuditLogPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="max-w-[16rem] text-xs">
+                      <TableCell className="max-w-[16rem] text-xs max-md:order-3 max-md:col-span-3 max-md:max-w-none max-md:p-0">
                         {/* The record by its display name, through the batched
                             pointer resolver the grid's `referenceVia` columns
                             use (`sys_audit_log.record_id` is the id half of the
@@ -825,7 +829,7 @@ export function AuditLogPage() {
                           <span className="font-mono">{truncate(r.record_id, 18)}</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="max-md:order-4 max-md:p-0 max-md:text-xs">
                         <ActorCell face={actorOf(r)} />
                         <AuditAddressLine row={r} />
                       </TableCell>
