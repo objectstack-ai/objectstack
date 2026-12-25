@@ -4503,7 +4503,7 @@ const fr = {
     description: "Veuillez saisir les informations requises pour continuer.",
     selectPlaceholder: "Sélectionner {{label}}",
     requiredError: "{{label}} est obligatoire",
-    placementIncomplete: "Choisissez aussi {{label}} : un placement exige une unité commerciale et au moins un poste, ou aucun des deux.",
+    placementIncomplete: "Choisissez aussi {{label}} : les postes exigent une unité commerciale. Pour inviter sans placement, laissez les postes vides.",
     unresolvedParam: 'Ce paramètre ne peut pas être affiché : le champ dont il dépend est absent des métadonnées de l’objet, le contrôle nécessaire ne peut donc pas être construit. Demandez à un administrateur de corriger la définition de l’action.',
     carryOverHint: 'Repris tel quel (lecture seule)',
     preflight: {
