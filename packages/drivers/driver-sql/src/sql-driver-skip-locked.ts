@@ -12,8 +12,8 @@
  * rows it did not lock, is refused and not run.
  *
  * - **PostgreSQL**: nothing to establish; every supported server has the clause.
- *   Taken from the dialect alone: another server that speaks PostgreSQL's
- *   protocol is not measured.
+ *   Another server that speaks PostgreSQL's protocol is not measured: knex's
+ *   own CockroachDB client is refused, one reached through `pg` is not told apart.
  * - **MySQL family**: the SERVER decides, so its version is asked once. MySQL
  *   before 8.0.1 and MariaDB before 10.6 answer the clause with a syntax error.
  *   TiDB is the reason a version is read at all: it accepts the clause and
@@ -85,7 +85,7 @@ const SQLITE_BINDINGS: ReadonlySet<string | undefined> = new Set(['better-sqlite
  */
 export function skipsLockedRows(knex: Knex): boolean {
   const { dialect, driverName } = (knex as KnexDialect).client ?? {};
-  return dialect === 'postgresql' || dialect === 'mysql' || (dialect === 'sqlite3' && SQLITE_BINDINGS.has(driverName));
+  return (dialect === 'postgresql' && driverName !== 'cockroachdb') || dialect === 'mysql' || (dialect === 'sqlite3' && SQLITE_BINDINGS.has(driverName));
 }
 
 /** The `VERSION()` of the server behind a driver's knex: one server per driver, so it is asked once. */

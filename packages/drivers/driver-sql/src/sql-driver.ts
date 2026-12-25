@@ -399,9 +399,9 @@ export class SqlDriver implements IDataDriver {
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction
       // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
-      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle, which
-      // refuse `skipLockedRows` (`sql-driver-skip-locked.ts`). A subclass whose
-      // transport takes no transaction handle (TursoDriver's remote mode) is never sent it.
+      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. Those two,
+      // SQLite through node-sqlite3 and CockroachDB refuse `skipLockedRows` (`sql-driver-skip-locked.ts`).
+      // A subclass whose transport takes no transaction handle (TursoDriver's remote mode) is never sent it.
       lockRows: true, skipLockedRows: skipsLockedRows(this.knex),
       atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a

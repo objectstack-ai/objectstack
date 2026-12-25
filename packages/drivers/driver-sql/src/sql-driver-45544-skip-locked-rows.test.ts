@@ -305,10 +305,10 @@ describe('skipLockedRows, what is refused before a statement runs (#45544)', () 
     });
   });
 
-  // node-sqlite3 is not installed here, so the decision is asked directly.
+  // node-sqlite3 is not installed here and no CockroachDB is measured, so the decision is asked directly.
   it.each([
     ['sqlite3', 'better-sqlite3', true], ['sqlite3', 'wasm-sqlite', true], ['sqlite3', 'sqlite3', false],
-    ['postgresql', 'pg', true], ['mysql', 'mysql2', true], ['mssql', 'mssql', false], ['oracle', 'oracledb', false],
+    ['postgresql', 'pg', true], ['postgresql', 'pgnative', true], ['postgresql', 'cockroachdb', false], ['mysql', 'mysql2', true], ['mssql', 'mssql', false], ['oracle', 'oracledb', false],
   ])('%s through %s: %s', (dialect, driverName, able) => {
     expect(skipsLockedRows({ client: { dialect, driverName } } as unknown as Knex)).toBe(able);
   });
