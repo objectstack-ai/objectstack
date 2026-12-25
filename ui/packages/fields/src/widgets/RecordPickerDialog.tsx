@@ -604,7 +604,7 @@ function WithoutRecordLinks({ children }: { children: React.ReactNode }): React.
 export function RecordPickerDialog({
   open,
   onOpenChange,
-  title = 'Select Record',
+  title: titleProp,
   multiple = false,
   dataSource,
   objectName,
@@ -629,6 +629,7 @@ export function RecordPickerDialog({
   // that column; `declaredDisplayField` is what the title resolver ranks.
   const displayField = declaredDisplayField ?? 'name';
   const { t } = useFieldTranslation();
+  const title = titleProp ?? t('lookup.selectRecord');
   const { translateOptions } = useSafeFieldLabel();
   // The one date/number locale resolver: tenant regional default → active UI
   // language → 'en' (objectui#4272). Read unconditionally at component level.

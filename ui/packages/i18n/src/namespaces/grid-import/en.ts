@@ -92,6 +92,7 @@ const en = {
       rowsCorrected_one: '{{count}} row corrected',
       rowsCorrected_other: '{{count}} rows corrected',
       clickToFix: '— click a highlighted cell to fix it inline.',
+      cellForRow: '{{field}} for row {{row}}',
       showingRows: 'Showing {{shown}} of {{total}} rows',
       importing: 'Importing… {{progress}}%',
       asyncQueued: 'Queued — preparing to import…',
