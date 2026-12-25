@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -4992,13 +4992,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             );
             navigate(`${baseAppUrl}/${objectName}`, { replace: true });
           } catch (err: any) {
-            // A delete the object's external datasource does not admit
-            // (ADR-0015, `EXTERNAL_WRITE_FORBIDDEN`) says the table is
-            // read-only, never the gate's diagnostic.
+            // The words the server marked for the user, when the refusal
+            // carries some (objectstack#45485). Else a delete the object's
+            // external datasource does not admit (ADR-0015,
+            // `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, never
+            // the gate's diagnostic.
             toast.error(
-              isExternalWriteRefusal(err)
-                ? t('form.readOnlyExternalSource')
-                : err?.message || 'Delete failed',
+              declaredUserMessage(err)
+                ?? (isExternalWriteRefusal(err)
+                  ? t('form.readOnlyExternalSource')
+                  : err?.message || 'Delete failed'),
             );
           }
         }),
