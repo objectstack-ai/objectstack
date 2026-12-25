@@ -357,7 +357,7 @@ const zhHant = {
     },
     signature: {
       clear: '清除',
-      none: '無簽名',
+      none: '尚未簽名',
       hint: '請在上方簽名',
       alt: '簽名',
       captured: '已簽名',
