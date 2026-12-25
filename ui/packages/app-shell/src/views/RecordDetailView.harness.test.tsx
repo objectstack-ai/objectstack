@@ -4290,14 +4290,17 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(keys[1]).not.toBe(keys[0]);
     });
 
-    it('CONTROL — a server that does not store one save per key: the failure in its own words, and Save stays Save', async () => {
+    it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
       const view = renderPage(objectsWith());
       answers(view, async () => { throw new TypeError('Failed to fetch'); });
       await enterEditState(view);
       addLine(view, 'Crate');
       await press('Save');
-      await until(() => expect(line()?.textContent).toBe('Failed to fetch'));
-      expect(line()!.className).toContain('text-destructive');
+      // Never the browser's own "Failed to fetch" (objectstack#42846).
+      await until(() => expect(line()?.textContent).toBe(
+        'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      ));
+      expect(line()!.className).not.toContain('text-destructive');
       expect(headerButton('Save')).not.toBeNull();
       expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
     });
