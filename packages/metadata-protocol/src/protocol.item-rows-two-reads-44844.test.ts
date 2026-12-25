@@ -46,7 +46,8 @@ const storedBoard = (state: 'active' | 'draft', label: string, extra: Row = {}):
 
 /**
  * `transactions`: `none` answers the callback with no handle, as an engine over
- * a store without them does (remote Turso); `real` hands one over.
+ * a store without them does (remote Turso), and undoes nothing; `real` hands
+ * one over and rolls back.
  */
 function setup(options: { rows?: Row[]; transactions?: 'none' | 'real' } = {}) {
     const tables: Record<string, Row[]> = { sys_metadata: structuredClone(options.rows ?? []), sys_metadata_history: [] };
@@ -61,8 +62,10 @@ function setup(options: { rows?: Row[]; transactions?: 'none' | 'real' } = {}) {
     const faults: { rows?: Error; history?: Error } = {};
     let depth = 0;
     let nextId = 1;
-    /** Runs once, as the next transaction opens: what another writer stored since the read before it. */
-    let rival: (() => void) | undefined;
+    /** Runs once, as the `opening`-th transaction from here opens: what another writer stored since the read before it. */
+    let rival: { store: (tables: Record<string, Row[]>) => void; opening: number } | undefined;
+    /** What each open transaction would roll back to. The other writer's commit is in all of them: no rollback here undoes it. */
+    const openTransactions: Array<Record<string, Row[]>> = [];
 
     const note = (name: string, query: { where?: Row; orderBy?: EngineOrder }) => {
         if (name === 'sys_metadata' && query.where?.name === BOARD) {
@@ -106,21 +109,31 @@ function setup(options: { rows?: Row[]; transactions?: 'none' | 'real' } = {}) {
         },
         async count() { return 0; },
         async transaction(run: (ctx: unknown, info: { owned: boolean }) => Promise<unknown>) {
-            const lands = rival;
-            rival = undefined;
-            lands?.();
+            if (rival && --rival.opening === 0) {
+                const { store } = rival;
+                rival = undefined;
+                for (const seen of [tables, ...openTransactions]) store(seen);
+            }
             const before = structuredClone(tables);
+            openTransactions.push(before);
             depth += 1;
             try {
                 return await run(options.transactions === 'real' ? { transaction: { handle: true } } : undefined, { owned: true });
             } catch (error) {
-                for (const name of Object.keys(tables)) delete tables[name];
-                Object.assign(tables, before);
+                if (options.transactions === 'real') {
+                    for (const name of Object.keys(tables)) delete tables[name];
+                    Object.assign(tables, before);
+                }
                 throw error;
             } finally {
+                openTransactions.pop();
                 depth -= 1;
             }
         },
+        getDefaultDriverName: () => 'store',
+        getDriverByName: () => ({
+            beginTransaction: () => {}, supports: { transactionsUnsupported: options.transactions !== 'real' },
+        }),
         async syncObjectSchema() { return true; },
         async dropObjectSchema() { return true; },
         registry: {
@@ -137,8 +150,8 @@ function setup(options: { rows?: Row[]; transactions?: 'none' | 'real' } = {}) {
         boards: () => table('sys_metadata').filter((row) => row.type === 'dashboard')
             .map((row) => ({ state: row.state, label: JSON.parse(row.metadata).label })),
         audits: () => (tables.sys_metadata_audit ?? []).map((row) => ({ code: row.code, outcome: row.outcome })),
-        /** `store` runs when the write's transaction opens, after everything judged before it. */
-        beforeTheWrite(store: (tables: Record<string, Row[]>) => void) { rival = () => store(tables); },
+        /** `store` runs when the write's transaction opens, after everything judged before it: the `opening`-th to open. */
+        beforeTheWrite(store: (tables: Record<string, Row[]>) => void, opening = 1) { rival = { store, opening }; },
     };
 }
 
@@ -252,6 +265,57 @@ describe('[#44844] the write is judged against the rows read inside it, never th
         expect(refusal).toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
         expect(refusal.message).toContain('published row advanced while you held the draft');
         expect(h.boards()).toEqual([{ state: 'active', label: 'Theirs' }, { state: 'draft', label: 'Pending' }]);
+    });
+});
+
+/**
+ * The one behaviour of a publish that this change makes stricter: a draft
+ * replaced after the publish judged it, in the last moment before the write.
+ * The judged draft used to go live and the newer one stayed pending; now the
+ * publish is refused. A person meets it at two doors, so both must say it alike
+ * and the same click again must go through.
+ */
+describe('[#44844] a draft replaced at the last moment: the refusal of both publish doors, and the retry', () => {
+    const LIVE = storedBoard('active', 'Live');
+    const PENDING = storedBoard('draft', 'Pending');
+    const newerDraft = (tables: Record<string, Row[]>) => {
+        Object.assign(tables.sys_metadata!.find((row) => row.id === PENDING.id)!, {
+            metadata: JSON.stringify(board('Newer')), checksum: 'sum-newer',
+        });
+    };
+    const WORDS = `dashboard/${BOARD} draft changed after this publish judged it, so nothing was published. `
+        + 'Publish again to judge and promote the current draft.';
+    const conflicts = (h: ReturnType<typeof setup>) => h.audits().filter((row) => row.code === 'metadata_conflict'); // adr0112-ok: D6b persisted audit column
+
+    it.each(['none', 'real'] as const)('one item (transactions: %s)', async (transactions) => {
+        const h = setup({ rows: [LIVE, PENDING], transactions });
+        h.beforeTheWrite(newerDraft);
+        const refusal = await refusalOf(h.protocol.publishMetaItem(REQUEST));
+        expect(refusal).toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+        expect(refusal.message).toContain(WORDS);
+        expect(h.boards()).toEqual([{ state: 'active', label: 'Live' }, { state: 'draft', label: 'Newer' }]);
+        expect(conflicts(h)).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]); // adr0112-ok: D6b persisted audit column
+
+        await h.protocol.publishMetaItem(REQUEST);
+        expect(h.boards()).toEqual([{ state: 'active', label: 'Newer' }]);
+    });
+
+    it.each(['none', 'real'] as const)('a whole package (transactions: %s)', async (transactions) => {
+        const h = setup({ rows: [LIVE, PENDING], transactions });
+        // The batch opens its own transaction first; the promotion's write is the second.
+        h.beforeTheWrite(newerDraft, 2);
+        const refused = await h.protocol.publishPackageDrafts({ packageId: PKG });
+        expect(refused).toMatchObject({
+            success: false, publishedCount: 0,
+            failed: [{ type: 'dashboard', name: BOARD, code: 'METADATA_CONFLICT' }],
+        });
+        expect(refused.failed[0].error).toContain(WORDS);
+        expect(h.boards()).toEqual([{ state: 'active', label: 'Live' }, { state: 'draft', label: 'Newer' }]);
+        expect(conflicts(h)).toEqual([{ code: 'metadata_conflict', outcome: 'denied' }]); // adr0112-ok: D6b persisted audit column
+
+        const again = await h.protocol.publishPackageDrafts({ packageId: PKG });
+        expect(again).toMatchObject({ success: true, publishedCount: 1, failed: [] });
+        expect(h.boards()).toEqual([{ state: 'active', label: 'Newer' }]);
     });
 });
 
