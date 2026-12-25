@@ -408,12 +408,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       register_service_account: {
         label: "註冊 AI 服務帳號",
-        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧代理提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
+        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧體提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
         successMessage: "AI 服務帳號已註冊",
         params: {
           name: {
             label: "名稱",
-            helpText: "說明這個智慧代理是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
+            helpText: "說明這個智慧體是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
           },
           ownerId: {
             label: "負責人",
@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "新記錄歸屬於類型為「公司」的業務單位，通常是負責人往上最近的一個；下面還有公司的頂層單位不會被使用。其他類型用於分類和報表。類型不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "新記錄歸屬於類型為「公司」的業務單位，通常是負責人往上最近的一個；下面還有公司的頂層單位不會被使用。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。其他類型用於分類和報表。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
+      },
+      legal_name: {
+        label: "公司全名",
+        help: "公司的登記全名，合約和發票上依此列印。"
+      },
+      tax_id: {
+        label: "稅號",
+        help: "公司的稅號，發票上依此列印。"
+      },
+      registered_address: {
+        label: "註冊地址",
+        help: "公司的註冊地址，依列印時的樣子填寫。"
+      },
+      bank_name: {
+        label: "開戶銀行",
+        help: "公司收款帳戶的開戶銀行和分行。"
+      },
+      bank_account: {
+        label: "銀行帳號",
+        help: "客戶付款的收款帳號。預設所有內部成員都能看到，只有管理員能修改。"
+      },
+      logo: {
+        label: "徽標",
+        help: "列印在公司單據上的徽標。"
       },
       parent_business_unit_id: {
         label: "上級業務單位",

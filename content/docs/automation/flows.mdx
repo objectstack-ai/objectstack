@@ -2133,8 +2133,9 @@ the chain resolves from either end:
 
 **A calling flow waits for the flow it called.** The parent goes on only when the
 child has ended. While the child is being resumed, a resume of the parent answers
-**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
-again once the child has paused again or ended. If the process that resumed the
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the parent can be resumed
+again once the child has paused again or ended. Read the run first: it can be at
+another step by then. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
 the parent, the answer stays the same; the message and the server log name the
 parent run, and an operator ends it by cancelling that run
@@ -2744,7 +2745,10 @@ characters, and a space becomes `_`; a step's boxes take the dots of a name like
 A flow published with such a name before the rule keeps loading, running and
 resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
 publishes with a warning for each name the live flow already has; a new one is
-refused. To rename it, change the name where it is bound and every place that
+refused. Duplicating its package leaves the flow out: the answer lists it under
+`failed` and copies the rest, so rename the variable before you duplicate.
+
+To rename it, change the name where it is bound and every place that
 reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
 functions that read `variables`, the inputs a caller or a `subflow` passes, and
 the outputs they read. A run paused before the rename holds the old name, so let

@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
@@ -11,9 +12,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * A single tenant typically has one `kind='company'` root, then nested
  * `division` / `department` / `office` nodes underneath; a group has a
  * `company` unit per company below its top unit. The recursive structure works
- * identically regardless of `kind`. One value is read: `company` marks the units
- * a record can belong to (`owning_business_unit_id`, ADR-0117; the rule is
- * `resolveOwningCompanies` in `@objectstack/core`).
+ * identically whatever the `kind`: it moves no unit in the tree and changes
+ * nobody's membership. Three things read it beyond grouping and labels, each
+ * for `company` alone: a record belongs to a unit of that kind
+ * (`owning_business_unit_id`, ADR-0117; the rule is `resolveOwningCompanies`,
+ * `@objectstack/core`), the form and the record page draw the company profile
+ * fields for one, and the asker's location walk stops at one
+ * (`resolveCallerIdentity`, `@objectstack/core`).
  *
  * Drives:
  *   - `recipient_type='unit_and_subordinates'` sharing rules (subtree walk);
@@ -140,7 +145,8 @@ export const SysBusinessUnit = ObjectSchema.create({
       label: 'Kind',
       required: true,
       defaultValue: 'department',
-      description: 'A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.',
+      description:
+        'A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.',
       group: 'Identity',
       options: [
         { value: 'company', label: 'Company' },
@@ -173,6 +179,81 @@ export const SysBusinessUnit = ObjectSchema.create({
       description:
         'Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit\'s. It is read once per conversation, so a change applies from the next conversation.',
       group: 'Identity',
+    }),
+
+    // ── Company profile ──────────────────────────────────────────
+    // [#44078] What a document prints about the company that issues it. Filled
+    // on a unit of kind `company` only: the form and the record page show these
+    // six there and nowhere else. `visibleWhen` is a display rule, so a unit
+    // whose kind changes keeps what was stored. All optional: a company with no
+    // tax number yet is still a unit.
+    //
+    // `legal_name` and `tax_id` are the names the `company` settings already
+    // use. Those settings describe the organization as ONE legal entity, and
+    // reading them takes `setup.access`; an organization with several companies
+    // has one profile per company here, read by every internal member.
+    //
+    // Who reads and who edits, the bank account included: whoever the object's
+    // own grants say. The default permission sets give the answer ruled for the
+    // bank account on #44078 (「公司内部人都能看,只有管理员能改」): every
+    // internal member reads, organization administrators edit, an external
+    // member reads no unit. ⛔ No `maskingRule` on the
+    // account: a formula reads a masked column as nothing for a caller without
+    // the capability, so a member's printed invoice would carry no account.
+    //
+    // The values are read live. A document that must keep the seller it was
+    // signed with stores its own copy.
+    legal_name: Field.text({
+      label: 'Legal Name',
+      required: false,
+      maxLength: 200,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Registered full name of the company, as printed on contracts and invoices.',
+      group: 'Company Profile',
+    }),
+
+    tax_id: Field.text({
+      label: 'Tax Number',
+      required: false,
+      maxLength: 80,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Tax or VAT number of the company, as printed on invoices.',
+      group: 'Company Profile',
+    }),
+
+    registered_address: Field.textarea({
+      label: 'Registered Address',
+      required: false,
+      maxLength: 500,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Registered address of the company, written as it should print.',
+      group: 'Company Profile',
+    }),
+
+    bank_name: Field.text({
+      label: 'Bank',
+      required: false,
+      maxLength: 200,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Bank and branch that hold the company\'s receiving account.',
+      group: 'Company Profile',
+    }),
+
+    bank_account: Field.text({
+      label: 'Bank Account',
+      required: false,
+      maxLength: 64,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Account customers pay into. By default every internal member can see it and only administrators can change it.',
+      group: 'Company Profile',
+    }),
+
+    logo: Field.image({
+      label: 'Logo',
+      required: false,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Logo printed on the company\'s documents.',
+      group: 'Company Profile',
     }),
 
     // ── Hierarchy ────────────────────────────────────────────────

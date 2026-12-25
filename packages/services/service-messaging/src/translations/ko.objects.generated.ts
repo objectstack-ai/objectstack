@@ -174,7 +174,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "클레임한 노드",
-        help: "in_flight 동안의 노드 ID"
+        help: "'전송 중' 상태 동안의 노드 ID"
       },
       claimed_at: {
         label: "클레임 일시(ms)"

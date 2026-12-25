@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",
@@ -1304,6 +1304,30 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Emplacement",
         help: "Province et ville où se trouve cette unité, par exemple 浙江省绍兴市. L'assistant IA s'en sert pour répondre aux règles qui varient selon le lieu, comme des indemnités de déplacement différentes dans et hors de la province. Laissez vide pour utiliser celui de l'unité parente. La valeur est lue une fois par conversation : une modification s'applique à partir de la conversation suivante."
+      },
+      legal_name: {
+        label: "Raison sociale",
+        help: "Nom complet enregistré de l’entreprise, tel qu’il est imprimé sur les contrats et les factures."
+      },
+      tax_id: {
+        label: "Numéro fiscal",
+        help: "Numéro fiscal ou de TVA de l’entreprise, tel qu’il est imprimé sur les factures."
+      },
+      registered_address: {
+        label: "Adresse du siège",
+        help: "Adresse enregistrée de l’entreprise, écrite telle qu’elle doit être imprimée."
+      },
+      bank_name: {
+        label: "Banque",
+        help: "Banque et agence qui tiennent le compte d’encaissement de l’entreprise."
+      },
+      bank_account: {
+        label: "Compte bancaire",
+        help: "Compte sur lequel les clients paient. Par défaut, tous les membres internes peuvent le voir et seuls les administrateurs peuvent le modifier."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo imprimé sur les documents de l’entreprise."
       },
       parent_business_unit_id: {
         label: "Unité commerciale parente",
