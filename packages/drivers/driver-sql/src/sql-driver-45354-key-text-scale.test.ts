@@ -43,11 +43,14 @@ interface KeyType {
   refused: readonly string[];
 }
 
-/** Numbers that are not plainly written: a sign apart, a currency sign, commas, another exponent letter, a NUL. */
+/** Texts with digits that are not a plain number. */
 const LOOSE = [
   '- 1.4', '+ 1.4', '- 1', '$1.00004', '-$1.4', '$ 1', '$1', '\u20ac1.00004', '\\1.4', '1.00004$', '1,000.00004', '1,4', '1,',
   '1.0,0004', '1.00000000000000001d0', '1d0', '1\u0000', '1\u0000abc', '1.4\u0085', '1.4-', '1 000',
 ];
+
+/** Digits outside ASCII. */
+const OTHER_DIGITS = ['\uff11.\uff14', '\uff11\uff0e\uff14', '\uff11', '\u0661.\u0664'];
 
 const TYPES: readonly KeyType[] = [
   {
@@ -193,6 +196,18 @@ if (!MSSQL_FEDERATION_CELL.available) {
       });
     }
 
+    for (const type of ['decimal(20,0)', 'money', 'float']) {
+      it(`digits outside ASCII name no row over a ${type} key`, async () => {
+        await createTables(type, ['1', '2']);
+        for (const id of OTHER_DIGITS) {
+          await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
+          await expect(driver.updateMany(NUMBERS, { where: { id } } as never, { title: 'x' }, BYPASS), id).rejects.toThrow();
+          await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toThrow();
+        }
+        expect(await stored()).toEqual(['1', '2']);
+      });
+    }
+
     it('over a float key: digits name a whole number past 2^53, and an exponent does not', async () => {
       // JavaScript prints 10^21 as `1e+21`. The other databases refuse that text over a float too.
       await createTables('float', ['1000000000000000000000']);
@@ -295,6 +310,15 @@ describe('the SQL Server rule for a fraction, with no server', () => {
         }
       }
     }
+  });
+
+  it('reads no catalog for digits outside ASCII, which SQL Server reads as no number', async () => {
+    const { raw, keys, filter } = column('decimal', 0);
+    for (const id of OTHER_DIGITS) {
+      await expect(keys(id), id).resolves.toBeUndefined();
+      await expect(filter(id), id).resolves.toBeUndefined();
+    }
+    expect(raw).not.toHaveBeenCalled();
   });
 
   it('takes such a text over a key that is no number', async () => {

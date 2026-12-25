@@ -20,11 +20,11 @@
  * | The key's column | Refused |
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
- * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit, and a number that is not plainly written |
+ * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit, and one with digits that is not a plain number |
  * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
  * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
- * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, a number that is not plainly written |
+ * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, one with digits that is not a plain number |
  * | anything else (text, a uuid) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
@@ -46,12 +46,9 @@
  * integers and `bit` neither that nor a fraction: such a text was a fault that
  * left as a 500, and is refused with the others.
  *
- * It also reads numbers that are not plainly written, and rounds them the same
- * way: a sign apart from its digits over `decimal` and `money`, a currency sign,
- * commas and a backslash over `money`, a `d` for the exponent and whatever
- * follows a NUL over `float`. Which it takes differs by type, so over a type that
- * rounds every such text is refused ({@link isLooseNumber}), whole ones too
- * (`'$1'`). An integer or a `bit` rounds none, and answers it as before.
+ * Over a type that rounds (`decimal`, `numeric`, `money`, `float`, `real`) a text
+ * with digits that is not a plain number is refused too ({@link isLooseNumber}).
+ * An integer or a `bit` answers one as before.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -77,7 +74,7 @@
  * that is sent a text of the suspect form, once per table and knex client; on
  * MySQL that is any text that is no number, so an external table keyed by text
  * costs that one read too. On SQL Server it is a fraction, an exponent, a text
- * with no letter and no digit, or digits written with other signs (`'2024-01'`),
+ * with no letter and no digit, or another text with digits that is not a plain number,
  * so an ordinary whole id, and most ids with a letter, cost no read there.
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
@@ -126,7 +123,7 @@ interface KeyColumn {
   readonly misreads?: (text: string) => boolean;
   /** No spelling of a number is refused: it is compared exactly. */
   readonly exact: boolean;
-  /** Rounds, and reads numbers that are not plainly written: {@link isLooseNumber}. */
+  /** Takes no text with digits but a plain number: {@link isLooseNumber}. */
   readonly loose?: boolean;
   /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
   readonly scale?: number;
@@ -146,13 +143,12 @@ const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?
 const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
 const INTEGER = /^\s*[+-]?\d+\s*$/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-/** No letter but an exponent's, up to the end or a NUL, where SQL Server's `float` stops reading. */
+/** Not a word, so it is judged; most ids with a letter are left to the server. */
 const NO_WORD = /^(?:[dDeE]|\P{L})*(?:\0|$)/u;
 
 /**
- * Whether `text` has a digit and could be a number SQL Server reads though it is
- * not plainly written (`'$1.4'`, `'1,000'`, `'- 1.4'`). Wider than what it reads:
- * the rest it answers with a fault.
+ * Whether `text` has digits and is neither a word nor a plain number. Digits
+ * outside ASCII are not counted: SQL Server reads none of them as a number.
  */
 const isLooseNumber = (text: string): boolean =>
   /\d/.test(text) && !INTEGER.test(text) && !FRACTION_OR_EXPONENT.test(text) && NO_WORD.test(text);
@@ -497,9 +493,7 @@ const ROUNDED =
 const NOT_A_NUMBER =
   'is empty, or is not a number, and the key is a number in the database. ' +
   'The database would read it as the number it starts with, or as 0, so it could reach another record.';
-const NOT_PLAIN =
-  'is not written as a plain number, and the key is a number in the database. ' +
-  'The database could read it as a number and round it, so it could reach another record.';
+const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 
 /** What {@link assertExactKeyText} reads from the driver. */
