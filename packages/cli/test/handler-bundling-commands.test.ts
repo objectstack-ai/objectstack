@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import Compile from '../src/commands/compile';
 import Lint from '../src/commands/lint';
 import Validate from '../src/commands/validate';
+import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 
 // The dist-resolved deps the commands reach through dynamic `import()`s, paid
@@ -61,11 +62,15 @@ import { huge, large } from './src/logic/size.js';
 import { untrue } from './src/logic/untrue.js';
 
 export default defineStack({
-  manifest: { id: 'com.example.bundled', name: 'Bundled', namespace: 'bnd', version: '1.0.0', type: 'app' },
+  manifest: { id: 'com.example.bundled', name: 'Bundled', namespace: 'bnd', version: '1.0.0', type: 'app',
+    engines: { protocol: '^${PROTOCOL_MAJOR}' } },
   objects: [{
     name: 'bnd_note', label: 'Note', pluralLabel: 'Notes', sharingModel: 'public_read_write',
     fields: { name: { type: 'text', label: 'Name' }, mark: { type: 'text', label: 'Mark' } },
+    listViews: { all: { type: 'grid', label: 'All', columns: ['name', 'mark'] } },
   }],
+  apps: [{ name: 'bnd_app', label: 'Notes',
+    navigation: [{ id: 'nav_notes', type: 'object', objectName: 'bnd_note', label: 'Notes' }] }],
   hooks: [defineHook({ name: 'bnd_mark', object: 'bnd_note', events: ['beforeInsert'], ${hook} })],
 });
 `;
@@ -186,7 +191,7 @@ describe('a function of `logic/` without `capabilities`', () => {
       .toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('without `capabilities`') })]);
     expect(lint.code).toBe(1);
     const machine = await run(Validate, [file, '--strict', '--json']);
-    expect(JSON.parse(machine.stdout).warnings).toContainEqual(expect.objectContaining({ slot: 'hook', severity: 'warning' }));
+    expect(JSON.parse(machine.stdout).warnings).toEqual([expect.objectContaining({ slot: 'hook', severity: 'warning' })]);
     expect(machine.code).toBe(1);
   }, RUN_TIMEOUT);
 });
