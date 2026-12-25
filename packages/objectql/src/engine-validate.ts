@@ -58,6 +58,7 @@ import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCur
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
@@ -588,6 +589,13 @@ export async function validate(
   const appMayFill = appMayFillBlanks(this, object, mode, options?.context);
   const declaredFields = ((schemaForValidation as { fields?: unknown } | undefined)?.fields ?? {}) as Record<string, unknown>;
 
+  // [#43730] The write's refusal of a `tree` parent that would put a record
+  // under itself, over the rows this preview accepted before it: a batch
+  // insert, or the by-id updates it stands for, run in this order.
+  const treeParents = mayWrite
+    ? treeParentGuard(schemaForValidation as any, (o, q) => this.find(o, q), options?.context, messages)
+    : undefined;
+
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
@@ -768,11 +776,16 @@ export async function validate(
       // row's parent summary. ⛔ Behind the same write-gate probe as the
       // related read above: a caller the probe refuses learns nothing about
       // which ids exist.
-      const previewReferences = mode === 'insert' && mayWrite;
+      // An update with no stored row here is one the write answers "not found" to, or a predicate's.
+      const treeRow = mode === 'insert' ? { id: row?.id } : storedRows[i] ? { id: storedIds[i], stored: storedRows[i] } : undefined;
+      const checkReferences = async (): Promise<void> => {
+        if (mode === 'insert' && mayWrite) {
+          await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+        }
+        if (treeRow) await treeParents?.judge(row, [treeRow]);
+      };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
-      if (previewReferences && referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (referencesFirst) await checkReferences();
       // [#44465] Named limit: the rules answer their advisory hits only when
       // they refuse nothing, so a row reports none when the app may fill a blank
       // they judge: a `requiredWhen` field, or a `required` one its `visibleWhen` shows.
@@ -792,9 +805,8 @@ export async function validate(
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
         timezone: options?.context?.timezone,
       })));
-      if (previewReferences && !referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (!referencesFirst) await checkReferences();
+      if (treeRow) treeParents?.accept(treeRow.id, row);
     } catch (e) {
       if (e instanceof ValidationError) {
         return { valid: false, errors: e.fields.map((f) => ({ ...f })), warnings };

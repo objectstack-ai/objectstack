@@ -27,6 +27,7 @@ import type { FieldMeta } from './recordFields';
 import {
   buildFieldMeta,
   renderFieldValue,
+  indexObjectFields,
   isNumericFieldMeta,
   isSystemField,
   // The package's single relation predicate (objectui#5876). The retirement
@@ -912,19 +913,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // annotating `TableColumn` alone could not have enforced it.
   const derivedColumns = useMemo<EnrichedColumn[]>(() => {
     const objectName = schema.objectName;
-    const fieldsByName: Record<string, any> = {};
-    if (objectSchema?.fields) {
-      const f = objectSchema.fields;
-      if (Array.isArray(f)) {
-        for (const def of f) {
-          if (def?.name) fieldsByName[def.name] = def;
-        }
-      } else {
-        for (const [name, def] of Object.entries(f)) {
-          fieldsByName[name] = { name, ...(def as any) };
-        }
-      }
-    }
+    const fieldsByName = indexObjectFields(objectSchema);
 
     // The AUTO-DERIVED half of this widget's headers. It spells the convention
     // with `humanizeFieldKey` — the same function `normalizeColumns` (the

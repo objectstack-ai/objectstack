@@ -176,8 +176,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "Приложение",
+        help: "Приложение, которому принадлежит правило, поставленное вместе с приложением. Заполняется платформой; пусто у правил, созданных здесь."
       },
       customized: {
         label: "Изменено",
@@ -340,8 +340,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Имя очереди, в которую входит этот участник."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "Приложение очереди",
+        help: "Приложение, из которого взята очередь. Заполняется платформой; пусто у очередей, созданных здесь."
       },
       recipient_type: {
         label: "Тип участника",
@@ -468,21 +468,21 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Ретроактивное предоставление по правилу общего доступа",
+    pluralLabel: "Ретроактивные предоставления по правилам общего доступа",
+    description: "Версия каждого объявленного правила общего доступа, доступ по которой предоставлен ретроактивно.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Правило общего доступа",
+        help: "Имя объявленного правила общего доступа."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "Версия",
+        help: "Хеш объявления, для которого завершено ретроактивное предоставление."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Завершено",
+        help: "Когда завершилось ретроактивное предоставление для этой версии."
       }
     }
   },

@@ -33,6 +33,8 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+// Pay the lazily loaded chain's first load during collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const barProps: Array<Record<string, unknown>> = [];
 vi.mock('../DeclaredActionsBar.js', () => ({
@@ -137,7 +139,7 @@ describe('the approval decision panel (objectui#12045)', () => {
     expect(screen.getByTestId('declared-actions-probe')).toBeTruthy();
   });
 
-  it('after a decision, the request record and the timeline are invalidated, not remounted', () => {
+  it('after a decision, the request, the timeline and the business record are invalidated, not remounted', () => {
     mountOn('sys_approval_request', REQUEST);
     const changes: DataChange[] = [];
     const unsubscribe = subscribeDataChanges((change) => changes.push(change));
@@ -149,6 +151,7 @@ describe('the approval decision panel (objectui#12045)', () => {
     expect(changes).toEqual([
       { objectName: 'sys_approval_request', recordId: 'req_12045' },
       { objectName: 'sys_approval_action' },
+      { objectName: 'invoice', recordId: 'inv_1' },
     ]);
   });
 
