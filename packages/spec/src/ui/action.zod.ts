@@ -58,7 +58,7 @@ import {
 } from './action-copy-template';
 import { templateExpressionInput } from '../shared/typed-expression-input';
 import { HookBodySchema } from '../data/hook-body.zod';
-import { actionScriptCapabilities, MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import { actionScriptCapabilities, handlerScriptMemoryMb, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
 // [#34273] An action's refusal catalogue: the hook catalogue's entry shape,
 // code spelling, literal-throw reading and sentences — import-free leaves.
 // [#34374 PR2] …and its declared texts: the hook texts' entry shape, key
@@ -1538,7 +1538,6 @@ const actionObject = () => strictObject({
     acl: 'requiredPermissions',
   },
   guidance: {
-    memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
     // `visible` / `disabled` are the trap worth naming on this surface: they
     // look like access control and are not. The real gate is
     // `requiredPermissions`, which is why the near-misses above rename onto it
@@ -1705,8 +1704,8 @@ const actionObject = () => strictObject({
    * The code of a `script` action (#13718): a function that a file in the
    * package's `logic/` folder (or the app's `src/logic/`) exports, called as
    * `(input, ctx)`. `objectstack build` bundles it with what it imports into
-   * {@link body}, with {@link capabilities} and {@link timeoutMs}, and fails
-   * when it cannot. Beside `body` or `target` it is refused, as is any other
+   * {@link body}, with {@link capabilities}, {@link timeoutMs} and
+   * {@link memoryMb}, and fails when it cannot. Beside `body` or `target` it is refused, as is any other
    * `type`: those dispatch on `target`.
    *
    * Only a function: a stored or built action never carries this key, and a
@@ -1728,6 +1727,13 @@ const actionObject = () => strictObject({
    * hand-written body states its own.
    */
   timeoutMs: z.number().optional().describe('Time limit of the function in `handler`, in milliseconds (1 to 30000); the build moves it into `body.timeoutMs`. Refused without a `handler` function: a hand-written `body` states its own.'),
+
+  /**
+   * The memory limit of a {@link handler} function's script, for one that needs
+   * more than the default 32 MB: the build moves it into `body.memoryMb`.
+   * Refused without a function.
+   */
+  memoryMb: handlerScriptMemoryMb,
 
   /**
    * Action Body (L1 expression or L2 sandboxed JS).

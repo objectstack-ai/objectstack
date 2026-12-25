@@ -4,11 +4,12 @@
  * objectui#13460 — Setup → Datasources speaks the designer's locale.
  *
  * The page's own copy (heading, buttons, status chips, the editor and the sync
- * dialog) was English literals under every locale. It now reads
- * `engine.datasource.*` rows from Studio's table, which covers en-US and zh-CN
- * (the `engine.*` carve-out in `packages/i18n/README.md`).
+ * dialog) was English literals under every locale. It now reads the
+ * `setupAccess.datasources` group of the lazy `setup-access` namespace, which
+ * covers every console language (objectstack#44832); this file holds its English
+ * and Chinese, `views/setup/setupAccessLanguages.test.tsx` the others.
  *
- * Expectations are read from that table rather than retyped, and a guard
+ * Expectations are read from that catalogue rather than retyped, and a guard
  * proves each zh row is a real zh row, so no case can pass on a missing key or
  * an English copy. The driver config schema's enum option values are not this
  * card's (objectui#13353) and are not asserted here.
@@ -16,7 +17,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 const state = vi.hoisted(() => ({
@@ -39,13 +40,17 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
-import { t } from '../i18n';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
 // The designer rows this suite reads in zh live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
@@ -73,19 +78,19 @@ function renderAt(language: string) {
 const ZH = 'zh-CN';
 const EN = 'en-US';
 
-describe('Setup → Datasources reads engine.datasource.* (objectui#13460)', () => {
+describe('Setup → Datasources reads its own words (objectui#13460)', () => {
   it('guard: the zh rows the cases read are real zh rows', () => {
     for (const key of [
-      'engine.datasource.title',
-      'engine.datasource.new',
-      'engine.datasource.empty',
-      'engine.datasource.statusOk',
-      'engine.datasource.schemaModeExternal',
-      'engine.datasource.create',
-    ]) {
-      const zh = t(key, ZH);
+      'title',
+      'new',
+      'empty',
+      'statusOk',
+      'schemaModeExternal',
+      'create',
+    ] as const) {
+      const zh = word(key, ZH);
       expect(zh, key).not.toBe(key);
-      expect(zh, key).not.toBe(t(key, EN));
+      expect(zh, key).not.toBe(word(key, EN));
       expect(zh, key).toMatch(/\p{Script=Han}/u);
     }
   });
@@ -93,36 +98,36 @@ describe('Setup → Datasources reads engine.datasource.* (objectui#13460)', () 
   it('zh: the heading, the empty state with its action slot, and the toolbar', async () => {
     serve([]);
     renderAt('zh');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(t('engine.datasource.title', ZH));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(word('title', ZH)));
     // The empty sentence places the bold action where the zh row put it.
-    const [before, after] = t('engine.datasource.empty', ZH).split('{action}');
-    const action = await screen.findByText(t('engine.datasource.new', ZH), { selector: 'span' });
-    expect(action.parentElement!.textContent).toBe(`${before}${t('engine.datasource.new', ZH)}${after}`);
-    expect(screen.getByRole('button', { name: t('engine.datasource.refresh', ZH) })).toBeTruthy();
+    const [before, after] = word('empty', ZH).split('{action}');
+    const action = await screen.findByText(word('new', ZH), { selector: 'span' });
+    expect(action.parentElement!.textContent).toBe(`${before}${word('new', ZH)}${after}`);
+    expect(screen.getByRole('button', { name: word('refresh', ZH) })).toBeTruthy();
   });
 
   it('zh: a row draws its status chip and its actions in Chinese', async () => {
     serve([{ name: 'warehouse', driver: 'sqlite', status: 'ok', schemaMode: 'external' }]);
     renderAt('zh');
-    expect(await screen.findByText(t('engine.datasource.statusOk', ZH))).toBeTruthy();
-    expect(screen.getByRole('button', { name: t('engine.datasource.test', ZH) })).toBeTruthy();
-    expect(screen.getByRole('button', { name: t('engine.datasource.sync', ZH) })).toBeTruthy();
-    expect(screen.getByTitle(t('engine.datasource.edit', ZH))).toBeTruthy();
-    expect(screen.getByTitle(t('engine.datasource.delete', ZH))).toBeTruthy();
+    expect(await screen.findByText(word('statusOk', ZH))).toBeTruthy();
+    expect(screen.getByRole('button', { name: word('test', ZH) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: word('sync', ZH) })).toBeTruthy();
+    expect(screen.getByTitle(word('edit', ZH))).toBeTruthy();
+    expect(screen.getByTitle(word('delete', ZH))).toBeTruthy();
   });
 
   it('zh: the create dialog labels its fields and buttons in Chinese', async () => {
     serve([]);
     renderAt('zh');
-    fireEvent.click(await screen.findByRole('button', { name: t('engine.datasource.new', ZH) }));
+    fireEvent.click(await screen.findByRole('button', { name: word('new', ZH) }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(t('engine.datasource.newDescription', ZH))).toBeTruthy();
-    expect(within(dialog).getByText(`${t('engine.datasource.name', ZH)} *`)).toBeTruthy();
-    expect(within(dialog).getByText(t('engine.datasource.schemaMode', ZH))).toBeTruthy();
+    expect(within(dialog).getByText(word('newDescription', ZH))).toBeTruthy();
+    expect(within(dialog).getByText(`${word('name', ZH)} *`)).toBeTruthy();
+    expect(within(dialog).getByText(word('schemaMode', ZH))).toBeTruthy();
     // A new datasource starts on External (objectstack#30327).
-    expect(within(dialog).getByText(t('engine.datasource.schemaModeExternal', ZH))).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: t('engine.datasource.create', ZH) })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: t('engine.cancel', ZH) })).toBeTruthy();
+    expect(within(dialog).getByText(word('schemaModeExternal', ZH))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: word('create', ZH) })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: word('cancel', ZH) })).toBeTruthy();
   });
 
   it('control: en renders the English the page always drew', async () => {
@@ -142,13 +147,13 @@ describe('Setup → Datasources draws the console page header (objectstack#39047
     serve([]);
     renderAt('zh');
     const header = await screen.findByTestId('page-header');
-    expect(within(header).getByTestId('page-header-name')).toHaveTextContent(t('engine.datasource.title', ZH));
+    expect(within(header).getByTestId('page-header-name')).toHaveTextContent(word('title', ZH));
     expect(within(header).queryByRole('heading')).toBeNull();
-    expect(within(header).getByTestId('page-header-refresh')).toHaveAttribute('aria-label', t('engine.datasource.refresh', ZH));
-    expect(within(within(header).getByTestId('page-header-actions')).getByRole('button', { name: t('engine.datasource.new', ZH) })).toBeTruthy();
+    expect(within(header).getByTestId('page-header-refresh')).toHaveAttribute('aria-label', word('refresh', ZH));
+    expect(within(within(header).getByTestId('page-header-actions')).getByRole('button', { name: word('new', ZH) })).toBeTruthy();
     const title = screen.getByRole('heading', { level: 1 });
-    expect(title).toHaveTextContent(t('engine.datasource.title', ZH));
+    expect(title).toHaveTextContent(word('title', ZH));
     const block = title.closest('[data-page-title-block]') as HTMLElement;
-    expect(within(block).getByText(t('engine.datasource.subtitle', ZH))).toBeTruthy();
+    expect(within(block).getByText(word('subtitle', ZH))).toBeTruthy();
   });
 });

@@ -2237,7 +2237,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details')}</summary>
-        <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{formatMetadataError(draftRefused.error)}</pre>
+        <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{formatMetadataError(draftRefused.error)}</pre>
       </details>
     </div>
   );
@@ -3074,7 +3074,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
  * A row tint is laid on as a background image, over the opaque colour.
  */
 const STICKY_OBJECT_CELL =
-  'sticky left-0 bg-background after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/matrix:after:block';
+  'sticky start-0 bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/matrix:after:block';
 
 /**
  * objectstack#34795 — the Studio matrix's bulk column, header and rows alike:
@@ -3085,7 +3085,7 @@ const STICKY_OBJECT_CELL =
  * column.
  */
 const STICKY_BULK_CELL =
-  'sticky right-0 bg-background before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-border';
+  'sticky end-0 bg-background before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-px before:bg-border';
 
 /* ────────────────────────────────────────────────────────────────── */
 /* Subcomponent: PermissionTable                                      */
@@ -3898,7 +3898,7 @@ const MATRIX_PANE = 'flex-1 @container';
  * at a 1304 px matrix), and once pinned it covered both boxes from a scroll of
  * 80 px on; below 1304 px of pane the boxes could not be reached at all.
  */
-const FIELD_PANEL = 'sticky left-12 max-w-[calc(100cqi-6rem)]';
+const FIELD_PANEL = 'sticky start-12 max-w-[calc(100cqi-6rem)]';
 
 /**
  * objectstack#27866 — the field sub-table's header cells: pinned to the top of

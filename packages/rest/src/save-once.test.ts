@@ -1,6 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+// Its first load is paid here, not inside a case's clock (`check:test-source-alias`).
+import '@objectstack/objectql';
+import { RestServer } from './rest-server.js';
 import { answeringFailedSave, saveReceiptOf } from './save-once.js';
 
 /** An engine whose default driver stores one save per key. */
@@ -50,5 +53,42 @@ describe('[#44544] the key a request names its save by', () => {
             expect(statusOf(status, false, op)).toEqual([status, { code: 'X', failedOperation: op }]);
         }
         expect(statusOf(403, true)).toEqual([403, { code: 'X' }]);
+    });
+});
+
+describe('[#44544] POST /data/:object/batch when the engine cannot be reached', () => {
+    async function post(options: { atomic?: boolean }) {
+        const saves: unknown[] = [];
+        const noop = () => {};
+        const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+        const protocol = { batchData: async (request: unknown) => { saves.push(request); return { success: true, results: [] }; } };
+        const rest = new RestServer(
+            server as any, protocol as any, { api: { requireAuth: false } } as any,
+            undefined, undefined, undefined, undefined,
+            async () => { throw new Error('the environment did not start'); },
+        );
+        (rest as any).resolveExecCtx = async () => ({ userId: 'u' });
+        rest.registerRoutes();
+        const route = rest.getRoutes().find((r) => r.method === 'POST' && r.path === '/api/v1/data/:object/batch');
+        const sent: Array<{ status: number; body: any }> = [];
+        let status = 200;
+        const res: any = { status(code: number) { status = code; return res; }, json(body: unknown) { sent.push({ status, body }); return res; }, header() { return res; } };
+        await route!.handler({
+            method: 'POST', params: { object: 'line' }, query: {}, headers: {},
+            body: { operation: 'create', records: [{ data: { name: 'a' } }], options },
+        } as any, res);
+        return { sent, saves };
+    }
+
+    it('an atomic batch is answered 503 and nothing is saved', async () => {
+        const { sent, saves } = await post({ atomic: true });
+        expect(sent).toMatchObject([{ status: 503, body: { code: 'SERVICE_UNAVAILABLE' } }]);
+        expect(saves).toEqual([]);
+    });
+
+    it('a batch that is not atomic does not ask for the engine', async () => {
+        const { sent, saves } = await post({});
+        expect(sent).toMatchObject([{ status: 200 }]);
+        expect(saves).toHaveLength(1);
     });
 });
