@@ -5,7 +5,7 @@
  *
  *   POST /webhook   a delivery of the fleet App's webhook
  *   POST /drain     signed like a delivery: finish the stroke in hand and take no other for a while (the deploy's)
- *   GET  /version   the commit and source digest this service was built from, and whether it writes
+ *   GET  /version   the commit and source digest this service was built from, the deploy that brought it, and whether it writes
  *
  * A request for the relay (`fleet-write`) is recorded, and the relay (`.github/workflows/fleet-write.yml`) executes it.
  * A request for the service (`SERVICE_EVENT_TYPE`) goes to the writer (`writer.mjs`) when the service writes
@@ -105,7 +105,7 @@ export async function handle(request, env, { now = Date.now } = {}) {
   const nowMs = now();
   const { pathname } = new URL(request.url);
   if (pathname === '/version') {
-    return request.method === 'GET' ? Response.json({ service: 'fleet-write-service', mode: writes(env) ? env.FLEET_WRITE_SERVICE_MODE : 'record-only', ...STAMP }) : answer(405, 'GET only');
+    return request.method === 'GET' ? Response.json({ service: 'fleet-write-service', mode: writes(env) ? env.FLEET_WRITE_SERVICE_MODE : 'record-only', deploy: env.FLEET_WRITE_SERVICE_DEPLOY ?? null, ...STAMP }) : answer(405, 'GET only');
   }
   if (pathname !== '/webhook' && pathname !== '/drain') return answer(404, 'no such door');
   if (request.method !== 'POST') return answer(405, 'POST only');

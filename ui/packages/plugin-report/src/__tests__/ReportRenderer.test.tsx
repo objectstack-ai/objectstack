@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { I18nProvider } from '@object-ui/i18n';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { LegacyReportRenderer as ReportRenderer } from '../LegacyReportRenderer';
@@ -81,5 +82,15 @@ describe('ReportRenderer', () => {
 
     render(<ReportRenderer schema={schema} />);
     expect(screen.getByText(/Unknown component type: unknown-chart/)).toBeInTheDocument();
+  });
+
+  it('names the missing chart component in the reader’s language (objectstack#42555)', () => {
+    (ComponentRegistry.get as any).mockReturnValue(null);
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
+        <ReportRenderer schema={{ type: 'report', chart: { type: 'unknown-chart' } } as any} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('未知的组件类型：unknown-chart')).toBeInTheDocument();
   });
 });

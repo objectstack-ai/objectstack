@@ -911,6 +911,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大ファイルサイズ",
         helpText: "許可する最大ファイルサイズ（バイト単位の正の整数）。書き込み時にサーバー側で保存済みのファイルサイズと照合します。サイズが記録されていないファイルは判定対象になりません。"
       },
+      requiredParts: {
+        label: "必須の住所項目",
+        helpText: "住所のうち入力が必要な項目: 番地、市区町村、都道府県、郵便番号、国。フィールド自体が必須でなければ、住所全体を空のままにできます。いずれかの項目を入力した場合、またはフィールドが必須の場合は、ここで選んだ項目をすべて入力する必要があります。未設定: いずれか 1 項目の入力で足ります。"
+      },
       accept: {
         label: "許可するファイル形式",
         helpText: "アップロードを許可する形式。MIME タイプ、type/* ワイルドカード、または .ext 拡張子で指定します（例：image/*、.pdf）。ファイルピッカーに渡され、書き込み時にサーバー側で保存済みのファイルと照合して再チェックされます。未設定の場合はすべての形式を許可します。"
@@ -3213,7 +3217,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "フロー ID と開始方法。"
+        description: "フローの名前と用途。"
       },
       canvas: {
         label: "キャンバス",
@@ -3403,6 +3407,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "有効",
         helpText: "オフにすると、ジョブは残りますが実行されません。"
       },
+      organization: {
+        label: "組織",
+        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
+      },
       schedule: {
         label: "スケジュール",
         helpText: "繰り返し方を選び、表示された項目を入力します。"
@@ -3439,10 +3447,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "インポートマッピング",
         helpText: "インポートマッピングの名前（snake_case）。コネクタまたはデータソースから読み取るものを指定します。書き込み先のオブジェクトと書き込み方は、マッピングが決めます。"
-      },
-      organization: {
-        label: "組織",
-        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
       },
       timeoutMs: {
         label: "制限時間（ms）",
@@ -3497,7 +3501,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "ハンドラー",
-        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。"
+        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。空にするとジョブはデータのインポートに変わります。コードを持つジョブはここでは保存できません。"
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "ドキュメント",
     description: "Markdown で書かれたヘルプページ。パッケージに同梱されるほか、自分で作成することもできます",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ドキュメントの名前と、読者が見つける手がかり。"
+      },
+      page: {
+        label: "ドキュメント",
+        description: "ドキュメントの本文、翻訳、ブック内の位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はドキュメントの名前。"
       },
-      group: {
-        label: "グループ"
-      },
-      tags: {
-        label: "タグ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ドキュメントのアドレスにも使います。ドキュメントの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ドキュメントの内容を 1 行で説明します。ドキュメントの一覧に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "グループ内での位置。数字の小さい順に並び、同じ場合はタイトル順です。"
+      },
+      tags: {
+        label: "タグ",
+        helpText: "ブックのグループはタグでドキュメントを集められます。そのタグを持つドキュメントがすべて並びます。"
+      },
+      group: {
+        label: "グループ",
+        helpText: "このドキュメントが属するブックのグループのキー。グループが名前やタグですでにこのドキュメントを集めている場合は、空欄にします。"
+      },
+      content: {
+        label: "本文",
+        helpText: "ドキュメントの本文（Markdown）。"
+      },
+      translations: {
+        label: "翻訳",
+        helpText: "他の言語のドキュメント。言語ごとに 1 件追加します（例: zh-CN）。読者の言語がない場合は、上の本文を表示します。"
+      },
+      "translations.label": {
+        label: "表示名",
+        helpText: "この言語でのタイトル。"
+      },
+      "translations.description": {
+        label: "説明",
+        helpText: "この言語での 1 行の説明。"
+      },
+      "translations.content": {
+        label: "本文",
+        helpText: "この言語でのドキュメントの本文（Markdown）。"
       }
     }
   },
   book: {
     label: "ドキュメントブック",
     description: "ヘルプページを順序付きのセクションにまとめた目次",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ブックの名前と、読める人。"
+      },
+      contents: {
+        label: "目次",
+        description: "読者に表示するグループ。各グループは、名前やタグでドキュメントを集めるか、指定した一覧を使います。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はブックの名前。"
       },
-      audience: {
-        label: "対象者"
-      },
-      groups: {
-        label: "グループ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ブックの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ブックで扱う内容。"
+      },
+      audience: {
+        label: "対象者",
+        helpText: "ブックを読める人。空欄の場合は、サインインしている全員。特定の権限セットやケイパビリティに限定するには、ブックのソースで設定します。",
+        options: {
+          org: "サインインしている全員",
+          public: "誰でも（サインイン不要）"
+        }
+      },
+      slug: {
+        label: "アドレス",
+        helpText: "ブックの Web アドレスの末尾。空欄の場合は名前から作られます。"
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "タイトルの横に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "ブック一覧での位置。数字の小さい順に並びます。"
+      },
+      groups: {
+        label: "グループ",
+        helpText: "グループごとに 1 件、読む順に並べます。"
+      },
+      "groups.label": {
+        label: "表示名",
+        helpText: "グループのタイトル。"
+      },
+      "groups.key": {
+        label: "キー",
+        helpText: "snake_case の短い識別子。このブック内で一意にします。ドキュメントでこのキーを指定すると、グループに入ります。"
+      },
+      "groups.include": {
+        label: "集めるドキュメント",
+        helpText: "集めるドキュメントの名前。* は任意の文字列を表します。例: crm_guide_* は、名前が crm_guide_ で始まるドキュメントをすべて集めます。タグで集める場合は、ブックのソースで設定します。"
+      },
+      "groups.pages": {
+        label: "この順に並べるドキュメント",
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。"
+      },
+      "groups.order": {
+        label: "順序",
+        helpText: "ブック内での位置。数字の小さい順に並びます。空欄の場合は、ここでの並び順です。"
+      },
+      "groups.package": {
+        label: "パッケージ",
+        helpText: "ドキュメントを集めるパッケージの ID。空欄の場合は、ブックと同じパッケージ。"
       }
     }
   },
@@ -3848,7 +3946,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       write_back: {
         label: "書き戻し",
-        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。オブジェクト 1 つと、その項目を 5 つまで指定します。"
       },
       trigger: {
         label: "バックグラウンドトリガー",
@@ -3915,11 +4013,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       writeBack: {
         label: "書き戻し先",
-        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
+        helpText: "実行結果を書き込むオブジェクトと、その項目（1～5 個）。項目ごとに値を 1 つ書き込みます。使える項目の型は、テキスト・テキストエリア・Markdown・数値・ブール値・単一選択です。存在しないオブジェクトや項目、他の型の項目、重複した項目、複数選択、独自の選択肢がない選択項目、最小値と最大値の両方がそろっていない数値項目があると、公開は拒否されます。"
       },
       "writeBack.object": {
         label: "オブジェクト",
-        helpText: "実行結果をレコードに書き込むオブジェクト。"
+        helpText: "実行でレコードに書き込むオブジェクト。"
       },
       "writeBack.fields": {
         label: "項目",
@@ -3934,8 +4032,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "選択項目のみ：実行で書き込める選択肢の値（保存値）。空欄ならすべての選択肢を許可します。"
       },
       "writeBack.field": {
-        label: "項目",
-        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
+        label: "項目（以前の単一項目形式）",
+        helpText: "このエージェントは、書き戻す項目を以前の形式で 1 つだけ指定しています。この形式も引き続き動作します。さらに項目を書き込むには、ここを空にして、「項目」にすべての項目を列挙します。両方の形式を同時に使うことはできません。"
       },
       trigger: {
         label: "トリガー",
@@ -3952,7 +4050,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "条件",
-        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。空欄にすると、該当する変更のたびに実行します。"
+        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。新しいレコードには previous がありません。previous の項目を読み取る条件では、新規レコードの実行は開始されません。空欄にすると、該当する変更のたびに実行します。"
       },
       guardrails: {
         label: "ガードレール",
@@ -4261,6 +4359,237 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "レコード変更時に同期",
         helpText: "レコードの作成・変更・削除に合わせてインデックスを同期します（既定ではオン）。オフ：外部のインデクサーがインデックスを管理し、プラットフォームは同期も構築もしません。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基本",
+        description: "コネクタの名前と、使用中かどうか。"
+      },
+      connection: {
+        label: "接続",
+        description: "コネクタが相手のシステムにつながり、サインインする方法。"
+      },
+      actions: {
+        label: "操作",
+        description: "フローがコネクタに頼める操作。"
+      },
+      limits: {
+        label: "制限時間と再試行",
+        description: "相手のシステムを待つ時間と、やり直す条件。"
+      },
+      notes: {
+        label: "メモ"
+      }
+    },
+    fields: {
+      label: {
+        label: "表示名",
+        helpText: "画面に表示する名前。例: 請求 API。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。フローはこの名前でコネクタを呼び出します。コネクタの作成後は変更できません。"
+      },
+      type: {
+        label: "システムの種類",
+        helpText: "コネクタの接続先。",
+        options: {
+          saas: "業務アプリ",
+          database: "データベース",
+          file_storage: "ファイルストレージ",
+          message_queue: "メッセージキュー",
+          api: "Web サービス（API）",
+          custom: "その他"
+        }
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "名前の横に表示します。"
+      },
+      description: {
+        label: "説明",
+        helpText: "コネクタの用途。"
+      },
+      enabled: {
+        label: "有効",
+        helpText: "オフにすると、コネクタは残りますが使われません。"
+      },
+      provider: {
+        label: "プロバイダー",
+        helpText: "呼び出しを行うもの。rest、openapi、mcp、またはプラグインが追加したプロバイダー。空欄の場合、システムを記録するだけで、呼び出せません。"
+      },
+      providerConfig: {
+        label: "プロバイダーの設定",
+        helpText: "プロバイダーの設定を JSON で入力します。rest はベース URL: {\"baseUrl\": \"https://api.example.com\"}。openapi はさらに \"spec\" に API 定義の URL。mcp は \"transport\"。ここにパスワードやキーを入力しないでください。"
+      },
+      auth: {
+        label: "サインイン",
+        helpText: "コネクタがサインインする方法。相手のシステムがサインインを求めない場合は、none を選ぶか、すべて空欄にします。"
+      },
+      "auth.type": {
+        label: "方法",
+        helpText: "none: サインインなし。bearer: トークン。api-key: ヘッダーまたは URL に付けるキー。basic: ユーザー名とパスワード。oauth2: OAuth 2.0。app-credential: Feishu、DingTalk、WeCom のアプリ。signed: リクエストごとにキーで署名。"
+      },
+      "auth.grant": {
+        label: "OAuth の流れ",
+        helpText: "管理者が 1 回サインインするか、コネクタ自身がサインインするか。",
+        options: {
+          authorization_code: "管理者がサインイン",
+          client_credentials: "コネクタ自身がサインイン"
+        }
+      },
+      "auth.vendor": {
+        label: "プラットフォーム",
+        helpText: "アプリが属するプラットフォーム。",
+        options: {
+          feishu: "Feishu アプリ",
+          dingtalk: "DingTalk アプリ",
+          wecom: "WeCom アプリ"
+        }
+      },
+      "auth.scheme": {
+        label: "署名方式",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud。tencentcloud-tc3-hmac-sha256: Tencent Cloud。alipay-v3: Alipay。"
+      },
+      "auth.username": {
+        label: "ユーザー名",
+        helpText: "サインインに使うユーザー名。"
+      },
+      "auth.appId": {
+        label: "アプリ ID",
+        helpText: "Feishu は App ID、DingTalk は AppKey、WeCom は企業 ID。"
+      },
+      "auth.keyId": {
+        label: "キー ID",
+        helpText: "Alibaba Cloud は AccessKey ID、Tencent Cloud は SecretId、Alipay はアプリ ID。"
+      },
+      "auth.clientSource": {
+        label: "クライアントの提供元",
+        helpText: "環境ごとに管理者が OAuth クライアントを登録し、接続に入力する場合に選びます。選ぶと、ここではクライアント ID とシークレット名の入力が不要になります。",
+        options: {
+          installer: "接続する管理者"
+        }
+      },
+      "auth.clientId": {
+        label: "クライアント ID",
+        helpText: "相手のシステムに登録した OAuth クライアントの ID。"
+      },
+      "auth.credentialRef": {
+        label: "シークレット名",
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay 公開鍵の名前",
+        helpText: "Alipay の公開鍵を保存したときの名前。Alipay の応答の検証に使います。"
+      },
+      "auth.headerName": {
+        label: "ヘッダー",
+        helpText: "キーを送る HTTP ヘッダー。空欄の場合は X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "URL パラメーター",
+        helpText: "相手のシステムがキーをヘッダーではなくクエリパラメーターで受け取る場合に入力します。"
+      },
+      "auth.authorizationUrl": {
+        label: "認可 URL",
+        helpText: "管理者がサインインするページ。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.tokenUrl": {
+        label: "トークン URL",
+        helpText: "トークンを発行する URL。空欄にできるのは、自動で見つける HTTP 接続の mcp だけです。"
+      },
+      "auth.scopes": {
+        label: "スコープ",
+        helpText: "求める権限を、相手のシステムの表記で入力します。"
+      },
+      "auth.resource": {
+        label: "リソース",
+        helpText: "トークンの対象となる API の URL。相手のシステムが resource または audience を求める場合だけ入力します。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "操作ごとに 1 件。プロバイダーがある場合、操作はプロバイダーが用意するため、ここには表示されません。"
+      },
+      "actions.label": {
+        label: "表示名",
+        helpText: "画面に表示する名前。"
+      },
+      "actions.key": {
+        label: "キー",
+        helpText: "操作の識別子。このコネクタの中で一意です。"
+      },
+      "actions.description": {
+        label: "説明",
+        helpText: "操作の内容。"
+      },
+      "actions.effect": {
+        label: "影響",
+        helpText: "操作が相手のシステムを変更するかどうか。空欄の場合は不明。",
+        options: {
+          read: "読み取りのみ",
+          write: "変更する"
+        }
+      },
+      "actions.inputSchema": {
+        label: "入力",
+        helpText: "操作が受け取るもの（JSON Schema）。"
+      },
+      "actions.outputSchema": {
+        label: "出力",
+        helpText: "操作が返すもの（JSON Schema）。"
+      },
+      requestTimeoutMs: {
+        label: "制限時間（ms）",
+        helpText: "応答を待つ時間（ミリ秒）。1000～300000。"
+      },
+      retryConfig: {
+        label: "再試行",
+        helpText: "失敗したリクエストをやり直す条件。"
+      },
+      "retryConfig.strategy": {
+        label: "方式",
+        helpText: "待ち時間が試行ごとにどう変わるか。一定: 毎回、最初の待ち時間と同じだけ待ちます。",
+        options: {
+          exponential_backoff: "倍率で長くする",
+          linear_backoff: "同じ幅ずつ長くする",
+          fixed_delay: "一定",
+          no_retry: "再試行しない"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "試行回数",
+        helpText: "最初の 1 回を含め、リクエストを送る合計回数。最大 10。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。倍率で長くする方式だけで使います。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "再試行するステータスコード",
+        helpText: "やり直す HTTP ステータスコード。空欄の場合は 408、429、500、502、503、504。再試行の欄がすべて空のときは、429 と 500 以上のすべて。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "ネットワークエラーで再試行",
+        helpText: "相手のシステムに接続できないときもやり直します。"
+      },
+      "retryConfig.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "待ち時間にランダムな時間を少し加え、多数のリクエストが一斉に再試行するのを防ぎます。"
+      },
+      metadata: {
+        label: "追加情報",
+        helpText: "自由に書けるメモ（JSON）。コネクタの動作は変わりません。"
       }
     }
   }

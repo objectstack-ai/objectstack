@@ -59,7 +59,7 @@ const es = {
       dismissedToast: "Sugerencia para «{{set}}» descartada.",
       guestUnsupported: "No se puede conceder aquí: los conjuntos de la posición Guest no se derivan de sugerencias aceptadas.",
       acceptedState: "«{{set}}» se aceptó para todos los usuarios con sesión iniciada (la posición Everyone).",
-      notInForceState: "«{{set}}» se aceptó, pero aún no está en vigor: la posición Everyone no cambió con esta solicitud. El registro del servidor indica el motivo.",
+      notInForceState: "«{{set}}» se aceptó, pero no está en vigor y no da nada a los miembros.",
       dismissedState: "«{{set}}» no está concedido: la sugerencia se descartó o se revocó.",
       revoke: "Revocar",
       revoking: "Revocando…",

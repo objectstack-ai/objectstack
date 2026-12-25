@@ -38,6 +38,8 @@
  *   the engine always stamps `success: true` alongside `status: 'paused'`
  *   (service-automation `engine.ts`), which is why failure can be classified
  *   before pausing without swallowing a wizard.
+ * - **waiting** — the same `status: 'paused'` with no `screen`: the run waits
+ *   for something other than this user's input (objectstack#44726, below).
  *
  * Callers get one more thing out of routing through here: `error` is always a
  * STRING. Handing a `{code, message}` object to `toast.error()` puts an object
@@ -105,6 +107,30 @@
  * before this arm existed — a runner toasts `Flow "…" completed` at a user who
  * was just told the run was refused, which is the reported defect.
  *
+ * ## A run that waits off screen has not completed either (objectstack#44726)
+ *
+ * A run also pauses at a node that opens no screen: a `wait` (a timer or a
+ * named signal), an `approval`, a connector call that is answered later, a
+ * `subflow` or `map` whose child is parked on one of those, or a `map` whose
+ * item is parked on a `screen`, which `map` does not pass up as `subflow` does.
+ * The answer is `status: 'paused'` with no `screen`, and it used to fall into `done`: the
+ * user read `Flow "…" completed`, or the flow's own success copy, while the
+ * later steps had not run. It is its own kind, `waiting`: nothing to render,
+ * nothing failed, and nothing for this console to resume. The host refreshes,
+ * since the steps before the pause may have written, and the launch is
+ * `handedOff`, so the action's post-success hop does not run.
+ *
+ * What the user reads is {@link flowWaitingCopy}, on a launch and on a resume.
+ * The invoking ACTION's `successMessage` is spoken: its author knows what the
+ * click starts, and writes it for this moment ("Submitted for approval").
+ * Without one, or on a launch whose action turns the runner's success toast off
+ * (`toast.showOnSuccess: false`, as every per-record bulk dispatch does),
+ * `announceFlowWaiting` (`utils/flowLaunch`) says that the flow is waiting, in
+ * the tone of information, naming no time and no cause, because the answer
+ * carries neither. Nor does it say that the run goes on by itself: a manual
+ * `wait`, an approval and a parked screen each need a person. The FLOW's own `successMessage` is never spoken here:
+ * it states the end of the run.
+ *
  * ⚠️ **The authorable `errorMessage` needs a slot on the wire.** A flow declares
  * `errorMessage` so the user sees its words instead of an engine string, and the
  * 200-path failure prefers it (`flowFailureMessage`). The error envelope has no
@@ -163,8 +189,9 @@
  * definition's authored label (`AutomationResult.flowLabel`, objectstack#20633).
  * `FlowRunner` names the flow by it, so it has to reach the runner from both
  * launch hosts and from the runner's own resume. It is read in ONE place,
- * {@link servedFlowLabel}, and carried on the `paused` and `done` arms and on
- * the `screen` follow-up, typed by the contract rather than by a local copy.
+ * {@link servedFlowLabel}, and carried on the `paused`, `waiting` and `done`
+ * arms, on the `screen` follow-up and on a waiting launch's judgement, typed by
+ * the contract rather than by a local copy.
  * The `refused` arm does not carry it: nothing that arm opens names the flow
  * (the launch notice is titled with the action's own label).
  *
@@ -204,11 +231,11 @@
  * ActionRunner performs that hop after a success, reading `${result.*}` off the
  * result's `data`. On a launch only the `done` arm completes the action: its
  * `data` is the run's `AutomationResult`, whose `output` carries the flow's
- * `isOutput` variables, so `${result.output.VAR}` resolves. The `paused` and
- * `refused` arms answer success too, and the runner cannot tell them apart from
- * a completion by `silent` — that flag is about the toast, and a `done` run
+ * `isOutput` variables, so `${result.output.VAR}` resolves. The `paused`,
+ * `waiting` and `refused` arms answer success too, and the runner cannot tell
+ * them apart from a completion by `silent` — that flag is about the toast, and a `done` run
  * whose copy is the flow's own is `silent` as well. So {@link judgeFlowLaunch}
- * marks those two `handedOff`, the member the runner reads to skip the hop.
+ * marks those three `handedOff`, the member the runner reads to skip the hop.
  *
  * ## The flow's own toasts are drawn as served (objectstack#28054)
  *
@@ -223,7 +250,7 @@
  * filled sentence with the bundle's template, its holes drawn raw.
  */
 
-import { actionCopySource, actionErrorDetail, refusalFieldErrors } from '@object-ui/core';
+import { actionCopySource, actionErrorDetail, interpretActionResponse, refusalFieldErrors } from '@object-ui/core';
 import type { ActionResult } from '@object-ui/core';
 import { getLoadedBuiltInLocales, resolveBuiltInLanguage } from '@object-ui/i18n';
 import { declaredUserMessage, delegationScopeMessage, isPermissionError } from '@object-ui/react';
@@ -311,6 +338,8 @@ export type FlowResponseOutcome<S = unknown> =
         recordNotFound?: true;
     }
     | ({ kind: 'paused'; runId?: string; screen: S; data: FlowRunResult } & Pick<AutomationResult, 'flowLabel'>)
+    /** Paused with no screen to answer: the run goes on later (objectstack#44726 — see the header). */
+    | ({ kind: 'waiting'; data: FlowRunResult } & Pick<AutomationResult, 'flowLabel'>)
     | ({ kind: 'done'; data: FlowRunResult | undefined; successMessage?: string } & Pick<AutomationResult, 'flowLabel'>);
 
 /**
@@ -387,6 +416,39 @@ function serviceUnavailableLine(locale: string | undefined): string {
         (tag ? usable((getLoadedBuiltInLocales()[tag] as ServiceLinePack)?.actions?.serviceUnavailable) : undefined)
         ?? usable((getLoadedBuiltInLocales().en as ServiceLinePack)?.actions?.serviceUnavailable)
         ?? 'This action needs a service that is not available in this environment. Contact your administrator.'
+    );
+}
+
+/** The one subtree of a resident catalogue {@link serverFaultLine} reads. */
+type ServerFaultLinePack = { actions?: { serverFault?: unknown } } | undefined;
+
+/**
+ * [objectstack#45504] What a person reads when the target of a `type: 'api'`
+ * action, or the door that starts or resumes a flow, crashed and the answer
+ * holds only the server's fixed phrase ("Internal server error"): the sentence
+ * a crashed script action reads (`actions.serverFault`, objectstack#42846) in
+ * `locale`, read from the resident catalogue as {@link serviceUnavailableLine}
+ * reads its line. `undefined` for every other answer. Core's
+ * `interpretActionResponse` decides which answers those are and names them by
+ * `errorKey`, so every action type follows one rule; its English sentence is
+ * the last resort. The phrase itself goes to the console, for a developer.
+ */
+function serverFaultLine(res: { status: number }, json: unknown, locale: string | undefined): string | undefined {
+    // The data routes answer flat, `{ code, error: '<text>' }`: read as the envelope.
+    const flat = json as { code?: unknown; error?: unknown } | null | undefined;
+    const error = (typeof flat?.error === 'string' ? { code: flat.code, message: flat.error } : flat?.error) as
+        { code: string; message: string } | undefined;
+    const outcome = interpretActionResponse({ ok: false, status: res.status }, { error }, 'Action');
+    if (outcome.errorKey === undefined || !error || refusalBodyUserMessage(json)) return undefined;
+    const { code, message } = error;
+    console.warn(`[action] The server answered HTTP ${res.status} ${code}: ${message}`);
+    const usable = (line: unknown): string | undefined =>
+        typeof line === 'string' && line.trim() ? line : undefined;
+    const tag = locale ? resolveBuiltInLanguage(locale) : null;
+    return (
+        (tag ? usable((getLoadedBuiltInLocales()[tag] as ServerFaultLinePack)?.actions?.serverFault) : undefined)
+        ?? usable((getLoadedBuiltInLocales().en as ServerFaultLinePack)?.actions?.serverFault)
+        ?? outcome.error
     );
 }
 
@@ -515,6 +577,8 @@ function refusalBodyUserMessage(json: unknown): string | null {
  * An answer that says the target's service is absent ({@link SERVICE_ABSENT_CODE})
  * and carries no `userMessage` reads the localized
  * {@link serviceUnavailableLine} (objectstack#36840).
+ * A crash that says nothing more than the server's fixed phrase reads the
+ * localized {@link serverFaultLine} (objectstack#45504).
  * Every other answer reads {@link refusalEnvelopeMessage}: its `userMessage`
  * when it carries one, else its message (objectstack#36390).
  */
@@ -534,7 +598,7 @@ export function apiActionFailureMessage(
     if (!declaredUserMessage(envelope) && errorCodeIs(envelope, SERVICE_ABSENT_CODE)) {
         return serviceUnavailableLine(locale);
     }
-    return refusalEnvelopeMessage(json, fallback, locale);
+    return serverFaultLine(res, json, locale) ?? refusalEnvelopeMessage(json, fallback, locale);
 }
 
 /**
@@ -639,10 +703,11 @@ export function interpretFlowResponse<S = unknown>(
         }
 
         // Every other non-2xx is a genuine transport failure: it did not consume
-        // the suspension, so retrying the same run is meaningful.
+        // the suspension, so retrying the same run is meaningful. A crash that
+        // says nothing more reads the localized line (objectstack#45504).
         return {
             kind: 'failed',
-            error: refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
+            error: serverFaultLine(res, json, locale) ?? refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
             retryable: true,
             // The screen's own values were refused (objectstack#37526).
             ...(res.status === 400 && errorCodeIs(json?.error, 'INVALID_SCREEN_INPUT')
@@ -681,7 +746,10 @@ export function interpretFlowResponse<S = unknown>(
         };
     }
 
-    if (data.status === 'paused' && data.screen) {
+    if (data.status === 'paused') {
+        // No screen: the run waits for something other than this user, and has
+        // not completed (objectstack#44726 — see the header).
+        if (!data.screen) return { kind: 'waiting', data, flowLabel: servedFlowLabel(data) };
         return { kind: 'paused', runId: data.runId, screen: data.screen as S, data, flowLabel: servedFlowLabel(data) };
     }
 
@@ -758,6 +826,17 @@ export function flowSuccessCopy(actionMessage: unknown, flowMessage: unknown): F
 }
 
 /**
+ * The author's copy for a run that waits off screen (objectstack#44726 — see
+ * the header): the invoking action's `successMessage`, read by the rule of
+ * {@link flowSuccessCopy}. `undefined` when it has none, and the caller then
+ * speaks the waiting sentence. The flow's own copy is not a parameter: it
+ * states the end of the run, which has not come.
+ */
+export function flowWaitingCopy(actionMessage: unknown): string | undefined {
+    return flowSuccessCopy(actionMessage, undefined)?.text;
+}
+
+/**
  * The surface a launch hands off to, when it hands off to one. `S` is the
  * caller's screen type, as on {@link FlowResponseOutcome}.
  */
@@ -787,6 +866,14 @@ export interface FlowLaunchJudgement<S = unknown> {
      * `launchConsoleFlow` speaks it, so a host does nothing with it.
      */
     successToast?: string;
+    /**
+     * The run paused with no screen to answer and the runner has no action copy
+     * to speak for it (objectstack#44726 — see the header); carries the flow's served label.
+     * Set only on a `silent` result. Like `successToast` it is spoken by
+     * `launchConsoleFlow` (`announceFlowWaiting`), so a host does nothing with
+     * it.
+     */
+    waiting?: Pick<AutomationResult, 'flowLabel'>;
     /** Whether the host invalidates its data now. */
     refresh: boolean;
 }
@@ -794,8 +881,11 @@ export interface FlowLaunchJudgement<S = unknown> {
 /**
  * Judge a flow LAUNCH: the one decision both console launch handlers
  * (`useConsoleActionRuntime`'s and `RecordDetailView`'s) act on, so they cannot
- * drift apart again (objectui#9973 — see the header). `refreshAfter` and
- * `actionSuccessMessage` are the invoking action's own flag and copy.
+ * drift apart again (objectui#9973 — see the header). `refreshAfter`,
+ * `actionSuccessMessage` and `showOnSuccess` are the invoking action's own
+ * flag, copy and `toast.showOnSuccess`. The last is read on the `waiting` arm
+ * alone: on `done` it silences the runner and must not make the flow's own copy
+ * speak in place of the action's.
  *
  * Each arm also decides whether the action's post-success hop
  * (`ActionSchema.onSuccess`, objectstack#25800 — see the header) fires: only
@@ -810,6 +900,13 @@ export interface FlowLaunchJudgement<S = unknown> {
  *   performs no hop: navigating away would leave the screen behind, and the
  *   run has not answered with the output the hop reads. `FlowRunner` finishing
  *   the run later does not hop either.
+ * - `waiting` — the run paused with no screen to answer (objectstack#44726). It
+ *   started and goes on later, so the result is `handedOff` (no hop: the run
+ *   has not completed). By {@link flowWaitingCopy} the runner speaks the
+ *   action's `successMessage`, filled from the paused answer. Without one, or
+ *   when `showOnSuccess` is `false` and the runner would say nothing, the
+ *   result is `silent` and the waiting notice is spoken instead. The host refreshes as on `done`: the steps before the pause
+ *   may have written.
  * - `refused` — the run ENDED, deliberately, and the answer was no
  *   (objectstack#14945). The result is the paused arm's, byte for byte:
  *   `silent`, because the ruling forbids the completion toast; `handedOff`,
@@ -832,6 +929,7 @@ export function judgeFlowLaunch<S = unknown>(
     outcome: FlowResponseOutcome<S>,
     refreshAfter: boolean | undefined,
     actionSuccessMessage?: unknown,
+    showOnSuccess?: boolean,
 ): FlowLaunchJudgement<S> {
     switch (outcome.kind) {
         case 'failed':
@@ -847,6 +945,18 @@ export function judgeFlowLaunch<S = unknown>(
                 },
                 refresh: false,
             };
+        case 'waiting': {
+            const refresh = refreshAfter !== false;
+            const result: ActionResult = { success: true, handedOff: true, reload: refresh };
+            if (showOnSuccess !== false && flowWaitingCopy(actionSuccessMessage) !== undefined) {
+                return { result: { ...result, data: outcome.data }, refresh };
+            }
+            return {
+                result: { ...result, silent: true },
+                waiting: { flowLabel: outcome.flowLabel },
+                refresh,
+            };
+        }
         case 'refused':
             return {
                 result: { success: true, silent: true, handedOff: true },

@@ -1763,7 +1763,24 @@ export const CEILINGS = new Map([
   // examples show, and half of the `ctx.log` advice. 39724 -> 40121 bytes; pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(40121 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10031],
+  // 10031 -> 10592 (#44628, the stock work's lines for this file): the `ctx` table gains
+  // `ctx.timezone` (the organization's day, where `toISOString().slice(0, 10)` is the UTC
+  // day) and `ctx.currency`; the cross-object repo section teaches `updateEach` (many
+  // records, each with its own values, in one call); a new section teaches code in `logic/`
+  // (`handler` + `capabilities`, bundled into the `body` by `os build`), which the file had
+  // called deprecated with every other `handler`; a paragraph teaches `os generate types`
+  // and the typed contexts; the `sandboxed hook threw` entry says the line names the hook,
+  // line and column. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, each cut keeping its other home in the
+  // file: the `interface HookContext` block (the sandbox `ctx` table, whose `ctx.session`
+  // row takes the block's three notes on the session, and the type the References name),
+  // Common Pattern 3 (the copy-paste example's cross-object update from `afterUpdate`;
+  // the bulk call is in the methods table), the Before-vs-After table's
+  // Purpose row (the events table's Use Cases column) and three Best Practices clauses
+  // (§ Declared refusals, the table's `onError` row, the `ctx.session` row). 40121 -> 42368
+  // bytes: the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42368 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10592],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
@@ -1902,7 +1919,16 @@ export const CEILINGS = new Map([
   // restates another of this file. 18421 -> 18846 bytes; the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18846 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4712],
+  // 4712 -> 4910 (#44628, the stock work's line for this file): § Unit of measure teaches
+  // `unitConfig.baseQuantity` in one paragraph: the three fields and what each must be, the
+  // order the factor is taken in, the refusal when there is none, the unit change that needs
+  // the factor in the same write, and the command for records stored earlier. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the `formula` row's restated percent scale rule (home: the `percent` row of
+  // § Numbers). CHECKED: the file was read whole; no other sentence restates another of this
+  // file. 18846 -> 19640 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19640 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4910],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2772,7 +2798,19 @@ export const CEILINGS = new Map([
   // before, ceiling +42, pinned AT the measurement. Authority as the `rules/actions.md`
   // row above.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25094 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6273], // -1 to the measurement (was 6274)
+  // 6273 -> 6330 (#44628, the stock work's lines for this file): a widget's `emptyState`
+  // and where it is refused; a filter on a `formula` field, refused in every analytics
+  // filter; decimals in brackets in a measure's `format`; a report's `hideZeroRows`. Raise
+  // path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter
+  // B). PAID DOWN FIRST, four restatements: the second `compareTo` example block (the KPI
+  // example above it has a metric with `previousPeriod` and a line with `previousYear`,
+  // and the bullets name the bar), the Computed-column answer's list of what is not a
+  // dataset and the filter answer's reshaping parameter (both in the Level A table's right
+  // column), and the Drilldown bullet's second pointer to `table` / `pivot`. The text adds
+  // 1232 bytes and the cuts remove 1005: 25091 -> 25318 bytes, the measured remainder,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25318 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6330],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.
@@ -3318,7 +3356,19 @@ export const CEILINGS = new Map([
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
-  ['skills/objectstack-data/references/lint-rules.md', 934],
+  // 934 -> 1028: one row for `flow-decider-write-ungranted`, the flow twin of the
+  // `action-caller-write-ungranted` row above it, which the table lacked: an approval flow
+  // running `runAs: 'user'` whose step writes what the person it runs as may not write, the
+  // two remedies, and the `os explain` pointer (+509 bytes). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, same
+  // file (-132 bytes): the note under the table said three times that `code` satisfies
+  // `object/missing-name-field`, which that rule's row states by listing `code`; it says so
+  // once now, by the rule's id in place of the "R9" label no row carries, and its two
+  // "asks ..." framings are gone. What only the note holds is kept: title derivation reads
+  // the list without `code`, the tier that then derives the title, the `Record #<id>` floor,
+  // and `nameField`. 3735 -> 4112 bytes -> 1028 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/lint-rules.md) / 4) == ceil(4112 / 4)
+  ['skills/objectstack-data/references/lint-rules.md', 1028],
   // 1299 -> 1566 (#26297): the `columns` dataset key and `applyOn: 'create'`
   // — a column a job or an admin owns after the first load is written on
   // create and left alone on every `upsert` replay; which modes it touches,

@@ -911,6 +911,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Taille maximale",
         helpText: "Taille de fichier maximale autorisée en OCTETS (entier positif). Appliquée côté serveur à l’écriture par rapport à la taille du fichier stocké — un fichier sans taille enregistrée ne peut pas la dépasser."
       },
+      requiredParts: {
+        label: "Parties obligatoires",
+        helpText: "Parties de l'adresse à remplir : rue, ville, état ou province, code postal, pays. Une adresse entièrement vide reste acceptée sauf si le champ est obligatoire ; dès qu'une partie est remplie, ou si le champ est obligatoire, toutes les parties choisies ici doivent l'être. Non défini : une partie quelconque suffit."
+      },
       accept: {
         label: "Types acceptés",
         helpText: "Types de fichiers autorisés au téléversement, sous forme de types MIME, de jokers type/* ou de suffixes .ext (par ex. image/*, .pdf). Proposés au sélecteur de fichiers et revérifiés côté serveur à l’écriture par rapport au fichier stocké. Non défini : tout type."
@@ -3213,7 +3217,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Informations de base",
-        description: "Identité du flux et manière dont il démarre."
+        description: "Nom du flux et à quoi il sert."
       },
       canvas: {
         label: "Canevas",
@@ -3403,6 +3407,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Activé",
         helpText: "Désactivez pour conserver la tâche sans l’exécuter."
       },
+      organization: {
+        label: "Organisation",
+        helpText: "ID de l’organisation pour laquelle la tâche s’exécute. Obligatoire pour un import lorsque le déploiement sert plusieurs organisations ; sinon, laissez vide."
+      },
       schedule: {
         label: "Planification",
         helpText: "Choisissez comment la tâche se répète, puis remplissez les champs qui s’affichent."
@@ -3439,10 +3447,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Mappage d’import",
         helpText: "Nom du mappage d’import, en snake_case. Il doit lire depuis un connecteur ou une source de données ; il détermine dans quel objet les lignes sont écrites et comment."
-      },
-      organization: {
-        label: "Organisation",
-        helpText: "ID de l’organisation pour laquelle la tâche s’exécute. Obligatoire pour un import lorsque le déploiement sert plusieurs organisations ; sinon, laissez vide."
       },
       timeoutMs: {
         label: "Limite de temps (ms)",
@@ -3497,7 +3501,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Gestionnaire",
-        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert."
+        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert. Videz ce champ pour transformer la tâche en import ; une tâche avec du code ne peut pas être enregistrée ici."
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Documentation",
     description: "Une page d’aide rédigée en Markdown, fournie par un package ou écrite par vous-même",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de la page et comment les lecteurs la trouvent."
+      },
+      page: {
+        label: "Contenu de la page",
+        description: "Le texte de la page, ses traductions et sa place dans un livre."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le titre que voient les lecteurs. Vide : le nom de la page."
       },
-      group: {
-        label: "Groupe"
-      },
-      tags: {
-        label: "Mots-clés"
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, qui sert aussi d’adresse à la page. Il ne peut plus être modifié une fois la page créée."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une ligne sur le contenu de la page, affichée dans les listes de pages."
+      },
+      order: {
+        label: "Ordre",
+        helpText: "Position de la page dans son groupe : les plus petits nombres d’abord, puis par titre."
+      },
+      tags: {
+        label: "Mots-clés",
+        helpText: "Un groupe du livre peut réunir ses pages par mot-clé : il affiche alors toutes celles qui le portent."
+      },
+      group: {
+        label: "Groupe",
+        helpText: "Clé du groupe du livre auquel appartient cette page. Laissez vide si le groupe réunit déjà la page par nom ou par mot-clé."
+      },
+      content: {
+        label: "Contenu",
+        helpText: "Le texte de la page, en Markdown."
+      },
+      translations: {
+        label: "Traductions",
+        helpText: "La page dans d’autres langues, une entrée par langue, par exemple zh-CN. Si la langue du lecteur manque, le texte ci-dessus s’affiche."
+      },
+      "translations.label": {
+        label: "Libellé",
+        helpText: "Le titre dans cette langue."
+      },
+      "translations.description": {
+        label: "Description courte",
+        helpText: "La description d’une ligne dans cette langue."
+      },
+      "translations.content": {
+        label: "Contenu",
+        helpText: "Le texte de la page dans cette langue, en Markdown."
       }
     }
   },
   book: {
     label: "Livre de documentation",
     description: "Une table des matières qui regroupe les pages d’aide en sections ordonnées",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom du livre et qui peut le lire."
+      },
+      contents: {
+        label: "Table des matières",
+        description: "Les groupes que voient les lecteurs. Chaque groupe réunit ses pages par nom ou par mot-clé, ou les prend dans une liste que vous donnez."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le titre que voient les lecteurs. Vide : le nom du livre."
       },
-      audience: {
-        label: "Public"
-      },
-      groups: {
-        label: "Groupes"
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Il ne peut plus être modifié une fois le livre créé."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Ce que couvre le livre."
+      },
+      audience: {
+        label: "Public",
+        helpText: "Qui peut lire le livre. Vide : toutes les personnes connectées. Pour le réserver à un ensemble d’autorisations ou à une capacité, indiquez-le dans la source du livre.",
+        options: {
+          org: "Toutes les personnes connectées",
+          public: "Tout le monde, sans connexion"
+        }
+      },
+      slug: {
+        label: "Adresse",
+        helpText: "Dernière partie de l’adresse web du livre. Vide : créée à partir du nom."
+      },
+      icon: {
+        label: "Icône",
+        helpText: "Affichée à côté du titre."
+      },
+      order: {
+        label: "Ordre",
+        helpText: "Position du livre dans la liste des livres : les plus petits nombres d’abord."
+      },
+      groups: {
+        label: "Groupes",
+        helpText: "Une entrée par groupe, dans l’ordre de lecture."
+      },
+      "groups.label": {
+        label: "Libellé",
+        helpText: "Titre du groupe."
+      },
+      "groups.key": {
+        label: "Clé",
+        helpText: "Identifiant court en snake_case, unique dans ce livre. Une page peut l’indiquer pour rejoindre le groupe."
+      },
+      "groups.include": {
+        label: "Pages à réunir",
+        helpText: "Noms des pages à réunir ; * remplace n’importe quel texte. Par exemple, crm_guide_* réunit toutes les pages dont le nom commence par crm_guide_. Pour réunir par mot-clé, indiquez-le dans la source du livre."
+      },
+      "groups.pages": {
+        label: "Pages dans cet ordre",
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas."
+      },
+      "groups.order": {
+        label: "Ordre",
+        helpText: "Position du groupe dans le livre : les plus petits nombres d’abord. Vide : l’ordre de cette liste."
+      },
+      "groups.package": {
+        label: "Package d’origine",
+        helpText: "ID du package dont les pages sont réunies. Vide : le package du livre."
       }
     }
   },
@@ -3847,8 +3945,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Compétences et sources de connaissances que l’agent peut utiliser."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Réécriture",
+        description: "Où une exécution écrit sa réponse dans l’enregistrement concerné : un objet et jusqu’à cinq de ses champs."
       },
       trigger: {
         label: "Déclencheur en arrière-plan",
@@ -3910,16 +4008,16 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Noms des compétences (architecture Agent→Compétence→Outil)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Recherche web",
+        helpText: "Autorise une exécution à chercher sur le web avec l’outil de recherche du fournisseur du modèle. Désactivé par défaut. Le modèle rédige les requêtes à partir de ce que lit l’exécution, l’enregistrement et tout ce que lisent ses compétences, et le fournisseur les lance comme recherches web : ce texte quitte donc l’appel au modèle. Les résultats sont du texte du web public : ils entrent dans l’exécution et peuvent changer la réponse. Pas encore effectif : tant que l’environnement d’exécution hébergé qui lit ce réglage n’est pas disponible, une exécution ne cherche pas et n’est pas refusée. Ensuite, une exécution est refusée si les paramètres d’IA de cet environnement ou le fournisseur du modèle n’autorisent pas la recherche web."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Cible de réécriture",
+        helpText: "L’objet et ses champs (1 à 5) dans lesquels une exécution écrit chacun une valeur : texte, zone de texte, markdown, nombre, booléen ou sélection à valeur unique. La publication refuse un objet ou un champ qui n’existe pas, un champ d’un autre type ou cité deux fois, une sélection à valeurs multiples, une sélection sans options propres et un nombre sans minimum et maximum à la fois."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Objet",
+        helpText: "L’objet dont une exécution modifie les enregistrements."
       },
       "writeBack.fields": {
         label: "Champs",
@@ -3934,8 +4032,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Champs de sélection uniquement : les valeurs d'option qu'une exécution peut écrire, par leur valeur stockée. Laissez vide pour autoriser toutes les options."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Champ (ancienne forme à un seul champ)",
+        helpText: "Cet agent désigne son unique champ de réécriture à l’ancienne manière, qui fonctionne toujours. Pour écrire dans d’autres champs, videz celui-ci et listez tous les champs sous « Champs » : une cible ne peut pas utiliser les deux formes."
       },
       trigger: {
         label: "Déclencheur",
@@ -3952,7 +4050,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Facultatif. Une expression CEL qui doit être vraie pour lancer une exécution : record est l’enregistrement tel qu’il est sauvegardé, previous l’enregistrement avant la modification (p. ex. record.status == 'open'). Laissez vide pour exécuter à chaque modification de ce type."
+        helpText: "Facultatif. Une expression CEL qui doit être vraie pour lancer une exécution : record est l’enregistrement tel qu’il est sauvegardé, previous l’enregistrement avant la modification (p. ex. record.status == 'open'). Un nouvel enregistrement n’a pas de previous : une condition qui lit un de ses champs ne lance aucune exécution pour lui. Laissez vide pour exécuter à chaque modification de ce type."
       },
       guardrails: {
         label: "Garde-fous",
@@ -4261,6 +4359,237 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Comment s’appelle le connecteur et s’il est utilisé."
+      },
+      connection: {
+        label: "Connexion",
+        description: "Comment le connecteur joint l’autre système et s’y authentifie."
+      },
+      actions: {
+        label: "Actions possibles",
+        description: "Ce qu’un flux peut demander au connecteur."
+      },
+      limits: {
+        label: "Limite de temps et nouvelles tentatives",
+        description: "Combien de temps attendre l’autre système et quand réessayer."
+      },
+      notes: {
+        label: "Remarques"
+      }
+    },
+    fields: {
+      label: {
+        label: "Libellé",
+        helpText: "Le nom affiché, par exemple : API de facturation."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case. Les flux appellent le connecteur par ce nom, qui ne peut plus être modifié après la création."
+      },
+      type: {
+        label: "Type de système",
+        helpText: "Ce à quoi le connecteur se connecte.",
+        options: {
+          saas: "Application métier",
+          database: "Base de données",
+          file_storage: "Stockage de fichiers",
+          message_queue: "File de messages",
+          api: "Service web (API)",
+          custom: "Autre"
+        }
+      },
+      icon: {
+        label: "Icône",
+        helpText: "Affichée à côté du nom."
+      },
+      description: {
+        label: "Description",
+        helpText: "À quoi sert le connecteur."
+      },
+      enabled: {
+        label: "Activé",
+        helpText: "Désactivez pour conserver le connecteur sans l’utiliser."
+      },
+      provider: {
+        label: "Fournisseur",
+        helpText: "Ce qui effectue les appels : rest, openapi ou mcp, ou un fournisseur ajouté par un plugin. Vide : l’entrée décrit seulement un système et ne peut pas être appelée."
+      },
+      providerConfig: {
+        label: "Paramètres du fournisseur",
+        helpText: "Paramètres du fournisseur, en JSON. Pour rest, l’adresse de base : {\"baseUrl\": \"https://api.example.com\"}. Pour openapi, ajoutez \"spec\" avec l’adresse de la description de l’API. Pour mcp, \"transport\". N’indiquez jamais de mot de passe ni de clé ici."
+      },
+      auth: {
+        label: "Authentification",
+        helpText: "Comment le connecteur s’authentifie. Si le système ne demande pas d’authentification, choisissez none ou laissez tout vide."
+      },
+      "auth.type": {
+        label: "Méthode",
+        helpText: "none : aucune authentification. bearer : un jeton. api-key : une clé dans un en-tête ou dans l’adresse. basic : un nom d’utilisateur et un mot de passe. oauth2 : OAuth 2.0. app-credential : une application Feishu, DingTalk ou WeCom. signed : chaque requête est signée avec une clé."
+      },
+      "auth.grant": {
+        label: "Parcours OAuth",
+        helpText: "Un administrateur se connecte une fois, ou le connecteur s’authentifie lui-même.",
+        options: {
+          authorization_code: "Un administrateur se connecte",
+          client_credentials: "Le connecteur s’authentifie lui-même"
+        }
+      },
+      "auth.vendor": {
+        label: "Plateforme",
+        helpText: "La plateforme à laquelle appartient l’application.",
+        options: {
+          feishu: "Application Feishu",
+          dingtalk: "Application DingTalk",
+          wecom: "Application WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Méthode de signature",
+        helpText: "aliyun-acs3-hmac-sha256 : Alibaba Cloud. tencentcloud-tc3-hmac-sha256 : Tencent Cloud. alipay-v3 : Alipay."
+      },
+      "auth.username": {
+        label: "Nom d’utilisateur",
+        helpText: "Le nom d’utilisateur pour l’authentification."
+      },
+      "auth.appId": {
+        label: "ID de l’application",
+        helpText: "Feishu : l’App ID. DingTalk : l’AppKey. WeCom : l’ID d’entreprise."
+      },
+      "auth.keyId": {
+        label: "ID de la clé",
+        helpText: "Alibaba Cloud : l’AccessKey ID. Tencent Cloud : le SecretId. Alipay : l’ID de l’application."
+      },
+      "auth.clientSource": {
+        label: "Origine du client",
+        helpText: "À choisir quand l’administrateur de chaque déploiement enregistre son propre client OAuth et le saisit sur la connexion. L’ID du client et le nom du secret ne sont alors plus demandés ici.",
+        options: {
+          installer: "L’administrateur qui établit la connexion"
+        }
+      },
+      "auth.clientId": {
+        label: "ID du client",
+        helpText: "ID du client OAuth enregistré auprès de l’autre système."
+      },
+      "auth.credentialRef": {
+        label: "Nom du secret",
+        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du même nom."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Nom de la clé publique Alipay",
+        helpText: "Le nom sous lequel la clé publique d’Alipay est enregistrée. Elle sert à vérifier les réponses d’Alipay."
+      },
+      "auth.headerName": {
+        label: "En-tête",
+        helpText: "En-tête HTTP qui transporte la clé. Vide : X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Paramètre d’adresse",
+        helpText: "À remplir quand le système attend la clé dans un paramètre de requête plutôt que dans un en-tête."
+      },
+      "auth.authorizationUrl": {
+        label: "Adresse d’autorisation",
+        helpText: "Page où l’administrateur se connecte. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.tokenUrl": {
+        label: "Adresse des jetons",
+        helpText: "Adresse qui délivre les jetons. Ne laissez vide que pour mcp en HTTP, qui la trouve."
+      },
+      "auth.scopes": {
+        label: "Portées",
+        helpText: "Les autorisations à demander, telles que l’autre système les nomme."
+      },
+      "auth.resource": {
+        label: "Ressource",
+        helpText: "Adresse de l’API à laquelle le jeton est destiné. À remplir seulement si l’autre système demande resource ou audience."
+      },
+      actions: {
+        label: "Actions possibles",
+        helpText: "Une entrée par action. Avec un fournisseur, les actions viennent du fournisseur et ne figurent pas ici."
+      },
+      "actions.label": {
+        label: "Libellé",
+        helpText: "Le nom affiché."
+      },
+      "actions.key": {
+        label: "Clé",
+        helpText: "Identifiant de l’action, unique dans ce connecteur."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "Ce que fait l’action."
+      },
+      "actions.effect": {
+        label: "Effet",
+        helpText: "Si l’action modifie quelque chose dans l’autre système. Vide : inconnu.",
+        options: {
+          read: "Lecture seule",
+          write: "Modifie des données"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Entrée",
+        helpText: "Ce que l’action reçoit, sous forme de JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Sortie",
+        helpText: "Ce que l’action renvoie, sous forme de JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Limite de temps (ms)",
+        helpText: "Durée d’attente d’une réponse, en millisecondes, de 1000 à 300000."
+      },
+      retryConfig: {
+        label: "Nouvelles tentatives",
+        helpText: "Quand renvoyer une requête qui a échoué."
+      },
+      "retryConfig.strategy": {
+        label: "Stratégie",
+        helpText: "Comment l’attente change d’une tentative à l’autre. Fixe : chaque attente est égale à la première.",
+        options: {
+          exponential_backoff: "De plus en plus longue, multipliée",
+          linear_backoff: "De plus en plus longue, du même pas",
+          fixed_delay: "Fixe",
+          no_retry: "Ne pas réessayer"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Tentatives",
+        helpText: "Combien de fois envoyer la requête au total, la première comprise, 10 au maximum."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Utilisé uniquement par la stratégie multipliée."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Codes de statut à réessayer",
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli pour les tentatives."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Réessayer après une erreur réseau",
+        helpText: "Réessayer aussi quand l’autre système est injoignable."
+      },
+      "retryConfig.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Ajoute un peu de temps au hasard à chaque attente, pour que de nombreuses requêtes ne soient pas renvoyées au même moment."
+      },
+      metadata: {
+        label: "Informations supplémentaires",
+        helpText: "Vos propres remarques, en JSON. Elles ne changent pas le fonctionnement du connecteur."
       }
     }
   }

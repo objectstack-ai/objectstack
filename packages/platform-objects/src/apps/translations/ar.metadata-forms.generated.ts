@@ -911,6 +911,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحد الأقصى للحجم",
         helpText: "الحد الأقصى المسموح لحجم الملف بالبايت (عدد صحيح موجب). يُفرض من جهة الخادم عند الكتابة مقابل حجم الملف المخزَّن — والملف الذي لم يُسجَّل حجمه لا يمكن أن يفشل فيه."
       },
+      requiredParts: {
+        label: "الأجزاء المطلوبة",
+        helpText: "أجزاء العنوان التي يجب ملؤها: الشارع، المدينة، الولاية / المقاطعة، الرمز البريدي، البلد. يبقى العنوان الفارغ تمامًا مسموحًا به ما لم يكن الحقل مطلوبًا؛ وعند ملء أي جزء، أو إذا كان الحقل مطلوبًا، يجب ملء كل جزء محدد هنا. غير معيّن: يكفي أي جزء واحد."
+      },
       accept: {
         label: "الأنواع المقبولة",
         helpText: "أنواع الرفع المسموح بها، كأنواع MIME أو أحرف بدل type/* أو لواحق .ext ‏(مثل image/*، .pdf). تُعرض على منتقي الملفات ويُعاد فحصها من جهة الخادم عند الكتابة مقابل الملف المخزَّن. عند عدم التعيين: أي نوع."
@@ -3213,7 +3217,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "الأساسيات",
-        description: "هوية التدفق وكيف يبدأ."
+        description: "ما اسم التدفق وما الغرض منه."
       },
       canvas: {
         label: "لوحة الرسم",
@@ -3403,6 +3407,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "مُفعَّل",
         helpText: "أوقف التفعيل للاحتفاظ بالمهمة دون تشغيلها."
       },
+      organization: {
+        label: "المؤسسة",
+        helpText: "معرّف المؤسسة التي تعمل المهمة باسمها. مطلوب للاستيراد عندما يخدم النشر أكثر من مؤسسة، وإلا فاتركه فارغًا."
+      },
       schedule: {
         label: "الجدول الزمني",
         helpText: "اختر كيفية تكرار المهمة، ثم املأ الحقول التي تظهر."
@@ -3439,10 +3447,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "تعيين الاستيراد",
         helpText: "اسم تعيين الاستيراد بصيغة snake_case. يجب أن يقرأ من موصل أو من مصدر بيانات، وهو الذي يحدد الكائن الذي تُكتب فيه الصفوف وطريقة كتابتها."
-      },
-      organization: {
-        label: "المؤسسة",
-        helpText: "معرّف المؤسسة التي تعمل المهمة باسمها. مطلوب للاستيراد عندما يخدم النشر أكثر من مؤسسة، وإلا فاتركه فارغًا."
       },
       timeoutMs: {
         label: "حد الوقت (مللي ثانية)",
@@ -3497,7 +3501,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "المعالج",
-        helpText: "اسم دالة الحزمة التي تشغّلها المهمة. هذه طريقة قديمة لإعطاء المهمة شيفرتها، وإذا ضُبط نص برمجي أيضًا فهو المستخدم."
+        helpText: "اسم دالة الحزمة التي تشغّلها المهمة. هذه طريقة قديمة لإعطاء المهمة شيفرتها، وإذا ضُبط نص برمجي أيضًا فهو المستخدم. أفرغ الحقل لتحويل المهمة إلى استيراد؛ لا يمكن هنا حفظ مهمة تحتوي على شيفرة."
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "الوثائق",
     description: "صفحة مساعدة مكتوبة بصيغة Markdown تشحنها حزمة أو تكتبها بنفسك",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الصفحة وكيف يجدها القراء."
+      },
+      page: {
+        label: "الصفحة",
+        description: "نص الصفحة وترجماتها وموضعها في كتاب."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "العنوان الذي يراه القراء. إذا تُرك فارغًا: اسم الصفحة."
       },
-      group: {
-        label: "المجموعة"
-      },
-      tags: {
-        label: "الوسوم"
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case، وهو أيضًا عنوان الصفحة على الويب. لا يمكن تغييره بعد إنشاء الصفحة."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "سطر واحد عمّا تتناوله الصفحة، يظهر في قوائم الصفحات."
+      },
+      order: {
+        label: "الترتيب",
+        helpText: "موضع الصفحة في مجموعتها: الأرقام الأصغر أولًا، ثم حسب العنوان."
+      },
+      tags: {
+        label: "الوسوم",
+        helpText: "يمكن لمجموعة في الكتاب أن تجمع صفحاتها حسب الوسم، فتعرض كل صفحة تحمله."
+      },
+      group: {
+        label: "المجموعة",
+        helpText: "مفتاح مجموعة الكتاب التي تنتمي إليها هذه الصفحة. اتركه فارغًا إذا كانت المجموعة تجمع الصفحة بالفعل حسب الاسم أو الوسم."
+      },
+      content: {
+        label: "المحتوى",
+        helpText: "نص الصفحة بصيغة Markdown."
+      },
+      translations: {
+        label: "الترجمات",
+        helpText: "الصفحة بلغات أخرى، إدخال لكل لغة، مثل zh-CN. إذا لم تتوفر لغة القارئ فسيرى النص أعلاه."
+      },
+      "translations.label": {
+        label: "التسمية",
+        helpText: "العنوان بهذه اللغة."
+      },
+      "translations.description": {
+        label: "الوصف",
+        helpText: "الوصف في سطر واحد بهذه اللغة."
+      },
+      "translations.content": {
+        label: "المحتوى",
+        helpText: "نص الصفحة بهذه اللغة بصيغة Markdown."
       }
     }
   },
   book: {
     label: "كتاب الوثائق",
     description: "جدول محتويات يجمّع صفحات المساعدة في أقسام مرتبة",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الكتاب ومن يمكنه قراءته."
+      },
+      contents: {
+        label: "جدول المحتويات",
+        description: "المجموعات التي يراها القراء. تجمع كل مجموعة صفحاتها حسب الاسم أو الوسم، أو تأخذها من قائمة تحددها."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "العنوان الذي يراه القراء. إذا تُرك فارغًا: اسم الكتاب."
       },
-      audience: {
-        label: "الجمهور"
-      },
-      groups: {
-        label: "المجموعات"
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. لا يمكن تغييره بعد إنشاء الكتاب."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "ما يتناوله الكتاب."
+      },
+      audience: {
+        label: "الجمهور",
+        helpText: "من يمكنه قراءة الكتاب. إذا تُرك فارغًا: كل من سجّل الدخول. لقصره على مجموعة أذونات واحدة أو قدرة واحدة، حدّد ذلك في مصدر الكتاب.",
+        options: {
+          org: "كل من سجّل الدخول",
+          public: "أي شخص، دون تسجيل الدخول"
+        }
+      },
+      slug: {
+        label: "العنوان على الويب",
+        helpText: "الجزء الأخير من عنوان الكتاب على الويب. إذا تُرك فارغًا: يُنشأ من الاسم."
+      },
+      icon: {
+        label: "الأيقونة",
+        helpText: "تظهر بجانب العنوان."
+      },
+      order: {
+        label: "الترتيب",
+        helpText: "موضع الكتاب في قائمة الكتب: الأرقام الأصغر أولًا."
+      },
+      groups: {
+        label: "المجموعات",
+        helpText: "إدخال لكل مجموعة، بترتيب القراءة."
+      },
+      "groups.label": {
+        label: "التسمية",
+        helpText: "عنوان المجموعة."
+      },
+      "groups.key": {
+        label: "المفتاح",
+        helpText: "معرّف قصير بصيغة snake_case، فريد في هذا الكتاب. يمكن للصفحة أن تذكره لتنضم إلى المجموعة."
+      },
+      "groups.include": {
+        label: "الصفحات المراد جمعها",
+        helpText: "أسماء الصفحات المراد جمعها، حيث تمثل * أي نص. مثلًا crm_guide_* تجمع كل صفحة يبدأ اسمها بـ crm_guide_. للجمع حسب الوسم، اضبط ذلك في مصدر الكتاب."
+      },
+      "groups.pages": {
+        label: "الصفحات بهذا الترتيب",
+        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه."
+      },
+      "groups.order": {
+        label: "الترتيب",
+        helpText: "موضع المجموعة في الكتاب: الأرقام الأصغر أولًا. إذا تُرك فارغًا: كما هي مدرجة هنا."
+      },
+      "groups.package": {
+        label: "الحزمة",
+        helpText: "معرّف الحزمة التي تُجمع منها الصفحات. إذا تُرك فارغًا: حزمة الكتاب نفسه."
       }
     }
   },
@@ -3847,8 +3945,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "المهارات ومصادر المعرفة التي يمكن للوكيل استخدامها."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "كتابة النتيجة",
+        description: "المكان الذي يكتب فيه التشغيل إجابته في السجل الذي عمل عليه: كائن واحد، وحتى خمسة من حقوله."
       },
       trigger: {
         label: "مشغّل الخلفية",
@@ -3910,16 +4008,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "أسماء المهارات (بنية Agent←Skill←Tool)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "البحث في الويب",
+        helpText: "يسمح للتشغيل بالبحث في الويب بأداة البحث الخاصة بمزوّد النموذج. متوقف افتراضيًا. يكتب النموذج عبارات البحث مما يقرؤه التشغيل، أي السجل وكل ما تقرؤه مهاراته، وينفذها المزوّد كعمليات بحث في الويب، لذا يخرج هذا النص من استدعاء النموذج. نتائج البحث نصوص من الويب العام: تدخل في التشغيل وقد تغيّر الرد. غير سارٍ بعد: إلى أن تصدر بيئة التشغيل المستضافة التي تقرأ هذا الإعداد، لا يبحث التشغيل ولا يُرفض. وبعد صدورها يُرفض التشغيل إذا كانت إعدادات الذكاء الاصطناعي في هذه البيئة أو مزوّد النموذج لا تسمح بالبحث في الويب."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "هدف الكتابة",
+        helpText: "الكائن وحقوله (من 1 إلى 5) التي يكتب التشغيل في كل منها قيمة واحدة: نص، أو مساحة نص، أو markdown، أو رقم، أو قيمة منطقية، أو اختيار بقيمة واحدة. يرفض النشر كائنًا أو حقلًا غير موجود، وحقلًا من أي نوع آخر أو مذكورًا مرتين، واختيارًا متعدد القيم، واختيارًا بلا خيارات خاصة به، ورقمًا ليس له حد أدنى وحد أقصى معًا."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "الكائن",
+        helpText: "الكائن الذي يكتب التشغيل في سجلاته."
       },
       "writeBack.fields": {
         label: "الحقول",
@@ -3934,8 +4032,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "لحقول الاختيار فقط: قيم الخيارات التي يمكن للتشغيل كتابتها، بقيمتها المخزنة. اتركه فارغًا للسماح بكل الخيارات."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "الحقل (الصيغة الأقدم بحقل واحد)",
+        helpText: "يحدد هذا الوكيل حقل الكتابة الوحيد بالطريقة الأقدم، وهي ما زالت تعمل. لكتابة حقول أكثر، أفرغ هذا الحقل واذكر كل الحقول ضمن «الحقول»: لا يمكن لهدف واحد استخدام الطريقتين معًا."
       },
       trigger: {
         label: "المشغّل",
@@ -3952,7 +4050,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "الشرط",
-        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
+        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). السجل الجديد ليس له previous: الشرط الذي يقرأ أحد حقوله لا يبدأ أي تشغيل له. اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
       },
       guardrails: {
         label: "حواجز الحماية",
@@ -4261,6 +4359,237 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الموصل وما إذا كان قيد الاستخدام."
+      },
+      connection: {
+        label: "الاتصال",
+        description: "كيف يصل الموصل إلى النظام الآخر ويسجّل الدخول إليه."
+      },
+      actions: {
+        label: "الإجراءات",
+        description: "ما يمكن أن يطلبه التدفق من الموصل."
+      },
+      limits: {
+        label: "حد الوقت وإعادة المحاولة",
+        description: "مدة انتظار النظام الآخر ومتى تُعاد المحاولة."
+      },
+      notes: {
+        label: "ملاحظات"
+      }
+    },
+    fields: {
+      label: {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: واجهة الفوترة."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. تستدعي التدفقات الموصل به، ولا يمكن تغييره بعد إنشاء الموصل."
+      },
+      type: {
+        label: "نوع النظام",
+        helpText: "ما يتصل به الموصل.",
+        options: {
+          saas: "تطبيق أعمال",
+          database: "قاعدة بيانات",
+          file_storage: "تخزين ملفات",
+          message_queue: "قائمة انتظار رسائل",
+          api: "خدمة ويب (API)",
+          custom: "غير ذلك"
+        }
+      },
+      icon: {
+        label: "الأيقونة",
+        helpText: "تظهر بجانب الاسم."
+      },
+      description: {
+        label: "الوصف",
+        helpText: "الغرض من الموصل."
+      },
+      enabled: {
+        label: "مُفعَّل",
+        helpText: "أوقف التفعيل للاحتفاظ بالموصل دون استخدامه."
+      },
+      provider: {
+        label: "المزوّد",
+        helpText: "ما ينفّذ الاستدعاءات: rest أو openapi أو mcp، أو مزوّد تضيفه إضافة. إذا تُرك فارغًا: يصف الإدخال نظامًا فقط ولا يمكن استدعاؤه."
+      },
+      providerConfig: {
+        label: "إعدادات المزوّد",
+        helpText: "إعدادات المزوّد بصيغة JSON. لـ rest: العنوان الأساسي {\"baseUrl\": \"https://api.example.com\"}. لـ openapi: أضف \"spec\" مع عنوان وصف الواجهة. لـ mcp: ‏\"transport\". لا تضع هنا كلمة مرور أو مفتاحًا أبدًا."
+      },
+      auth: {
+        label: "تسجيل الدخول",
+        helpText: "كيف يسجّل الموصل الدخول. إذا كان النظام لا يطلب تسجيل الدخول، فاختر none أو اترك كل شيء فارغًا."
+      },
+      "auth.type": {
+        label: "الطريقة",
+        helpText: "none: دون تسجيل دخول. bearer: رمز مميّز. api-key: مفتاح في ترويسة أو في العنوان. basic: اسم مستخدم وكلمة مرور. oauth2: ‏OAuth 2.0. app-credential: تطبيق Feishu أو DingTalk أو WeCom. signed: يُوقَّع كل طلب بمفتاح."
+      },
+      "auth.grant": {
+        label: "مسار OAuth",
+        helpText: "هل يسجّل مسؤول الدخول مرة واحدة أم يسجّل الموصل الدخول بنفسه.",
+        options: {
+          authorization_code: "يسجّل مسؤول الدخول",
+          client_credentials: "يسجّل الموصل الدخول بنفسه"
+        }
+      },
+      "auth.vendor": {
+        label: "المنصة",
+        helpText: "المنصة التي ينتمي إليها التطبيق.",
+        options: {
+          feishu: "تطبيق Feishu",
+          dingtalk: "تطبيق DingTalk",
+          wecom: "تطبيق WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "طريقة التوقيع",
+        helpText: "aliyun-acs3-hmac-sha256: ‏Alibaba Cloud. tencentcloud-tc3-hmac-sha256: ‏Tencent Cloud. alipay-v3: منصة الدفع Alipay."
+      },
+      "auth.username": {
+        label: "اسم المستخدم",
+        helpText: "اسم المستخدم لتسجيل الدخول."
+      },
+      "auth.appId": {
+        label: "معرّف التطبيق",
+        helpText: "Feishu: ‏App ID. ‏DingTalk: ‏AppKey. ‏WeCom: معرّف المؤسسة."
+      },
+      "auth.keyId": {
+        label: "معرّف المفتاح",
+        helpText: "Alibaba Cloud: ‏AccessKey ID. ‏Tencent Cloud: ‏SecretId. ‏Alipay: معرّف التطبيق."
+      },
+      "auth.clientSource": {
+        label: "مصدر العميل",
+        helpText: "اختره عندما يسجّل مسؤول كل تثبيت عميل OAuth الخاص به ويدخله في الاتصال. عندئذ لا يُطلب هنا معرّف العميل ولا اسم السر.",
+        options: {
+          installer: "المسؤول الذي ينشئ الاتصال"
+        }
+      },
+      "auth.clientId": {
+        label: "معرّف العميل",
+        helpText: "معرّف عميل OAuth المسجّل لدى النظام الآخر."
+      },
+      "auth.credentialRef": {
+        label: "اسم السر",
+        helpText: "الاسم الذي حُفظ به الرمز أو المفتاح أو كلمة المرور، وليس السر نفسه. حدّد قيمته في الإعداد ضمن «بيانات اعتماد الموصلات» أو في متغيّر بيئة بالاسم نفسه."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "اسم مفتاح Alipay العام",
+        helpText: "الاسم الذي حُفظ به مفتاح Alipay العام. يُستخدم للتحقق من ردود Alipay."
+      },
+      "auth.headerName": {
+        label: "الترويسة",
+        helpText: "ترويسة HTTP التي تحمل المفتاح. إذا تُركت فارغة: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "معلمة العنوان",
+        helpText: "املأها عندما يستقبل النظام المفتاح كمعلمة استعلام بدلًا من ترويسة."
+      },
+      "auth.authorizationUrl": {
+        label: "عنوان التفويض",
+        helpText: "الصفحة التي يسجّل فيها المسؤول الدخول. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
+      },
+      "auth.tokenUrl": {
+        label: "عنوان الرموز",
+        helpText: "العنوان الذي يصدر الرموز. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
+      },
+      "auth.scopes": {
+        label: "النطاقات",
+        helpText: "الأذونات المطلوبة كما يسمّيها النظام الآخر."
+      },
+      "auth.resource": {
+        label: "المورد",
+        helpText: "عنوان الواجهة التي يخصها الرمز. املأه فقط عندما يطلب النظام الآخر resource أو audience."
+      },
+      actions: {
+        label: "الإجراءات",
+        helpText: "إدخال واحد لكل إجراء. عند وجود مزوّد تأتي الإجراءات منه ولا تظهر هنا."
+      },
+      "actions.label": {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص."
+      },
+      "actions.key": {
+        label: "المفتاح",
+        helpText: "معرّف الإجراء، وهو فريد في هذا الموصل."
+      },
+      "actions.description": {
+        label: "الوصف",
+        helpText: "ما يفعله الإجراء."
+      },
+      "actions.effect": {
+        label: "الأثر",
+        helpText: "هل يغيّر الإجراء شيئًا في النظام الآخر. إذا تُرك فارغًا: غير معروف.",
+        options: {
+          read: "يقرأ فقط",
+          write: "يجري تغييرات"
+        }
+      },
+      "actions.inputSchema": {
+        label: "الإدخال",
+        helpText: "ما يستقبله الإجراء، بصيغة JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "الإخراج",
+        helpText: "ما يعيده الإجراء، بصيغة JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "حد الوقت (مللي ثانية)",
+        helpText: "مدة انتظار الرد بالمللي ثانية، من 1000 إلى 300000."
+      },
+      retryConfig: {
+        label: "إعادة المحاولة",
+        helpText: "متى تُعاد محاولة طلب فاشل."
+      },
+      "retryConfig.strategy": {
+        label: "الاستراتيجية",
+        helpText: "كيف يتغيّر الانتظار من محاولة إلى أخرى. ثابت: كل انتظار يساوي الانتظار الأول.",
+        options: {
+          exponential_backoff: "يطول كل مرة بالضرب",
+          linear_backoff: "يطول كل مرة بالمقدار نفسه",
+          fixed_delay: "ثابت",
+          no_retry: "دون إعادة محاولة"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "المحاولات",
+        helpText: "كم مرة يُرسل الطلب إجمالًا، مع احتساب الأولى، حتى 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "الانتظار الأول (مللي ثانية)",
+        helpText: "مدة الانتظار قبل أول إعادة بالمللي ثانية."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "أطول انتظار (مللي ثانية)",
+        helpText: "لا يتجاوز أي انتظار بين محاولتين هذه المدة بالمللي ثانية."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "مضاعف الانتظار",
+        helpText: "كل انتظار لاحق يساوي سابقه مضروبًا في هذا الرقم. تستخدمه استراتيجية الضرب فقط."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "رموز الحالة التي تُعاد",
+        helpText: "رموز حالة HTTP التي تستحق محاولة أخرى. إذا تُركت فارغة: 408 و429 و500 و502 و503 و504، أو 429 وكل ما يبدأ من 500 إذا لم يُملأ شيء في إعادة المحاولة."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "الإعادة عند أخطاء الشبكة",
+        helpText: "إعادة المحاولة أيضًا عند تعذّر الوصول إلى النظام الآخر."
+      },
+      "retryConfig.jitter": {
+        label: "تنويع الانتظار",
+        helpText: "يضيف وقتًا عشوائيًا قليلًا إلى كل انتظار، حتى لا تُعاد طلبات كثيرة في اللحظة نفسها."
+      },
+      metadata: {
+        label: "معلومات إضافية",
+        helpText: "ملاحظاتك الخاصة بصيغة JSON. لا تغيّر طريقة عمل الموصل."
       }
     }
   }

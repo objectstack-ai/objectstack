@@ -195,7 +195,8 @@ import type {
 
 `RecordPointerCell` is the face a `referenceVia` pointer column draws: given an
 (object name, record id) pair and a data source, it names the record by its
-display name, batching every cell's read into one `find` per object. A page
+display name (a choice name field as its option's label in the reader's
+language), batching every cell's read into one `find` per object. A page
 that lists such pairs outside a grid (the Console's audit log) draws the same
 face.
 
@@ -988,7 +989,9 @@ a user who holds no permission set beyond the baseline (objectui#13330).
 
 On a phone, and wherever a host asks for the card view, each row is a card. Its
 title is the object's declared `nameField`, whether or not a column shows it, or
-the field a host names with `cardTitleField`. When the object has no name of its
+the field a host names with `cardTitleField`. A title field that points at a
+record is drawn as that record's name, and a choice field as its option's label
+in the reader's language, as the table cell draws them. When the object has no name of its
 own (it declares none, or its name field is `id`), the first shown column titles
 the card, drawn as its table cell is, and is not repeated below; an `id` column
 counts last, so it titles the card only when nothing else is shown. Such a title

@@ -173,7 +173,7 @@ function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCom
     return field;
   };
 
-  const labelFor = (name: string): string => relatedColumn?.(name)?.label ?? String(fieldFor(name).label ?? name);
+  const labelFor = (name: string, own?: string): string => relatedColumn?.(name)?.header(own) ?? (own || String(fieldFor(name).label ?? name));
 
   const cell = (record: Record<string, unknown>, name: string): React.ReactNode => {
     const related = relatedColumn?.(name);
@@ -303,7 +303,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
   const headerFor = ({ name, entry }: { name: string; entry: unknown }): string => {
     const own = entry && typeof entry === 'object' ? (entry as { label?: unknown }).label : undefined;
     const resolved = own != null ? resolveInlineI18nLabel(own as never, displayLocale) : undefined;
-    return typeof resolved === 'string' && resolved.length > 0 ? resolved : labelFor(name);
+    return labelFor(name, typeof resolved === 'string' ? resolved : undefined);
   };
 
   const open = (record: Record<string, unknown>, target: EventTarget) => {

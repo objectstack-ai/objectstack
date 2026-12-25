@@ -34,7 +34,7 @@ const federated = (name: string, more: Rec = {}, fields: Rec = {}) => ({
   external: { remoteName: 'orders', columnMap: { order_no: 'id' } },
   fields: {
     id: { type: 'text', label: 'Id' }, updated_at: { type: 'datetime', label: 'Updated' }, title: { type: 'text', label: 'Title' },
-    ver: { type: 'number', label: 'Ver', scale: 0 }, ratio: { type: 'number', label: 'Ratio' }, ...fields,
+    ver: { type: 'number', label: 'Ver', scale: 0 }, seq: { type: 'number', label: 'Seq', scale: 0, precision: 15 }, ratio: { type: 'number', label: 'Ratio' }, ...fields,
   },
   ...more,
 });
@@ -59,6 +59,7 @@ const datasource = (more: Rec = {}, source: Rec = {}) => ({
   ...more,
 });
 const watermark = { field: 'updated_at', param: 'since' };
+const stamped = { field: 'updated_at', start: '2026-01-01T00:00:00Z' };
 
 const build = (mapping: Rec, stackObjects: unknown[] = objects): string => {
   try {
@@ -99,11 +100,23 @@ const REFUSED: Array<[string, Rec, RegExp]> = [
   ['a text watermark', datasource({}, { watermark: { field: 'title', start: 'x' } }), /cannot be halved on/],
   ['a number watermark that is no integer', datasource({}, { watermark: { field: 'ratio', start: 0 } }), /does not declare scale: 0/],
   ['a watermark nothing copies', datasource({ fieldMapping: [entries[0]] }), /watermark_field_unmapped/],
+  ['a stretch in seconds and as an amount', connector({}, { watermark: { ...watermark, rereadSeconds: 60, rereadAmount: 60 }, deletePolicy: 'ignore' }), /connectorSource\.watermark states both/],
+  ['an amount on a date-time, from a connector', connector({}, { watermark: { ...watermark, rereadAmount: 60 }, deletePolicy: 'ignore' }), /target field 'src_at', of type 'datetime'\. Write rereadSeconds/],
+  ['a stretch on a text position', connector({ fieldMapping: [...entries, { source: 'ver', target: 'note' }] }, { watermark: { field: 'ver', param: 'since', rereadAmount: 60 }, deletePolicy: 'ignore' }), /target field 'note', of type 'text', which a pull keeps as text/],
+  ['an amount on a date-time, from a datasource', datasource({}, { full: undefined, deletePolicy: 'ignore', watermark: { ...stamped, rereadAmount: 60 } }), /source field 'updated_at', of type 'datetime'\. Write rereadSeconds/],
+  ['seconds on a number', datasource({ targetObject: 'sm_vercopy', fieldMapping: [entries[0], { source: 'seq', target: 'src_ver' }] }, { full: undefined, deletePolicy: 'ignore', watermark: { field: 'seq', start: 0, rereadSeconds: 60 } }), /source field 'seq', of type 'number'\. Write rereadAmount/],
+  ['a stretch beside full: true', datasource({}, { watermark: { ...stamped, rereadSeconds: 60 } }), /datasourceSource\.watermark\.rereadSeconds moves nothing beside full: true/],
 ];
 
 describe('the build and the door refuse one mapping in one sentence', () => {
   it('premise: a well-formed pull of either source passes both', () => {
-    for (const mapping of [connector(), datasource()]) {
+    for (const mapping of [
+      connector(), datasource(),
+      connector({}, { watermark: { ...watermark, rereadSeconds: 600 }, deletePolicy: 'ignore' }),
+      datasource({}, { full: undefined, deletePolicy: 'ignore', watermark: { ...stamped, rereadSeconds: 600 } }),
+      datasource({ targetObject: 'sm_vercopy', fieldMapping: [entries[0], { source: 'seq', target: 'src_ver' }] },
+        { full: undefined, deletePolicy: 'ignore', watermark: { field: 'seq', start: 0, rereadAmount: 600 } }),
+    ]) {
       expect(build(mapping)).toBe('');
       expect(door(mapping)).toEqual({ errors: [], advisories: [] });
     }

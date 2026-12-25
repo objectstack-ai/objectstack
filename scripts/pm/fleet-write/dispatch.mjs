@@ -18,14 +18,17 @@
  * session token — measured 204 — and GitHub Actions is the broker a cloud seat
  * can reach. So a seat packs the SAME requests it would have sent directly
  * into one payload (`validate.mjs` judges it before it leaves), dispatches it
- * to the board repo, and `.github/workflows/fleet-write.yml` there executes
- * it as `objectstack-fleet[bot]` against `payload.repo`.
+ * to the board repo, and `.github/workflows/fleet-write.yml` there, or the
+ * always-on service, executes it as `objectstack-fleet[bot]` against
+ * `payload.repo`.
  *
  * ## Two routes behind `dispatch`
  *
- * A stroke of comments and label changes goes to the always-on service while that says it is writing, and to the relay
- * otherwise. `service-route.mjs` owns the choice, the service's event type and where its answer is read;
- * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay. What this file says of a run holds for the service's check run.
+ * A stroke goes to the always-on service while that says it is writing and takes every op in it, and to the relay
+ * otherwise; so do a stroke paced as a batch and, but for `TEXTLESS_OPS`, one for a private repository.
+ * `service-route.mjs` owns the choice, the service's event type and where its answer is read;
+ * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay, and `OS_FLEET_ROUTE=service` takes the service while it is on
+ * trial. What this file says of a run holds for the service's check run.
  *
  * ## The transport selector — `OS_FLEET_TRANSPORT` ∈ direct | dispatch | auto
  *
@@ -2480,6 +2483,13 @@ export async function readRunAnnotations(runId, deps = {}) {
   return { state: 'read', parsed, advisories, reads, notes, why: '' };
 }
 
+/** The same messages from the service, which has no run to annotate: the first lines of its check run's summary, up to the first other one. */
+export function serviceAnnotations(summary) {
+  const rows = String(summary ?? '').split('\n').map(parseRelayAnnotation);
+  const end = rows.indexOf(null);
+  return end === -1 ? rows : rows.slice(0, end);
+}
+
 /**
  * The annotations a stroke's success run carries, matched to its actions and
  * said: one line per row, per ignored row, per annotated action no row names,
@@ -2493,7 +2503,7 @@ async function runAnnotationsFor(payload, run, deps) {
   const filing = payload.actions.map((a, i) => ({ action: i + 1, op: a.op, publishes: advisoryPublishes(a) })).filter((a) => ADVISORY_ANNOTATED_OPS.includes(a.op) || a.publishes);
   const reading = payload.actions.some((a) => ADVISORY_READ_OPS.includes(a.op) || ADVISORY_NOTE_OPS.includes(a.op));
   if (!annotated.length && !filing.length && !reading) return { state: 'none', rows: [], ignored: [], advisories: [], reads: [], notes: [], why: '' };
-  const read = await readRunAnnotations(run.id, deps);
+  const read = deps.service ? { state: 'read', parsed: serviceAnnotations(run.summary) } : await readRunAnnotations(run.id, deps);
   const { rows, ignored } = matchRunAnnotations(payload, read.parsed);
   const filed = matchRunAdvisories(payload, read.advisories ?? []);
   const log = deps.log;
@@ -2797,7 +2807,7 @@ export async function sendFleetWrite(payload, deps = {}) {
       listFailure = null;
       listFull = found.full;
       const { hit } = found;
-      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null, title: hit.output?.title ?? null };
+      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null, title: hit.output?.title ?? null, summary: hit.output?.summary ?? null };
     }
     if (run !== null) break;
     // The window closes on the reading's own time, so the last reading of a default window is the never-started one.
@@ -2823,7 +2833,7 @@ export async function sendFleetWrite(payload, deps = {}) {
     const one = await rest(api, route.service ? listPath : `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
     if (route.service) one.json = one.status === 200 ? runIn(one.json).hit : null;
     if (one.status === 200 && one.json) {
-      run = { id: one.json.id ?? run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null, title: one.json.output?.title ?? null };
+      run = { id: one.json.id ?? run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null, title: one.json.output?.title ?? null, summary: one.json.output?.summary ?? null };
       // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
       // old status to this later request would let a run read `queued` once count as unstarted at its never-started point (`neverStarted`).
       if (one.json.status != null) readAt = at;
@@ -2839,7 +2849,7 @@ export async function sendFleetWrite(payload, deps = {}) {
   if (!ok) return { ...done, state: 'failure', ok: false, detail: said };
 
   // ── the run's annotations — the numbers it created or moved, where a seat CAN read them (header) ─────
-  const annotations = await runAnnotationsFor(payload, run, { api, fetch: deps.fetch, token: deps.token, log });
+  const annotations = await runAnnotationsFor(payload, run, { api, fetch: deps.fetch, token: deps.token, log, service: route.service });
   // ── a read's sealed answer — opened with the key only this process holds; its read-back, and its only one (header) ─────
   const reads = openRunAdvisoryReads(payload, annotations.reads ?? [], deps.advisoryReadKeys);
   for (const row of reads) log(advisoryReadLine(row, { runId: run.id, reveal: deps.reveal === true }));
@@ -3346,6 +3356,7 @@ export async function selfTest() {
               dispatch,
               store: {
                 ...DEFAULT_STORE,
+                [`GET /repos/${RELAY_REPO}`]: { status: 200, json: { private: false } },
                 [ANSWERS]: (query, ms) => {
                   const name = query.get('check_name');
                   const rows = name === STATUS_NAME ? [checkRun(name, 'completed', 'neutral', { external_id: statusId(SAYS.writing, T0 + ms) })] : runs(ms) ? [checkRun(name, ...runs(ms))] : [];
@@ -3376,7 +3387,7 @@ export async function selfTest() {
           const no = await send({ status: code, json: { message: 'no' } }, later);
           refusals.push([code, no.state, exitForResult(no), no.seen.length, no.logs.some((l) => l.includes('NOT accepted') && l.includes('nothing ran'))]);
         }
-        const reads = route === 'service' ? 2 : 1; // the service's status is read before the dispatch, on either outcome
+        const reads = route === 'service' ? 3 : 1; // the service's status and the target's visibility are read before the dispatch, on either outcome
         t(`⛔ ${route}: a real refusal is unchanged — refused, its own exit, "nothing ran", and no run looked for`, refusals, [[401, EXIT_PREREQUISITE], [403, EXIT_PLATFORM_REFUSAL], [404, EXIT_PLATFORM_REFUSAL], [422, EXIT_PLATFORM_REFUSAL], [429, EXIT_PREREQUISITE]].map(([code, exit]) => [code, 'refused', exit, reads, true]));
       }
       const stuck = await ROUTES.relay(LOST['a 502'][0], () => ['in_progress', null]);

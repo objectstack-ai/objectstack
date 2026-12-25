@@ -14,7 +14,7 @@ export const flowForm = defineMetadataForm({
     {
       name: 'basics',
       label: 'Basics',
-      description: 'Flow identity and how it starts.',
+      description: 'What the flow is called and what it is for.',
       columns: 2,
       fields: [
         { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },

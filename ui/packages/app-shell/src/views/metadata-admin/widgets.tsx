@@ -53,6 +53,7 @@ import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plu
 import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
 import { fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
@@ -862,7 +863,7 @@ function RefDatasetWidget({ id, ariaLabelledBy, required, value, onChange, readO
   return (
     <Select value={current} onValueChange={(next) => onChange(next || undefined)} disabled={readOnly}>
       <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
-        <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+        <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
       </SelectTrigger>
       <SelectContent>
         {!offered && (
@@ -2024,10 +2025,15 @@ function StringTagsWidget({
   value,
   onChange,
   readOnly,
+  schema,
 }: WidgetProps) {
   const locale = useMetadataLocale();
-  const tags = Array.isArray(value) ? (value as string[]) : [];
+  const tags = Array.isArray(value) ? (value as unknown[]) : [];
   const [draft, setDraft] = React.useState('');
+  // A list of numbers (a connector's retried status codes) takes numbers; text
+  // that is no number is written as typed, so the refusal can name it.
+  const numeric = ['number', 'integer'].includes((schema as { items?: { type?: string } } | undefined)?.items?.type ?? '');
+  const entry = (raw: string): unknown => (numeric && Number.isFinite(Number(raw)) ? Number(raw) : raw);
 
   function add(raw: string) {
     const parts = raw
@@ -2036,7 +2042,7 @@ function StringTagsWidget({
       .filter(Boolean);
     if (parts.length === 0) return;
     const next = [...tags];
-    for (const p of parts) if (!next.includes(p)) next.push(p);
+    for (const p of parts.map(entry)) if (!next.includes(p)) next.push(p);
     onChange(next);
     setDraft('');
   }
@@ -2054,11 +2060,11 @@ function StringTagsWidget({
             key={i}
             className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs"
           >
-            <span className="font-mono">{t}</span>
+            <span className="font-mono">{String(t)}</span>
             {!readOnly && (
               <button
                 type="button"
-                aria-label={tFormat('engine.form.removeNamed', locale, { name: t })}
+                aria-label={tFormat('engine.form.removeNamed', locale, { name: String(t) })}
                 onClick={() => remove(i)}
                 className="text-muted-foreground hover:text-destructive"
               >
@@ -2567,7 +2573,7 @@ function ViewRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly
     >
       <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
         <SelectValue
-          placeholder={views.length ? t('engine.form.selectEllipsis', locale) : t('engine.form.noObjectBound', locale)}
+          placeholder={views.length ? <ChoicePrompt locale={locale} /> : t('engine.form.noObjectBound', locale)}
         />
       </SelectTrigger>
       <SelectContent>
@@ -2853,7 +2859,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
           <LazyIcon name={inCatalog ? current : undefined} className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
         <span className={'flex-1 truncate ' + (current ? 'font-mono' : 'text-muted-foreground')}>
-          {current || t('engine.form.selectEllipsis', locale)}
+          {current || <ChoicePrompt locale={locale} />}
         </span>
         <ChevronsUpDown aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-50" />
       </button>
@@ -3967,7 +3973,7 @@ function DynamicConfigWidget({ value, onChange, readOnly, fieldSpec, formData, c
             <div key={key} className="space-y-1">
               <Label className="text-xs">{label}{isReq ? ' *' : ''}</Label>
               <Select value={cur != null ? String(cur) : ''} onValueChange={(v) => setKey(key, v)} disabled={readOnly}>
-                <SelectTrigger className="h-8" aria-label={label}><SelectValue placeholder={t('engine.form.selectEllipsis', locale)} /></SelectTrigger>
+                <SelectTrigger className="h-8" aria-label={label}><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
                 <SelectContent>
                   {((p as any).enum as unknown[]).map((o) => <SelectItem key={String(o)} value={String(o)}>{String(o)}</SelectItem>)}
                 </SelectContent>

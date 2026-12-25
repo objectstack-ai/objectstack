@@ -118,6 +118,7 @@ import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import {
   RECORD_FORM_LINK_PARAM,
   RECORD_FORM_OBJECT_PARAM,
@@ -343,6 +344,7 @@ function addressPanelFilterConditionCount(searchParams: URLSearchParams): number
 export const TRAIL_NEW_PARENT_READ_TIMEOUT_MS = 5000;
 
 export function ObjectDataPage({ dataSource, objects }: any) {
+  const exportGrantLink = useExportGrantLink();
   const { appName, objectName } = useParams();
   const { t, language } = useObjectTranslation();
   // objectstack#35624 — the app Save as view saves the new view into.
@@ -1131,9 +1133,16 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               </span>
             </span>
           }
-          subtitle={t('console.objectData.description', {
-            defaultValue: 'URL-defined data slice — not bound to any saved view.',
-          })}
+          // The page cannot tell a menu entry from a typed address, so the
+          // sentence holds for both, and only a filtered page has one
+          // (objectstack#42846).
+          subtitle={
+            urlFilters.length > 0
+              ? t('console.objectData.description', {
+                  defaultValue: 'Shows only the records that match the filters below.',
+                })
+              : undefined
+          }
           // The object's tile, in the colour the menu draws it in (objectstack#35985).
           iconTile={<ObjectIconTile size="lg" icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />}
           actions={
@@ -1272,6 +1281,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
               onRowClick={handleRecordClick}
               conditionRowEnd={toolbarFocus}
+              exportGrantLink={exportGrantLink}
               // objectstack#35854 — the name opens the full page; the icon
               // beside it, on hover, opens the record in the side drawer.
               recordLinkAdornment={recordLinkAdornment}

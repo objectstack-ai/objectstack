@@ -238,6 +238,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // An action that crashed on the server, whose answer says nothing more
+    // (objectstack#42846).
+    serverFault: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
     recordStillLoading: 'This record is still loading. Try again in a moment.',
@@ -273,6 +276,9 @@ const en = {
   },
   validation: {
     required: '{{field}} is required',
+    // An address that lacks parts its field requires; `{{parts}}` is their
+    // `fields.address.*` names joined by `formInvalidJoiner`.
+    requiredParts: '{{field}} must include {{parts}}',
     minLength: '{{field}} must be at least {{min}} characters',
     maxLength: '{{field}} must be at most {{max}} characters',
     min: '{{field}} must be at least {{min}}',
@@ -310,6 +316,23 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    // objectstack#44545 — a save of several records whose answer was lost, or that the server refused for now.
+    // Read by `saveOutcomeMessage` (@object-ui/react) and the master-detail form.
+    saveOutcome: {
+      confirming: 'Confirming whether it was saved',
+      checkAgain: 'Check again',
+      openSaved: 'Open saved version',
+      closeTitle: 'Close without knowing whether it was saved?',
+      closeMessage: 'This may already have been saved. Before you enter it again, check the list.',
+      closeAnyway: 'Close anyway',
+      unconfirmed: 'The connection was lost, so it is not known yet whether this was saved. Everything you entered is still here. Press "{{button}}": if it was not saved, it will be saved now. It will not be saved twice.',
+      unconfirmedList: 'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      alreadySaved: 'This was already saved, without your latest changes. Note them down, then open the saved version and enter them again there.',
+      busy: 'Others are saving, so this was not saved. Please try again in a moment.',
+      interrupted: 'The save was interrupted, so this was not saved. Please try again.',
+      tooLarge: 'Too large to save in one go, so this was not saved. Save it with fewer lines, then add the rest.',
+      earlierAttempt: 'An earlier attempt may already have been saved.',
+    },
     saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
@@ -1070,6 +1093,7 @@ const en = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1259,6 +1283,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',
@@ -1511,6 +1538,7 @@ const en = {
     itemTitle: 'Timeline Item',
   },
   gantt: {
+    loading: 'Loading Gantt chart…',
     column: {
       taskName: 'Task Name',
       start: 'Start',
@@ -2279,6 +2307,11 @@ const en = {
     totals: 'Totals',
     subtotal: 'Subtotal',
     loading: 'Loading…',
+    // objectstack#42555 — a report with nothing to draw; no rows reads `common.noData`.
+    noMeasures: 'This report has no measures yet. Choose at least one measure to show it.',
+    chartTypeUnsupported: 'This report can’t draw the chart type “{{type}}”. Its table has the numbers.',
+    sourceUnsupported: 'This data source does not support reports.',
+    nothingToDisplay: 'No report to display',
     // objectui#12330 — the report's no-access state; its title is `dashboard.widgetForbiddenTitle`.
     forbiddenMessage: 'You don’t have permission to view the data behind this report.',
     // objectstack-ai/objectstack#25873 — the report period chip (`ReportSchema.dateRange`); its preset labels are `dashboard.filters.*`.
@@ -2288,6 +2321,7 @@ const en = {
       comparePrevious: 'Compare with previous period',
       datasetUnreadable: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
+      dimensionWithoutField: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
     },
     aggregate: {
       count: 'Count',
@@ -3550,7 +3584,7 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',
@@ -6980,6 +7014,9 @@ const en = {
     // Terminal success, used only when the flow declares no `successMessage`
     // of its own.
     completed: 'Flow "{{flow}}" completed',
+    // The run paused with no screen to answer (a timer, a signal, an approval):
+    // it is not completed, and no time or cause is promised (objectstack#44726).
+    waiting: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     // A resume whose answer was lost had already gone through: the dialog now
     // shows the step the run waits on (objectstack#36831).
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',

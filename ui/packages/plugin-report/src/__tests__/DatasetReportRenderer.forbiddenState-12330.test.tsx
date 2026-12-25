@@ -22,6 +22,9 @@
  * this package does not depend on the adapter, and the renderer never reads the
  * class, only the two fields the classifier reads.
  *
+ * A refusal the server marked with a sentence for the person (`userMessage`,
+ * objectstack#42846) shows that sentence under the same title.
+ *
  * Any other failure keeps its error box, so a real error is not hidden behind
  * "no access".
  */
@@ -41,7 +44,7 @@ const RAW =
 const SERVER_TEXT = /Analytics query refused|server said|Access denied|crm_opportunity|opportunity_metrics/;
 
 /** The rejection `@object-ui/data-objectstack` throws for a 403 `PERMISSION_DENIED`. */
-function refusal(fields: { httpStatus?: number; code?: string } = { httpStatus: 403, code: 'PERMISSION_DENIED' }) {
+function refusal(fields: { httpStatus?: number; code?: string; userMessage?: string } = { httpStatus: 403, code: 'PERMISSION_DENIED' }) {
   return Object.assign(new Error(RAW), { name: 'AnalyticsForbiddenError', ...fields });
 }
 
@@ -107,6 +110,23 @@ describe('DatasetReportRenderer: a read refusal renders the no-access state (obj
     expect(state).toHaveTextContent('你没有查看该报表数据的权限。');
     expect(state).not.toHaveTextContent('You don’t have access');
   });
+
+  // objectstack#42846 — one measure of the report reads a field the viewer may
+  // not see: the server says so in their language, and says what to do.
+  it.each([['summary', SUMMARY], ['matrix', MATRIX]])(
+    'a %s report shows the sentence the server marked for the person, and no other server text',
+    async (_type, report) => {
+      const sentence = 'This request totals a field you do not have access to. Remove it, or ask an administrator.';
+      const source = refusingSource(refusal({ httpStatus: 403, code: 'PERMISSION_DENIED', userMessage: sentence }));
+      render(<DatasetReportRenderer report={report as never} dataSource={source as never} />);
+
+      const state = await screen.findByTestId('dataset-report-forbidden');
+      expect(state).toHaveTextContent('You don’t have access');
+      expect(state).toHaveTextContent(sentence);
+      expect(state).not.toHaveTextContent('You don’t have permission to view the data behind this report.');
+      expect(screen.getByTestId('dataset-report')).not.toHaveTextContent(SERVER_TEXT);
+    },
+  );
 
   it('the cross-tab draws the same state', async () => {
     render(<DatasetReportRenderer report={MATRIX as never} dataSource={refusingSource() as never} />);

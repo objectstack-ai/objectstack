@@ -94,6 +94,19 @@ describe('the item header gives way in order on a narrow column (objectui#12611)
     expect(STUDIO_ITEM_META_FOLD).toContain('@min-[640px]:block');
     // A zero basis: the meta never puts the row short, so the title never shrinks for it.
     expect(meta).toHaveClass('basis-0', 'grow', 'min-w-0', 'truncate');
+    // objectstack#42846 — unless its content marks an item to keep.
+    expect(meta).toHaveClass('has-[[data-studio-meta-keep]]:min-w-min');
+    expect(meta.querySelector('[data-studio-meta-keep]')).toBeNull();
+  });
+
+  it('a meta that marks an item to keep stays displayed at every row width (objectstack#45504)', () => {
+    render(
+      <StudioItemHeader icon={Workflow} title={TITLE} meta={<span data-testid="kept" data-studio-meta-keep="">Status: Not running here</span>} />,
+    );
+    const meta = screen.getByTestId('kept').parentElement as HTMLElement;
+    expect(meta).toHaveAttribute('data-slot', 'meta');
+    // With no `@min-` in front: the 640 px fold is for a meta with nothing to keep.
+    expect(meta).toHaveClass('has-[[data-studio-meta-keep]]:block', 'has-[[data-studio-meta-keep]]:min-w-min');
   });
 
   it('the status chip keeps its pencil; its text folds into the accessible name and the tooltip', async () => {
