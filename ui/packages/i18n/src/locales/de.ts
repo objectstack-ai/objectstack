@@ -191,6 +191,7 @@ const de = {
     completedNamed: 'Aktion abgeschlossen: {{action}}',
     failed: 'Aktion fehlgeschlagen',
     parallelFailed: 'Eine oder mehrere parallele Aktionen sind fehlgeschlagen',
+    serverFault: 'Die Aktion wurde wegen eines Fehlers auf dem Server nicht abgeschlossen. Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.',
     recordStillLoading: 'Dieser Datensatz wird noch geladen. Versuchen Sie es in einem Moment erneut.',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in diesem System nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
     printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',

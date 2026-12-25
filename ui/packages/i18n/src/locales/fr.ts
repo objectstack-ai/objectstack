@@ -193,6 +193,7 @@ const fr = {
     completedNamed: 'Action effectuée : {{action}}',
     failed: "Échec de l'action",
     parallelFailed: 'Une ou plusieurs actions parallèles ont échoué',
+    serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',

@@ -238,6 +238,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // An action that crashed on the server, whose answer says nothing more
+    // (objectstack#42846).
+    serverFault: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
     recordStillLoading: 'This record is still loading. Try again in a moment.',

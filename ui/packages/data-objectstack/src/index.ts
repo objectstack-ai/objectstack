@@ -1429,7 +1429,9 @@ export class AnalyticsUnauthenticatedError extends Error {
  *
  * `serverMessage` is kept for diagnostics only. The producer deliberately
  * names the object and nothing else, but it is still platform prose, not text
- * addressed to the end user.
+ * addressed to the end user. `userMessage` is: a refusal the producer marked
+ * with a sentence for the person (a query over a field they may not see says
+ * to remove it) carries that sentence, and a renderer shows it.
  */
 export class AnalyticsForbiddenError extends Error {
   readonly code = 'PERMISSION_DENIED';
@@ -1438,9 +1440,14 @@ export class AnalyticsForbiddenError extends Error {
   readonly serverCode?: string;
   /** The server's own message, verbatim (diagnostics only). */
   readonly serverMessage?: string;
+  /**
+   * The refusal's producer-marked user-facing text (`userMessage`, ADR-0112),
+   * verbatim and already in the request's language, when it carried one.
+   */
+  readonly userMessage?: string;
   /** The dataset the refused query asked for, when it named one. */
   readonly datasetName?: string;
-  constructor(opts: { serverCode?: string; serverMessage?: string; datasetName?: string } = {}) {
+  constructor(opts: { serverCode?: string; serverMessage?: string; userMessage?: string; datasetName?: string } = {}) {
     super(
       `Analytics query refused: this user may not read the data behind ` +
       `${opts.datasetName ? `dataset "${opts.datasetName}"` : 'this dataset'}.` +
@@ -1449,6 +1456,7 @@ export class AnalyticsForbiddenError extends Error {
     this.name = 'AnalyticsForbiddenError';
     this.serverCode = opts.serverCode;
     this.serverMessage = opts.serverMessage;
+    this.userMessage = opts.userMessage;
     this.datasetName = opts.datasetName;
   }
 }
@@ -1493,12 +1501,12 @@ export class AnalyticsForbiddenError extends Error {
  * the headline came from a status two conditions share while the quote came
  * from the one that had actually happened.
  */
-function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string } {
+function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string; userMessage?: string } {
   if (!body || typeof body !== 'object') return {};
-  const flat = body as { code?: unknown; message?: unknown; error?: unknown };
+  const flat = body as { code?: unknown; message?: unknown; userMessage?: unknown; error?: unknown };
   const wrapped =
     flat.error && typeof flat.error === 'object'
-      ? (flat.error as { code?: unknown; message?: unknown })
+      ? (flat.error as { code?: unknown; message?: unknown; userMessage?: unknown })
       : undefined;
   const source = wrapped ?? flat;
   const code = typeof source.code === 'string' && source.code.length > 0 ? source.code : undefined;
@@ -1511,7 +1519,10 @@ function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: s
     typeof source.message === 'string' && source.message.length > 0 ? source.message
     : typeof flat.error === 'string' && flat.error.length > 0 ? flat.error
     : undefined;
-  return { code, message };
+  // Presence is the marking: a blank or non-string value is no marking.
+  const userMessage =
+    typeof source.userMessage === 'string' && source.userMessage.trim() ? source.userMessage : undefined;
+  return { code, message, userMessage };
 }
 
 /**
@@ -1655,7 +1666,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
   dataset: Record<string, unknown> | string;
   surface: string;
 }): Error {
-  const { code: serverCode, message: serverMessage } = readAnalyticsErrorEnvelope(errBody);
+  const { code: serverCode, message: serverMessage, userMessage } = readAnalyticsErrorEnvelope(errBody);
   // The generic branch's tail, and ONLY the generic branch's: it falls back
   // to the raw body so an unclassifiable failure still shows an operator
   // something the server actually sent. Every classified branch below
@@ -1733,6 +1744,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
     return new AnalyticsForbiddenError({
       serverCode,
       serverMessage,
+      userMessage,
       datasetName: requestedDatasetName,
     });
   }

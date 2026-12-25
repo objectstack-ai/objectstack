@@ -154,7 +154,7 @@ import {
 } from '@object-ui/core';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { useIsViewportBelow } from '@object-ui/components';
-import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
+import { useDataInvalidation, classifyLoadError, declaredUserMessage } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
 import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
@@ -764,6 +764,8 @@ function useDatasetRows(
     error?: string;
     /** The query was refused because this viewer may not read the data (objectui#12330). */
     forbidden?: boolean;
+    /** The sentence the server marked for the person, beside `forbidden`. */
+    refusal?: string;
     /**
      * The selection signature this outcome answers (objectstack#38008). Unset
      * only on the first mount's `idle`, which carries no rows.
@@ -897,9 +899,10 @@ function useDatasetRows(
         // `classifyLoadError`, the branch `DatasetWidget` takes for the same
         // refusal, never by matching the message text. It keeps no `error`
         // text, so the adapter's message (which quotes the server and names
-        // the object) cannot reach the page. Every other failure keeps it.
+        // the object) cannot reach the page, only the sentence the server
+        // marked for the person (objectstack#42846). Every other failure keeps it.
         if (classifyLoadError(e) === 'forbidden') {
-          setState({ status: 'error', rows: [], forbidden: true, signature });
+          setState({ status: 'error', rows: [], forbidden: true, refusal: declaredUserMessage(e) ?? undefined, signature });
           return;
         }
         setState({ status: 'error', rows: [], error: String((e as Error)?.message ?? e), signature });
@@ -1123,9 +1126,11 @@ function EmptyMeasures({ dataset }: { dataset: string }) {
 /**
  * The report's no-access state (objectui#12330): the same title a dataset
  * widget shows for the same refusal (`dashboard.widgetForbiddenTitle`), and a
- * message that names the report. No server text, no object name.
+ * message that names the report. A refusal the server marked with a sentence
+ * for the person (`refusal`) shows that sentence instead, since it says what to
+ * do (objectstack#42846). No other server text, no object name.
  */
-function NoAccess() {
+function NoAccess({ message }: { message?: string }) {
   const tt = useSafeTranslate();
   return (
     <div
@@ -1137,7 +1142,7 @@ function NoAccess() {
       <span className="font-medium text-foreground/80">
         {tt('dashboard.widgetForbiddenTitle', 'You don’t have access')}
       </span>
-      <span>{tt('report.forbiddenMessage', 'You don’t have permission to view the data behind this report.')}</span>
+      <span>{message ?? tt('report.forbiddenMessage', 'You don’t have permission to view the data behind this report.')}</span>
     </div>
   );
 }
@@ -1146,12 +1151,14 @@ function FetchStates({
   status,
   error,
   forbidden,
+  refusal,
 }: {
   status: 'idle' | 'loading' | 'error';
   error?: string;
   forbidden?: boolean;
+  refusal?: string;
 }) {
-  if (status === 'error' && forbidden) return <NoAccess />;
+  if (status === 'error' && forbidden) return <NoAccess message={refusal} />;
   if (status === 'error') {
     return (
       <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
@@ -1264,7 +1271,7 @@ function DatasetReportTable({
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
-  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
+  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} refusal={state.refusal} />;
   if (state.rows.length === 0) return <NoRows />;
 
   // Drilling needs at least one dimension to scope by.
@@ -2715,7 +2722,7 @@ function DatasetMatrixTable({
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
-  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} />;
+  if (state.status === 'error') return <FetchStates status="error" error={state.error} forbidden={state.forbidden} refusal={state.refusal} />;
   if (!pivot || pivot.rowHeaders.length === 0) return <NoRows />;
 
   // objectui#7534 — resolve a BUILT-IN default measure's caption through the
