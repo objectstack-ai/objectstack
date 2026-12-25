@@ -760,7 +760,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // census below. Its `pull`, `body` and `handler` rows are shown by whether
     // the job runs code; each compares with `null` only.
     // It is 103 today: `requiredParts` added the field form row gated on `data.type == 'address'`.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(103);
+    // It is 122 today, an ADDITION of NINETEEN: #44830 declares the connector
+    // form. Sixteen `auth` rows are each shown for the sign-in that takes them;
+    // `providerConfig`, `auth` and `actions` compare `provider` with `null`.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(122);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -907,7 +910,8 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 75 today: the job form's four schedule rows (#44830).
     // It is 76 today: the field form's `requiredParts` row is gated on
     // `data.type == 'address'`, a single-quoted literal comparison.
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(76);
+    // It is 97 today: the connector form's sixteen `auth` rows (#44830).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(97);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

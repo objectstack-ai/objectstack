@@ -108,8 +108,8 @@ function declareFace(face: Face): void {
       stub?.close();
     });
 
-    it('declares the leaf it compiles, inherited from SqlDriver: supports.fixedReadLeaves is [SharedRecordIds]', () => {
-      expect(driver.supports.fixedReadLeaves).toEqual(['SharedRecordIds']);
+    it('declares the leaves it compiles, inherited from SqlDriver: this one and the unit-grant leaf (`turso-44857-unit-leaf.test.ts`)', () => {
+      expect(driver.supports.fixedReadLeaves).toEqual(['SharedRecordIds', 'UnitSharedRecordIds']);
     });
 
     describe('shared conformance cases (find, and count with the same where)', () => {

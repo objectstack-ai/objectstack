@@ -87,10 +87,23 @@
  * at. What remains outside its knowledge is a runtime-SAVED view (`savedViews`
  * in `ObjectView`), which no author-time pass over declared metadata can see —
  * the same boundary every rule in this suite has.
+ *
+ * ## What a name may resolve against: the whole artifact
+ *
+ * A stack with `packages[]` (ADR-0130 D4) serves the views and forms of every
+ * package, whichever package names them, so both doors read those of each body
+ * beside the stack's own. The CLI's per-package run is why: it hands this rule
+ * one package, and a menu entry on a list a sibling package gives the same
+ * object was refused with that package's own lists as the only right ones.
+ * ⛔ Context only. A collision, a form target and a navigation entry are judged
+ * where the stack in hand declares them, and a sibling's are judged in its own
+ * run. ⛔ Nor is it asked whether the package may use the sibling: this rule
+ * answers "does the artifact hold this name", as `validate-object-references`
+ * does for the object beside it, and reads no `dependencies`.
  */
 
 import { expandViewContainerWithDiagnostics, isAggregatedViewContainer } from '@objectstack/spec';
-import { recordsOf, suggestName } from './object-graph.js';
+import { packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { stackForms } from './validate-form-items.js';
 
 export interface ViewRefFinding {
@@ -199,46 +212,70 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
     return undefined;
   };
 
-  // 1) Gather every aggregated container: top-level `views` + object-nested.
-  const containers: Array<{ object: string; container: AnyRec }> = [];
-  for (const v of recordsOf(stack.views)) {
-    if (v.viewKind) {
-      // Already an independent, expanded ViewItem — index it directly. [ADR-0159
-      // D7] A `viewKind: 'form'` item is a retired shape the parse refuses; it
-      // is no view a navigation entry can open and no form a target can.
-      if (v.viewKind !== 'form' && typeof v.name === 'string') {
-        indexKind(v.name, 'list');
-        const owner = independentViewObject(v);
-        if (owner) indexForObject(owner, v.name, 'list');
-      }
-      continue;
-    }
-    if (!isAggregatedViewContainer(v)) continue;
-    const object = viewContainerObjectName(v);
-    if (object) containers.push({ object, container: v });
-  }
-  for (const obj of recordsOf(stack.objects)) {
-    const object = typeof obj.name === 'string' ? obj.name : undefined;
-    if (!object) continue;
-    if (obj.list || obj.form || obj.listViews || obj.formViews) {
-      containers.push({ object, container: containerFromObject(obj) });
-    }
-  }
+  type Collision = ReturnType<typeof expandViewContainerWithDiagnostics>['collisions'][number];
 
-  // 2) Expand each container: index names + report every collision as an error.
-  for (const { object, container } of containers) {
-    const { items, collisions } = expandViewContainerWithDiagnostics(object, container);
-    for (const it of items) {
-      // [ADR-0159 D7] The expander still reads a form out of a container that
-      // carries one (a retired slot the parse refuses). It is served as no
-      // form from protocol 19, so it is indexed as neither kind.
-      if (it.viewKind !== 'list') continue;
-      indexKind(it.name, 'list');
-      // Index under the item's OWN object (`it.object`), not the container's —
-      // they are the same here, but the expander is the authority on which
-      // object a produced item belongs to.
-      indexForObject(it.object ?? object, it.name, 'list');
+  /** Index every list view one body declares; answers its containers' collisions. */
+  const indexListViews = (body: AnyRec): Array<{ object: string; collisions: readonly Collision[] }> => {
+    // 1) Gather every aggregated container: top-level `views` + object-nested.
+    const containers: Array<{ object: string; container: AnyRec }> = [];
+    for (const v of recordsOf(body.views)) {
+      if (v.viewKind) {
+        // Already an independent, expanded ViewItem — index it directly. [ADR-0159
+        // D7] A `viewKind: 'form'` item is a retired shape the parse refuses; it
+        // is no view a navigation entry can open and no form a target can.
+        if (v.viewKind !== 'form' && typeof v.name === 'string') {
+          indexKind(v.name, 'list');
+          const owner = independentViewObject(v);
+          if (owner) indexForObject(owner, v.name, 'list');
+        }
+        continue;
+      }
+      if (!isAggregatedViewContainer(v)) continue;
+      const object = viewContainerObjectName(v);
+      if (object) containers.push({ object, container: v });
     }
+    for (const obj of recordsOf(body.objects)) {
+      const object = typeof obj.name === 'string' ? obj.name : undefined;
+      if (!object) continue;
+      if (obj.list || obj.form || obj.listViews || obj.formViews) {
+        containers.push({ object, container: containerFromObject(obj) });
+      }
+    }
+
+    // 2) Expand each container and index the names it produces.
+    return containers.map(({ object, container }) => {
+      const { items, collisions } = expandViewContainerWithDiagnostics(object, container);
+      for (const it of items) {
+        // [ADR-0159 D7] The expander still reads a form out of a container that
+        // carries one (a retired slot the parse refuses). It is served as no
+        // form from protocol 19, so it is indexed as neither kind.
+        if (it.viewKind !== 'list') continue;
+        indexKind(it.name, 'list');
+        // Index under the item's OWN object (`it.object`), not the container's —
+        // they are the same here, but the expander is the authority on which
+        // object a produced item belongs to.
+        indexForObject(it.object ?? object, it.name, 'list');
+      }
+      return { object, collisions };
+    });
+  };
+
+  // [ADR-0159 D1/D5] The names the authored `form` items are served under —
+  // the exact name a form target must equal for the console's form page.
+  const formItemNames = new Set<string>();
+  const indexForms = (body: AnyRec) => {
+    for (const form of stackForms(body)) {
+      if (form.definedIn !== 'form') continue;
+      formItemNames.add(form.name);
+      // The same item under its own object: what tells a navigation entry that
+      // the name it carries is a form's, not a list view's.
+      indexKind(form.name, 'form');
+      if (form.object) indexForObject(form.object, form.name, 'form');
+    }
+  };
+
+  // The stack in hand: its collisions are judged.
+  for (const { object, collisions } of indexListViews(stack)) {
     for (const col of collisions) {
       // [ADR-0159 D7] Only a list view's rename moves a reference: the form the
       // expander reads out of a retired container slot is served as no form
@@ -259,21 +296,30 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       });
     }
   }
+  indexForms(stack);
+
+  // [#45158] The objects a list another part of the artifact gives may be judged
+  // on: those the stack in hand gives a list itself, and those the artifact
+  // declares. Another package may give any other object lists this run cannot see.
+  const judgedListObjects = new Set(listViewIds.keys());
+  for (const body of [stack, ...packagesOf(stack).map((entry) => entry.manifest)]) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
+    for (const obj of recordsOf((body as AnyRec).objects)) if (typeof obj.name === 'string') judgedListObjects.add(obj.name);
+  }
+
+  // Every package body of its artifact: names to resolve against, nothing to
+  // judge (module header), so a body's collisions are dropped here.
+  for (const entry of packagesOf(stack)) {
+    const body = entry.manifest;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
+    indexListViews(body as AnyRec);
+    indexForms(body as AnyRec);
+  }
 
   // 3) Validate every `type:'form'` action target against the expanded view set.
   //    An action often appears BOTH top-level and nested under its object, so
   //    dedupe by (name, target): a shared action is reported once, not twice.
   const seenFormTargets = new Set<string>();
-  // [ADR-0159 D1/D5] The names the authored `form` items are served under —
-  // the exact name a form target must equal for the console's form page.
-  const formItems = stackForms(stack).filter((f) => f.definedIn === 'form');
-  const formItemNames = new Set(formItems.map((f) => f.name));
-  // The same items under their own object: what tells a navigation entry that
-  // the name it carries is a form's, not a list view's.
-  for (const form of formItems) {
-    indexKind(form.name, 'form');
-    if (form.object) indexForObject(form.object, form.name, 'form');
-  }
   const checkAction = (action: AnyRec, ownerObject?: string) => {
     if (!action || action.type !== 'form') return;
     const target = action.target;
@@ -327,8 +373,8 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
 
   // 4) Validate every app-navigation `viewName` against its object's list views.
   //    The second door into the same `listViews` namespace as (3) — see the
-  //    header. An entry is reported only when this stack actually declares list
-  //    views for the object it names.
+  //    header. An entry is reported only when this stack, or a package of its
+  //    artifact, actually declares list views for the object it names.
   const seenNavRefs = new Set<string>();
   const checkNavItem = (nav: AnyRec, appName: string) => {
     const objectName = typeof nav.objectName === 'string' ? nav.objectName : undefined;
@@ -351,7 +397,7 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
     // carry a container shape this lint could not expand. Indistinguishable
     // from a typo, so say nothing rather than guess.
     const ids = listViewIds.get(objectName);
-    if (!ids || ids.size === 0) return;
+    if (!ids || ids.size === 0 || !judgedListObjects.has(objectName)) return;
 
     if (resolvesViewId(viewName, ids, objectName)) return;
 

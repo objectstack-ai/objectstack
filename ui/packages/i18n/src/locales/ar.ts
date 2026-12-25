@@ -1268,6 +1268,7 @@ const ar = {
     itemTitle: "عنصر الجدول الزمني",
   },
   gantt: {
+    loading: "جارٍ تحميل مخطط غانت…",
     viewMode: {
       day: "يوم",
       week: "أسبوع",

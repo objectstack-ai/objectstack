@@ -1227,6 +1227,7 @@ const ru = {
     itemTitle: "Элемент временной шкалы",
   },
   gantt: {
+    loading: "Загрузка диаграммы Ганта…",
     viewMode: {
       day: "День",
       week: "Неделя",
