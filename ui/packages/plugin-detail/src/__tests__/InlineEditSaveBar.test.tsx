@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { createOpenRowEdits, InlineEditProvider, OpenRowEditsContext, useInlineEdit } from '@object-ui/react';
 import { NavigationOverlay, Popover, PopoverTrigger, PopoverContent } from '@object-ui/components';
 import { InlineEditSaveBar } from '../InlineEditSaveBar';
 
@@ -245,6 +245,40 @@ describe('InlineEditSaveBar — Cancel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('InlineEditSaveBar — the page is not read again under the session (objectstack#44608)', () => {
+  const mount = (props: Partial<React.ComponentProps<typeof InlineEditSaveBar>>) => {
+    const edits = createOpenRowEdits({ ofRecordPage: true });
+    render(
+      <OpenRowEditsContext.Provider value={edits}>
+        <InlineEditProvider canEdit>
+          <Harness />
+          <InlineEditSaveBar dataSource={{ update: vi.fn() }} objectName="proj" recordId="p1" data={{ updated_at: 'v1' }} {...props} />
+        </InlineEditProvider>
+      </OpenRowEditsContext.Provider>,
+    );
+    return edits;
+  };
+
+  it('names the record from Edit until the save has settled', async () => {
+    let land = () => {};
+    const edits = mount({ dataSource: { update: () => new Promise<void>((done) => { land = done; }) } });
+    expect(edits.has('p1')).toBe(false);
+    stageTwoFields();
+    expect(edits.has('p1')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
+    expect(edits.has('p1')).toBe(true);
+    land();
+    await waitFor(() => expect(edits.has()).toBe(false));
+  });
+
+  it('CONTROL: a drawer that saves through its host holds nothing: its notice says the record changed', () => {
+    const edits = mount({ onFieldSave: vi.fn() });
+    stageTwoFields();
+    expect(edits.has()).toBe(false);
   });
 });
 

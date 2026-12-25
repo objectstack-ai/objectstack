@@ -5805,6 +5805,19 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
   });
 
+  it('the edit state is one edit: the page is read after an assistant\'s turn only once it ends (objectstack#44608)', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    changeLine('5');
+    dataSource.findOne.mockImplementation(async (_o: string, id: string) => ({ id, name: `Order ${id}`, summary: 'From the assistant' }));
+    const reads = dataSource.findOne.mock.calls.length;
+    await act(async () => announceActionWrite({ reread: true }));
+    expect(dataSource.findOne.mock.calls.length).toBe(reads);
+    expect(cells('Quantity', lines()!)[0].value).toBe('5');
+    fireEvent.click(button('Cancel')!);
+    await waitFor(() => expect(document.querySelector('[data-record-column="details"]')?.textContent).toContain('From the assistant'));
+  });
+
   it('a refused save keeps it held', async () => {
     const { dataSource } = renderPage();
     await openEditState();
