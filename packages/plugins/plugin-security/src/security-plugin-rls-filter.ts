@@ -857,7 +857,7 @@ export async function computeWriteCheckFilter(
     !floorReplaced && !applicable.some((p) => policyDeclaresClause(p, 'check'))
     ? modifyAllOwnerWriteTerm(object, 'update', this.ql?.getSchema?.(object), await this.getObjectFieldNames(this.metadata, object, this.ql))
     : null;
-  const withCheck = [...writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced }), ...(ownerCheckTerm ? [ownerCheckTerm] : [])];
+  const withCheck = [...writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced, declaredCheckOnly: preImageOpts?.declaredCheckOnly }), ...(ownerCheckTerm ? [ownerCheckTerm] : [])];
   if (withCheck.length === 0) return null;
   // [ADR-0105 D11 / commit 1d73d45c1] Stage the app-resolved membership sets on THIS
   // context before the `check` clause compiles — the same staging the read

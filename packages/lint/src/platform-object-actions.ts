@@ -24,6 +24,7 @@ import { PLATFORM_OBJECTS_BY_PACKAGE } from '@objectstack/spec/system';
 export const PLATFORM_OBJECT_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   sys_account: ['unlink_account'],
   sys_api_key: ['create_api_key', 'restore_api_key', 'revoke_api_key'],
+  sys_approval_delegation: ['end_delegation'],
   sys_approval_request: [
     'approval_approve',
     'approval_comment',

@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。你在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "你已退出该组织"
       }
     },
@@ -982,7 +982,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成员",
-        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。",
+        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。其在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "成员已移除"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失败原因"
+      },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "行结果（样本）",

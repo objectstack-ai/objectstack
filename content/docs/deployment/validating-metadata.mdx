@@ -619,7 +619,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | List-view navigation modes | ✓ | ✓ | ✓ | — |
 | Zod-valid but functionally inert declarations — a `summary` with no operations, a managed object advertising an API method its affordances refuse | ✓ | ✓ | ✓ | ✓ᵒ |
 | Retired object title template — an object that declares `titleFormat`, retired for `nameField` (`title-format-retired`) | ✓ | ✓ | ✓ | ✓ᵒ |
-| Roll-ups — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`); a summary whose child object holds no `lookup` / `master_detail` field naming the parent, or whose `summaryOperations.relationshipField` names no field of the child (`rollup/child-without-parent-reference`) | ✓ | ✓ | ✓ | ✓ᵒ |
+| Roll-ups — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`); a summary whose child object holds no `lookup` / `master_detail` field naming the parent (nor, for a roll-up on Users, a `user` field that holds one person), or whose `summaryOperations.relationshipField` names no field of the child (`rollup/child-without-parent-reference`); a warning on a summary that names no `relationshipField` and whose child points at the parent only through a column the platform adds, such as `created_by` (`rollup/platform-column-as-parent-reference`) | ✓ | ✓ | ✓ | ✓ᵒ |
 | View container shape | ✓ | ✓ | ✓ | — |
 | Widget-binding integrity — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field | ✓ | ✓ | ✓ | ✓ᵈᵗ |
@@ -854,7 +854,7 @@ except where a row says so (the page-component row does, for `count.field`). The
 deliberate exceptions are the two rows whose inputs are facts about the
 **deployment**, and a build machine's environment is a false signal for those —
 so `os build` must not judge them at all. The platform-schedule row is
-runtime-only by ruling: its inputs are the organization this write lands in and
+runtime-only: its inputs are the organization this write lands in and
 whether this deployment walls organizations. The public-form intake row
 reads the tenancy posture **in force**: on a walled posture, an open public form
 whose object is walled by an organization column cannot take an anonymous

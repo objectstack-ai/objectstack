@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si vuelve a unirse, tendrá que configurarlos de nuevo.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -982,7 +982,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Eliminar miembro",
-        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización.",
+        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si se le vuelve a añadir, tendrá que configurarlos de nuevo.",
         successMessage: "Miembro eliminado"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo del fallo"
+      },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por fila (muestra)",

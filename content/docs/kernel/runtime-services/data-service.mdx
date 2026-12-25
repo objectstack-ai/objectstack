@@ -186,10 +186,9 @@ carry no marker, and that was a measurement rather than an omission — marked b
 `content/docs/**` were compiled against `@objectstack/spec` alone, which does not depend
 on `@objectstack/client`, so importing `ObjectStackClient` here red with TS2307 and
 hand-declaring `DataService` instead would have pinned the example to itself and nothing
-else. This page is now carved out by name to the client-SDK surface (`SDK_DOCS_PAGES` in
-`packages/spec/scripts/check-skill-examples.ts`), which resolves the SDK; renaming or
-moving the page without updating that list fails the gate rather than silently dropping
-the check.
+else. This page is now carved out by name to the client-SDK surface, which resolves the SDK;
+renaming or moving the page without updating that check's list of pages fails the gate
+rather than silently dropping the check.
 
 The signature listing under [Methods](#methods) stays unmarked: it is a listing of method
 shapes, not a compilable statement, and it cannot parse at all.

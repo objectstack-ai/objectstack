@@ -40,7 +40,8 @@
  */
 
 import { ITEM_KEY_DISCRIMINATORS, readDiscriminatorValue as discriminatorValue, isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, isOrganizationCustomizationPackage } from '@objectstack/spec/kernel';
+import type { InstalledPackage } from '@objectstack/spec/kernel';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
 import type { PackageScopedResolvableType } from '@objectstack/core';
 import { isPackageScopedReadType } from './package-scoped-read.js';
@@ -73,6 +74,7 @@ export interface PackageAddressingHost {
   getPackage: SchemaRegistry['getPackage'];
   getPackageScopedItem: SchemaRegistry['getPackageScopedItem'];
   hasDisabledPackage: SchemaRegistry['hasDisabledPackage'];
+  readonly initialDisabledPackageIds: SchemaRegistry['initialDisabledPackageIds'];
   invalidateAll: SchemaRegistry['invalidateAll'];
   isBundleAddition: SchemaRegistry['isBundleAddition'];
   isFlowOfDisabledPackage: SchemaRegistry['isFlowOfDisabledPackage'];
@@ -92,6 +94,11 @@ export interface PackageAddressingHost {
   resolveOwnerLayer: SchemaRegistry['resolveOwnerLayer'];
   retirePackagelessActionSlot: SchemaRegistry['retirePackagelessActionSlot'];
   settledPairRowBinding: SchemaRegistry['settledPairRowBinding'];
+}
+
+/** Whether a package's row says it is disabled; an unknown package reads enabled. */
+export function isDisabledPackageRow(row: InstalledPackage | undefined): boolean {
+  return row?.enabled === false || row?.status === 'disabled';
 }
 
 /** The bodies of the "Package-scoped addressing" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
@@ -768,10 +775,15 @@ export class PackageAddressingFacet {
   }
 
   /** The body of `SchemaRegistry#isPackageDisabled`; the method's docblock there is its contract. */
-  static isPackageDisabled(this: Pick<PackageAddressingHost, 'getPackage'>, packageId?: string): boolean {
+  static isPackageDisabled(this: Pick<PackageAddressingHost, 'getPackage' | 'initialDisabledPackageIds'>, packageId?: string, onInstall = false): boolean {
     if (!packageId) return false;
     const pkg = this.getPackage(packageId);
-    return pkg?.enabled === false || pkg?.status === 'disabled';
+    // The seed `installPackage` reads for the first install of an id, which it
+    // never replays for the organization customization package.
+    if (onInstall && pkg === undefined) {
+      return this.initialDisabledPackageIds.has(packageId) && !isOrganizationCustomizationPackage(packageId);
+    }
+    return isDisabledPackageRow(pkg);
   }
 
   /** The body of `SchemaRegistry#isObjectPackageDisabled`; the method's docblock there is its contract. */
