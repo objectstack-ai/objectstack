@@ -20,10 +20,11 @@
  * | The key's column | Refused |
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
- * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds |
+ * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit |
  * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
- * | any number column on SQL Server | only a text with no letter and no digit |
+ * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
+ * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit |
  * | anything else (text, a uuid) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
@@ -36,6 +37,14 @@
  * A `bit` also reads `'true'` and `'false'`, in any case, as the 1 and the 0
  * they name. Another text that is no number (`'abc'`, `'1abc'`) it refuses with
  * a fault of its own, which leaves as a 500. Measured on SQL Server 2022.
+ *
+ * [#45354] SQL Server compares a number text in the column's own type. A
+ * `decimal`, `numeric` or `money` rounds a fraction longer than its scale:
+ * `'1.4'` reached the row keyed 1 of a `decimal(20,0)`, and `'1.504'` the row
+ * keyed 1.50 of a `decimal(10,2)`. Zeros at the end of a fraction change
+ * nothing, so they are not counted. These types read no exponent, and the
+ * integers and `bit` neither that nor a fraction: such a text was a fault that
+ * left as a 500, and is refused with the others.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -60,13 +69,15 @@
  * A walk of the filter. The catalog is read only for an external object's table
  * that is sent a text of the suspect form, once per table and knex client; on
  * MySQL that is any text that is no number, so an external table keyed by text
- * costs that one read too. On SQL Server it is a text with no letter and no
- * digit, so an ordinary id costs no read there. A read that fails, or finds no
- * table, records nothing, so the next statement asks again.
+ * costs that one read too. On SQL Server it is a fraction, an exponent, or a
+ * text with no letter and no digit, so an ordinary whole id costs no read there.
+ * A read that fails, or finds no table, records nothing, so the next statement
+ * asks again.
  *
- * SQL Server does round a number text over a `decimal` or a `float` key
- * (`'1.4'` reaches the row keyed 1 of a `decimal(20,0)`), and over a `bit` every
- * whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`); neither is judged.
+ * For that cost no whole number is judged on SQL Server. One the column cannot
+ * hold is the server's own fault, but two types take it for another key: over a
+ * `bit` every whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`), and a
+ * `float` rounds one past 2^53, as MySQL's does.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -91,7 +102,7 @@ import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types'
 import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
-import { federatedColumnTypes } from './sql-driver-instant-order-federated.js';
+import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -103,8 +114,10 @@ interface KeyColumn {
   readonly largest: bigint;
   /** The texts it reads as a number though they are none: {@link MISREADS}. */
   readonly misreads?: (text: string) => boolean;
-  /** No spelling of a number is refused: it is compared exactly, or, on SQL Server, not judged. */
+  /** No spelling of a number is refused: it is compared exactly. */
   readonly exact: boolean;
+  /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
+  readonly scale?: number;
 }
 
 /** The smallest and largest signed, and the largest unsigned, 64-bit integers. */
@@ -137,12 +150,22 @@ const SQLITE_FRACTION: KeyColumn = { ...SQLITE_INTEGER, whole: false };
 const MYSQL_INTEGER: KeyColumn = { ...SQLITE_INTEGER, misreads: MISREADS.mysql };
 const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
 const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
-const MSSQL_NUMBER: KeyColumn = { ...PG_FLOAT, misreads: MISREADS.mssql, exact: true };
+const MSSQL_INTEGER: KeyColumn = { ...PG_INTEGER, misreads: MISREADS.mssql };
+const MSSQL_FLOAT: KeyColumn = { ...MSSQL_INTEGER, whole: false };
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
 function longInteger(text: string): bigint | undefined {
   // 18 digits always fit; shorter text needs no BigInt.
   return text.length < 19 || !INTEGER.test(text) ? undefined : BigInt(text.trim().replace(/^\+/, ''));
+}
+
+/** Whether a decimal that keeps `scale` digits after the point holds `number`, a match of {@link FRACTION_OR_EXPONENT}. */
+function fitsScale(number: string, scale: number): boolean {
+  if (/e/i.test(number)) return false;
+  const point = number.indexOf('.');
+  let end = number.length;
+  while (number[end - 1] === '0') end -= 1;
+  return end - 1 - point <= scale;
 }
 
 const dialectOf = (client: unknown): string => String((client as { dialect?: unknown }).dialect);
@@ -151,9 +174,9 @@ const dialectOf = (client: unknown): string => String((client as { dialect?: unk
 function isSuspect(text: unknown, dialect: string): text is string {
   if (typeof text !== 'string') return false;
   if (MISREADS[dialect]?.(text)) return true;
-  // A number is not judged on SQL Server: see the module docblock.
-  if (dialect === 'mssql') return false;
   if (FRACTION_OR_EXPONENT.test(text)) return true;
+  // A whole number is not judged on SQL Server: see the module docblock.
+  if (dialect === 'mssql') return false;
   const value = longInteger(text);
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
@@ -164,7 +187,12 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   if (column.misreads?.(text)) return NOT_A_NUMBER;
   if (column.exact) return undefined;
   const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
-  if (number !== undefined) return column.whole || exactNumberOf(number.replace(/^\+/, '')) === undefined ? ROUNDED : undefined;
+  if (number !== undefined) {
+    const held = column.scale !== undefined
+      ? fitsScale(number, column.scale)
+      : !column.whole && exactNumberOf(number.replace(/^\+/, '')) !== undefined;
+    return held ? undefined : ROUNDED;
+  }
   const value = column.whole ? longInteger(text) : undefined;
   return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
 }
@@ -182,12 +210,12 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined):
 /** What a column's type says of the texts it is compared with; `undefined` when it says nothing. */
 type ColumnKind = KeyColumn | 'uuid' | undefined;
 
-/** The dialects that match a column name in any case, so theirs are kept in lower case. SQL Server's collation can say otherwise: {@link tableColumns}. */
+/** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
 
-/** The columns of a table that say something, under their names as {@link ANY_CASE} keeps them. */
+/** The columns of a table, under their names as {@link ANY_CASE} keeps them. */
 interface KeyColumns {
-  /** On SQL Server also under the exact spelling, where `undefined` is a column that is no number. */
+  /** The number columns. Also every column under its exact spelling, where `undefined` is one that is no number. */
   readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
@@ -277,10 +305,14 @@ function mysqlKind(type: string, length: number): ColumnKind {
  */
 async function mssqlColumns(_runner: Pick<Knex, 'raw'>, _path: string[], table: Knex.QueryBuilder, options?: DriverOptions): Promise<Array<[string, ColumnKind]>> {
   const types = await federatedColumnTypes(table, 'mssql', options);
-  return [...types].map(([name, type]) => [name, MSSQL_NUMERIC.test(type) ? MSSQL_NUMBER : undefined]);
+  return [...types].map(([name, type]) => [name, mssqlKind(type)]);
 }
 
-const MSSQL_NUMERIC = /^(?:(?:tiny|small|big)?int|bit|float|real|(?:small)?money|decimal|numeric)$/;
+function mssqlKind({ name, digits }: FederatedColumnType): KeyColumn | undefined {
+  if (/^(?:(?:tiny|small|big)?int|bit)$/.test(name)) return MSSQL_INTEGER;
+  if (/^(?:float|real)$/.test(name)) return MSSQL_FLOAT;
+  return /^(?:decimal|numeric|(?:small)?money)$/.test(name) ? { ...MSSQL_FLOAT, scale: digits } : undefined;
+}
 
 /** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
 async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
@@ -341,9 +373,10 @@ async function tableColumns(
       if (kind === 'uuid') uuids.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
     }
-    // Under a case-sensitive collation a text `id` may stand beside a number `ID`:
-    // each is judged by its own type under its exact spelling, any other spelling by the fold.
-    if (dialect === 'mssql') for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
+    // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
+    // may stand beside a number `ID`: each is judged by its own type under its exact
+    // spelling, any other spelling by the fold.
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
     const columns: KeyColumns = { numbers, uuids };
     byTable.set(key, columns);
     return columns;

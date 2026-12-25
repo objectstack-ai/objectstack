@@ -148,7 +148,7 @@ if (!MSSQL_FEDERATION_CELL.available) {
         expect(await titles(NUMBERS, { id }), JSON.stringify(id)).toEqual([key]);
         expect(await titles(CHILDREN, { parent: id }), `parent ${JSON.stringify(id)}`).toEqual([key]);
       }
-      for (const id of ['yes', 'f', '1.4']) {
+      for (const id of ['yes', 'f']) {
         await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
       }
     });
@@ -216,8 +216,8 @@ if (!MSSQL_FEDERATION_CELL.available) {
         await call().catch(() => undefined);
         return statements.slice(before);
       };
-      // `abc`, `1.0` and `$1` the server judges itself.
-      for (const id of ['1', '7', 'abc', '1.0', '$1']) {
+      // `abc` and `$1` the server judges itself.
+      for (const id of ['1', '7', 'abc', '$1']) {
         expect(await sent(() => driver.find(NUMBERS, { where: { id } } as never, BYPASS)), `find ${id}`).toHaveLength(1);
         expect(await sent(() => driver.find(CHILDREN, { where: { parent: { $in: [id] } } } as never, BYPASS)), `lookup ${id}`).toHaveLength(1);
         expect(await sent(() => driver.updateMany(NUMBERS, { where: { id } } as never, { title: '1' }, BYPASS)), `updateMany ${id}`).toHaveLength(1);
@@ -330,9 +330,9 @@ describe('the SQL Server rule, with no server', () => {
     }
   });
 
-  it('reads no catalog for a text with a letter or a digit, nor for a value that is no text', async () => {
+  it('reads no catalog for a whole number or a text with a letter, nor for a value that is no text', async () => {
     const { raw, keys, filter } = over('bigint');
-    for (const id of ['1', '-1', ' 1 ', '1.0', '1e3', 'abc', '1abc', '99999999999999999999', '\u6771', 0, null, undefined]) {
+    for (const id of ['1', '-1', ' 1 ', 'abc', '1abc', '99999999999999999999', '\u6771', 0, null, undefined]) {
       await expect(keys(id), String(id)).resolves.toBeUndefined();
       await expect(filter(id), String(id)).resolves.toBeUndefined();
     }
