@@ -156,6 +156,73 @@ function isDatasetBoundReport(report: unknown): report is Record<string, unknown
     && r.blocks.some((b) => typeof (b as { dataset?: unknown } | null)?.dataset === 'string');
 }
 
+/**
+ * The window around the drilled records: the dialog, or the side drawer. Its
+ * size is this component's own state, so a press on the maximize button does
+ * not render `children` again: the list keeps the sort, conditions and columns
+ * the reader gave it, and reads nothing.
+ */
+const DrillFrame: React.FC<React.PropsWithChildren<{
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  phone: boolean;
+  dialog: boolean;
+}>> = ({ open, onClose, title, phone, dialog, children }) => {
+  const tt = useSafeTranslate();
+  // For as long as it is open: every drill opens in its normal size, as
+  // nothing else the reader does here is kept (objectstack#36256 item 8).
+  const [maximized, setMaximized] = React.useState(false);
+  if (!open && maximized) setMaximized(false);
+  // The form dialog's own maximize switch (`ModalForm`): its button, icons and labels.
+  const maximizeButton = phone ? null : (
+    <RecordTopBarButton
+      label={maximized ? tt('detail.restoreSize', 'Restore size') : tt('detail.maximize', 'Maximize')}
+      onClick={() => setMaximized(!maximized)}
+      data-testid="drill-maximize"
+    >
+      {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+    </RecordTopBarButton>
+  );
+
+  if (dialog) {
+    // Non-modal: Radix draws no overlay for it, so nothing behind is dimmed
+    // or blurred, and an outside click dismisses it like a popover.
+    return (
+      <Dialog open={open} modal={false} onOpenChange={(v) => !v && onClose()}>
+        <DialogContent
+          className={cn(
+            'flex flex-col gap-0 overflow-hidden p-0',
+            maximized ? 'h-[95dvh] w-[95vw] max-w-[95vw]' : 'h-[65vh] w-[70vw] max-w-[70vw]',
+          )}
+          data-testid="drill-down-dialog"
+        >
+          <DialogHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b px-4 py-3 pe-12">
+            <DialogTitle className="truncate text-base">{title}</DialogTitle>
+            {maximizeButton}
+          </DialogHeader>
+          <div className="flex min-h-0 flex-1 flex-col [&>[data-testid=drill-down-body]]:flex-1">{children}</div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        className={cn('w-full flex flex-col', maximized ? 'sm:max-w-full' : 'sm:max-w-2xl md:max-w-3xl lg:max-w-4xl')}
+      >
+        <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
+          <SheetTitle>{title}</SheetTitle>
+          {maximizeButton}
+        </SheetHeader>
+        <div className="flex-1 overflow-hidden mt-2">{children}</div>
+      </SheetContent>
+    </Sheet>
+  );
+};
+
 export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   open,
   onClose,
@@ -183,10 +250,6 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   const { openRecordList, canOpenRecordList, openRecord } = useDrillNavigation();
   const tt = useSafeTranslate();
   const isReportDrill = isDatasetBoundReport(report);
-  // For as long as it is open: every drill opens in its normal size, as
-  // nothing else the reader does here is kept (objectstack#36256 item 8).
-  const [maximized, setMaximized] = React.useState(false);
-  if (!open && maximized) setMaximized(false);
 
   // `target: 'navigate'` skips the in-place view and opens the object's full
   // list page directly — but only when a host navigation handler exists, this
@@ -209,19 +272,6 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, navigateOnly]);
   if (navigateOnly) return null;
-
-  // The form dialog's own maximize switch (`ModalForm`): its button, icons and
-  // labels. It changes the content's classes alone, so the list stays mounted
-  // with the sort, conditions and columns the reader gave it.
-  const maximizeButton = phone ? null : (
-    <RecordTopBarButton
-      label={maximized ? tt('detail.restoreSize', 'Restore size') : tt('detail.maximize', 'Maximize')}
-      onClick={() => setMaximized(!maximized)}
-      data-testid="drill-maximize"
-    >
-      {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-    </RecordTopBarButton>
-  );
 
   const body = (
     <div className={cn('overflow-auto', className)} data-testid="drill-down-body">
@@ -300,40 +350,9 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
     </div>
   );
 
-  if (target === 'dialog' && !phone) {
-    // Non-modal: Radix draws no overlay for it, so nothing behind is dimmed
-    // or blurred, and an outside click dismisses it like a popover.
-    return (
-      <Dialog open={open} modal={false} onOpenChange={(v) => !v && onClose()}>
-        <DialogContent
-          className={cn(
-            'flex flex-col gap-0 overflow-hidden p-0',
-            maximized ? 'h-[95dvh] w-[95vw] max-w-[95vw]' : 'h-[65vh] w-[70vw] max-w-[70vw]',
-          )}
-          data-testid="drill-down-dialog"
-        >
-          <DialogHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b px-4 py-3 pe-12">
-            <DialogTitle className="truncate text-base">{title}</DialogTitle>
-            {maximizeButton}
-          </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col [&>[data-testid=drill-down-body]]:flex-1">{body}</div>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
   return (
-    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent
-        side="right"
-        className={cn('w-full flex flex-col', maximized ? 'sm:max-w-full' : 'sm:max-w-2xl md:max-w-3xl lg:max-w-4xl')}
-      >
-        <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
-          <SheetTitle>{title}</SheetTitle>
-          {maximizeButton}
-        </SheetHeader>
-        <div className="flex-1 overflow-hidden mt-2">{body}</div>
-      </SheetContent>
-    </Sheet>
+    <DrillFrame open={open} onClose={onClose} title={title} phone={phone} dialog={target === 'dialog' && !phone}>
+      {body}
+    </DrillFrame>
   );
 };
