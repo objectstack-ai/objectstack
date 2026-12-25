@@ -469,8 +469,8 @@ export function paramFormatErrorKey(param: ActionParamDef, value: unknown): stri
 /**
  * The i18n key of the borrowed field's limit a given value breaks, or `null`.
  * The rules are the ones the object form checks the same field with
- * (`buildValidationRules`), so a value the server would refuse is marked before
- * it is sent. As with the format, an empty or carried-over value is not judged.
+ * (`buildValidationRules`): `min`, `max`, `minLength` and `maxLength`. A value
+ * outside them is marked before it is sent. As with the format, an empty or carried-over value is not judged.
  */
 function paramLimitErrorKey(param: ActionParamDef, value: unknown): string | null {
   if (param.carryOver || isMissingValue(value)) return null;
@@ -684,8 +684,9 @@ function CarryOverParam({
 
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them
  * (`form.tsx`'s `needsDataSourceWiring` line beside its
  * `CASCADE_OPTION_WIDGET_TYPES` line).
  *
@@ -720,7 +721,9 @@ function CarryOverParam({
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 
@@ -1013,7 +1016,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // is disabled too; this guards keyboard submit (`6cc910b6d`).
     if (unresolvedKey) return;
     // Validate required fields, then the format and the limits of what was
-    // typed, so a value the server would refuse is marked on its field.
+    // typed, so a value that breaks one is marked on its field.
     const newErrors: Record<string, string> = {};
     for (const param of dialogParams) {
       if (param.required && isMissingValue(formValues[param.name])) {

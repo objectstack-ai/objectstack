@@ -1019,6 +1019,8 @@ describe('ActionParamDialog — a borrowed field keeps its limits (objectstack#4
       code: { type: 'text', label: 'Code', minLength: 2, maxLength: 4 },
       note: { type: 'textarea', label: 'Note', rows: 9, maxLength: 20 },
       currency: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+      price: { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'record', currencyField: 'price_code' } },
+      price_code: { type: 'text', label: 'Price currency', defaultValue: 'KWD' },
     },
   };
   const borrow = (...fields: string[]) =>
@@ -1040,6 +1042,22 @@ describe('ActionParamDialog — a borrowed field keeps its limits (objectstack#4
     expect(input).toHaveAttribute('step', '0.01');
     confirm();
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ tax_rate: 13 }));
+  });
+
+  it("an amount in the record's currency: a third decimal place is kept while the currency is not known", async () => {
+    const resolve = openDialog(borrow('price'));
+    const input = await screen.findByLabelText('Price');
+    type(input, '1.234');
+    fireEvent.blur(input);
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ price: 1.234 }));
+  });
+
+  it("an amount in the record's currency follows the code the dialog collects", async () => {
+    openDialog(borrow('price', 'price_code'));
+    await screen.findByLabelText('Price');
+    expect(await screen.findByText(/KWD/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Price')).toHaveAttribute('step', '0.001');
   });
 
   it('CONTROL: a percent field with no max stores a fraction, as its record form does', async () => {

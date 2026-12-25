@@ -55,6 +55,7 @@ import { resolveFormWidgetType } from './index.js';
 // The field's help line, read in the one order the record form reads it in.
 import { fieldHelpText } from './fieldHelpText.js';
 import { actionParamLookupFilters, type LookupFilterEntry } from './widgets/lookupRecordReference.js';
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // (renamed `resolveKeyedI18nLabel` by objectui#4167) over the translation-KEY
@@ -305,10 +306,12 @@ function rowValueKey(param: RawActionParam): string | undefined {
  * The settings of a borrowed field that its param keeps: each one changes what
  * an edit widget stores, accepts or shows, and none can be written on a param.
  *
- * Every setting some edit widget reads belongs here. `precision` (total digits)
+ * The settings an edit widget reads belong here. `precision` (total digits)
  * and the display-only ones (`useGrouping`, `percentDisplay`, `format`) are
- * read by no edit widget. `lookupAutofill` fills sibling fields of the record
- * form, which a dialog does not have.
+ * read by no edit widget. Two that are read stay out: `lookupAutofill` fills
+ * sibling fields of the record form, which a dialog does not have, and an option
+ * field's `dependsOn` would hold the control shut for a parent the dialog may
+ * not collect.
  */
 const BORROWED_FIELD_SETTINGS = [
   'min',
@@ -329,7 +332,7 @@ type BorrowedFieldSettings = Partial<Pick<ActionParamDef, (typeof BORROWED_FIELD
 /**
  * The {@link BORROWED_FIELD_SETTINGS} `source` declares, under the names it
  * declares them. The one list, asked at each hand-over: from the field to the
- * resolved param below, and from there to the widget's field by app-shell's
+ * resolved param ({@link inheritedSettings}), and from there to the widget's field by app-shell's
  * `paramToField` and plugin-grid's `toBulkParam`. Dropping `max` on the way
  * stores a percent field's 13 as 0.13 (objectstack#45510).
  */
@@ -636,6 +639,30 @@ function storedRow(
 }
 
 /**
+ * Whether a field-backed param holds a value of the field's own type: it names
+ * no `type`, or restates the field's. Compared through the one param-type fold,
+ * so an alias spelling (`reference` on a `lookup` field) still restates it.
+ */
+function keepsFieldType(param: RawActionParam, field: RuntimeField): boolean {
+  return param.type === undefined
+    || (field.type !== undefined && resolveParamWidgetType(param.type) === resolveParamWidgetType(field.type));
+}
+
+/**
+ * The {@link BORROWED_FIELD_SETTINGS} a param takes from its field. They are
+ * settings FOR the field's type, as its `widget` is ({@link inheritedWidget}):
+ * a lookup param over a text field takes no `maxLength` from it, or no record
+ * id would fit. One number type drawn as another keeps the number limits: a
+ * percent param over a number field with `max: 100` stores 13 for 13%.
+ */
+function inheritedSettings(param: RawActionParam, field: RuntimeField): BorrowedFieldSettings {
+  if (keepsFieldType(param, field)) return borrowedFieldSettings(field);
+  if (!NUMERIC_VALUE_TYPES.has(param.type ?? '') || !NUMERIC_VALUE_TYPES.has(field.type ?? '')) return {};
+  const { min, max, scale, step } = field;
+  return borrowedFieldSettings({ min, max, scale, step });
+}
+
+/**
  * The widget a FIELD-BACKED param is drawn with: its own `widget`, else the
  * field's — but the field's only while the param also inherits the field's
  * `type`.
@@ -652,13 +679,7 @@ function storedRow(
  */
 function inheritedWidget(param: RawActionParam, field: RuntimeField): string | undefined {
   if (param.widget !== undefined) return param.widget;
-  // Compared through the one param-type fold, so a param that restates the
-  // field's type in an alias spelling (`reference` on a `lookup` field) still
-  // restates it.
-  if (param.type === undefined) return field.widget;
-  const restated = field.type !== undefined
-    && resolveParamWidgetType(param.type) === resolveParamWidgetType(field.type);
-  return restated ? field.widget : undefined;
+  return keepsFieldType(param, field) ? field.widget : undefined;
 }
 
 /**
@@ -963,7 +984,7 @@ export function resolveActionParam(
     multiple: param.multiple ?? field.multiple,
     accept: param.accept ?? field.accept,
     maxSize: param.maxSize ?? field.maxSize,
-    ...borrowedFieldSettings(field),
+    ...inheritedSettings(param, field),
     ...lookupExtras,
   };
 }

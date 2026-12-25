@@ -697,3 +697,41 @@ describe('resolveActionParams — a param\'s own `lookupFilters` read the row (A
     }
   });
 });
+
+/**
+ * The borrowed field's settings (`max`, `maxLength`, `rows`, …) fit the field's
+ * own type, so a param that asks for another type does not take them. One
+ * number type drawn as another keeps the number limits: they decide whether a
+ * percent box stores 13 or 0.13 for 13%.
+ */
+describe('resolveActionParams — the borrowed settings follow the type (objectstack#45510)', () => {
+  const objects = [{
+    name: 'line',
+    fields: {
+      ref_code: { type: 'text', label: 'Ref', minLength: 2, maxLength: 12 },
+      notes: { type: 'textarea', label: 'Notes', rows: 5, maxLength: 200 },
+      rate: { type: 'number', label: 'Rate', min: 0, max: 100, scale: 1 },
+    },
+  }];
+  const resolve = (param: RawActionParam) =>
+    resolveActionParams([param], { objectName: 'line', objects: objects as never, fieldLabel: (_o, _f, fallback) => fallback })[0];
+
+  it('a lookup over a text field takes no length limit: a record id is longer', () => {
+    const param = resolve({ field: 'ref_code', type: 'lookup', reference: 'account' } as RawActionParam);
+    expect(param).toMatchObject({ type: 'lookup', referenceTo: 'account' });
+    expect(param).not.toHaveProperty('maxLength');
+    expect(param).not.toHaveProperty('minLength');
+  });
+
+  it('a one-line param over a multi-line field stays one line', () => {
+    expect(resolve({ field: 'notes', type: 'text' } as RawActionParam)).not.toHaveProperty('rows');
+  });
+
+  it('a percent over a number field keeps the number limits', () => {
+    expect(resolve({ field: 'rate', type: 'percent' } as RawActionParam)).toMatchObject({ type: 'percent', min: 0, max: 100, scale: 1 });
+  });
+
+  it('CONTROL: a param that restates the type takes them all', () => {
+    expect(resolve({ field: 'notes', type: 'textarea' } as RawActionParam)).toMatchObject({ rows: 5, maxLength: 200 });
+  });
+});

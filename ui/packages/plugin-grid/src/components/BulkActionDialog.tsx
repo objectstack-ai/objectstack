@@ -874,8 +874,9 @@ interface ParamFieldProps {
  */
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them (`form.tsx`'s
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them (`form.tsx`'s
  * `needsDataSourceWiring` line beside its `CASCADE_OPTION_WIDGET_TYPES` line)
  * and as the single-record dialog does since objectui#8672 ruling A.
  *
@@ -933,7 +934,9 @@ interface ParamFieldProps {
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 

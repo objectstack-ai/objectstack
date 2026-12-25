@@ -275,7 +275,9 @@ const resolved = resolveActionParams(params, {
   they change what its control stores, accepts or shows: `min`, `max`, `scale`,
   `step`, `minLength`, `maxLength`, `rows`, `language`, `currencyConfig`,
   `unitConfig`, `valueDomain`. A dialog that maps a resolved param onto a widget
-  field copies them with this function. A percent field with `max: 100` stores a
+  field copies them with this function. A param that names a `type` of its own,
+  different from the field's, takes none of them, except that one number type
+  drawn as another keeps `min`, `max`, `scale` and `step`. A percent field with `max: 100` stores a
   typed 13 as 13; without its `max` the widget would store 0.13.
 - `resolveParamWidgetType(type)` — the param-type fold (`checkbox`,
   `reference`, `datetime-local` aliases) onto `resolveFormWidgetType`.
