@@ -120,9 +120,14 @@ describe("the footer figures when the assistant's turn is over (objectstack#4438
     expect(grid.result.current.row).toEqual({ count: 300, sum_amount: 55 });
   });
 
-  it('CONTROL: a grid that stands alone, whose rows are not read again, does not ask', async () => {
+  it.each([
+    ['CONTROL: a grid that stands alone', null],
+    ['a grid on a record page (objectstack#44608)', createOpenRowEdits({ ofRecordPage: true })],
+  ])('%s, whose rows are not read again, does not ask', async (_, holder) => {
     const s = source();
-    renderHook(() => useWholeSetSummary(input(s.dataSource)));
+    renderHook(() => useWholeSetSummary(input(s.dataSource)), {
+      wrapper: ({ children }) => <OpenRowEditsContext.Provider value={holder}>{children}</OpenRowEditsContext.Provider>,
+    });
     await waitFor(() => expect(s.asks).toHaveLength(1));
     await act(async () => s.asks[0].answer([{ count: 300, sum_amount: 40 }]));
     await act(async () => announceActionWrite({ reread: true }));

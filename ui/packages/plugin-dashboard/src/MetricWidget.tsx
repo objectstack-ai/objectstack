@@ -392,7 +392,7 @@ export const MetricWidget = ({
   // Keep them separate: swapping either for the other silently changes the
   // other surface's behaviour.
   const locale = useDisplayLocale();
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
 
   const resolvedLabel = useMemo(() => pickLocalized(label, language) || undefined, [label, language]);
 
@@ -448,7 +448,7 @@ export const MetricWidget = ({
       >
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground" data-testid="metric-loading">
-            <Loader2 className="h-4 w-4 animate-spin" /><span className="text-sm">Loading…</span>
+            <Loader2 className="h-4 w-4 animate-spin" /><span className="text-sm">{t('dashboard.loading', { defaultValue: 'Loading…' })}</span>
           </div>
         ) : error ? (
           <div className="flex items-center gap-2" data-testid="metric-error" role="alert">
@@ -511,7 +511,7 @@ export const MetricWidget = ({
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground" data-testid="metric-loading">
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-sm">Loading…</span>
+            <span className="text-sm">{t('dashboard.loading', { defaultValue: 'Loading…' })}</span>
           </div>
         ) : error ? (
           <div className="flex items-center gap-2" data-testid="metric-error" role="alert">

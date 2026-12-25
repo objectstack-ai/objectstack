@@ -15,6 +15,7 @@ import { SysTrustedKey } from './system/sys-trusted-key.object.js';
 import { SysLifecycleState } from './system/sys-lifecycle-state.object.js';
 import { SysRecycleBin } from './system/sys-recycle-bin.object.js';
 import { SysSeedLandedKey } from './system/sys-seed-landed-key.object.js';
+import { SysWriteReceipt } from './system/sys-write-receipt.object.js';
 import { attestFreshDatastore } from './system/migration-flag.js';
 import { SysTask } from './work/sys-task.object.js';
 import { SysNote } from './work/sys-note.object.js';
@@ -301,7 +302,7 @@ export class PlatformObjectsPlugin {
         version: this.version,
         type: 'plugin',
         scope: 'system',
-        objects: [SysMigration, SysMigrationJournal, SysSecret, SysExchangeRate, SysUnit, SysStandardUnitSetting, SysWorkCalendar, SysWorkCalendarException, SysTrustedKey, SysLifecycleState, SysRecycleBin, SysSeedLandedKey],
+        objects: [SysMigration, SysMigrationJournal, SysSecret, SysExchangeRate, SysUnit, SysStandardUnitSetting, SysWorkCalendar, SysWorkCalendarException, SysTrustedKey, SysLifecycleState, SysRecycleBin, SysSeedLandedKey, SysWriteReceipt],
       });
       ctx?.getService?.('manifest')?.register?.({
         ...ACTIVATION_LEDGER_MANIFEST,

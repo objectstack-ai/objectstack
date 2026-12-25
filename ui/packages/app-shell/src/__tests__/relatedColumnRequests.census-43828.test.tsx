@@ -582,6 +582,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/app-shell/src/views/RecordDetailView.tsx': { writes: 3, why: 'reader' },
   'packages/app-shell/src/views/metadata-admin/previews/PagePreview.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },
+  'packages/app-shell/src/views/recordPageReread.ts': { writes: 2, why: "the relations the record page's own read expands, handed on as they are" },
   'packages/core/src/adapters/ApiDataSource.ts': { writes: 2, why: 'an adapter: it sends what the surface asked' },
   'packages/data-objectstack/src/find-request.ts': { writes: 1, why: 'an adapter: it sends what the surface asked' },
   'packages/data-objectstack/src/index.ts': { writes: 1, why: 'an adapter: it sends what the surface asked' },
