@@ -109,8 +109,9 @@
  *     ends after moving the generation. The middleware (1) moves it when the
  *     row's statement settles, which is before the commit: a read between the
  *     two, on another connection, sees the old row under the new generation.
- *     After a commit the reads answer the committed rows; after a failure they
- *     answer only committed rows.
+ *     After a commit the reads answer the committed rows, with the one
+ *     exception that function names; after a failure they answer only
+ *     committed rows.
  *
  * ⚠️ **`metadata.changed` is NOT a trigger here, and #11633 §4's expectation
  * that it would be does not survive measurement.** That channel is published by
@@ -426,10 +427,10 @@ export function retireMetaOverlayCache(engine: unknown): number | undefined {
  * engine holds if the generation moved while it was open. The name is older
  * than the second half of the rule: a commit retires too.
  *
- * The rule: once a transaction this package opened has ended, every read
- * answers the committed rows — the list and by-name reads and the registry
- * hydration of `getMetaItems` alike — before the caller that opened the
- * transaction reads or answers anything.
+ * The rule: once a transaction this package opened has ended, a read answers
+ * the committed rows — the list and by-name reads and the registry hydration
+ * of `getMetaItems` alike — before the caller that opened the transaction reads
+ * or answers anything.
  *
  *   - **It failed.** A read inside it may have cached a row that was then
  *     rolled back.
@@ -438,6 +439,13 @@ export function retireMetaOverlayCache(engine: unknown): number | undefined {
  *     that began in between holds the old row under the generation a caller
  *     after the commit would ask with, finished in the cache or still in flight
  *     ({@link shareOverlayRead}).
+ *
+ * ⚠️ One order breaks the rule, where the database gives a transaction a
+ * snapshot (MySQL's default). Another transaction, still open, took its
+ * snapshot before this commit. A cached read inside it after the commit gets
+ * the older rows and stores them under the new generation, so other callers
+ * are answered them too: until the next `sys_metadata` write or the time
+ * bound, or until that transaction ends when it was opened through here too.
  *
  * Every transaction this package opens is opened through here. One that JOINED
  * an outer transaction (ADR-0067 D2) commits nothing when it returns, so it

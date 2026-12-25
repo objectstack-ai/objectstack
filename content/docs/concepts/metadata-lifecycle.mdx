@@ -304,8 +304,10 @@ The hash is `sha256:` + 64-hex of a canonical JSON serialization of the body, wi
 > statement completes (an engine middleware sees it), so read-your-writes is
 > exact on the node that made the write; a write to any other object does not
 > retire them. Inside an engine transaction the statement completes before the
-> commit, so a read landing between the two can keep the pre-commit rows until
-> the next `sys_metadata` write or the TTL. A **peer's**
+> commit, so a save, publish or delete retires them again when its transaction
+> commits, before it answers; one that runs inside a transaction other code
+> opened does not, and a read landing between the statement and that commit can
+> keep the pre-commit rows until the next `sys_metadata` write or the TTL. A **peer's**
 > write does not either: `metadata.changed` invalidates the MetadataManager
 > caches this note is about, but it does not retire the overlay-read cache. What
 > retires that on a peer is either of two receipt paths that bump the local
