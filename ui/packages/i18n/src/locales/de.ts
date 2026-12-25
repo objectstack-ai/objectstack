@@ -4498,7 +4498,7 @@ const de = {
     requiredError: "{{label}} ist erforderlich",
     placementIncomplete: "Wählen Sie auch {{label}}: Positionen brauchen eine Geschäftseinheit. Für eine Einladung ohne Zuordnung lassen Sie die Positionen leer.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
-    carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
+    carryOverHint: 'Schreibgeschützt',
     preflight: {
       heading: 'Bevor Sie bestätigen',
       waiting: 'Füllen Sie {{fields}} aus, um zu sehen, was diese Aktion tun wird.',

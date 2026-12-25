@@ -4580,7 +4580,7 @@ const pt = {
     requiredError: "{{label}} é obrigatório",
     placementIncomplete: "Escolha também {{label}}: os cargos precisam de uma unidade de negócio. Para convidar sem alocação, deixe os cargos vazios.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
-    carryOverHint: 'Mantido sem alterações (somente leitura)',
+    carryOverHint: 'Somente leitura',
     preflight: {
       heading: 'Antes de confirmar',
       waiting: 'Preencha {{fields}} para ver o que esta ação fará.',
