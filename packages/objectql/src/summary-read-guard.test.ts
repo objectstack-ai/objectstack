@@ -28,6 +28,7 @@ const order = (summaryOperations: Record<string, Record<string, unknown>>) => ({
   label: 'Order',
   fields: {
     title: { type: 'text' },
+    code: { type: 'text' },
     ...Object.fromEntries(Object.entries(summaryOperations).map(([name, ops]) => [name, { type: 'summary', summaryOperations: ops }])),
   },
 }) as unknown as ServiceObject;
@@ -90,11 +91,14 @@ describe('a roll-up names no column the platform never returns: the engine', () 
       filtered: over({ filter: { $or: [{ amount: 1 }, { rank: 1 }] } }),
       compared: over({ filter: { amount: { $gt: { $field: 'rank' } } } }),
       reached: over({ filter: { order: { rank: 1 } } }),
+      unnamed: over({ function: 'sum', field: '' }),
+      mixed: over({ filter: { order: { title: 'x', $eq: { $field: 'rank' } } } }),
       counted: over({ field: 'rank' }),
+      paired: over({ filter: { order: { title: { $eq: { $field: 'code' } } } } }),
       recent: over({ filter: { created_at: { $gte: '{today}' }, id: { $ne: 'a' }, created_by: { $ne: null } } }),
     }));
-    expect(computed()).toEqual(['counted', 'recent']);
-    expect(errors).toHaveLength(5);
+    expect(computed()).toEqual(['counted', 'paired', 'recent']);
+    expect(errors).toHaveLength(7);
     expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { order: { rank: 1 } } })))
       .toMatchObject({ key: 'filter', object: 'qa_order', field: 'rank', withheld: false, reason: "'qa_order' has no field 'rank'" });
     const open = new Map<string, unknown>([['qa_line', { name: 'qa_line' }]]);

@@ -220,6 +220,21 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
     expect((await publishPackage()).outcome).toBe('published');
   }, CASE_LIMIT_MS);
 
+  it('CONTROL: a comparison of two columns of a related object is stored and computed', async () => {
+    const person = object('rcol_pair_person', { team: { type: 'text', label: 'Team' }, home_team: { type: 'text', label: 'Home team' } });
+    await saved(person);
+    await saved(object('rcol_pair'));
+    const line = child('rcol_pair_line', 'rcol_pair');
+    await saved({ ...line, fields: { ...line.fields, person: { type: 'lookup', label: 'Person', reference: 'rcol_pair_person' } } } as never);
+    const filter = { person: { team: { $eq: { $field: 'home_team' } } } };
+    for (const query of ['&mode=draft', '']) await saved(object('rcol_pair', { n: rollUp('rcol_pair_line', { filter }) }), query);
+    const id = await create('rcol_pair', { name: 'p' });
+    for (const home_team of ['red', 'blue']) {
+      await create('rcol_pair_line', { name: home_team, parent: id, person: await create('rcol_pair_person', { name: home_team, team: 'red', home_team }) });
+    }
+    expect(await valueOf('rcol_pair', id)).toBe(1);
+  }, CASE_LIMIT_MS);
+
   it('a package ships them: its child is written, and its other roll-up of the same child is computed', async () => {
     const id = await create(SHIPPED, { name: 'p' });
     await create(DEVICE, { name: 'd', owner: id, mark: 'x', rank: 3 });

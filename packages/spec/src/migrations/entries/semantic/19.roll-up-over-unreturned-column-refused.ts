@@ -8,14 +8,16 @@ export const entry: SemanticMigration = {
   id: 'roll-up-over-unreturned-column-refused',
   surface:
     'objects[].fields and objectExtensions[].fields: a summary field whose summaryOperations names, in relationshipField, '
-    + 'field or filter, a column no read returns (a field declared internal: true, or a secret or password field) or no field declares, on the '
-    + 'child object or on one its filter reaches',
+    + 'field or filter, a column no read returns (a field declared internal: true, or a secret or password field) '
+    + 'or no field declares, on the child object or on one its filter reaches',
   replacement:
-    'Name a declared field that reads return. In a filter, a secret or password field may still be asked whether it holds a value: '
-    + '{ api_token: { $null: false } }.',
+    'Name a column that reads return: a field the object declares, or one the platform provisions. '
+    + 'In a filter, a secret or password field may still be asked whether it holds a value: { api_token: { $null: false } }.',
   reason:
-    'A roll-up names no column the platform never returns, and only fields its objects declare. The '
-    + 'engine does not compute any other: it names it once in an error line, a parent keeps the value it holds, a new parent gets none, and writes of the child object succeed. '
+    'A roll-up names no column the platform never returns, and declared columns only: a field its object '
+    + 'declares, or a column the platform provisions. The engine does not compute any other: '
+    + 'it names it once in an error line, a parent keeps the value it holds, a new parent gets none, and writes of the '
+    + 'child object succeed. '
     + 'Not convertible: which column to read instead is the author\'s call. ADR-0087.',
   acceptanceCriteria:
     'The server starts with no [summary-index] line that says a roll-up is NOT computed. Saving, publishing or restoring an '

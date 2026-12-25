@@ -49,6 +49,7 @@ import { assertNoCredentialEvaluated } from './credential-evaluation-guard.js';
 import { declaredColumnSet } from './declared-read-columns.js';
 import { rejectCredentialAggregation } from './engine-count-aggregate.js';
 import { assertNoInternalFieldEvaluated, collectFilterReads } from './internal-field-evaluation-guard.js';
+import { isNoOperatorObject } from './no-operator-object-door.js';
 
 /** Why a roll-up is not computed. */
 export interface SummaryReadRefusal {
@@ -56,7 +57,7 @@ export interface SummaryReadRefusal {
   readonly key: 'relationshipField' | 'field' | 'filter';
   /** The object that declares the column: the child, or one a `filter` reaches. */
   readonly object: string;
-  /** The column, the first when the key names several; empty when the roll-up could not be judged. */
+  /** The column, the first when the key names several; empty when the name is, or when the roll-up could not be judged. */
   readonly field: string;
   /** `true`: the platform never returns the column. `false`: no field declares it, or the roll-up could not be judged. */
   readonly withheld: boolean;
@@ -94,26 +95,33 @@ const PLACE: Record<SummaryReadRefusal['key'], string> = {
 
 type SchemaOf = (name: string) => unknown;
 
-/** `filter`, and each condition it puts on a related object, with the object it is read on. */
+/** One condition, the object it is read on, and the conditions within it that are read on another. */
+export interface FilterCondition { object: string; condition: unknown; elsewhere: ReadonlySet<unknown> }
+
+/**
+ * `filter`, and each condition it puts on a related object, with the object it
+ * is read on. The engine reads one on the related object alone when it holds no
+ * operator beside the related fields ({@link isNoOperatorObject}).
+ */
 export function filterConditionsOf(
   object: string, filter: unknown, schemaOf: SchemaOf, seen: ReadonlySet<unknown> = new Set(),
-): Array<{ object: string; condition: unknown }> {
+): FilterCondition[] {
   if (filter === null || filter === undefined || seen.has(filter)) return [];
   const condition = isFilterAST(filter) ? parseFilterAST(filter) : filter;
   const within = new Set([...seen, filter]);
   const fields = (schemaOf(object) as { fields?: unknown } | undefined)?.fields ?? {};
+  const sites = relationConditionSites(fields as never, condition as never);
   return [
-    { object, condition },
-    ...relationConditionSites(fields as never, condition as never)
-      .flatMap((site) => filterConditionsOf(site.target, site.condition, schemaOf, within)),
+    { object, condition, elsewhere: new Set(sites.map((site) => site.condition).filter(isNoOperatorObject)) },
+    ...sites.flatMap((site) => filterConditionsOf(site.target, site.condition, schemaOf, within)),
   ];
 }
 
-/** Every column those conditions read, a `{ $field }` comparand included, with the object it is read on. */
-export function filterReadsOf(conditions: ReadonlyArray<{ object: string; condition: unknown }>): Array<{ object: string; column: string }> {
-  return conditions.flatMap(({ object, condition }) => {
+/** Every column those conditions read, a `{ $field }` comparand included, each on the one object it is read on. */
+export function filterReadsOf(conditions: readonly FilterCondition[]): Array<{ object: string; column: string }> {
+  return conditions.flatMap(({ object, condition, elsewhere }) => {
     const names = new Set<string>();
-    collectFilterReads(condition, names);
+    collectFilterReads(condition, names, elsewhere);
     return [...names].map((column) => ({ object, column }));
   });
 }
@@ -189,7 +197,7 @@ export function summaryReadRefusal(
 
   const reads = [
     ...(key === undefined ? [] : [{ key: 'relationshipField' as const, object: child, column: column(key) }]),
-    ...(fn === 'count' || !field ? [] : [{ key: 'field' as const, object: child, column: column(field as string) }]),
+    ...(fn === 'count' || field === undefined || field === null ? [] : [{ key: 'field' as const, object: child, column: column(field as string) }]),
     ...(isPlainRecord(filter) ? filterReadsOf(filterConditionsOf(child, filter, schemaOf)) : []).map((name) => ({ key: 'filter' as const, ...name })),
   ];
   for (const { key: place, object, column: name } of reads) {

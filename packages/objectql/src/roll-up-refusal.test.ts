@@ -11,7 +11,7 @@ import type { RollUpDeclaration } from './roll-up-refusal.js';
 import { SchemaRegistry } from './registry.js';
 
 const objects: Record<string, unknown> = {
-  person: { name: 'person', fields: { email: { type: 'email' }, seed: { type: 'text', internal: true }, pin: { type: 'password' } } },
+  person: { name: 'person', fields: { email: { type: 'email' }, nick: { type: 'email' }, seed: { type: 'text', internal: true }, pin: { type: 'password' } } },
   visit: {
     name: 'visit',
     fields: {
@@ -63,6 +63,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
 
   it.each<[string, Partial<RollUpDeclaration>, string, string | undefined]>([
     ['a field the child does not have', { function: 'max', field: 'nope' }, 'field', 'nope'],
+    ['an empty name as the field', { function: 'sum', field: '' }, 'field', undefined],
     ['a path as the field', { function: 'sum', field: 'cost.value' }, 'field', 'cost.value'],
     ['a relationship field the child does not have', { relationshipField: 'nope' }, 'relationshipField', 'nope'],
     ['an ordinary column as the relationship field', { relationshipField: 'place' }, 'relationshipField', 'place'],
@@ -97,6 +98,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['the latest of a datetime', { function: 'max', field: 'ends_at' }],
     ['a sum with a filter', { function: 'sum', field: 'cost', filter: { place: 'a', cost: { $gt: 5 } } }],
     ['a comparison of two columns', { filter: { $or: [{ cost: { $gt: { $field: 'cost' } } }, { place: { $like: 'a%' } }] } }],
+    ['a comparison of two columns of a related object', { filter: { visit_id: { cost: { $gt: { $field: 'cost' } }, person_id: { email: { $eq: { $field: 'nick' } } } } } }],
     ['a filter through a relation', { filter: { person_id: { email: 'a@example.com' } } }],
     ['a filter on the platform\'s own columns', { filter: { $and: [{ id: { $ne: 'a' } }, { created_at: { $gte: '{today}' } }] } }],
     ['a child nobody registered', { object: 'elsewhere', function: 'max', field: 'nope' }],
