@@ -69,7 +69,7 @@ name: Docs Deploy
 # unlike an optional mirror, this job IS the publishing path, and without it
 # nothing else publishes the docs.
 #
-# The same holds for a release whose branch was not cut or advanced: the
+# The same holds for a release whose branch was not created, cut or advanced: the
 # `released` job goes red and production keeps what it serves. It never falls
 # back to `main`, which would put unreleased text under a release's number, and
 # it refuses a release branch that holds `main`'s text under that number.
@@ -100,7 +100,7 @@ on:
     # patrol here gives: scheduled runs queue behind everyone else's :00 cron.
     #
     # This job spends almost nothing of the per-repository GITHUB_TOKEN budget
-    # (the checkout, and no API reads), so unlike the board readers it is not
+    # (the checkout, and one API read), so unlike the board readers it is not
     # placed against that pool.
     #
     # ⚠️ GitHub delays scheduled runs under load and occasionally drops one. For
@@ -153,12 +153,14 @@ jobs:
 
       # Before anything is built, so a refusal costs seconds. RED, never a skip
       # (see the header): a run from any other branch, a missing VERCEL_TOKEN, no
-      # release branch for npm's `latest`, or a branch that does not hold that
-      # version. The token is only tested for presence here.
+      # release branch for npm's `latest`, a branch whose cut is not merged or that
+      # does not hold that version. The Vercel token is only tested for presence
+      # here. `GH_TOKEN` is hardening: `contents: read` is all it needs.
       - name: Decide what this channel builds and where it goes
         id: plan
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: node apps/docs/scripts/docs-channel.mjs plan --channel "${{ matrix.channel }}" --other-file "$RUNNER_TEMP/other-channel.json"
 
       # The exact commit the plan read and fetched, not the branch name again. The

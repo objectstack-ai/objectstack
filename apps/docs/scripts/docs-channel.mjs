@@ -4,7 +4,7 @@
 /**
  * The decisions of `.github/workflows/docs-deploy.yml`: which commit a channel
  * builds, whether that commit holds the version npm serves as `latest`, which
- * address the result goes to, and what the build is told about the other
+ * rules its branch must be under, which address the result goes to, and what the build is told about the other
  * channel. The workflow holds no such rule itself. Nothing here deploys.
  *
  *   node scripts/docs-channel.mjs plan  --channel released|next --other-file FILE
@@ -17,7 +17,8 @@
  *   the answers and writes them to `$GITHUB_OUTPUT`. It never falls back to
  *   `main` for the released site.
  * - `check` asks of a local commit (HEAD without one) what `plan` asks of the
- *   release branch, before that branch is pushed.
+ *   release branch, before a pull request to that branch is opened. The rules
+ *   of the branch are the one thing only `plan` reads.
  * - `other` only writes FILE, for a local build that wants the cross-links.
  * - `live` reads the address after a deploy, as a reader without an account.
  *
@@ -71,20 +72,53 @@ export function releaseBranch(latest) {
 
 const releaseTag = (latest) => `@objectstack/spec@${latest}`;
 
+/** Where a refusal sends its reader. */
+const RUNBOOK = 'docs/releases-maintenance.md, "The docs site"';
+
+/**
+ * A file the site cannot build two channels without, and the mark that the cut
+ * is merged: a release branch starts as the bare tag, and the tag of 19.0.0 is
+ * older than this file. `docs-channel.test.mjs` fails if it is moved.
+ */
+export const TWO_CHANNEL_FILE = 'apps/docs/lib/other-channel.ts';
+
+/**
+ * Hardening: what is missing from the rules GitHub applies to a release branch,
+ * or `undefined`. `rules` is the answer of `GET /repos/OWNER/REPO/rules/branches/BRANCH`,
+ * which lists the rules of the active rulesets only.
+ */
+export function rulesProblem({ branch, rules }) {
+  if (!Array.isArray(rules)) return `GitHub's answer about the rules of ${branch} is not a list of rules.`;
+  const has = (type) => rules.some((rule) => rule?.type === type);
+  const missing = [];
+  if (!rules.some((rule) => rule?.type === 'pull_request' && rule.parameters?.required_approving_review_count >= 1)) {
+    missing.push('a pull request with at least 1 approval (pull_request)');
+  }
+  if (!has('creation')) missing.push('restricted creations (creation)');
+  if (!has('deletion')) missing.push('restricted deletions (deletion)');
+  if (!has('non_fast_forward')) missing.push('blocked force pushes (non_fast_forward)');
+  if (missing.length === 0) return undefined;
+  return `${branch} is not under the rules a release branch needs. Missing: ${missing.join(', ')}. Set the ruleset to Active with the choices of ${RUNBOOK}, "Who may change a release branch".`;
+}
+
 /**
  * Why a commit cannot stand for `latest`, or `undefined` when it can.
  *
  * The version number alone does not tell the two apart: between two releases
  * `main` carries the number of the last one. So the commit is also held against
  * the release tag. Its `packages/spec/src` must be the tag's, and it may have no
- * docs page that the tag lacks. A corrected page is neither, and passes.
+ * docs page that the tag lacks. A corrected page is neither, and passes. Without
+ * `TWO_CHANNEL_FILE` it is the bare tag, whose own site is not the one to show.
  */
 export function branchProblem({ latest, branch }) {
   const name = releaseBranch(latest);
-  const runbook = 'docs/releases-maintenance.md, "The docs site", has the commands.';
-  if (!branch) return `npm serves ${latest} as latest and there is no branch ${name}. Cut it from the release tag: ${runbook}`;
+  const runbook = `${RUNBOOK}, has the commands.`;
+  if (!branch) return `npm serves ${latest} as latest and there is no branch ${name}. A person creates it at the release tag: ${RUNBOOK}, has the steps.`;
   if (branch.release !== latest) {
     return `npm serves ${latest} as latest and ${name} describes ${branch.release ?? 'no release'}. Advance the branch to the release: ${runbook}`;
+  }
+  if (!branch.twoChannels) {
+    return `The cut of ${latest} is not merged yet: ${name} has no ${TWO_CHANNEL_FILE}, so it is still the bare release tag with the site of that day. Merge the pull request that makes the cut: ${runbook}`;
   }
   const wrong = [];
   if (!branch.sameSpec) wrong.push('its packages/spec/src is not the one of the tag');
@@ -131,6 +165,9 @@ export function yamlScalar(text) {
   if (!value || /^["'>|&*!%@`{[#]|: | #/.test(value)) throw new Error(`${value || 'nothing'} is not a one-line title`);
   return value;
 }
+
+/** The repository whose branches are read. */
+const REPOSITORY = 'objectstack-ai/objectstack';
 
 /** What the next docs are built from. A local run is as fresh as its last `git fetch`. */
 const MAIN = 'origin/main';
@@ -201,8 +238,13 @@ function npmLatest() {
   }
 }
 
-/** What `branchProblem` asks about a commit. */
+/**
+ * What `branchProblem` asks about a commit. The number comes first: the tag of a
+ * release npm already serves may not be on origin yet.
+ */
 function describeCommit(commit, latest) {
+  const release = latestReleaseIn(git('show', `${commit}:packages/spec/CHANGELOG.md`));
+  if (release !== latest) return { release };
   const tag = `refs/tags/${releaseTag(latest)}`;
   if (!git('tag', '--list', releaseTag(latest))) fetchRef(tag, tag);
   const spec = (tree) => git('rev-parse', `${tree}:packages/spec/src`);
@@ -211,7 +253,8 @@ function describeCommit(commit, latest) {
   const released = new Set(pages(tag));
   return {
     sha: git('rev-parse', `${commit}^{commit}`).trim(),
-    release: latestReleaseIn(git('show', `${commit}:packages/spec/CHANGELOG.md`)),
+    release,
+    twoChannels: git('ls-tree', '--full-tree', '--name-only', commit, TWO_CHANNEL_FILE) !== '',
     sameSpec: spec(commit) === spec(tag),
     unreleasedPages: pages(commit).filter((file) => !released.has(file)),
   };
@@ -224,6 +267,30 @@ function readReleaseBranch(latest) {
   const local = ref.replace('refs/heads/', 'refs/remotes/origin/');
   fetchRef(ref, local);
   return describeCommit(local, latest);
+}
+
+/**
+ * Hardening: throws unless GitHub says that the release branch is under its
+ * rules. Reading them needs no more than the job's own token.
+ */
+function requireRules(branch) {
+  let answer;
+  try {
+    answer = execFileSync('gh', ['api', `repos/${REPOSITORY}/rules/branches/${encodeURIComponent(branch)}?per_page=100`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    throw new Error(`GitHub did not say which rules ${branch} is under (${(error.stderr || error.message).trim().split('\n')[0]}).`);
+  }
+  let rules;
+  try {
+    rules = JSON.parse(answer);
+  } catch {
+    // Not JSON is no answer: `rulesProblem` refuses it.
+  }
+  const problem = rulesProblem({ branch, rules });
+  if (problem) throw new Error(problem);
 }
 
 function readRelease() {
@@ -261,11 +328,15 @@ function describeReleased() {
 /** Reads npm and git, and answers for one channel, or throws. */
 function plan(channel) {
   if (channel === 'next') return { sha: git('rev-parse', MAIN).trim(), other: describeReleased() };
-  const { branch, problem } = readRelease();
-  if (problem) {
-    throw new Error(`The released docs are not deployed and ${CHANNELS.released.origin} stays as it is: ${problem}`);
+  let release;
+  try {
+    release = readRelease();
+    if (release.branch) requireRules(releaseBranch(release.latest));
+    if (release.problem) throw new Error(release.problem);
+  } catch (error) {
+    throw new Error(`The released docs are not deployed and ${CHANNELS.released.origin} stays as it is: ${error.message}`);
   }
-  return { sha: branch.sha, other: describeNext() };
+  return { sha: release.branch.sha, other: describeNext() };
 }
 
 /** `plan`'s question about the release branch, asked of a local commit. */

@@ -332,7 +332,8 @@ against coordinated freezes, and a Version Packages PR merged behind `main` is
 already handled by `annotate-shipped` (#23818); neither changes.
 
 **After a stable publish, cut or advance the docs branch**, or objectstack.ai keeps describing the
-version before: [The docs site](#the-docs-site) has the commands.
+version before: [The docs site](#the-docs-site) has the commands. It is a pull request that waits for
+one approval, and the first release of a major needs its branch created by a person first.
 
 **After a stable `@objectstack/spec` publish, refresh both published-release censuses** (#20390) and commit what they rewrite in one ordinary PR. Prefix each command with `NODE_USE_ENV_PROXY=1` behind a proxy; add `--check` to either to re-derive and compare without writing (a missing stable release reads as drift).
 
@@ -357,44 +358,54 @@ The two folders move together, because the reference pages are generated from `p
 
 ### Who may change a release branch
 
-What is on `docs-release/MAJOR` is what objectstack.ai shows, so the branch changes as `main` does:
-by a reviewed pull request. A person with admin access sets the rule once, for all of them and
-before the first is cut. In [Settings → Rules → Rulesets](https://github.com/objectstack-ai/objectstack/settings/rules):
+What is on `docs-release/MAJOR` is what objectstack.ai shows, so every change of it is a reviewed
+pull request, the first one too. A person with admin access starts the branch and sets its rules. The
+content arrives afterwards, as [a pull request](#cut-or-advance-the-branch). Until both are done, the
+`released` job is red and says which is missing, and objectstack.ai stays as it is.
+
+**Create the branch at the release tag**, with nothing on top:
+
+1. Open the tag's page. For 19.0.0:
+   [github.com/objectstack-ai/objectstack/tree/@objectstack/spec@19.0.0](https://github.com/objectstack-ai/objectstack/tree/@objectstack/spec@19.0.0).
+   The branch menu above the file list shows the tag's name.
+2. Open that menu, type `docs-release/19`, and click **Create branch**. The line has to end in "from
+   @objectstack/spec@19.0.0".
+
+**Set the rules, once**, right after the first branch, 19. They hold for every later one. In
+[Settings → Rules → Rulesets](https://github.com/objectstack-ai/objectstack/settings/rules):
 
 1. **New ruleset → New branch ruleset.** Name: `docs-release`. Enforcement status: **Active**.
    Leave the bypass list empty.
 2. **Target branches → Add target → Include by pattern**: `docs-release/*`.
-3. Tick **Restrict deletions**, **Require a pull request before merging** with **Required
-   approvals: 1**, and **Block force pushes**. Tick nothing else. **Restrict creations** stays off,
-   because that is the rule that would stop the first push of a new branch. Required status checks
-   stay off too: the branch holds `main`'s code beside the release's `packages/spec`, and `main`'s
-   checks expect the two to match.
+3. Tick **Restrict creations**, **Restrict deletions**, **Block force pushes**, and **Require a pull
+   request before merging** with **Required approvals: 1** and **Dismiss stale pull request approvals
+   when new commits are pushed**. Leave the rest as it is.
 4. **Create.**
 
-GitHub's own description names only "Restrict creations" as a rule against a new branch. If it
-refuses the first push all the same, set the enforcement status to **Disabled**, push the branch,
-and set it back to **Active**.
+Do not tick **Require approval of the most recent reviewable push**: the fleet pushes with the
+maintainer's own GitHub account, so GitHub would refuse the maintainer's approval. Required status
+checks stay off too: the branch holds `main`'s code beside the release's `packages/spec`, and
+`main`'s checks expect the two to match.
+
+**For a later major** the rules are there already and stop the new branch: set the ruleset to
+**Disabled**, create the branch at the new tag, and set it back to **Active**.
 
 ### Cut or advance the branch
 
 **Do it after every stable publish.** Until then the `released` job is red and objectstack.ai keeps
-the docs of the version before. It never falls back to `main`.
+the docs of the version before. It never falls back to `main`. The first release of a major (the
+cut) and a later one (an advance) are the same pull request, from a work branch: a seat prepares it, a
+person approves it and merges it.
 
 ```bash
 V=$(npm view @objectstack/spec dist-tags.latest)
 B=docs-release/${V%%.*}
+W=claude/docs-$V
 TAG=@objectstack/spec@$V
-git fetch origin main "+refs/tags/$TAG:refs/tags/$TAG"
-
-# The first release of a major: the branch starts at the tag.
-W=$B
-git worktree add --no-track ../objectstack-docs-release -b "$W" "$TAG"
-# A later release of that major: a pull request to the branch, with the tag in its history.
-#   W=claude/docs-$V
-#   git fetch origin "$B" && git worktree add --no-track ../objectstack-docs-release -b "$W" "origin/$B"
-#   git -C ../objectstack-docs-release merge -s ours --allow-unrelated-histories --no-edit "$TAG"
-
+git fetch origin main "+refs/heads/$B:refs/remotes/origin/$B" "+refs/tags/$TAG:refs/tags/$TAG"
+git worktree add --no-track ../objectstack-docs-release -b "$W" "origin/$B"
 cd ../objectstack-docs-release
+git merge -s ours --allow-unrelated-histories --no-edit "$TAG"
 git restore --source="$TAG" --staged --worktree -- content/docs packages/spec
 git restore --source=origin/main --staged --worktree -- . ':(exclude)content/docs' ':(exclude)packages/spec'
 # The first correction: 19.0.0 says on its upgrade pages that they are built from main.
@@ -403,8 +414,13 @@ pnpm install --lockfile-only && git add pnpm-lock.yaml
 git commit -m "docs: $B describes $V"
 ```
 
-Check it and build it before you push. The first command asks what the deploy asks, and refuses a
-branch that holds `main`'s text under the release's number:
+The `merge -s ours` line is only for the build on your machine: the spec build looks up the commit
+the tree forked from, and needs the tag in the history of the work branch for that. It has nothing to
+do on a cut. The tag does not reach the history of the release branch, because this repository merges
+pull requests by squash, and the deploy does not need it there.
+
+Check it and build it before you push. The first command asks what the deploy asks about the content,
+and refuses a branch that holds `main`'s text under the release's number:
 
 ```bash
 node apps/docs/scripts/docs-channel.mjs check
@@ -416,16 +432,18 @@ pnpm docs:start        # /docs says "This is version V, the latest release."
 git push origin "$W"
 ```
 
-A new branch is on the site after the next run. An advance is a pull request from `$W` to `$B`
-first. From a shallow clone the pre-push hook refuses the push, because it cannot see that the
+Then open the pull request from `$W` with base `$B`. It is on the site after the next run that follows
+its merge. From a shallow clone the pre-push hook refuses the push, because it cannot see that the
 release's commits are on `main` already: put `OS_ALLOW_CARD_TRAILER_PUSH=1` in front of it.
 
 The branch starts at the tag and takes `main`'s files, not the other way round: the spec build
 compares a tree with the commit it forked from, and a tree that forked from `main` reads as one that
 deleted every schema `main` added since.
 
-- **What the deploy checks**, against the release tag: the branch's `packages/spec/src` is the tag's,
-  and it has no page under `content/docs` that the tag lacks. Never merge `main` into the branch.
+- **What the deploy checks:** the rules above are active for the branch; the cut is merged (the bare
+  tag of 19.0.0 has no `apps/docs/lib/other-channel.ts`); and against the release tag, the branch's
+  `packages/spec/src` is the tag's and it has no page under `content/docs` that the tag lacks. Never
+  merge `main` into the branch.
 - **A correction** lands on `main` first. If it is also true for the release, open a second PR with
   base `docs-release/MAJOR` that carries that change alone. The next release has it through its tag.
 - **Newer site code** on the same release (a design change, the home page, a fix in `apps/docs`, a new
@@ -433,7 +451,8 @@ deleted every schema `main` added since.
   above, the lockfile line, a commit, and a PR to the branch. The backported corrections stay.
 - **Redirects** come from `main` with the site code. A redirect whose old address is still a page of
   the release is left out of that build (`apps/docs/next.config.mjs`). A link or redirect to a
-  reference page on GitHub leads to the release branch there (`apps/docs/source-branch.mjs`).
+  reference page on GitHub leads to the release branch there, and so does a link into
+  `packages/spec/src` or `packages/spec/liveness` (`apps/docs/source-branch.mjs`).
 - **An older major's branch** is not built any more once `latest` has moved on. Leave it.
 - **The next address must be public.** The Vercel project has Vercel Authentication on, so the host
   needs an entry under
