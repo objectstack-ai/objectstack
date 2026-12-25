@@ -57,6 +57,7 @@ async function run(command: { run: (argv: string[], options: { root: string }) =
 const config = (hook: string): string => `import { defineStack } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
 import { mark, outside } from './src/logic/mark.js';
+import { huge, large } from './src/logic/size.js';
 import { untrue } from './src/logic/untrue.js';
 
 export default defineStack({
@@ -78,6 +79,8 @@ const app = (label: string, hook: string): { config: string; dist: string } => {
     'export async function mark(ctx: any) { ctx.input.mark = SIGN; }',
     "export async function outside(ctx: any) { ctx.input.mark = await fetch('https://example.com'); }",
   ].join('\n'));
+  writeFileSync(join(dir, 'src/logic/size.ts'), [['large', 13], ['huge', 33]].map(([name, kilobytes]) =>
+    `export function ${name}(ctx: any) { ctx.input.mark = '${'x'.repeat(Number(kilobytes) * 1024)}'; }\n`).join(''));
   writeFileSync(join(dir, 'src/logic/untrue.ts'), "export function untrue(ctx: any) { const size: number = 'x'; ctx.input.mark = size; }\n");
   writeFileSync(join(dir, 'src/sign.ts'), "export const SIGN = 'x';\n");
   writeFileSync(join(dir, 'objectstack.config.ts'), config(hook));
@@ -137,5 +140,53 @@ describe('a function whose types do not hold', () => {
       }]);
     }
     expect(existsSync(dist)).toBe(false);
+  }, RUN_TIMEOUT);
+});
+
+describe('a hook over 8 KB', () => {
+  const REMARK = /hook "bnd_mark" \(src\/logic\/size\.ts, large\): the bundle is 13(\.\d)? KB\./;
+
+  it('is a suggestion, which `--strict` of `os lint` and `os validate` does not count', async () => {
+    const { config: file, dist } = app('large', 'handler: large, capabilities: []');
+    const lint = await run(Lint, [file, '--strict', '--json']);
+    const { issues, failing } = JSON.parse(lint.stdout);
+    expect(issues.filter((i: { rule: string }) => i.rule === 'handler-bundle'))
+      .toEqual([{ severity: 'suggestion', rule: 'handler-bundle', message: expect.stringMatching(REMARK), path: 'hooks' }]);
+    expect({ code: lint.code, failing }).toEqual({ code: 0, failing: 0 });
+
+    const machine = await run(Validate, [file, '--strict', '--json']);
+    expect(JSON.parse(machine.stdout).warnings)
+      .toEqual([{ slot: 'hook', name: '"bnd_mark"', severity: 'info', message: expect.stringMatching(REMARK) }]);
+    expect(machine.code).toBe(0);
+    const text = await run(Validate, [file, '--strict']);
+    expect(text.stdout).toMatch(new RegExp(`ℹ ${REMARK.source}`));
+    expect(text.stdout).not.toContain('Strict mode');
+    expect(text.code).toBe(0);
+
+    const build = await run(Compile, [file, '--output', join(dist, 'objectstack.json')]);
+    expect(build.stdout).toMatch(new RegExp(`ℹ ${REMARK.source}`));
+    expect(build.code).toBe(0);
+  }, RUN_TIMEOUT);
+
+  it('is refused over 32 KB, as before', async () => {
+    const { config: file } = app('huge', 'handler: huge, capabilities: []');
+    for (const command of [Lint, Validate]) {
+      const refused = await run(command, [file, '--json']);
+      expect(refused.stdout).toMatch(/the bundle is 33(\.\d)? KB, and a hook may have 32 KB\./);
+      expect(refused.code).toBe(1);
+    }
+  }, RUN_TIMEOUT);
+});
+
+describe('a function of `logic/` without `capabilities`', () => {
+  it('stays a warning, which `--strict` counts', async () => {
+    const { config: file } = app('older', 'handler: mark');
+    const lint = await run(Lint, [file, '--strict', '--json']);
+    expect(JSON.parse(lint.stdout).issues.filter((i: { rule: string }) => i.rule === 'handler-bundle'))
+      .toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('without `capabilities`') })]);
+    expect(lint.code).toBe(1);
+    const machine = await run(Validate, [file, '--strict', '--json']);
+    expect(JSON.parse(machine.stdout).warnings).toContainEqual(expect.objectContaining({ slot: 'hook', severity: 'warning' }));
+    expect(machine.code).toBe(1);
   }, RUN_TIMEOUT);
 });

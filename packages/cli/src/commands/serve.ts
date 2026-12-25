@@ -2919,7 +2919,7 @@ export default class Serve extends Command {
         if (problems.length > 0) {
           throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
         }
-        for (const warning of bundling.warnings) printWarning(warning.message);
+        for (const w of bundling.warnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
         config = withBodies;
       } else {
         // A `--prebuilt` config has no `logic/` files left to bundle from. A
