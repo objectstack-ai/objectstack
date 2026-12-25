@@ -14,11 +14,19 @@
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CatalogItemActiveSwitch } from '../../metadata-admin/CatalogActiveSwitch.js';
-import { isEnvironmentScope } from '../../metadata-admin/catalog-scope.js';
+import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope } from '../../metadata-admin/catalog-scope.js';
 import { holdingOfRead, holdingPackage, type PermissionSetHolding } from '../../metadata-admin/permission-set-holder.js';
 import { SetupAssignmentsLink } from '../../metadata-admin/SetupAssignmentsLink.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { STUDIO_ACCESS_SETS_TYPE, type StudioAccessItemType } from './studioAccessAddress.js';
+
+/**
+ * A link from an item's page to another view of it, or to the next item, that stays in the environment
+ * scope the page was opened in: the switch is there on every one of them.
+ */
+export function keepingAccessScope(path: string, search: URLSearchParams): string {
+  return isEnvironmentScope(search) ? `${path}&${ENVIRONMENT_SCOPE_QUERY}` : path;
+}
 
 export function StudioAccessEnvironmentTools(props: {
   type: StudioAccessItemType;

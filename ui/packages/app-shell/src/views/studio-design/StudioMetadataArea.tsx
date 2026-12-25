@@ -71,7 +71,7 @@ import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
 import { isPlatformObjectOfPackage } from './platformObjects.js';
-import { StudioAccessAreaItem, StudioAccessNoPackageLine } from './access/StudioAccessAreaItem.js';
+import { StudioAccessAreaCreate, StudioAccessAreaItem } from './access/StudioAccessAreaItem.js';
 import { isStudioAccessItemType, studioAccessAreaAddress } from './access/studioAccessAddress.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
@@ -421,18 +421,11 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;
   }
   // objectstack#45242 — a permission set or a position is made in the Access
-  // group's create dialog, which saves a draft. With no package there is
-  // nothing to publish, so the area's own create says what its save does.
+  // group's create dialog, which saves a draft: the package's, or on the
+  // cross-package leg the one the person picks.
   if (isStudioAccessItemType(type)) {
     if (host?.packageId) return <Navigate to={studioAccessAreaAddress(host.packageId, type, null, search)} replace />;
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <StudioAccessNoPackageLine type={type} />
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <MetadataResourceEditPage key={type} createMode />
-        </div>
-      </div>
-    );
+    return <StudioAccessAreaCreate type={type} listPath={`${host?.basePath ?? studioMetadataAreaPath(STUDIO_ALL_PACKAGES_SEGMENT)}/${type}${search}`} />;
   }
   // Keyed by type: the create page holds its draft for its own life, and one
   // type's half-filled create must never open as another's (objectstack#43258).

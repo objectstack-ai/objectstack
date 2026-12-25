@@ -864,7 +864,7 @@
         "app": "showcase",
         "requires": [
           "a writable package with an object carrying a formula field (role=value) and a field conditional rule (visibleWhen/readonlyWhen/requiredWhen) — the stock showcase formula shapes are the models to author against (showcase_project remaining-budget, field-zoo; for the proven-number probe a formula with a numeric literal operand such as record.est_hours * 1.1, because showcase_invoice line_total = record.quantity * record.unit_price infers Unknown); the source-loaded com.example.showcase is read-only, so the SAVE round-trip needs a writable package, and its object needs a sharingModel: a new object without one is refused at publish by the security-owd-unset lint (SECURITY_OWD_UNSET, packages/lint/src/validate-security-posture.ts) (the editors' lint/autocomplete/inferred-type/test-run themselves run client-side and can be OBSERVED read-only on the showcase fields)",
-          "a writable permission set to host the RLS USING/CHECK CEL editor + test-run: a set of the writable package, opened on its Access page (/_console/studio/PKG/access-sets?set=SET → the 'Record rules' tab, data-testid studio-access-set-tab-rules, whose hand-written rules PermissionAdvancedFacets renders); the package's objects must be published for the set's object pickers to list them",
+          "a writable permission set to host the RLS USING/CHECK CEL editor + test-run: a set of the writable package, opened on its Access page (/_console/studio/PKG/access-sets?set=SET → the 'Record rules' tab, data-testid studio-access-set-tab-rules, whose hand-written rules PermissionAdvancedFacets renders); the set's object pickers list the package's objects whether or not they are published, an unpublished one marked Unpublished",
           "the @objectstack/formula engine present in the console bundle — celAuthoring lazy-loads it"
         ],
         "knownGaps": [
@@ -1028,7 +1028,7 @@
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the set opens on its own page and the tab is quoted by today's label. ⚠ NOT re-authored here: steps[4] and acceptance[4] still describe the Studio package door as one that 'autosaves and has no Save button' and read its held state off perm-autosave-held, per the seat ruling under #27482. Since #36905 that door saves by the item header's Save (saveByTopBar, PermissionMatrixEditor.tsx), so the ruled reading for the formula-field probe (first save goes out, its re-read brings the verdict) has to be re-measured, and re-ruled if the Save-and-publish stroke changed it. Left as it stands and listed in FOLLOW-UPS.md.",
           "ref": "#40018"
         },
-        { "revision": 13, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. fixtures.requires[1], steps[4] and acceptance[4] name the Access page, its Record rules tab and its held Save as draft." }
+        { "revision": 13, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. fixtures.requires[1], steps[4] and acceptance[4] name the Access page, its Record rules tab and its held Save as draft; the object pickers list unpublished objects." }
       ]
     },
     {
@@ -2485,7 +2485,7 @@
         "from that held state drive each departure on a fresh held edit: (a) another entry of the left menu (e.g. Automation → Flow, or Overview); (b) the item header's › (data-testid studio-detail-next) and its × (studio-detail-close); (c) the package switcher → another package; (d) the top left's back button (data-testid studio-package-back, 'Leave App Studio and go back to …'); (e) a tab reload; (f) ⌘K → another item of the package. For each, record whether the confirm 'You have unsaved changes. Leave this page anyway?' (engine.edit.unsavedLeaveConfirm) or the browser's leave-site prompt appeared. Answer Stay / Cancel first and check the field is still on screen; then repeat and answer Leave",
         "Object, held relationship: Add field, type Lookup, with no target — the held line names 'the field “…” needs the object it links to'; repeat departures (a) and (e)",
         "Flow, held step: open a flow from the left menu's Automation → Flow list, add a step whose required input is empty — the held line names '{input} on the step “{step}” needs a value'; repeat departures (a), (b) and (e)",
-        "generic item page, unsaved form edit: open a type that has no designer of its own on its create or item page (e.g. All types → Skill → New, /_console/studio/PKG/metadata/skill/new) and type a Label without pressing Save (data-testid resource-save); repeat departures (a), (b)'s ×, (d) and (f). Dashboard widgets and an app's navigation are not edited in Studio any more: the Interfaces pillar that held them retired with #36502 and they are edited in the running app's design mode, which asks its own leave question, so this item drives neither",
+        "generic item page, unsaved form edit: open a type that has no designer of its own on its create or item page (e.g. All types → Capability → New, /_console/studio/PKG/metadata/capability/new; a skill draws its create page only where an AI service runs) and type a Label without pressing Save (data-testid resource-save); repeat departures (a), (b)'s ×, (d) and (f). Dashboard widgets and an app's navigation are not edited in Studio any more: the Interfaces pillar that held them retired with #36502 and they are edited in the running app's design mode, which asks its own leave question, so this item drives neither",
         "controls: Access → Permission sets → a set of the package (/_console/studio/PKG/access-sets?set=SET): tick one grant (unsaved, not held); repeat departures (a), (b)'s ×, (d), (e) and (f). These pages save on Save alone: the page's bar offers Discard and Save as draft while an edit is unsaved and nothing is sent before Save as draft, so an unsaved edit stays unsaved however long the run waits and there is no autosave window to race. A departure after Save or Cancel leaves a clean page, where no prompt is correct and not a fail of acceptance[0] or [1]; drive one departure from a clean page as the control",
         "server truth after each answer: GET /api/v1/meta/_drafts?package=PKG (the package's pending drafts) and the item's draft read (GET /api/v1/meta/TYPE/NAME?state=draft&package=PKG) — after Leave they carry nothing of the discarded edit; after Stay, finishing the edit (an option with a value, a target, the input) and pressing Save sends PUT /api/v1/meta/TYPE/NAME?mode=draft&package=PKG carrying it and then that item's own publish (POST /api/v1/meta/TYPE/NAME/publish?package=PKG), so no draft is left pending. The item draft read answers 404 NO_DRAFT when the item has no pending draft (packages/metadata-protocol/src/protocol.ts noPendingDraftError), so for a held edit that never saved, a 404 before AND after Leave is the 'unchanged' reading, not a failed read"
       ],
@@ -4547,7 +4547,7 @@
     },
     {
       "id": "studio-authoring.access-facets-runtime",
-      "title": "The permission set page's facet tabs author what the runtime enforces: System features chips grant a capability a gated action checks, a Record scope rule (with its Test dry-run) scopes a member's reads and writes, and Menu visibility hides an app — from the member's app list and from the launcher alike",
+      "title": "The permission set page's facet tabs author what the runtime enforces: a system function switched on grants the capability a gated action checks, a record rule (with its Test dry-run) scopes a member's reads and writes, and App visibility hides an app — from the member's app list and from the launcher alike",
       "since": "v18",
       "status": "active",
       "revision": 9,
@@ -4561,7 +4561,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
-          "a writable package with two or three PUBLISHED objects and records owned by different users, and an app in that package whose navigation reaches OBJ: acceptance[0]'s record half opens an OBJ record in the package's app, and with no app the console answers 'This app can't be opened' for /apps/PKG/…, so the gated action cannot be read on a record (QA run #33861 scored that half on the action door only) — while the objects are only drafts the Access matrix lists none of them (a defect QA run #26715 recorded), so publish first",
+          "a writable package with two or three PUBLISHED objects and records owned by different users, and an app in that package whose navigation reaches OBJ: acceptance[0]'s record half opens an OBJ record in the package's app, and with no app the console answers 'This app can't be opened' for /apps/PKG/…, so the gated action cannot be read on a record (QA run #33861 scored that half on the action door only). Published because M reads their records; the set page itself lists an unpublished object too, marked Unpublished",
           "a permission set S of the package granting M read and write on one object OBJ, with S assigned to M (a sys_user_permission_set row), and a package action on OBJ, authored INLINE on OBJ's actions[] (Studio Data › the object › Actions), declaring locations ['record_page'] and requiredPermissions [CAP]. CAP is a DECLARED capability that none of M's sets grants: on the showcase, showcase.restricted_ops (examples/app-showcase/src/security/capabilities.ts declares it and grants it to no permission set). ⛔ Not an invented name such as qa_cap: a capability is a code-only kind, so declaring one at runtime answers 403 NOT_CREATABLE (QA run #27441). ⛔ Not a standalone runtime `action` item carrying objectName: QA run #27441 saw one render on no surface of OBJ, so the gated button this item reads never appears",
           "a member persona M: POST /api/v1/auth/admin/create-user sending mustChangePassword: false (the door defaults it to true), signed in through the form in its own browser context, identity proved with GET /api/v1/auth/get-session before each persona leg (auth-state-leak)"
         ],
@@ -4620,8 +4620,8 @@
       ],
       "source": [
         "packages/spec/src/security/permission.zod.ts#tabPermissions (visible | hidden | default_on | default_off per app name); systemPermissions; rowLevelSecurity",
-        "ui/packages/app-shell/src/views/metadata-admin/PermissionAdvancedFacets.tsx (the System features, Record scope rules and Menu visibility tabs, named System capabilities, Row-level security and Tab visibility before; CelTestRunDialog) + ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx (the set's page)",
-        "ui/packages/i18n/src/namespaces/studio/en.ts (engine.studio.access.tab.capabilities / rls / tabs)",
+        "ui/packages/app-shell/src/views/metadata-admin/PermissionAdvancedFacets.tsx (the rule and app editors; CelTestRunDialog) + ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx (the set's page)",
+        "ui/packages/app-shell/src/views/studio-design/access/studioAccessCopy.ts (tab.system, tab.rules, tab.apps: System functions, Record rules, App visibility)",
         "cross-ref: the CEL editor's lint and the test-run engine parity are studio-authoring.expression-editors; RLS semantics on stock objects are access-security.rls-both-sides; capability declaration and resolution are access-security.capability-declaration-lifecycle"
       ],
       "history": [
@@ -4673,7 +4673,7 @@
           "change": "acceptance[4], steps[4] and fixtures.knownGaps[0]: /home opens an app since #39872, so the console lists a member's apps in the app switcher's menu and no launcher page of tiles is drawn; that menu is the surface to read. fixtures.requires[2]: the inline action declares location record_page (protocol 19). QA record #42812 read it: /me/apps and the switcher menu both omit the hidden app. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[1], steps[4] and source[1] read the Access page, where each edit is saved as a draft and then published." }
+        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[1], steps[4], source[1] and source[2] read the Access page, where each edit is saved as a draft and then published; the title uses its tab names. Its object pickers list unpublished objects, so fixtures.requires[1] publishes OBJ for its records alone." }
       ]
     },
     {
@@ -4692,7 +4692,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
-          "a writable package with two or three PUBLISHED objects and records owned by different users — while the objects are only drafts the Access matrix lists none of them (a defect QA run #26715 recorded), so publish first, one of them a master-detail child of another",
+          "a writable package with two or three PUBLISHED objects and records owned by different users, one of them a master-detail child of another. Published because the personas read their records; the set page itself lists an unpublished object too, marked Unpublished",
           "a package permission set marked isDefault: true (written through PUT /api/v1/meta/permission/NAME?mode=draft&package=PKG — Studio has no control for it) granting read on one object, so that publishing it raises an Everyone suggestion (ADR-0090 D5: package-level default sets become suggestions an admin confirms)",
           "a member persona M: POST /api/v1/auth/admin/create-user sending mustChangePassword: false (the door defaults it to true), signed in through the form in its own browser context, identity proved with GET /api/v1/auth/get-session before each persona leg (auth-state-leak), holding no set of the package"
         ],
@@ -4799,7 +4799,7 @@
           "change": "steps[3], steps[4], steps[5], acceptance[2] and acceptance[3] quote the suggestion strip as Studio words it (ui/packages/i18n/src/namespaces/studio/en.ts engine.studio.access.suggest*): 'Suggested: every member gets …', Grant by default, Dismiss, Stop granting by default. The doors and the statuses are unchanged. QA record #42812 read it. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[3] opens the set at its Access address." }
+        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[3] opens the set at its Access address. The set page's object pickers list unpublished objects, so fixtures.requires[1] publishes for the records alone." }
       ]
     },
     {

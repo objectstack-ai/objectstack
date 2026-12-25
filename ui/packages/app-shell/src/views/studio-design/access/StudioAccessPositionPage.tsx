@@ -93,7 +93,7 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
-import { StudioAccessEnvironmentTools } from './StudioAccessEnvironmentTools.js';
+import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -284,7 +284,8 @@ export function StudioAccessPositionPage({
     await data.refresh();
   }
 
-  const tabHref = (t: StudioAccessPositionTab | StudioAccessToolAddress) => studioAccessPositionPath(packageId, name, t);
+  const tabHref = (t: StudioAccessPositionTab | StudioAccessToolAddress) =>
+    keepingAccessScope(studioAccessPositionPath(packageId, name, t), searchParams);
   const tabLabel = (t: StudioAccessPositionTab): string => (t === 'what' ? c('pos.tabWhat') : c('pos.tabDefinition'));
 
   return (
@@ -305,7 +306,7 @@ export function StudioAccessPositionPage({
             <AccessItemPager
               names={orderAccessItems(data.positions).map((p) => p.name)}
               current={name}
-              hrefOf={(to) => studioAccessPositionPath(packageId, to)}
+              hrefOf={(to) => keepingAccessScope(studioAccessPositionPath(packageId, to), searchParams)}
             />
             {canWrite && loaded.removable && (
               <AccessItemMenu>

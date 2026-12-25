@@ -85,13 +85,23 @@ vi.mock('./AutomationsPillar.js', () => ({
  */
 let held: Record<string, Array<{ name: string; _packageId?: string }>> | null = {};
 let draftsHeld: Array<{ type: string; name: string; packageId: string }> = [];
+/** The status the drafts read fails with, or `null` for one that answers. */
+let draftsFail: number | null = null;
 const holderClient = {
   list: vi.fn(async (type: string) => {
     if (held === null) throw new Error('HTTP 503');
     return held[type] ?? [];
   }),
-  listDrafts: vi.fn(async ({ type }: { type?: string } = {}) => draftsHeld.filter((d) => d.type === type)),
+  listDrafts: vi.fn(async ({ type }: { type?: string } = {}) => {
+    if (draftsFail !== null) throw Object.assign(new Error(`HTTP ${draftsFail}`), { status: draftsFail });
+    return draftsHeld.filter((d) => d.type === type);
+  }),
 };
+let canAuthor = true;
+vi.mock('../../hooks/useCanAuthorMetadata.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCanAuthorMetadata: () => canAuthor,
+}));
 vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataClient: () => holderClient,
@@ -111,6 +121,7 @@ vi.mock('./packageSummaryRead.js', () => ({
     if (listFails) throw new Error('HTTP 503');
     return listed;
   }),
+  fetchPackageSummaries: vi.fn(async () => [...listed.values()].map((p) => ({ ...p, kernel: p.id === KERNEL }))),
 }));
 
 import { StudioMetadataArea } from './StudioMetadataArea';
@@ -130,6 +141,8 @@ beforeEach(() => {
   listFails = false;
   held = {};
   draftsHeld = [];
+  draftsFail = null;
+  canAuthor = true;
   listed = new Map([
     [WRITABLE, { id: WRITABLE, name: 'CRM', writable: true, manifest: {} }],
     [READ_ONLY, { id: READ_ONLY, name: 'HR', writable: false, manifest: { scope: 'installed' } }],
@@ -514,10 +527,46 @@ describe.each([
       expect(where()).toBe(at('~all', 'sales_rep'));
     });
 
-    it('its create says the same', async () => {
+    it('its create asks for a package, and opens that package\'s create dialog', async () => {
+      mount(`${at('~all', 'new')}?scope=environment`);
+      const ask = await screen.findByTestId('package-create-ask');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      expect(screen.queryByTestId('studio-access-no-package')).toBeNull();
+      fireEvent.click(await within(ask).findByRole('radio'));
+      fireEvent.click(within(ask).getByTestId('package-create-ask-continue'));
+      await lands(accessAt(WRITABLE, 'new=1'));
+    });
+
+    it('its create goes back to the list on Cancel', async () => {
       mount(at('~all', 'new'));
-      expect((await page()).page).toBe('create');
-      expect(screen.getByTestId('studio-access-no-package')).toHaveTextContent('Saving it takes effect now.');
+      fireEvent.click(await screen.findByTestId('package-create-ask-cancel'));
+      await waitFor(() => expect(where()).toBe(`/studio/~all/metadata/${type}`));
+      expect((await page()).page).toBe('list');
+    });
+
+    it('a person who may not write reads no sentence about saving', async () => {
+      canAuthor = false;
+      held = { [type]: [{ name: 'sales_rep', _packageId: 'sys_metadata' }] };
+      mount(at('~all', 'sales_rep'));
+      expect((await page()).page).toBe('item');
+      expect(screen.queryByTestId('studio-access-no-package')).toBeNull();
+    });
+
+    it('drafts this person may not read are none; drafts that could not be read leave the holder unknown', async () => {
+      held = { [type]: [{ name: 'sales_rep', _packageId: 'sys_metadata' }] };
+      draftsFail = 403;
+      mount(at('~all', 'sales_rep'));
+      expect((await page()).page).toBe('item');
+      cleanup();
+      draftsFail = 503;
+      mount(at('~all', 'sales_rep'));
+      const failed = await screen.findByTestId('studio-access-holder-error');
+      expect(screen.queryByTestId('area-page')).toBeNull();
+      draftsFail = null;
+      draftsHeld = [{ type, name: 'sales_rep', packageId: WRITABLE }];
+      held = {};
+      fireEvent.click(within(failed).getByRole('button'));
+      await lands(accessAt(WRITABLE, `${param}=sales_rep`));
     });
 
     it('a failed read says so, opens no editor, and is read again on Retry', async () => {

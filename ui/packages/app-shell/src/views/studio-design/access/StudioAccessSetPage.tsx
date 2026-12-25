@@ -71,6 +71,7 @@ import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import type { ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
 import type { DraftChange } from '@object-ui/data-objectstack';
+import { permissionObjectScopePackages } from '../../metadata-admin/permission-slice.js';
 import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { PackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
@@ -84,7 +85,13 @@ import {
 } from '../../setup/permission-sets/PermissionSetEditorTabs.js';
 import { usePermissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
 import { definitionsDiffer, isHighPrivilege, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
-import { HighPrivilegeTag, bitWords, useObjectLabels } from '../../setup/permission-sets/permissionSetsUi.js';
+import {
+  HighPrivilegeTag,
+  ObjectDraftsContext,
+  bitWords,
+  useObjectLabels,
+  useObjectRows,
+} from '../../setup/permission-sets/permissionSetsUi.js';
 import { ConfirmWriteDialog } from '../../setup/positions/ConfirmWriteDialog.js';
 import { isWriteConflict, refusalSentence } from '../../setup/positions/positionWrites.js';
 import type { PositionSource } from '../../setup/positions/positionsModel.js';
@@ -124,7 +131,7 @@ import {
   useAccessDraftReview,
   useAccessToolTabs,
 } from './StudioAccessItemTools.js';
-import { StudioAccessEnvironmentTools } from './StudioAccessEnvironmentTools.js';
+import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
 import { ObjectSharingNote, STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
 import {
   AccessFieldCondition,
@@ -224,7 +231,46 @@ export interface StudioAccessSetPageProps {
   onDraftSaved?: () => void;
 }
 
-export function StudioAccessSetPage({
+/**
+ * The pending object drafts a set of `packageId` may grant, the page's own reads laid over the object
+ * registry: a new package is secured before its first publish, and a field added in a draft is listed.
+ * Read again when the registry changes, which a publish does. A read that fails lays nothing over.
+ */
+function usePackageObjectDrafts(packageId: string): readonly Record<string, any>[] {
+  const client = useMetadataClient();
+  const { items } = useMetadataType('object');
+  const served = (Array.isArray(items) ? items : []).map((o) => o?.name).join();
+  const [drafts, setDrafts] = React.useState<readonly Record<string, any>[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    const read = async () => {
+      const lists = await Promise.all(
+        permissionObjectScopePackages(packageId).map((scope) =>
+          client.withPreviewDrafts(true).list<Record<string, any>>('object', { packageId: scope }),
+        ),
+      );
+      return lists.flat().filter((o) => o?._draft === true && typeof o.name === 'string');
+    };
+    read().then(
+      (rows) => !cancelled && setDrafts(rows),
+      () => !cancelled && setDrafts([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, packageId, served]);
+  return drafts;
+}
+
+export function StudioAccessSetPage(props: StudioAccessSetPageProps): React.ReactElement {
+  return (
+    <ObjectDraftsContext.Provider value={usePackageObjectDrafts(props.packageId)}>
+      <AccessSetPage {...props} />
+    </ObjectDraftsContext.Provider>
+  );
+}
+
+function AccessSetPage({
   packageId,
   name,
   data,
@@ -241,9 +287,9 @@ export function StudioAccessSetPage({
   const tab = studioAccessSetTabOf(searchParams);
   const { label: objectLabel } = useObjectLabels();
   const { items: appItems } = useMetadataType('app');
-  // The served object rows: `useObjectLabels` keeps no owning package, and the closure reads
+  // The object rows: `useObjectLabels` keeps no owning package, and the closure reads
   // `_packageId` / `isSystem` (objectstack#42691: read off the labels, every object was unpackaged).
-  const { items: objectItems } = useMetadataType('object');
+  const { rows: objectRows } = useObjectRows();
   const closure = usePackageObjectClosure(packageId);
 
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
@@ -380,7 +426,7 @@ export function StudioAccessSetPage({
       .filter((a) => a && typeof a.name === 'string' && a._packageId === packageId)
       .map((a) => a.name as string),
   );
-  const servedObjects = servedObjectsOf(objectItems);
+  const servedObjects = servedObjectsOf(objectRows);
   const admitted = closure ? closure.admittedNames(servedObjects) : null;
   const groupObject = closure ? objectGroupsOf(packageId, servedObjects, closure, c) : undefined;
 
@@ -446,7 +492,8 @@ export function StudioAccessSetPage({
     await data.refresh();
   }
 
-  const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
+  const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) =>
+    keepingAccessScope(studioAccessSetPath(packageId, name, t), searchParams);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-set-page" data-set={name}>
@@ -467,7 +514,7 @@ export function StudioAccessSetPage({
             <AccessItemPager
               names={orderAccessItems(data.sets).map((s) => s.name)}
               current={name}
-              hrefOf={(to) => studioAccessSetPath(packageId, to)}
+              hrefOf={(to) => keepingAccessScope(studioAccessSetPath(packageId, to), searchParams)}
             />
             {canWrite && (
               <Button size="sm" variant="outline" disabled={reading} onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
@@ -545,6 +592,7 @@ export function StudioAccessSetPage({
               offerObject={admitted ? (o) => admitted.has(o) : undefined}
               groupObject={groupObject}
               addObjectHint={closure ? c('obj.addHint') : undefined}
+              unpublishedHint={c('draft')}
               tools={{
                 ...STUDIO_OBJECT_TOOLS,
                 rowNote: (object) => (

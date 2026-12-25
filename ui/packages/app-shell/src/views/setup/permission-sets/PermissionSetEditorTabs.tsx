@@ -79,7 +79,7 @@ import {
   type SetDefinition,
   type SimpleRule,
 } from './permissionSetsModel.js';
-import { useObjectLabels } from './permissionSetsUi.js';
+import { useObjectLabels, useObjectRows } from './permissionSetsUi.js';
 import {
   appCarriesField,
   appNamesTab,
@@ -116,11 +116,11 @@ const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 te
 const NARROW_OBJECTS_TABLE =
   '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
 
-/** The fields of one object, by name, from the object registry. */
+/** The fields of one object, by name. */
 function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
-  const { items } = useMetadataType('object');
+  const { rows } = useObjectRows();
   return React.useMemo(() => {
-    const item = (Array.isArray(items) ? items : []).find((o) => o && o.name === object);
+    const item = rows.find((o) => o.name === object);
     const raw = item?.fields;
     const out: Array<{ name: string; label: string; hiddenSystem: boolean }> = [];
     const push = (name: unknown, def: any) => {
@@ -134,7 +134,7 @@ function useObjectFields(object: string): Array<{ name: string; label: string; h
     if (Array.isArray(raw)) for (const f of raw) push(f?.name, f);
     else if (raw && typeof raw === 'object') for (const [name, f] of Object.entries(raw)) push(name, f);
     return out;
-  }, [items, object]);
+  }, [rows, object]);
 }
 
 // ─── Object permissions ────────────────────────────────────────────────────
@@ -396,11 +396,14 @@ export function ObjectPermissionsTab({
   offerObject,
   addObjectHint,
   groupObject,
+  unpublishedHint,
   adjust,
   enforcedScopesOnly = false,
   tools,
 }: EditorTabProps &
   Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint' | 'groupObject'> & {
+    /** Said beside an object only a draft holds, in 「添加对象」. */
+    unpublishedHint?: string;
     /**
      * objectstack#42658 — offer only the record depths this deployment
      * enforces, plus the one a cell already holds. Setup passes it: its save
@@ -587,7 +590,7 @@ export function ObjectPermissionsTab({
               onChange(withObject(definition, name));
             }}
             options={groupedCandidates(candidates, groupOf).flatMap(({ group, members }) =>
-              members.map((o) => ({ value: o.name, label: o.label, group: group.label })),
+              members.map((o) => ({ value: o.name, label: o.label, group: group.label, ...(o.unpublished ? { hint: unpublishedHint } : {}) })),
             )}
             keepGroupOrder
             allowCustom={false}

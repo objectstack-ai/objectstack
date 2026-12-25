@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
@@ -256,6 +256,12 @@ describe.each(CASES)('[objectstack#45242] a $kind saves as a draft from both doo
     expect(await screen.findByTestId('active-switch')).toBeInTheDocument();
     expect(screen.getByTestId('active-switch')).toHaveTextContent(`${type}/${name}`);
     expect(screen.getByTestId(`setup-assignments-link-${type}`)).toBeInTheDocument();
+    // Its tabs stay in the scope: back on the first one the switch is still there.
+    const tabs = within(screen.getByTestId(`studio-access-${kind}-tabs`)).getAllByRole('link');
+    fireEvent.click(tabs[1]);
+    expect(where()).toMatch(/[?&]scope=environment(?:&|$)/);
+    fireEvent.click(within(screen.getByTestId(`studio-access-${kind}-tabs`)).getAllByRole('link')[0]);
+    expect(await screen.findByTestId('active-switch')).toBeInTheDocument();
   });
 
   it('CONTROL: outside the environment scope the page draws neither', async () => {
