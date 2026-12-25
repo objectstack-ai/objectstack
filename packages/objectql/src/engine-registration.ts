@@ -51,6 +51,7 @@ import {
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
+import { warnSameObjectViewContainers } from './view-container-same-object.js';
 import { unboundViewContainer } from './view-container-unbound.js';
 import type { ObjectQL } from './engine.js';
 
@@ -596,6 +597,9 @@ export class RegistrationFacet {
               for (const extension of items) this._registry.registerPicklistExtension(extension, ownerId);
               continue;
           }
+          // Two containers of one object: the later one takes the earlier one's
+          // slots below. Said once per object; the registration is unchanged.
+          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries());
           for (const [index, item] of items.entries()) {
               const itemName = resolveMetadataItemName(key, item);
               if (!itemName) {
