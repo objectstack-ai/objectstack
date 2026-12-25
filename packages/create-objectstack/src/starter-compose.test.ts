@@ -67,8 +67,8 @@ describe('the Starter app has one source', () => {
     const project = scaffold('field-desk', '--template', 'starter');
     const src = files(path.join(project, 'src'));
     for (const rel of files(EXAMPLE_SRC)) expect(src, rel).toContain(rel);
-    // Nothing of the Blank's own app is left: its directory was replaced.
-    expect(src).not.toContain('apps/main.app.ts');
+    // Its one app is the example's: the Blank ships none.
+    expect(src.filter((f) => f.startsWith('apps/'))).toEqual(['apps/index.ts', 'apps/starter.app.ts']);
     expect(src).toContain('security/member.permission.ts');
 
     // Every name moved: none keeps the example's or the Blank's namespace or
@@ -107,11 +107,11 @@ describe('the Starter app has one source', () => {
   }, 30_000);
 });
 
-describe('a Blank project is empty but for its app', () => {
-  it('declares no object, view, seed or permission set', () => {
+describe('a Blank project is empty', () => {
+  it('declares no app, object, view, seed or permission set', () => {
     const project = scaffold('empty-desk', '--template', 'blank');
     const src = files(path.join(project, 'src'));
-    expect(src.filter((f) => !f.endsWith('index.ts') && !f.startsWith('translations/'))).toEqual(['apps/main.app.ts']);
+    expect(src.filter((f) => !f.endsWith('index.ts') && !f.startsWith('translations/'))).toEqual([]);
     const readme = fs.readFileSync(path.join(project, 'README.md'), 'utf8');
     expect(readme).not.toMatch(/Companies|help articles/);
   }, 30_000);

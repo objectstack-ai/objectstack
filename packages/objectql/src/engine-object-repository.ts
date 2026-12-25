@@ -30,6 +30,7 @@
  * this module.
  */
 
+import type { EngineUpdateEachEntry, EngineUpdateEachResult } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { appAuthoredSystemContext } from '@objectstack/core';
 import { ScopedContext } from './engine.js';
@@ -114,6 +115,11 @@ export class ObjectRepositoryFacet {
       ...options,
       context: this.context,
     });
+  }
+
+  /** The body of `ObjectRepository#updateEach`; the method's docblock there is its contract. */
+  static async updateEach(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult> {
+    return this.engine.updateEach!(this.objectName, entries, { context: this.context });
   }
 
   /** The body of `ObjectRepository#updateById`; the method's docblock there is its contract. */

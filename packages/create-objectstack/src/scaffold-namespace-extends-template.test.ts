@@ -68,8 +68,11 @@ describe('a project namespace that extends the template namespace', () => {
             .map((n) => `${ns}_${n.slice(exampleNs.length + 1)}`)
         : nameLiterals(path.join(HERE, 'templates', dir, 'src'))
     ).filter((n) => n.startsWith(`${ns}_`));
-    // Precondition: the template really ships prefixed names, or nothing is pinned.
-    expect(templateNames.length).toBeGreaterThan(0);
+    // Precondition: the Starter really ships prefixed names, or nothing is
+    // pinned. The Blank ships none, being empty: its case holds that such a
+    // project scaffolds, and that no name appears under the template's prefix.
+    if (starterApp) expect(templateNames.length).toBeGreaterThan(0);
+    else expect(templateNames).toEqual([]);
 
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-ns-extends-'));
     const run = spawnSync(
