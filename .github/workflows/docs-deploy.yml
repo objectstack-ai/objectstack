@@ -76,9 +76,9 @@ on:
     # "Run workflow" on this workflow's Actions page (workflow_dispatch below)
     # publishes both channels immediately when that is too slow. The released
     # docs are rebuilt with them, because their links follow the next docs' pages.
-    # Builds cost nothing here at any frequency; four a day (against ~87 commits a day on `main`)
-    # keeps this job from competing with CI for runners and needs no
-    # paths-filter list to keep in step with what the site is built from.
+    # Builds cost nothing here at any frequency; four a day (against ~87 commits
+    # a day on `main`) keeps this job from competing with CI for runners and
+    # needs no paths-filter list to keep in step with what the site is built from.
     #
     # The HOURS keep out of this repository's crowded scheduled windows, read
     # from `grep -rn 'cron:' .github/workflows/` on the day this landed: 01–05
