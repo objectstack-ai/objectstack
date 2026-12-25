@@ -367,7 +367,7 @@ export function AttachmentUploadRow({
         />
       )}
       {state === 'failed' && (
-        <p className="pl-6 text-xs" role="alert" title={upload.detail || undefined}>
+        <p className="ps-6 text-xs" role="alert" title={upload.detail || undefined}>
           {upload.reason}
         </p>
       )}

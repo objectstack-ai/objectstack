@@ -113,6 +113,7 @@ import { validateActionNameRefs } from './validate-action-name-refs.js';
 import { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 import { validateActionDispatchContract } from './validate-action-dispatch-contract.js';
 import { validatePageFieldBindings } from './validate-page-field-bindings.js';
+import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
@@ -608,6 +609,31 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     run: (stack, ctx) =>
       validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
   },
+  // [#44031] The object itself. The member above leaves a block alone when the
+  // snapshot does not carry its object, so a page showing an object its package
+  // never declared was stored unjudged. Same two statements of the snapshot as
+  // `validateListViewFieldRefs` reads, and the same reason `page` is safe: it
+  // resolves against `stack.objects` alone, which the page snapshot carries.
+  // MEASURED before crossing, on the pages this repository and HotCRM ship (42
+  // pages, 117 platform objects as context), written with and without their
+  // package and through `os validate`'s two runs: 0 findings. With every object
+  // renamed the same sweep gives 74.
+  {
+    name: 'validatePageObjectBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageObjectBindings(
+        stack,
+        ctx?.packageScope
+          ? {
+              packageScope: ctx.packageScope,
+              ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+            }
+          : ctx?.runtimeWriteType !== undefined
+            ? { wholeCollection: true }
+            : undefined,
+      ),
+  },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member
   // resolves the BINDING behind each visualization the page whitelists —
@@ -1046,13 +1072,19 @@ export interface ReferenceIntegrityRunOptions {
    * `stack.objects` to — spells the same key as
    * `AuthoringRuleContext.packageScope`. Present only when a closure was in
    * force; ABSENT on the CLI commands and on a write that names no package.
-   * Read by `validateListViewFieldRefs` and `validateRelatedListRefs`, which
-   * read its absence beside a set `runtimeWriteType` as the whole collection
-   * (#24668), and by `validateObjectReferences`, whose
+   * Read by `validateListViewFieldRefs`, `validatePageObjectBindings` and
+   * `validateRelatedListRefs`, which read its absence beside a set
+   * `runtimeWriteType` as the whole collection (#24668), and by `validateObjectReferences`, whose
    * `object-reference-unknown` fix line names the dependency declaration
    * under it (#27827).
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] On a page write under a closure, every object name the deployment
+   * holds; spells the same key as `AuthoringRuleContext.deploymentObjectNames`.
+   * Read by `validatePageObjectBindings` only.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
 }
 
 /**

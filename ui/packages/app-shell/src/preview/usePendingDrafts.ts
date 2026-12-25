@@ -60,12 +60,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../assistant/assistantBus.js';
 import { isPollingSuspended } from '../hooks/hiddenTabPollStop.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
 export interface PendingDraftEntry {
   /** Raw stored type — callers that build `/meta` URLs must fold it themselves. */
@@ -131,9 +126,21 @@ function servedLabel(raw: unknown): I18nLabel | undefined {
  * Keyed by the `fetch` the request went through: a request only answers
  * callers of the same transport. Each caller parses the shared payload itself,
  * so every caller still gets its own entry list.
+ *
+ * objectstack#44574 — while the system starts, a request here is sent again
+ * for up to a minute (`consoleApiFetch`). So it counts its readers, and ends
+ * once the last one has gone: a request that was dropped, or whose surface
+ * closed, is not sent again beside the one that took its place.
  */
-const pendingDraftReads = new WeakMap<typeof fetch, Map<string, Promise<DraftsAnswer>>>();
+const pendingDraftReads = new WeakMap<typeof fetch, Map<string, SharedDraftsRead>>();
 let publishPulseObserved = false;
+
+interface SharedDraftsRead {
+  answer: Promise<DraftsAnswer>;
+  readers: number;
+  /** End the request: nobody waits for it any more. */
+  stop: () => void;
+}
 
 /**
  * A settled `_drafts` read: the payload, and whether it differs from the
@@ -165,13 +172,30 @@ function draftsUrl(packageId?: string | null): string {
   return `/api/v1/meta/_drafts${packageId ? `?package=${encodeURIComponent(packageId)}` : ''}`;
 }
 
-function readDraftsAnswer(url: string): Promise<DraftsAnswer> {
+/** Wait for `read`, as one more reader of it until `signal` aborts. */
+function joinDraftsRead(read: SharedDraftsRead, signal?: AbortSignal): Promise<DraftsAnswer> {
+  read.readers += 1;
+  const leave = () => {
+    read.readers -= 1;
+    // A moment later: a surface that asks again at once still joins the request.
+    queueMicrotask(() => {
+      if (read.readers === 0) read.stop();
+    });
+  };
+  signal?.addEventListener('abort', leave, { once: true });
+  return read.answer;
+}
+
+function readDraftsAnswer(url: string, signal?: AbortSignal): Promise<DraftsAnswer> {
   // Registered on first use rather than at import, and so before the hook's
   // own pulse subscription (the hook reads first, then subscribes): the drop
   // runs before the refresh that pulse triggers.
   if (!publishPulseObserved) {
     publishPulseObserved = true;
-    subscribeMetadataRefresh(() => pendingDraftReads.get(globalThis.fetch)?.clear());
+    subscribeMetadataRefresh(() => {
+      pendingDraftReads.get(globalThis.fetch)?.clear();
+      dropWatchCheck();
+    });
   }
   const transport = globalThis.fetch;
   let reads = pendingDraftReads.get(transport);
@@ -180,15 +204,19 @@ function readDraftsAnswer(url: string): Promise<DraftsAnswer> {
     pendingDraftReads.set(transport, reads);
   }
   const pending = reads.get(url);
-  if (pending) return pending;
-  const read = (async (): Promise<DraftsAnswer> => {
-    const res = await authFetch(url, {
+  if (pending) return joinDraftsRead(pending, signal);
+  const gone = new AbortController();
+  const answer = (async (): Promise<DraftsAnswer> => {
+    const res = await consoleApiFetch()(url, {
       credentials: 'include',
       headers: { Accept: 'application/json' },
       cache: 'no-store',
+      signal: gone.signal,
     });
     if (!res.ok) throw new Error(`_drafts HTTP ${res.status}`);
     const payload = (await res.json()) as unknown;
+    // An answer nobody took is not one this tab has read.
+    gone.signal.throwIfAborted();
     let seen = lastDraftAnswers.get(transport);
     if (!seen) {
       seen = new Map();
@@ -199,13 +227,21 @@ function readDraftsAnswer(url: string): Promise<DraftsAnswer> {
     seen.set(url, after);
     return { payload, moved: before !== undefined && before !== after };
   })();
-  reads.set(url, read);
   const owner = reads;
   const settle = () => {
     if (owner.get(url) === read) owner.delete(url);
   };
-  read.then(settle, settle);
-  return read;
+  const read: SharedDraftsRead = {
+    answer,
+    readers: 0,
+    stop: () => {
+      settle();
+      gone.abort();
+    },
+  };
+  reads.set(url, read);
+  answer.then(settle, settle);
+  return joinDraftsRead(read, signal);
 }
 
 /**
@@ -223,6 +259,8 @@ const watchedDraftScopes = new Map<string, number>();
 let watchTimer: ReturnType<typeof setTimeout> | null = null;
 let watchListening = false;
 let watchCheck: Promise<void> | null = null;
+/** Ends the running check's own part in its reads. */
+let watchGone = new AbortController();
 
 function documentHidden(): boolean {
   return typeof document !== 'undefined' && document.hidden;
@@ -236,11 +274,13 @@ function documentHidden(): boolean {
  */
 function checkWatchedLedgers(): Promise<void> {
   if (watchCheck) return watchCheck;
+  watchGone = new AbortController();
+  const { signal } = watchGone;
   const check = (async () => {
     const answers = await Promise.all(
-      [...watchedDraftScopes.keys()].map((url) => readDraftsAnswer(url).then((a) => a.moved, () => false)),
+      [...watchedDraftScopes.keys()].map((url) => readDraftsAnswer(url, signal).then((a) => a.moved, () => false)),
     );
-    if (answers.some(Boolean)) emitMetadataRefresh();
+    if (!signal.aborted && answers.some(Boolean)) emitMetadataRefresh();
   })();
   watchCheck = check;
   const settle = () => {
@@ -248,6 +288,15 @@ function checkWatchedLedgers(): Promise<void> {
   };
   check.then(settle, settle);
   return check;
+}
+
+/**
+ * Leave the running check: the tab was hidden, the last hook has gone, or a
+ * pulse makes every hook read by itself.
+ */
+function dropWatchCheck(): void {
+  watchGone.abort();
+  watchCheck = null;
 }
 
 function clearWatchTimer(): void {
@@ -271,10 +320,11 @@ function armWatchTimer(): void {
   }, PENDING_DRAFTS_POLL_MS);
 }
 
-/** Hidden: drop the timer. Visible again (or focused): read now, then re-arm. */
+/** Hidden: drop the timer and the running check. Visible again (or focused): read now, then re-arm. */
 function onWatchVisibility(): void {
   if (documentHidden()) {
     clearWatchTimer();
+    dropWatchCheck();
     return;
   }
   if (watchedDraftScopes.size === 0) return;
@@ -293,6 +343,7 @@ function startWatching(): void {
 
 function stopWatching(): void {
   clearWatchTimer();
+  dropWatchCheck();
   if (!watchListening) return;
   document.removeEventListener('visibilitychange', onWatchVisibility);
   if (typeof window !== 'undefined') window.removeEventListener('focus', onWatchVisibility);
@@ -316,8 +367,10 @@ function watchDraftScope(url: string): () => void {
 
 export async function fetchPendingDrafts(
   packageId?: string | null,
+  /** Aborted when the caller no longer wants the answer. */
+  signal?: AbortSignal,
 ): Promise<PendingDraftEntry[]> {
-  const data = (await readDraftsAnswer(draftsUrl(packageId))).payload as
+  const data = (await readDraftsAnswer(draftsUrl(packageId), signal)).payload as
     | Array<Record<string, unknown>>
     | { drafts?: Array<Record<string, unknown>>; data?: { drafts?: Array<Record<string, unknown>> } };
   const list = Array.isArray(data) ? data : (data?.drafts ?? data?.data?.drafts ?? []);
@@ -406,8 +459,8 @@ async function isPlatformApp(appPackageId: string): Promise<boolean> {
  * the environment-wide feed: the pair may not be installed yet, and
  * `_drafts?package=` refuses a package that is not.
  */
-export async function fetchAppPendingDrafts(appPackageId: string): Promise<PendingDraftEntry[]> {
-  return draftsOfApp(appPackageId, await fetchPendingDrafts(null));
+export async function fetchAppPendingDrafts(appPackageId: string, signal?: AbortSignal): Promise<PendingDraftEntry[]> {
+  return draftsOfApp(appPackageId, await fetchPendingDrafts(null, signal));
 }
 
 export interface UsePendingDraftsOptions {
@@ -455,9 +508,9 @@ export function usePendingDrafts(opts: UsePendingDraftsOptions = {}): UsePending
   const packageId = appPackageId ? null : packageScope;
   const [entries, setEntries] = useState<PendingDraftEntry[]>([]);
   const [count, setCount] = useState<number | null>(null);
-  // A single in-flight guard + generation counter: a refresh started before a
-  // scope change must not land its stale answer on the new scope.
-  const genRef = useRef(0);
+  // The one read this hook waits for. A later refresh, a scope change and the
+  // unmount abort it, so a stale answer never lands on the new scope.
+  const readRef = useRef<AbortController | null>(null);
   // objectui#11787 — draft saves reported (`savesRef`, mirrored in `saves`
   // for render), and how many of them the installed answer was sent after.
   const savesRef = useRef(0);
@@ -473,10 +526,13 @@ export function usePendingDrafts(opts: UsePendingDraftsOptions = {}): UsePending
       pendingDraftReads.get(globalThis.fetch)?.delete(draftsUrl(packageId));
     }
     const sentAfter = savesRef.current;
-    const gen = ++genRef.current;
+    readRef.current?.abort();
+    const { signal } = (readRef.current = new AbortController());
     try {
-      const list = appPackageId ? await fetchAppPendingDrafts(appPackageId) : await fetchPendingDrafts(packageId);
-      if (genRef.current !== gen) return;
+      const list = appPackageId
+        ? await fetchAppPendingDrafts(appPackageId, signal)
+        : await fetchPendingDrafts(packageId, signal);
+      if (signal.aborted) return;
       setEntries(list);
       setCount(list.length);
       setCounted(sentAfter);
@@ -485,7 +541,7 @@ export function usePendingDrafts(opts: UsePendingDraftsOptions = {}): UsePending
       // that must fail SAFE on unknown (the preview bar keeps its Publish
       // visible) can tell the difference from a known-empty ledger; count-only
       // banners hide on null exactly as they hide on 0.
-      if (genRef.current !== gen) return;
+      if (signal.aborted) return;
       setEntries([]);
       setCount(null);
     }
@@ -493,7 +549,6 @@ export function usePendingDrafts(opts: UsePendingDraftsOptions = {}): UsePending
 
   useEffect(() => {
     if (!enabled) {
-      genRef.current++;
       setEntries([]);
       setCount(null);
       return;
@@ -506,6 +561,7 @@ export function usePendingDrafts(opts: UsePendingDraftsOptions = {}): UsePending
     return () => {
       unsubscribe();
       unwatch();
+      readRef.current?.abort();
     };
   }, [refresh, enabled, packageId]);
 

@@ -141,7 +141,11 @@ describe('list view: the compact list and the board (objectstack#44599)', () => 
     );
   });
 
-  it("a board's own card fields: the read brings the unit and the organization", async () => {
+  it.each([
+    ["a board's own card fields", { groupByField: 'team', columns: ['qty'] }],
+    // objectstack#44733 — the board's lane total needs each card's unit, also when no card shows the quantity.
+    ["the quantity a board totals", { groupByField: 'team', columns: ['name'], summarizeField: 'qty' }],
+  ])('%s: the read brings the unit and the organization', async (_case, kanban) => {
     const reads: Array<Record<string, unknown>> = [];
     const ds = {
       find: async (object: string, params: Record<string, unknown>) => {
@@ -156,7 +160,7 @@ describe('list view: the compact list and the board (objectstack#44599)', () => 
       <SchemaRendererProvider dataSource={ds as never}>
         <ActionProvider>
           <ListView
-            schema={{ type: 'list-view', objectName: 'line', viewType: 'kanban', columns: ['name'], kanban: { groupByField: 'team', columns: ['qty'] } } as never}
+            schema={{ type: 'list-view', objectName: 'line', viewType: 'kanban', columns: ['name'], kanban } as never}
             dataSource={ds as never}
           />
         </ActionProvider>
