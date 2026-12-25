@@ -355,4 +355,73 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     expect(added?.sessions__c).toBeGreaterThan(0);
     expect(added?.latest__c).toBeTruthy();
   });
+
+  it('a roll-up on Organizations reads a field of Users: the field stays while it does, and the export brings both', async () => {
+    const people = (own: Record<string, unknown>): Extension => ({ ...PEOPLE, fields: { ...(PEOPLE.fields as object), ...own } });
+    const field = (name: string) => ({ [`${name}__c`]: text({ label: name }) });
+    const reading = (name: string): Extension => ({
+      extend: ORGANIZATION,
+      fields: {
+        region__c: text({ label: 'Region' }),
+        members_with__c: {
+          type: 'summary', label: 'Members with it',
+          summaryOperations: {
+            object: 'sys_member', relationshipField: 'organization_id', function: 'count', filter: { user_id: { [`${name}__c`]: { $contains: 'a' } } },
+          },
+        },
+      },
+    });
+    const store = async (body: Extension) => {
+      const saved = await save(source, admin, body);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const published = await publish(source, admin, body.extend);
+      expect(published.status, JSON.stringify(published.body)).toBe(200);
+    };
+    const bring = async () => {
+      const exported = await call(source, admin, 'GET', `/packages/${ORG}/export`);
+      const installed = await call(target, targetAdmin, 'POST', INSTALL, { manifest: exported.body.data });
+      expect(installed.status, JSON.stringify(installed.body)).toBe(200);
+      return {
+        users: Object.keys((await served(target, targetAdmin, USER)).fields),
+        filter: (await served(target, targetAdmin, ORGANIZATION)).fields.members_with__c.summaryOperations.filter,
+      };
+    };
+    await store(people({ ...field('badge'), ...field('spare') }));
+    await store(reading('badge'));
+
+    for (const [own, path] of [[{}, 'fields.badge__c'], [{ badge__c: { type: 'number', label: 'badge' } }, 'fields']] as const) {
+      const refused = await save(source, admin, people({ ...own, ...field('spare') }));
+      expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+      expect(errorOf(refused)).toMatchObject({
+        code: 'VALIDATION_ERROR', paths: [path], message: expect.stringContaining("roll-up 'members_with__c' on 'sys_organization'"),
+      });
+    }
+    // CONTROL: a field no roll-up reads goes.
+    await store(people(field('badge')));
+    const first = await bring();
+    expect(first.users).toContain('badge__c');
+    expect(first.filter).toEqual({ user_id: { badge__c: { $contains: 'a' } } });
+
+    // The roll-up moves to a new field and the old one goes: over the older version, neither item could be written alone.
+    await store(people({ ...field('badge'), ...field('tag') }));
+    await store(reading('tag'));
+    await store(people(field('tag')));
+    const second = await bring();
+    expect(second.users).toContain('tag__c');
+    expect(second.users).not.toContain('badge__c');
+    expect(second.filter).toEqual({ user_id: { tag__c: { $contains: 'a' } } });
+
+    // A roll-up the file itself cannot compute is refused, and nothing of the file is written.
+    const exported = await call(source, admin, 'GET', `/packages/${ORG}/export`);
+    const manifest = exported.body.data;
+    const users = manifest.objectExtensions.find((extension: any) => extension.extend === USER);
+    delete users.fields.tag__c;
+    const refused = await call(target, targetAdmin, 'POST', INSTALL, { manifest });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(errorOf(refused).message).toContain("roll-up 'members_with__c' cannot be computed: 'sys_user' has no field 'tag__c'");
+    expect(Object.keys((await served(target, targetAdmin, USER)).fields)).toContain('tag__c');
+
+    await store({ extend: ORGANIZATION, fields: { region__c: text({ label: 'Region' }) } });
+    await store(PEOPLE);
+  });
 });

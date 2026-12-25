@@ -140,7 +140,7 @@ export interface ObjectExtensionRegistry {
     rollUpRefusal?(
         rollUp: { parent: string; object: string; function: string; field?: string; relationshipField?: string; filter?: unknown },
         schemaOf: (name: string) => unknown,
-    ): { key: 'field' | 'relationshipField' | 'filter'; column?: string; withheld: boolean; reason: string } | undefined;
+    ): { key: 'field' | 'relationshipField' | 'filter'; object?: string; column?: string; withheld: boolean; reason: string } | undefined;
 }
 
 type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };
@@ -203,6 +203,8 @@ export interface ObjectExtensionItemSubject {
      * fail-open direction everywhere else (`narrowObjectsToPackageClosure`).
      */
     scope: RuntimePackageScope | undefined;
+    /** Every object extension the same request writes into the package, where a door writes several (an install). */
+    requestObjectExtensions?: readonly unknown[];
 }
 
 /**
@@ -282,7 +284,9 @@ export interface ObjectExtensionItemSubject {
  *     `internal: true` ({@link extensionReadRefusal}).
  *  8c. In the same package a roll-up names no column the platform never returns,
  *     on the child or through a relation in its filter, is one the engine can
- *     compute, and is not unique, on the field or in an index of the item
+ *     compute, and is not unique, on the field or in an index of the item;
+ *     and the save leaves the package's roll-ups on the other object computable.
+ *     A door that writes several extensions is judged on all of them together
  *     ({@link extensionRollUpRefusal}).
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
@@ -303,7 +307,7 @@ export function objectExtensionItemRefusal(
     subject: ObjectExtensionItemSubject,
 ): Error | undefined {
     if (singularType !== OBJECT_EXTENSION_TYPE) return undefined;
-    const { item, name, binding, registry, scope } = subject;
+    const { item, name, binding, registry, scope, requestObjectExtensions = [] } = subject;
     if (!isRecord(item)) return undefined;
 
     // 1.
@@ -459,7 +463,7 @@ export function objectExtensionItemRefusal(
         }
 
         // 8c.
-        const rollUp = extensionRollUpRefusal(body, target, binding, registry);
+        const rollUp = extensionRollUpRefusal(body, target, binding, registry, requestObjectExtensions);
         if (rollUp) return refusal(`Object extension '${name}' in package '${binding}': ${rollUp.message}`, rollUp.path);
     }
 

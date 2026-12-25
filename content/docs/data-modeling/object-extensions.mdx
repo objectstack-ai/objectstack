@@ -574,6 +574,8 @@ field type, a required field, validation rules, and new labels of the shipped fi
   because its field, a filter key or an operator does not exist or does not fit the field's type,
   or because its relationship field does not refer to one record of this object, is refused the same way, and
   so is one that is `unique`: each write of a child record would fail.
+- A roll-up on one of the two tables may read a field added to the other. That field is then not taken
+  away, nor changed so that it no longer fits, until the roll-up no longer reads it.
 
 Who can fill the fields in is decided [as for a developer's field](#fields-on-users-and-organizations):
 each person can edit the field on their own record, and platform administrators on everyone's,

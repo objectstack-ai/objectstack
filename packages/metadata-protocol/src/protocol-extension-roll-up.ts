@@ -10,12 +10,19 @@
  * declared unique, on the field or in an index: the value is computed, two
  * people reach the same one, and the write that computes it fails.
  *
+ * A save is judged on the package's roll-ups on the OTHER of the two objects as
+ * well: one that is computed today and names a field this save takes away, or
+ * changes so that it no longer fits, is refused at that field. A request that
+ * writes both extensions (an install) states them, and each is judged with the
+ * other in place, whichever is written first.
+ *
  * The judgement of the declaration is `@objectstack/objectql`'s
  * (`SchemaRegistry#rollUpRefusal`), reached through the registry the doors hold;
  * a registry without the member leaves it unasked. No I/O.
  */
 
 import { isUniqueDeclared } from '@objectstack/spec/data';
+import { EXTENSIBLE_IDENTITY_OBJECTS } from '@objectstack/spec/system';
 import { valuesOf } from './protocol-extension-internal-column.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
 
@@ -59,16 +66,65 @@ function withFields(
     return { ...served, fields: { ...kept, ...fields } };
 }
 
-/** The first roll-up field of `item` that is refused, with the path in the item and what is wrong; else `undefined`. */
+interface DeclaredRollUp { name: string; ops: { object: string; function: string; filter?: unknown } }
+
+/** The roll-ups among `fields` that name a child object and a function. */
+function rollUpsOf(fields: Record<string, unknown>): DeclaredRollUp[] {
+    return Object.entries(fields).flatMap(([name, field]) => {
+        const ops = isRecord(field) && field.type === 'summary' ? field.summaryOperations : undefined;
+        return isRecord(ops) && typeof ops.object === 'string' && typeof ops.function === 'string'
+            ? [{ name, ops: ops as DeclaredRollUp['ops'] }] : [];
+    });
+}
+
+/**
+ * The first roll-up `packageId` has on an object of the two that the request does
+ * not write (`written`), and that this save of `target` would leave uncomputable:
+ * refused over the objects as saved (`schemaOf`), and not over them as served now.
+ */
+function rollUpElsewhereRefusal(
+    target: string,
+    written: ReadonlyMap<string, unknown>,
+    packageId: string,
+    registry: ObjectExtensionRegistry,
+    schemaOf: (name: string) => unknown,
+): { path: string; message: string } | undefined {
+    for (const object of EXTENSIBLE_IDENTITY_OBJECTS) {
+        if (written.has(object)) continue;
+        for (const { packageId: by, definition } of registry.getObjectContributors?.(object) ?? []) {
+            if (by !== packageId || !isRecord(definition) || !isRecord(definition.fields)) continue;
+            for (const { name, ops } of rollUpsOf(definition.fields)) {
+                const refused = registry.rollUpRefusal?.({ ...ops, parent: object }, schemaOf);
+                if (!refused || registry.rollUpRefusal?.({ ...ops, parent: object }, (of) => registry.getObject?.(of))) continue;
+                return {
+                    path: refused.object === target && refused.column !== undefined ? `fields.${refused.column}` : 'fields',
+                    message: `roll-up '${name}' on '${object}' reads this object, and could no longer be computed: `
+                        + `${refused.reason}. Take the roll-up away or correct it first, and publish that.`,
+                };
+            }
+        }
+    }
+    return undefined;
+}
+
+/** The first roll-up `item` declares, or would break elsewhere, that is refused, with the path in the item and what is wrong; else `undefined`. */
 export function extensionRollUpRefusal(
     item: Record<string, unknown>,
     target: string,
     packageId: string,
     registry: ObjectExtensionRegistry,
+    requestExtensions: readonly unknown[] = [],
 ): { path: string; message: string } | undefined {
     const fields = isRecord(item.fields) ? item.fields : {};
-    const schemaOf = (name: string): unknown =>
-        (name === target ? withFields(registry, target, packageId, fields) : registry.getObject?.(name));
+    const written = new Map<string, Record<string, unknown>>();
+    for (const extension of [...requestExtensions, { extend: target, fields }]) {
+        if (!isRecord(extension) || typeof extension.extend !== 'string') continue;
+        written.set(extension.extend, isRecord(extension.fields) ? extension.fields : {});
+    }
+    const schemaOf = (name: string): unknown => {
+        const added = written.get(name);
+        return added ? withFields(registry, name, packageId, added) : registry.getObject?.(name);
+    };
     for (const [name, field] of Object.entries(fields)) {
         if (!isRecord(field) || field.type !== 'summary') continue;
         const unique = isUniqueDeclared(field.unique) ? `fields.${name}.unique` : uniqueIndexOver(item, name);
@@ -79,9 +135,9 @@ export function extensionRollUpRefusal(
                     + 'with the same value would refuse the write that computes it. Remove `unique`.',
             };
         }
-        const ops = field.summaryOperations;
-        if (!isRecord(ops) || typeof ops.object !== 'string' || typeof ops.function !== 'string') continue;
-        const refused = registry.rollUpRefusal?.({ ...(ops as { object: string; function: string }), parent: target }, schemaOf);
+        const ops = rollUpsOf({ [name]: field })[0]?.ops;
+        if (!ops) continue;
+        const refused = registry.rollUpRefusal?.({ ...ops, parent: target }, schemaOf);
         if (!refused) continue;
         const at = `fields.${name}.summaryOperations.${refused.key}`;
         return {
@@ -92,5 +148,5 @@ export function extensionRollUpRefusal(
                     + 'fail. Correct the roll-up.',
         };
     }
-    return undefined;
+    return rollUpElsewhereRefusal(target, written, packageId, registry, schemaOf);
 }

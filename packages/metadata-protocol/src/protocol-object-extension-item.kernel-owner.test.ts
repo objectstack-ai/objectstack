@@ -238,6 +238,63 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
             expect(fields).toEqual(['email', 'new__c', 's__c']);
         });
 
+        it.each<[string, Record<string, unknown>, (fields: string[]) => boolean, string[] | undefined, unknown[]?]>([
+            ['a field it reads is taken away', {}, (fields) => !fields.includes('old__c'), ['fields.old__c']],
+            ['CONTROL: the field stays', { old__c: { type: 'text', label: 'Old' } }, (fields) => !fields.includes('old__c'), undefined],
+            ['CONTROL: it cannot be computed today either', {}, () => true, undefined],
+            ['CONTROL: the request writes the other extension too, which its own save judges', {}, (fields) => !fields.includes('old__c'), undefined, [
+                { extend: 'sys_organization', fields: { s__c: summary() } }, { extend: 'sys_user', fields: {} },
+            ]],
+        ])('of the package on the other object is left computable: %s', (_what, fields, breaks, paths, requestObjectExtensions) => {
+            const asked: string[] = [];
+            const contributed: Record<string, object> = {
+                sys_user: { old__c: { type: 'text' } },
+                sys_organization: { name__c: { type: 'text' }, s__c: summary() },
+            };
+            const answer = objectExtensionItemRefusal('object_extension', {
+                item: { extend: 'sys_user', fields },
+                name: 'sys_user',
+                binding: ORG,
+                registry: {
+                    ...registry,
+                    getObject: (name: string) => ({ ...registry.getObject(name)!, fields: { email: { type: 'text' }, old__c: { type: 'text' } } }),
+                    getObjectContributors: (name: string) => [{ packageId: ORG, ownership: 'extend', definition: { fields: contributed[name] } }],
+                    rollUpRefusal: (ops: { parent: string }, schemaOf: (name: string) => unknown): unknown => {
+                        asked.push(ops.parent);
+                        return breaks(Object.keys((schemaOf('sys_user') as { fields: object }).fields))
+                            ? { key: 'filter', object: 'sys_user', column: 'old__c', withheld: false, reason: 'R' } : undefined;
+                    },
+                } as never,
+                scope: undefined,
+                requestObjectExtensions,
+            }) as Refusal;
+            expect(answer?.issues?.map((i) => i.path)).toEqual(paths);
+            if (paths) expect(answer?.message).toContain("roll-up 's__c' on 'sys_organization' reads this object, and could no longer be computed: R.");
+            expect(new Set(asked)).toEqual(new Set(requestObjectExtensions ? [] : ['sys_organization']));
+        });
+
+        it('is asked with the other extension of the same request in place, whichever is written first', () => {
+            let fields: string[] = [];
+            const answer = objectExtensionItemRefusal('object_extension', {
+                item: { extend: 'sys_organization', fields: { s__c: summary() } },
+                name: 'sys_organization',
+                binding: ORG,
+                registry: {
+                    ...registry,
+                    getObject: (name: string) => ({ ...registry.getObject(name)!, fields: { email: { type: 'text' }, old__c: { type: 'text' } } }),
+                    getObjectContributors: () => [{ packageId: ORG, ownership: 'extend', definition: { fields: { old__c: { type: 'text' } } } }],
+                    rollUpRefusal: (_ops: unknown, schemaOf: (name: string) => unknown) => {
+                        fields = Object.keys((schemaOf('sys_user') as { fields: object }).fields);
+                        return undefined;
+                    },
+                } as never,
+                scope: undefined,
+                requestObjectExtensions: [{ extend: 'sys_user', fields: { new__c: { type: 'text' } } }, 'no extension'],
+            });
+            expect(answer).toBeUndefined();
+            expect(fields).toEqual(['email', 'new__c']);
+        });
+
         it.each([[true], ['organization'], ['global']])('is not `unique: %j`; CONTROL: a text field may be', (unique) => {
             expect(askRollUp(summary({ unique }), undefined)?.issues?.map((i) => i.path)).toEqual(['fields.s__c.unique']);
             expect(askRollUp({ type: 'text', label: 'T', unique }, undefined)).toBeUndefined();
