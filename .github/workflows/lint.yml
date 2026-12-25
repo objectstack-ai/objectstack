@@ -237,7 +237,7 @@ concurrency:
 # from the same runner was normal in 9 of 10 cases, which is what the retry
 # buys. The slowest healthy wait for the pack is ~15 s, so 120 s cuts no server
 # that is still counting. The CHECKOUT BUDGET stays the outer wall. ci.yml
-# still sets 1000.
+# sets the same two values.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'

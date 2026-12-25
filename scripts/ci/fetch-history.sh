@@ -35,21 +35,20 @@
 # the watchdog loop ran for the whole budget and never saw 60 s of silence.
 #
 # So every attempt also runs under curl's low-speed abort: a request that
-# moves under GIT_HTTP_LOW_SPEED_LIMIT (1000) bytes/s for GIT_HTTP_LOW_SPEED_TIME
-# (120) seconds exits 128 ("curl 28 Operation too slow") and the loop below
-# retries it. The workflows set the two values for every job, so
-# actions/checkout's own retry gets a bound too; this script exports its own
-# only when they are unset, so a local run is bounded too. The server starts the
-# pack after ~15 s.
+# moves under GIT_HTTP_LOW_SPEED_LIMIT (500000) bytes/s for
+# GIT_HTTP_LOW_SPEED_TIME (120) seconds exits 128 ("curl 28 Operation too
+# slow") and the loop below retries it. The workflows set the two values for
+# every job, so actions/checkout's own retry gets a bound too; this script
+# exports its own only when they are unset, so a local run is bounded too. The
+# server starts the pack after ~15 s.
 #
-# ⛔ 1000 BYTES/S ENDS ONLY A REQUEST THAT HAS ALL BUT STOPPED (#45432). Those
+# ⛔ THE LIMIT IS A SPEED FLOOR, NOT A STALL DETECTOR (#45432). It was 1000. Those
 # timeouts were read as "the server never started the pack", because no
 # `index-pack` was among the orphans. That does not follow: index-pack ends by
 # itself once its `git fetch` is killed, before the runner's sweep lists it. The
 # live phase lines of 2026-12-25 show the same orphans under "Receiving
 # objects", 7-10 minutes long at ~190 KiB/s: a slow transfer, which neither
-# bound cuts. lint.yml therefore sets 500000 and says why; ci.yml still sets
-# 1000, so this script's callers wait a slow transfer out.
+# bound cut. lint.yml's `env:` block says why the floor is 500000.
 #
 # Each phase is printed as it starts, with the attempt's elapsed seconds, so a
 # step that still hits its wall names where it stood. The attempt's own log is
@@ -91,7 +90,7 @@
 # FETCH_HISTORY_RETRY_SLEEP.
 set -uo pipefail
 
-export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}"
+export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-500000}"
 export GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-120}"
 
 STALL_SECONDS="${FETCH_HISTORY_STALL_SECONDS:-60}"
