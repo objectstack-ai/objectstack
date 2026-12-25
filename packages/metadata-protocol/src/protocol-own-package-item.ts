@@ -325,6 +325,16 @@ export function packageHoldersMeet(
 }
 
 /**
+ * The registry slice {@link overridesShippedItem} reads: the closure's, and the
+ * namespace a multi-package stack declares under the id its own top-level
+ * items register with (ADR-0130 D4), which has no package record. Optional: an
+ * engine without it answers by the package record alone.
+ */
+type HolderNamespaceRegistry = PackageClosureRegistry & {
+    residualOwnerNamespaceOf?: (id: string) => string | undefined;
+};
+
+/**
  * Does an item of `(type, name)` addressed to the package `writer` override
  * an item a package ships? It does when `writer`:
  * - is a shipper's customization pair (ADR-0146: the pair customizes its
@@ -338,15 +348,41 @@ export function packageHoldersMeet(
  * name, on any object: the seal reads the name, and an override of any of
  * them is sealed. `true` when no shipping package can be read: the seal then
  * judges the name as it always did.
+ *
+ * [#44079] A holder's namespace is its package record's, and, for an id with
+ * no record, the one the stack holding its own items under that id declares:
+ * the reading the install's bare-name rule judges by
+ * (`BareNamesFacet.bareNameHolderOrStackNamespace`, `@objectstack/objectql`),
+ * so for the types of that rule, `permission` and `action` apart (below), an
+ * item the install admits beside a stack's own is one the seal admits. The install judges `page`, `app`, `hook`, `book`,
+ * `analytics_cube`, `ai_context` and `knowledge_source` by its co-owner rule
+ * alone (`namespace-co-owner-names.ts`, the same package), which passes over a
+ * holder with no namespace; the seal refuses beside one, a stack's or an
+ * ordinary package's.
+ * A record always answers for its id, also with none declared. Three readings
+ * keep to the record alone. `permission`, as its install gate and its save
+ * gate do: a stack's own permission set shares its name with nobody.
+ * [#44079 M2] `action`, until #44492 gives a stack's own action a namespace
+ * address: were the stack's item read here, a bare call of it would go from a
+ * run to `409` with no address to move to (`getNamespaceOwners` lists no
+ * stack's own id, and `/actions/NS/global/ACTION` answers 404). So a save of
+ * an action beside a stack's keeps today's refusal, as `permission` does, and
+ * the account of it follows once #44492 builds the address. And the types the
+ * seal never judges ({@link OVERLAY_PACKAGE_ITEM_TYPES}): their saves are not
+ * refused, and the holder count of a door naming no package
+ * ({@link isNameHolderRow}) keeps the answer it gives beside a stack's item.
  */
 function overridesShippedItem(
     engine: unknown, type: PackageScopedType, writer: string, name: string, shippers: ReadonlySet<string>,
 ): boolean {
     if (shippers.size === 0) return true;
-    const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
+    const registry = (engine as { registry?: HolderNamespaceRegistry } | null)?.registry;
+    const readsStackNamespace = type !== 'permission' && type !== 'action' && ownPackageItemType(type) !== undefined;
     const namespaceOf = (packageId: string): string | undefined => {
-        const manifest = registry?.getPackage?.(packageId)?.manifest as { namespace?: unknown } | undefined;
-        const namespace = manifest?.namespace;
+        const record = registry?.getPackage?.(packageId);
+        const namespace = record === undefined && readsStackNamespace
+            ? registry?.residualOwnerNamespaceOf?.(packageId)
+            : (record?.manifest as { namespace?: unknown } | undefined)?.namespace;
         return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
     };
     const installed = installedManifestsOfEngine(engine);

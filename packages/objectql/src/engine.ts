@@ -331,7 +331,7 @@ import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 // [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
 // [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
-import { SecurityResolversFacet } from './engine-security-resolvers.js';
+import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
 // [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 // [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
@@ -1508,10 +1508,10 @@ export class ObjectQL implements IObjectQLEngine {
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
    */
-  private _effectiveObjectPermissionsResolver?: (context: unknown) => Promise<unknown>;
+  private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
   /** Wire the effective object-permission source (#18783). Last registration wins. */
-  registerEffectiveObjectPermissionsResolver(fn: (context: unknown) => Promise<unknown>): void {
+  registerEffectiveObjectPermissionsResolver(fn: EffectiveObjectPermissionsResolver): void {
     // [#29986 codemod] The body moved to `engine-security-resolvers.ts` (see `SecurityResolversHost`).
     return SecurityResolversFacet.registerEffectiveObjectPermissionsResolver.call(securityResolversHost.of(this), fn);
   }

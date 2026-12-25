@@ -232,7 +232,7 @@ describe('[#44244] a remote data door sends every statement through the seam', (
 const ROOT_MEMBERS = [
   // The seam itself, the opening of a short transaction, and the one statement of
   // a data door that stays on the root.
-  'transportFor', 'beginShortTransaction', 'ensureRemoteSequencesTable',
+  'transportFor', 'beginShortTransaction', 'ensureRemoteSequencesTable', 'lookForWriteReceipts',
   // Construction and lifecycle.
   'constructor', 'connect', 'disconnect', 'checkHealth', 'remoteClientForTransport', 'getLibsqlClient', 'getRemoteTransport',
   'sync', 'isSyncEnabled',
