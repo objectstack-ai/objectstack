@@ -145,6 +145,14 @@
  *    only ADDS assignments: ⛔ it never removes a position a user holds.
  *  - **The pass does not run on `dryRun`**, for the manager pass's reason.
  *
+ * ## `business_unit` — the person's department (#44077)
+ *
+ * One unit per row, by code or by name, written after the rows land under the
+ * importing administrator's own access: see `admin-import-users-business-unit.ts`.
+ * The row's positions are held in that unit, and the answer names the unit of
+ * each. A row that names no unit writes its positions with none, and a row
+ * whose unit was not assigned gets no position.
+ *
  * ## The fields a package adds, and the columns nothing takes (#42798)
  *
  * Saved in a second pass under the importing administrator's own access, and
@@ -214,6 +222,11 @@ import {
   type ImportActorAccess,
   type ImportAddedFieldOutcome,
 } from './admin-import-users-added-fields.js';
+import {
+  businessUnitPass,
+  type ImportBusinessUnitOutcome,
+  type ImportNamedUnit,
+} from './admin-import-users-business-unit.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
@@ -248,6 +261,9 @@ const MANAGER_COLUMN = 'manager_id';
  * `admin/import-sso-users` reads.
  */
 const POSITIONS_COLUMN = 'positions';
+
+/** [#44077] The column a row names its department in: a business unit's code or name. */
+const BUSINESS_UNIT_COLUMN = 'business_unit';
 
 /**
  * Profile fields an upsert row may modify on an EXISTING user — shared with
@@ -495,18 +511,28 @@ export type ImportManagerOutcome = 'linked' | 'unresolved' | SetUserManagerRefus
  * - `assigned` — the `sys_user_position` row was written;
  * - `already_assigned` — the user already held it (an upserted row), so
  *   nothing was written;
+ * - `held_elsewhere` — [#44077] the same, but they hold it in another business
+ *   unit than the one the row names; `businessUnit` is that other unit;
  * - `unresolved` — the catalog holds no position by that name;
  * - `refused` — any other refusal of the assignment; `code` is the refusal's
  *   own error code (e.g. `PERMISSION_DENIED`, or `VALIDATION_FAILED` for a
  *   user who is not a member of the assignment's organization). Also every
  *   position of a request whose grants cannot be judged at all:
  *   `NOT_IMPLEMENTED` (the host wires no grant seam) or `PERMISSION_DENIED`
- *   (the caller's own access does not resolve).
+ *   (the caller's own access does not resolve). [#44077] With no `code` and
+ *   `cause` instead: nothing was asked, because the row names a business unit
+ *   that was not assigned (`rows[].businessUnit` says why).
  */
 export interface ImportPositionOutcome {
   position: string;
-  outcome: 'assigned' | 'already_assigned' | 'unresolved' | 'refused';
+  outcome: 'assigned' | 'already_assigned' | 'held_elsewhere' | 'unresolved' | 'refused';
+  /**
+   * [#44077] The unit the user now holds the position in. Absent when they
+   * hold it with no unit, and when they do not hold it.
+   */
+  businessUnit?: ImportNamedUnit;
   code?: string;
+  cause?: 'business_unit_not_assigned';
 }
 
 /**
@@ -535,6 +561,11 @@ export interface IdentityImportRowResult extends ImportRowResult {
    * a list of names. Absent means the cell was empty.
    */
   positions?: ImportPositionOutcome[] | 'unreadable';
+  /**
+   * [#44077] Present only on rows that landed and named a business unit: what
+   * became of it. Absent means the cell was empty.
+   */
+  businessUnit?: ImportBusinessUnitOutcome;
   /**
    * [#42798] Present only on rows that landed with a value for a field an
    * installed package adds: one entry per such field.
@@ -677,27 +708,53 @@ async function resolveImportInviter(
  * answer is classified, never re-worded. Only an UPDATED row is read for an
  * existing hold first — a row this batch just created holds nothing — so a
  * re-run batch reports `already_assigned` rather than a duplicate refusal.
+ * A hold is one per person, position and organization, so it is looked for in
+ * the organization the rows join.
+ *
+ * [#44077] `unit` is the business unit the row's positions are held in:
+ * `undefined` when the row names none, `null` when it names one that was not
+ * assigned, and then ⛔ nothing is written. A position the user already holds
+ * stays as it is, its unit included, and the outcome names that unit.
  */
 async function assignRowPositions(
   grant: { engine: IdentityImportEngine; context: Record<string, unknown> },
   userId: string,
   positions: string[],
   existingUser: boolean,
+  unit: ImportNamedUnit | null | undefined,
+  organizationId: string | undefined,
+  nameOf: (unitId: string, context: Record<string, unknown>) => Promise<ImportNamedUnit>,
 ): Promise<ImportPositionOutcome[]> {
   const outcomes: ImportPositionOutcome[] = [];
   for (const position of positions) {
     if (existingUser) {
       const held = await grant.engine.find('sys_user_position', {
-        where: { user_id: userId, position }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        where: { user_id: userId, position, ...(organizationId ? { organization_id: organizationId } : {}) },
+        fields: ['id', 'business_unit_id'], limit: 1, context: SYSTEM_CTX,
       });
       if (Array.isArray(held) && held.length > 0) {
-        outcomes.push({ position, outcome: 'already_assigned' });
+        const heldIn = held[0]?.business_unit_id ? String(held[0].business_unit_id) : undefined;
+        outcomes.push({
+          position,
+          outcome: unit && heldIn && heldIn !== unit.id ? 'held_elsewhere' : 'already_assigned',
+          ...(heldIn
+            ? { businessUnit: heldIn === unit?.id ? unit : await nameOf(heldIn, grant.context) }
+            : {}),
+        });
         continue;
       }
     }
+    if (unit === null) {
+      outcomes.push({ position, outcome: 'refused', cause: 'business_unit_not_assigned' });
+      continue;
+    }
     try {
-      await grant.engine.insert('sys_user_position', { user_id: userId, position }, { context: grant.context });
-      outcomes.push({ position, outcome: 'assigned' });
+      await grant.engine.insert(
+        'sys_user_position',
+        { user_id: userId, position, ...(unit ? { business_unit_id: unit.id } : {}) },
+        { context: grant.context },
+      );
+      outcomes.push({ position, outcome: 'assigned', ...(unit ? { businessUnit: unit } : {}) });
     } catch (error) {
       const fields = validationFailureDetails(error)?.fields ?? [];
       const namesNoPosition = fields.some(
@@ -814,6 +871,15 @@ export async function runAdminImportUsers(
   // [#33113] The positions each row named, by ORIGINAL row number. `undefined`
   // means the row named none; `'unreadable'` that the cell was not a list.
   const positionsWanted: Array<string[] | 'unreadable' | undefined> = new Array(prepared.rows.length);
+  // [#42798] The fields an installed package adds, saved after the rows land.
+  const added = addedFieldsPass(engine, deps.logger);
+  // [#44077] The business unit each row named. A package's field of that name
+  // keeps the column.
+  const businessUnits = businessUnitPass(
+    engine,
+    deps.logger,
+    added.fields.has(BUSINESS_UNIT_COLUMN) ? undefined : BUSINESS_UNIT_COLUMN,
+  );
   for (let i = 0; i < prepared.rows.length; i++) {
     const row = { ...prepared.rows[i] };
     // [#18028] Read the manager cell and STRIP it before anything else sees the
@@ -825,6 +891,8 @@ export async function runAdminImportUsers(
     // second pass owns it.
     const positionList = readNameList(row[POSITIONS_COLUMN], POSITIONS_COLUMN);
     delete row[POSITIONS_COLUMN];
+    // [#44077] And the business unit cell.
+    businessUnits.take(i, row, prepared.nullValues);
     const identity = resolveRowIdentity(row, { policy, phoneEnabled, emailInviteOk, smsInviteOk });
     if (identity.invalid) {
       results[i] = { row: i + 1, ok: false, action: 'failed', code: identity.invalid.code, error: identity.invalid.error };
@@ -915,14 +983,15 @@ export async function runAdminImportUsers(
   // before this column existed, and each named position is reported refused
   // on its row with the reason's code (see the second pass). Not read on a
   // dry run, which assigns nothing. [#42798] The added fields are saved under
-  // the same access, so a file that names one reads it as well.
-  const added = addedFieldsPass(engine, deps.logger);
+  // the same access, so a file that names one reads it as well, and [#44077] so
+  // does a file that names a business unit.
   let actorAccess: ImportActorAccess | undefined;
   let grant: { engine: IdentityImportEngine; context: Record<string, unknown> } | undefined;
   let grantBlocked: { code: 'NOT_IMPLEMENTED' | 'PERMISSION_DENIED'; message: string } | undefined;
   if (
     !prepared.dryRun
-    && (positionsWanted.some((w) => Array.isArray(w)) || added.wanted(validRows, prepared.nullValues))
+    && (positionsWanted.some((w) => Array.isArray(w)) || businessUnits.wanted()
+      || added.wanted(validRows, prepared.nullValues))
   ) {
     const seam = deps.createGrant;
     const context = seam ? await seam.resolveActorContext() : undefined;
@@ -1354,6 +1423,10 @@ export async function runAdminImportUsers(
       }
     }
 
+    // ── Second pass — the business units (#44077) ────────────────────────
+    // Before the positions, which are held in the unit the row names.
+    await businessUnits.place(results, actorAccess, join?.organizationId, (i) => Array.isArray(positionsWanted[i]));
+
     // ── Second pass — the position assignments (#33113, ruling 6920428750) ──
     // After `runImport`, beside the manager pass: every row of the batch exists,
     // so each assignment names a real user id.
@@ -1381,12 +1454,15 @@ export async function runAdminImportUsers(
         if (r.error === undefined) r.error = blocked.message;
         continue;
       }
-      const outcomes = await assignRowPositions(grant!, r.id, wanted, r.action === 'updated');
+      const unit = businessUnits.unitOf(i);
+      const outcomes = await assignRowPositions(
+        grant!, r.id, wanted, r.action === 'updated', unit, join?.organizationId, businessUnits.nameOf,
+      );
       r.positions = outcomes;
       const failed: string[] = [];
       for (const o of outcomes) {
         if (o.outcome === 'assigned') positionLinks.assigned++;
-        else if (o.outcome === 'already_assigned') positionLinks.alreadyAssigned++;
+        else if (o.outcome === 'already_assigned' || o.outcome === 'held_elsewhere') positionLinks.alreadyAssigned++;
         else {
           if (o.outcome === 'unresolved') positionLinks.unresolved++;
           else positionLinks.refused++;
@@ -1396,6 +1472,14 @@ export async function runAdminImportUsers(
       if (failed.length > 0 && r.error === undefined) {
         r.error = `${failed.length === 1 ? 'Position' : 'Positions'} ${failed.join(', ')} could not be assigned `
           + '(see rows[].positions for each reason). This row landed; only those assignments did not.';
+      }
+      // [#44077] Held already, but not in the unit the row names.
+      const unmoved = unit
+        ? outcomes.filter((o) => o.outcome === 'held_elsewhere' || (o.outcome === 'already_assigned' && !o.businessUnit))
+        : [];
+      if (unmoved.length > 0 && r.error === undefined) {
+        r.error = `${unmoved.map((o) => o.position).join(', ')}: already held, but not in the business unit this row `
+          + 'names (see rows[].positions for where). The import does not move a position a user holds.';
       }
     }
 
@@ -1449,6 +1533,8 @@ export async function runAdminImportUsers(
             manager: managerLinks,
             // [#33113] And the position assignments.
             positions: positionLinks,
+            // [#44077] And the business units.
+            businessUnits: businessUnits.counts,
             // [#42798] And the package-added fields.
             addedFields: added.counts,
             // [#34535] The organization a multi-org run joined its rows to.
@@ -1516,6 +1602,8 @@ export async function runAdminImportUsers(
           // [#33113] Per named position; like `manager`, failures on rows that
           // landed are reported here and on the row, not folded into `errors`.
           positions: positionLinks,
+          // [#44077] Per row that named a business unit, on the same terms.
+          businessUnits: businessUnits.counts,
           // [#42798] Per added field, zeros on a dry run like the two above;
           // and the columns that held a value nothing took.
           addedFields: added.counts,

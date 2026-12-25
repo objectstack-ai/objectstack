@@ -58,7 +58,7 @@ const crmApp = (salesUser: Record<string, unknown> = CRM_SALES_USER) => manifest
     .map((name) => ({ name, label: name, permissionSets: ['crm_sales_user'] })),
 });
 const BUDGET_FIELDS = ['budget', 'spent', 'budget_remaining'];
-const showcaseApp = (contributor: Record<string, unknown> = {}, ops: Record<string, unknown> = {}) => manifest(SHOWCASE, 'showcase', {
+const showcaseApp = (contributor: Record<string, unknown> = {}, ops: Record<string, unknown> = {}, memberDefaultGrants: Record<string, unknown> = {}) => manifest(SHOWCASE, 'showcase', {
   objects: [object('showcase_project', BUDGET_FIELDS), object('showcase_inquiry', [])],
   permissions: [
     {
@@ -76,7 +76,7 @@ const showcaseApp = (contributor: Record<string, unknown> = {}, ops: Record<stri
     },
     {
       name: 'showcase_member_default', label: 'Member default', isDefault: true,
-      objects: { showcase_inquiry: { allowRead: true, allowCreate: true } },
+      objects: { showcase_inquiry: { allowRead: true, allowCreate: true, ...memberDefaultGrants } },
     },
   ],
 });
@@ -128,6 +128,8 @@ interface Node {
   security: any;
   catalog: () => SecurityCatalogReader;
   logger: { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; debug: ReturnType<typeof vi.fn> };
+  /** Run the plugin's `kernel:ready` handlers in order, as a started kernel does. */
+  ready: () => Promise<void>;
   /** Fire the `metadata:reloaded` announcement this node's plugin subscribed to (a peer's replayed change). */
   reloaded: () => void;
 }
@@ -136,14 +138,14 @@ interface Node {
  * One node: the CRM and Showcase apps, each pair with what it carries in code,
  * and a started SecurityPlugin whose catalog is bound in `start()`.
  */
-async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; contributor?: Row; ops?: Row; fallbackPermissionSet?: string } = {}): Promise<Node> {
+async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; contributor?: Row; ops?: Row; memberDefaultGrants?: Row; tables?: Record<string, Row[]>; fallbackPermissionSet?: string } = {}): Promise<Node> {
   const engine = new ObjectQL();
   (engine.registry as { logLevel?: string }).logLevel = 'silent';
   engine.registerApp(crmApp(opts.salesUser));
-  engine.registerApp(showcaseApp(opts.contributor, opts.ops));
+  engine.registerApp(showcaseApp(opts.contributor, opts.ops, opts.memberDefaultGrants));
   if (opts.crmPair) engine.registerApp(manifest(CRM_PAIR, 'crm_custom', { dependencies: { [CRM]: '^4.0.0' }, ...opts.crmPair }));
   if (opts.showcasePair) engine.registerApp(manifest(SHOWCASE_PAIR, 'showcase_custom', { dependencies: { [SHOWCASE]: '^4.0.0' }, ...opts.showcasePair }));
-  const tables = TABLES();
+  const tables = { ...TABLES(), ...opts.tables };
   Object.assign(engine as any, {
     find: async (name: string, q: any) => {
       const rows = (tables[name] ?? []).filter((r) => matches(r, q?.where));
@@ -154,7 +156,7 @@ async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; 
       return (tables[name] ?? []).find((r) => matches(r, (q as any)?.where)) ?? null;
     },
   });
-  const hooks = new Map<string, Array<() => void>>();
+  const hooks = new Map<string, Array<() => unknown>>();
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const registered: Record<string, unknown> = {};
   const services: Record<string, unknown> = {
@@ -165,7 +167,7 @@ async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; 
   const ctx: any = {
     logger,
     registerService: (name: string, svc: unknown) => { registered[name] = svc; },
-    hook: (name: string, fn: () => void) => hooks.set(name, [...(hooks.get(name) ?? []), fn]),
+    hook: (name: string, fn: () => unknown) => hooks.set(name, [...(hooks.get(name) ?? []), fn]),
     getService: (name: string) => {
       if (!(name in services)) throw new Error(`service not registered: ${name}`);
       return services[name];
@@ -178,6 +180,7 @@ async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; 
   return {
     engine, plugin, security: registered.security, logger,
     catalog: () => securityCatalogReaderOf(engine)!,
+    ready: async () => { for (const fn of hooks.get('kernel:ready') ?? []) await fn(); },
     reloaded: () => { for (const fn of hooks.get('metadata:reloaded') ?? []) fn(); },
   };
 }
@@ -468,6 +471,53 @@ describe('[ADR-0090 D7] acceptance 5 — S2: accepting an everyone suggestion ju
     const entry = await node.catalog().resolve('permission', 'showcase_member_default', { packageId: SHOWCASE, holderOnly: true });
     expect((entry!.definition.objects as Row).showcase_inquiry).toEqual({ allowRead: true, allowCreate: false });
     expect(describeAnchorForbiddenBits(entry!.definition, 'everyone')).toBeNull();
+  });
+});
+
+describe('[ADR-0090 D5] a delete, purge or transfer class grant never sits on the everyone anchor', () => {
+  const ORG_DEFAULT = 'org_default';
+  const BASELINE = ['crm_sales_user', 'member_default'];
+  const accepted = {
+    sys_organization: [{ id: ORG_DEFAULT, slug: 'default' }],
+    sys_audience_binding_suggestion: [{
+      id: 's1', organization_id: ORG_DEFAULT, package_id: SHOWCASE, permission_set_name: 'showcase_member_default',
+      anchor: 'everyone', status: 'confirmed', deployment_decision: true,
+    }],
+  };
+  /** The sets `everyone` names, and what the log said of the accepted set, once the boot derived the anchor. */
+  const derivedAtBoot = async (memberDefaultGrants: Row, showcasePair?: Row) => {
+    const node = await boot({ fallbackPermissionSet: 'crm_sales_user', memberDefaultGrants, showcasePair, tables: accepted });
+    // The identity objects `kernel:ready` asks a kernel for.
+    node.engine.registerApp(manifest('com.example.identity', 'sys', { objects: ['sys_user', 'sys_member'].map((name) => object(name, [])) }));
+    await node.ready();
+    const line = (level: 'warn' | 'error') => node.logger[level].mock.calls
+      .map(([msg]) => String(msg)).filter((msg) => msg.includes("does not carry the accepted set 'showcase_member_default'"));
+    return {
+      names: ((node.engine.registry as any).getItem('position', 'everyone')?.permissionSets ?? []) as string[],
+      errors: line('error'), warns: line('warn'),
+    };
+  };
+
+  it.each(['allowDelete', 'manageRecycleBin'])('an accepted set that carries %s is withheld whole at boot, and the log says so', async (grant) => {
+    const { names, errors, warns } = await derivedAtBoot({ [grant]: true });
+    // The deployment's own baseline stays; the accepted set is left out whole.
+    expect(names).toEqual(BASELINE);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("delete/purge/transfer on 'showcase_inquiry'");
+    expect(warns).toEqual([]);
+  });
+
+  it('an accepted set whose adjustment turns the grant off is named', async () => {
+    const off = { extend: 'showcase_member_default', package: SHOWCASE, objects: { showcase_inquiry: { manageRecycleBin: false } } };
+    const { names, errors, warns } = await derivedAtBoot({ manageRecycleBin: true }, { permissionExtensions: [off] });
+    expect(names).toEqual([...BASELINE, 'showcase_member_default']);
+    expect([...errors, ...warns]).toEqual([]);
+  });
+
+  it('CONTROL: an accepted set that carries allowRestoreOwnDeleted is named', async () => {
+    const { names, errors, warns } = await derivedAtBoot({ allowRestoreOwnDeleted: true });
+    expect(names).toEqual([...BASELINE, 'showcase_member_default']);
+    expect([...errors, ...warns]).toEqual([]);
   });
 });
 
