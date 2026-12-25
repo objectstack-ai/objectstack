@@ -269,7 +269,11 @@ function optionLabelsOf(
  * There a `$contains` names one member of the list, a whole option value, where
  * on any other field it looks for a piece of text.
  *
- * Both slots stay unset where no query ran against the live source, or no label
+ * [#45539] `steps` is the third: each of `fields` as the fields it walks, one
+ * for a column of the dataset's object and one a hop for a relationship path,
+ * by the object that declares each. It says where a field's own label is read.
+ *
+ * Every slot stays unset where no query ran against the live source, or no label
  * could be read.
  */
 export interface FilterOptionLabelRequest {
@@ -277,6 +281,7 @@ export interface FilterOptionLabelRequest {
   readonly locale: string | undefined;
   labels?: ReadonlyMap<string, ReadonlyMap<unknown, string>>;
   multiValue?: ReadonlySet<string>;
+  steps?: ReadonlyMap<string, ReadonlyArray<{ readonly object: string; readonly field: string }>>;
 }
 
 /**
@@ -303,6 +308,11 @@ export function answerFilterOptionLabels(
       return [[field, labels] as const];
     }));
     request.multiValue = multiValue;
+    request.steps = new Map(request.fields.map((field) => [field, field.split('.').map((_, hop, names) => {
+      const path = names.slice(0, hop + 1).join('.');
+      const { object, column } = dimensionColumn(baseObject, { name: path, field: path, columnObject: columnObjectOfField(path) });
+      return { object, field: column };
+    })]));
   } catch (e) {
     logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
   }
