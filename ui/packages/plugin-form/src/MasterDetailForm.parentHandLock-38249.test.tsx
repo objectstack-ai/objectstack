@@ -221,6 +221,58 @@ describe("MasterDetailForm: a new line reads the child's create.visibleWhen (obj
     await waitFor(() => expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true }));
   });
 
+  /** The edit form over a stored `extra` field, offering Add line by `visibleWhen`. */
+  const mountWith = async (extra: Record<string, unknown>, stored: unknown, visibleWhen: string) => {
+    childUserActions = { create: { visibleWhen } };
+    const ds = plainDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', extra: stored } as any);
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, extra: { label: 'Extra', ...extra } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, DERIVED, 'edit', ['ref', 'status', 'extra']);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(true));
+    const typeRef = async () => {
+      fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
+      await act(async () => {});
+      expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy();
+    };
+    return { typeRef, control: () => container.querySelector('[name="extra"]') as HTMLInputElement };
+  };
+
+  it.each([
+    ['a percent, drawn times 100', { type: 'percent' }, 0.1, 'record.extra <= 0.2'],
+    ['a yes/no never set, drawn as unticked', { type: 'boolean' }, null, 'record.extra == null'],
+    ['a date and time, drawn as local time', { type: 'datetime' }, '2026-12-01T08:00:30.000Z', "string(record.extra) == '2026-12-01T08:00:30.000Z'"],
+  ] as const)('a field the person has not changed reads as it is stored: %s', async (_label, extra, stored, visibleWhen) => {
+    const { typeRef } = await mountWith(extra, stored, visibleWhen);
+    await typeRef();
+    expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+
+  it('a changed percent reads as a save stores it', async () => {
+    const { typeRef, control } = await mountWith({ type: 'percent' }, 0.1, 'record.extra <= 0.2');
+    await typeRef();
+    fireEvent.change(control(), { target: { value: '30' } });
+    await waitFor(() => expect(offered().add).toBe(false));
+    fireEvent.change(control(), { target: { value: '15' } });
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it('the first field changed stays changed while another one is typed in', async () => {
+    const { typeRef, control } = await mountWith({ type: 'percent' }, 0.1, 'record.extra <= 0.2');
+    fireEvent.change(control(), { target: { value: '30' } });
+    await typeRef();
+    expect(offered().add).toBe(false);
+  });
+
+  it('a changed date and time reads as a save stores it', async () => {
+    const { control } = await mountWith({ type: 'datetime' }, null, "record.extra == null || string(record.extra).endsWith('.000Z')");
+    fireEvent.change(control(), { target: { value: '2026-12-02T09:15' } });
+    await act(async () => {});
+    expect(offered().add).toBe(true);
+  });
+
   it('CONTROL: a create form has no parent record, so the condition is not judged', async () => {
     childUserActions = NOT_CONFIRMED;
     mount(plainDS('draft'), DERIVED, 'create');

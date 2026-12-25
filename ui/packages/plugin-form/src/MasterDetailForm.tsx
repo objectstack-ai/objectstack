@@ -34,7 +34,7 @@ import React, { startTransition, useCallback, useContext, useEffect, useLayoutEf
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, fromDateTimeInputValue, percentCellScale, storedFraction, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -900,6 +900,18 @@ function scrapeHeaderRecord(host: HTMLElement | null): Record<string, unknown> {
   return out;
 }
 
+/** Stands for the untouched reading of a control that was first read after its change. */
+const CHANGED_BEFORE_READ = Symbol('changed before read');
+
+/** A changed header control's scraped value as a save stores it, by the widgets' own conversions. */
+function storedHeaderValue(name: string, value: unknown, schema: BlankableSchema): unknown {
+  if (value === '') return isStoredAsNull(name, value, schema) ? null : value;
+  const field = schema.fields?.[name] as { type?: string; max?: unknown } | undefined;
+  if (field?.type === 'percent' && typeof value === 'number' && percentCellScale(field) === 'fraction') return storedFraction(value);
+  if (field?.type === 'datetime' && typeof value === 'string') return fromDateTimeInputValue(value);
+  return value;
+}
+
 /**
  * A configuration hint's pack sentence, with each `{{hole}}` rendered as code
  * (objectui#11160).
@@ -1211,6 +1223,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // drops them.
   const [editedRecord, setEditedRecord] = useState<Record<string, unknown> | null>(null);
   const editedKeyRef = useRef<string>('');
+  // The part of it the person changed: a control that reads otherwise than it
+  // did when first read, untouched.
+  const [changedValues, setChangedValues] = useState<Record<string, unknown>>({});
+  const untouchedRef = useRef<Record<string, unknown>>({});
 
   useEffect(() => {
     const land = (landed: 'record' | 'objectFields') => {
@@ -1222,7 +1238,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         return;
       }
       editedKeyRef.current = '';
+      untouchedRef.current = {};
       setEditedRecord(null);
+      setChangedValues({});
       setLoadedRecord(headerRecord.record);
     };
     // What landed before this subscription (or a new feed's opening).
@@ -1237,8 +1255,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   useEffect(() => {
     const host = formHostRef.current;
     if (!host) return;
-    const onEvt = () => {
+    const onEvt = (event: Event) => {
       const next = scrapeHeaderRecord(host);
+      // The event's own control already holds the change; every other one read
+      // for the first time still shows what it was drawn with. One first read
+      // by its own event has no such reading, so it counts as changed (a value
+      // typed back reads as stored all the same).
+      const source = (event.target as Element | null)?.getAttribute?.('name');
+      const untouched = untouchedRef.current;
+      for (const name of Object.keys(next)) if (!(name in untouched)) untouched[name] = name === source ? CHANGED_BEFORE_READ : next[name];
       let key: string;
       try { key = JSON.stringify(next); } catch { key = String(Math.random()); }
       if (key === editedKeyRef.current) return; // value-identical → no re-render
@@ -1256,7 +1281,11 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       // master-detail page, where a Create then failed "Project Name is
       // required" with the name visibly typed. A transition is not flushed
       // in that checkpoint, so React reads the keystroke first.
-      startTransition(() => setEditedRecord(next));
+      const changed = Object.fromEntries(Object.entries(next).filter(([name, value]) => untouched[name] !== value));
+      startTransition(() => {
+        setEditedRecord(next);
+        setChangedValues(changed);
+      });
     };
     host.addEventListener('input', onEvt);
     host.addEventListener('change', onEvt);
@@ -1272,19 +1301,18 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   );
 
   // The same record for the child's `create.visibleWhen` (objectstack#45599),
-  // read as New reads a stored record. An empty control scrapes as `''`: over a
-  // value the record does not hold it says nothing, so the loaded one stands;
-  // over one it does hold, it is the blank a save would store.
+  // read as New reads a stored record. A control draws a value its own way (a
+  // percent times 100, an unset yes/no as unticked, an instant as local time),
+  // so a field the person has not changed stands as it was loaded, and a changed
+  // one reads as a save stores it.
   const createParentRecord = useMemo(() => {
-    if (!editedRecord) return loadedRecord;
     const out: Record<string, unknown> = { ...loadedRecord };
     const schema = (parentSchema ?? {}) as BlankableSchema;
-    for (const [name, value] of Object.entries(editedRecord)) {
-      if (value !== '') out[name] = value;
-      else if (loadedRecord?.[name] != null) out[name] = isStoredAsNull(name, value, schema) ? null : value;
+    for (const [name, value] of Object.entries(changedValues)) {
+      if (value !== '' || loadedRecord?.[name] != null) out[name] = storedHeaderValue(name, value, schema);
     }
     return out;
-  }, [loadedRecord, editedRecord, parentSchema]);
+  }, [loadedRecord, changedValues, parentSchema]);
 
   // objectstack#38249 — the PARENT's whole-record hand lock covers its lines.
   // Judged as the header's own fields judge it: over the live header record
