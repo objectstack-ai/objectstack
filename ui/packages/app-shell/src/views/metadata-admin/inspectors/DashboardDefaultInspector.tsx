@@ -39,7 +39,7 @@ import {
   uniqueId,
 } from './_shared.js';
 import { AddWidgetPicker } from '../previews/AddWidgetPicker.js';
-import { WIDGET_TYPE_META, UnknownWidgetIcon } from '../previews/widget-types.js';
+import { WIDGET_TYPE_META, UnknownWidgetIcon, newWidgetTitle } from '../previews/widget-types.js';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
 import type { WidgetContext } from '../widgets.js';
@@ -166,7 +166,7 @@ export function DashboardDefaultInspector({
     const existingIds = widgets.map((w) => w?.id).filter(Boolean) as string[];
     const id = uniqueId('widget', existingIds);
     const meta = WIDGET_TYPE_META[type];
-    const title = meta ? `New ${meta.label.toLowerCase()}` : 'New widget';
+    const title = newWidgetTitle(type, locale);
     const widget = { id, type, title, ...(meta?.defaults ?? {}) } as unknown as DashboardWidget;
     onPatch({ widgets: appendArray(widgets, widget) });
     onSelectionChange?.({ kind: 'widget', id, label: title });

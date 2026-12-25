@@ -286,7 +286,7 @@ export function BrandingEditor({
         data-testid="branding-editor-toolbar"
         className="flex flex-wrap items-center gap-2"
       >
-        <h2 className="text-lg font-semibold text-gray-800 mr-auto">
+        <h2 className="text-lg font-semibold text-gray-800 me-auto">
           {t('appDesigner.brandingEditor')}
         </h2>
 

@@ -648,7 +648,9 @@ which is the grid) the parent's form edits the children as rows of a table:
 - **Order.** When the columns are derived and the child object has a field named `position`, `sort_order`, `sequence`,
   `line_no`, `line_number` or `sort`, the grid stamps each row's index into it whenever a row is
   added, removed, duplicated or dragged, so the order is saved with the rows.
-- **Total.** The group's `amountField` names the numeric child field summed into the footer.
+- **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
+  be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
+  formula amount is still worked out as the lines are edited.
 
 Without the group's `inlineEdit` the form factor is the grid, whatever the child's fields: it is never picked
 from the child's shape, so adding a long-text or JSON field to the child does not turn its rows

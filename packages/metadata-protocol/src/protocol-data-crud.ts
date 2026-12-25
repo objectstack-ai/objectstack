@@ -22,7 +22,7 @@
  * not move.
  */
 
-import { recordNotFoundError } from '@objectstack/core';
+import { recordNotFoundError, defineOwnColumn } from '@objectstack/core';
 import { staleSummaryRefusalOrThrow, withEarnedAnswer } from '@objectstack/types';
 import type { SummaryRecomputeRefusal } from '@objectstack/types';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
@@ -1095,8 +1095,11 @@ export class ProtocolDataCrudFacet {
             if ((def as any).readonly && data[name] == null) delete data[name];
         }
         // Caller overrides win (new name, cleared unique field, reset status…).
+        // Each override is set as the row's own column, so a column the object
+        // does not declare reaches the write as a column — named, the answer a
+        // plain create gives.
         if (request.overrides && typeof request.overrides === 'object') {
-            Object.assign(data, request.overrides);
+            for (const [k, v] of Object.entries(request.overrides)) defineOwnColumn(data, k, v);
         }
 
         // [#3043/#14147] A clone is a create: a non-system caller must not carry

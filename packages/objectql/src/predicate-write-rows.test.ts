@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
-import { writeMatchedRows, type PredicateWrite } from './predicate-write-rows.js';
+import { reachOf, writeMatchedRows, type PredicateWrite } from './predicate-write-rows.js';
 
 type Row = Record<string, unknown>;
 const OPEN: QueryAST = { object: 'stock', where: { is_low: false } } as QueryAST;
@@ -142,5 +142,35 @@ describe('[#44389] the rows a predicate write wrote', () => {
     const empty = scene(0, [], LOCKS);
     expect(await empty.run()).toEqual({ result: 0, written: [] });
     expect([...none.log, ...empty.log]).toEqual(['write undefined', 'write undefined']);
+  });
+});
+
+describe('[#44793] rows read again before the write', () => {
+  const row = (id: unknown): Row => ({ id, is_low: false });
+
+  it('the statement reaches those rows only, and nothing is read or opened here', async () => {
+    const s = scene(3, [], LOCKS, { settled: [row('r0'), row('r2')] });
+    const out = await s.run();
+    expect(out.result).toBe(2);
+    expect(ids(out.written)).toEqual(['r0', 'r1', 'r2']);
+    expect(s.log).toEqual(['write undefined']);
+    expect(s.statements[0]!.where).toEqual({ $and: [{ is_low: false }, { id: { $in: ['r0', 'r2'] } }] });
+  });
+
+  it('none left: no statement, also when no hook asks which were written', async () => {
+    const s = scene(2, [], LOCKS, { settled: [] });
+    expect(await s.run()).toEqual({ result: 0, written: [] });
+    const silent = scene(2, [], LOCKS, { settled: [], matched: null });
+    expect(await silent.run()).toEqual({ result: 0, written: null });
+    expect([...s.log, ...silent.log]).toEqual([]);
+  });
+
+  it.each([
+    ['more ids than one statement binds', { idLimit: 1 }, ['a', 'b']],
+    ['a row without an id', {}, ['a', null]],
+    ['a federated object', { schema: { name: 'stock', external: { remoteName: 'stock' }, fields: {} } }, ['a', 'b']],
+  ])('%s: the condition runs alone', (_label, over, given) => {
+    const { schema, idLimit } = { schema: { name: 'stock', fields: {} }, idLimit: 500, ...over };
+    expect(reachOf(OPEN, given.map(row), schema, idLimit)).toBe(OPEN);
   });
 });

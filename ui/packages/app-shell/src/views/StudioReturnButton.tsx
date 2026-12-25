@@ -62,7 +62,7 @@ export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: 
         confirmUnsavedLeave(() => navigate(to));
       }}
     >
-      <X className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+      <X className="h-4 w-4 sm:me-1.5" aria-hidden="true" />
       <span className="hidden sm:inline">{tt('studioReturn.close', 'Back to App Studio')}</span>
     </Button>
   );

@@ -189,7 +189,7 @@ export function StudioRail({
             {heading}
           </span>
           {count !== undefined && <span className={STUDIO_RAIL_COUNT}>{count}</span>}
-          <span className="ml-auto flex items-center gap-1">
+          <span className="ms-auto flex items-center gap-1">
             {headerExtra}
             {onAdd && (
               <button
@@ -212,7 +212,7 @@ export function StudioRail({
               {search.label ?? search.placeholder}
             </label>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <Search className="pointer-events-none absolute start-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               <input
                 ref={searchRef}
                 id={searchId}
