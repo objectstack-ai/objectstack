@@ -1,6 +1,6 @@
 # ADR-0144: Multi-currency — a record currency in a sibling code field, dated exchange rates, and a home-currency amount computed and stored at write
 
-**Status**: Accepted — 2026-10-28, ruled on objectstack#27119 (ruling [`6465431966`](https://github.com/objectstack-ai/objectstack/issues/27119#issuecomment-6465431966), decision batch #421 item 2, #27119 Q1 = 乙-现在). `docs/adr/**` is Tier H (Prime Directive #14): this record lands by an authorised approval and the maintainer's merge. **This record declares; it implements nothing** — no schema, no code, no changeset. The children of epic #8345 implement it. · **Amended** (2026-11-09, [#31743](https://github.com/objectstack-ai/objectstack/issues/31743), maintainer ruling A, recorded in [`6739066323`](https://github.com/objectstack-ai/objectstack/issues/31743#issuecomment-6739066323), 「同意」): a `record`-mode amount on a `master_detail` child may name its parent's code field through that `master_detail` and so follows the parent's currency (D2); a `summary` rolled up through that same `master_detail` is admitted in the parent's currency (D6); and once a record has a child that follows it, a change of the record's code field is refused (the lock the ruling asked this amendment to pick, D2; writing the same code again, or a first code over a blank one, passes). The amendment declares and implements nothing; #31910, #31911 and #31912 implement it. See the dated notes of 2026-11-09 under D1, D2 and D6. · **Amended** (2026-12-22, [#42881](https://github.com/objectstack-ai/objectstack/issues/42881), maintainer ruling C, recorded in [`7957706910`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7957706910) and amended by [`7968256517`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7968256517)): while the database holds a record of an organization's home currency, a change or a clear of `localization.currency` is refused, whether or not anything still uses it (D4). See the dated note of 2026-12-22 under D4.
+**Status**: Accepted — 2026-10-28, ruled on objectstack#27119 (ruling [`6465431966`](https://github.com/objectstack-ai/objectstack/issues/27119#issuecomment-6465431966), decision batch #421 item 2, #27119 Q1 = 乙-现在). `docs/adr/**` is Tier H (Prime Directive #14): this record lands by an authorised approval and the maintainer's merge. **This record declares; it implements nothing** — no schema, no code, no changeset. The children of epic #8345 implement it. · **Amended** (2026-11-09, [#31743](https://github.com/objectstack-ai/objectstack/issues/31743), maintainer ruling A, recorded in [`6739066323`](https://github.com/objectstack-ai/objectstack/issues/31743#issuecomment-6739066323), 「同意」): a `record`-mode amount on a `master_detail` child may name its parent's code field through that `master_detail` and so follows the parent's currency (D2); a `summary` rolled up through that same `master_detail` is admitted in the parent's currency (D6); and once a record has a child that follows it, a change of the record's code field is refused (the lock the ruling asked this amendment to pick, D2; writing the same code again, or a first code over a blank one, passes). The amendment declares and implements nothing; #31910, #31911 and #31912 implement it. See the dated notes of 2026-11-09 under D1, D2 and D6. · **Amended** (2026-12-22, [#42881](https://github.com/objectstack-ai/objectstack/issues/42881), maintainer ruling C, recorded in [`7957706910`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7957706910) and amended by [`7968256517`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7968256517)): while the database holds a record of an organization's home currency, a change or a clear of `localization.currency` is refused, whether or not anything still uses it (D4). See the dated note of 2026-12-22 under D4. · **Amended** (2026-12-25, [#45512](https://github.com/objectstack-ai/objectstack/issues/45512), maintainer ruling recorded in [`8066834206`](https://github.com/objectstack-ai/objectstack/issues/45512#issuecomment-8066834206), 「沿用原单汇率,锁定原单」): a record that reverses, credits, returns or writes off another may take that record's stored exchange rate through `homeAmount.rateFrom`, and the original then locks (D5). The amendment declares and implements nothing; #45512 implements it. See the dated notes of 2026-12-25 under D1, D5, D8 and D9.
 
 - **Decided by**: the maintainer, 2026-10-28T09:29Z, on #27119, verbatim and untranslated: 「同意立专题卡」 — the epic
   form the director seat proposed for 乙-现在. Per the ruling, the maintainer had read the design record
@@ -54,6 +54,8 @@
   names the stored home field (`homeAmount.field`) that receives the result, and the author-declared field that stores
   the rate used. A missing rate refuses the write. A corrected rate reaches stored
   rows only through an explicit recompute.
+  *Amended (2026-12-25, #45512):* a record that names another through `homeAmount.rateFrom` converts at that
+  record's stored rate, so a reversal cancels its original. The original's date and currency then lock (D5).
 - A raw aggregate over a record-mode field refuses at build unless it groups by the code field. Consolidated totals
   read the stored home field.
   *Amended (2026-11-09, #31743):* a `summary` rolled up through the same `master_detail` its children's amounts
@@ -81,7 +83,11 @@ Three kinds of text feed this record. Each section says which kind it carries.
    parent's code field, is the spec seat's, recorded with its reasons in the claim
    [`6739159874`](https://github.com/objectstack-ai/objectstack/issues/31743#issuecomment-6739159874) on #31743. It
    lands with this amendment, under the amendment's Tier H approval. D1, D2 and D6 carry both as dated notes of
-   2026-11-09.
+   2026-11-09. The ruling of 2026-12-25 on #45512 (recorded in
+   [`8066834206`](https://github.com/objectstack-ai/objectstack/issues/45512#issuecomment-8066834206)) amends D5 and
+   picks the lock on the record named. The key's spelling and the rules around it are the seat's, on contract review
+   [`8064864974`](https://github.com/objectstack-ai/objectstack/issues/45512#issuecomment-8064864974), and land under
+   this amendment's Tier H approval.
 2. **Analysis the ruling read.** This is the design record `6464438764`, the workload rows `6464936321`, the
    measurement round `6041378776` and the shape verdict `6041482631`. They supply the context, the shapes considered
    and the per-card plan. A detail that appears only there is not ruled. This record lists such details under
@@ -192,6 +198,9 @@ pairing.
 #31743: "an ISO 4217 code field on the same object" (see the note under D2) and "a raw aggregate over a record-mode
 field refuses at build unless grouped by its code field" (see the note under D6).
 
+*Note (2026-12-25):* the ruling on #45512 amends a third clause, "from the document date's rate", for a record that
+names another (see the note under D5).
+
 ### D2 — Q0: the record currency lives in a sibling code field (letter A)
 
 - An amount field declares `currencyMode: 'record'`. Its `currencyField` names a text field on the same object with
@@ -298,6 +307,62 @@ a parent's code field, while the finding answers a metadata save that changes wh
   date is an author-declared field named by a pointer, with no default for the engine to guess. Workload row M2-1 and
   #27191's card body draft the rate pointer as optional (`rateField?`). This record corrects that to required. Only the
   spelling of the two pointers is #27191's ([Open item](#open-items) 1).
+
+> **Amended (2026-12-25, #45512) — a record that names another takes that record's stored rate.** The ruled
+> clause (D1, restated in the first bullet above): "the home-currency amount computed AT WRITE from the document
+> date's rate and STORED with the rate used". The maintainer's ruling, recorded in
+> [`8066834206`](https://github.com/objectstack-ai/objectstack/issues/45512#issuecomment-8066834206), verbatim and
+> untranslated: 「沿用原单汇率,锁定原单」. The option's text gives the rule, 「冲销单指明原单,用它当时的汇率,重算后仍抵平」,
+> and the lock, 「原单被冲销后,日期和币种不能再改」. The exception is this and no more: for an amount whose record
+> names another through `homeAmount.rateFrom`, the rate is the named record's stored rate, not the document date's.
+> A record that names none converts as before. The engine alone still computes a stored home amount.
+>
+> **The pointer.** `rateFrom` is optional and spelled `LOOKUP.AMOUNT`, beside `rateDate` and `rateField`. `LOOKUP`
+> is a single-valued `lookup` of the amount's own object that writes out `deleteBehavior: 'restrict'`: the default
+> clears it when the named record is deleted, and the amount would then convert by its date. A `master_detail` is
+> refused. `AMOUNT` is a `record`-mode amount with its own `homeAmount` on the object the lookup references. The
+> object's parse judges `LOOKUP` (`packages/spec/src/data/object.zod.ts#refuseDishonestHomeAmount`). The stack
+> judges `AMOUNT`, and so does the engine registry at a save, an install and a reload, extensions included
+> (`packages/objectql/src/record-currency-aggregate-door.ts#recordCurrencyFollowRefusal`). `currencyField` is not
+> widened: its path through a `lookup` stays refused (D2). Units get no twin (`unitConfig.baseQuantity`,
+> [ADR-0158](./0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md)).
+>
+> **The write.** With the lookup filled, the stored rate is the named record's, unrounded. The document date is not
+> read, so a blank one passes and no rate row is needed. An amount in the home currency is judged the same way. An
+> update that fills, clears or re-points the lookup converts again. Cleared, the amount converts by its date, at
+> the rate the table holds then. An amount equal to the named one, or its exact opposite, stores the named home
+> amount with that sign. This is the single exception to "never a copied-in number" (header of
+> `packages/objectql/src/home-amount-projection.ts`): a reversal must cancel its original to the last digit,
+> whatever a second division would give. The recompute applies it too.
+>
+> **Refusals.** None falls back to the document date. A named record the writer's read door does not return
+> answers `reference_not_found` on the lookup, as a missing one does, whichever organization holds it. So does a
+> system write that names a missing record. Only a record the door returned is judged further: `invalid_value` on
+> the lookup (`VALIDATION_FAILED` / 400) when it is the record itself, belongs to another organization, stores no
+> rate or is in another currency. No message states a value of the named record, and no error code is new. The
+> copied rate is read under the follower's own field permissions.
+>
+> **The lock.** The ruling picks the lock over a cascade, as D2's amendment did. Its reason: one edit of the
+> original must not leave the pair apart, and a cascade "would re-rate stored history". While a row names a record
+> through such a lookup, an update of that record is refused when it changes its document date, its currency, the
+> record it follows itself, or its amount where the write would store another rate or none. The ruling names the
+> first two; the others move the same stored rate. The answer is D2's `invalid_value`, before anything is written.
+> Its limits: the same value again passes, and so does a first date or code over a blank one. A follower in the
+> recycle bin counts, as in D2. The lock lifts once no row names the record. The explicit recompute is not held. A
+> delete is `restrict`'s to refuse, on live rows.
+>
+> **The recompute.** Amounts that name no record convert first, then the others, the shortest chain first. Under
+> `--since`, an amount that names a record is in the window when the record its chain ends at is, so a pair moves
+> together. Two skip reasons are added: a named record that gives no rate, and a loop. A record that names itself
+> is refused at write and the lock stops a longer loop, so a loop stands only in rows the engine did not judge. A
+> run covers one object and does not write followers on another: the report names them and counts those that store
+> an older rate. Until that count is zero the run is not complete, as with a skipped row: the command exits
+> non-zero and the audit entry carries the count
+> (`packages/objectql/src/home-amount-recompute.ts#homeAmountRecomputeComplete`).
+>
+> **Removing or re-pointing `rateFrom`** on a stored amount converts nothing, and the next write or recompute would
+> convert each follower at another rate. The save answers 409 `DESTRUCTIVE_CHANGE` with a finding of its own, lifted
+> by `force`, as `currency_field_repointed` is (note below).
 
 *Note (2026-11-09):* re-pointing a stored amount's code field is a destructive change. D5 converts at write and stores
 the result "with the rate used". A stored home amount changes only when a write of its row projects again (one that
@@ -408,6 +473,7 @@ any row is read (`packages/objectql/src/record-currency-backfill.ts`); that is t
 2. **No injected columns and no fixed field names.** "every currency-related field is declared by the app author and
    referenced by pointer". The naming convention (`currency_code`, `AMOUNT_home`, `AMOUNT_rate`) is guidance in
    `skills/**`, "never a contract".
+   *Note (2026-12-25):* `homeAmount.rateFrom` (D5) is one more such pointer, to fields the author declares.
 3. **"Enabled currencies" are derived, not a setting.** They are the home currency, plus every currency with a rate
    row, plus the codes already used.
 4. **The form pre-fills the organization's currency at the renderer, and the stored value is always explicit.** This
@@ -463,6 +529,11 @@ home field's read-only display), released in a later Version Packages; none is a
 fields are `readonly` and render as such. Not chosen: A (merge #26517 before #28302, the half-state this section
 forbids), B (hold #26517 until the customer confirms), C (a registration-time refusal of `homeAmount` as a release
 switch in code).
+
+*Note (2026-12-25):* "the `homeAmount` key never ships ahead of the engine" binds `homeAmount.rateFrom` too (D5):
+the key, the engine and the recompute ship in one release. The Console's preview line
+(`ui/packages/fields/src/widgets/homeAmountPreview.tsx#HomeAmountPreview`) belongs in that release: until it reads
+the pointer, it shows the date's rate while the save stores another.
 
 ## Non-goals
 
