@@ -1,0 +1,596 @@
+[
+ {
+  "page": "/apps/setup/component/audit/log",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Account (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Announcement",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Expense Line",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "External Customer",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "External Order",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Inquiry",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Invoice Line",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Personal Note",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Semantic Zoo",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Semantic Zoo (Legacy)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "Default",
+  "from": "server"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "External Analytics (SQLite)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "code",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "sqlite",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/security/access-directory/permission?scope=environment",
+  "rule": "internal",
+  "text": "每位成员对附件（sys_attachment）的读取与新建权限，由存储服务随附件的行级访问检查一并提供。成员可为自己能编辑的记录添加文件，并查看自己能读取的记录的文件。",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/developer/flow-runs",
+  "rule": "internal",
+  "text": "Notify on Task Completed (showcase_task_completed)",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/developer/flow-runs",
+  "rule": "internal",
+  "text": "showcase_task_completed",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_action",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Amount",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Approved",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Billable to client",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Category",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Expense Lines",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Line Status",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Lodging",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Meals",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Merchant",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Software",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Submitted",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "Travel",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "finance",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "manager",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "usr_showcase_auditor_demo",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "usr_showcase_phone_demo",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/view/all_requests",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_business_unit",
+  "rule": "english",
+  "text": "Collapse",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_business_unit",
+  "rule": "english",
+  "text": "Expand",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_knowledge_sync_state",
+  "rule": "internal",
+  "text": "showcase-showcase_task_notes",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_notification_delivery/view/recent",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_notification_delivery/view/recent",
+  "rule": "internal",
+  "text": "usr_showcase_auditor_demo",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_record_share/view/all_shares",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/dashboard/showcase_ops_dashboard",
+  "rule": "english",
+  "text": "Total Spent",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_board",
+  "rule": "english",
+  "text": "Kanban board",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_calendar",
+  "rule": "english",
+  "text": "Task Calendar",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_gallery",
+  "rule": "english",
+  "text": "Task Gallery",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Drag to rotate map, click to reset north",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Map",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Search locations…",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Show my location",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Toggle attribution",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Work Map",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Zoom in",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_map",
+  "rule": "english",
+  "text": "Zoom out",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_schedule",
+  "rule": "english",
+  "text": "Team Schedule (Gantt)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/page/showcase_task_timeline",
+  "rule": "english",
+  "text": "Activity Timeline",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/report/showcase_hours_by_status",
+  "rule": "english",
+  "text": "Estimated Hours",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
+  "rule": "english",
+  "text": "Accounts (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
+  "rule": "english",
+  "text": "Active",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_task/record/<id>",
+  "rule": "english",
+  "text": "Quick actions",
+  "from": "console"
+ },
+ {
+  "page": "/apps/workbench/component/approvals/inbox",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/workbench/component/approvals/inbox",
+  "rule": "internal",
+  "text": "usr_showcase_phone_demo",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "Display label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "Writable per ADR-# overlay opt-in",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "html",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "internal",
+  "text": "HTML body template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained form…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "internal",
+  "text": "Subject template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained format…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/flow",
+  "rule": "internal",
+  "text": "record_change",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
+  "rule": "english",
+  "text": "Project Budget Approval",
+  "from": "showcase app"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
+  "rule": "internal",
+  "text": "approval_revise",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Cron expression — cron`# # * * *` for daily at midnight. Build emits {dialect:\"cron\",source} envelope.",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Expression",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Human-readable label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Job description / purpose",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Job name (snake_case)",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Job schedule configuration",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Timezone",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "english",
+  "text": "Whether the job is enabled",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/job/new",
+  "rule": "internal",
+  "text": "IANA time zone the cron expression is evaluated in (e.g., \"America/New_York\"). Refused at parse unless it is a member of `iana_time_zone` — the same closed doma…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/report/new",
+  "rule": "english",
+  "text": "Account Metrics",
+  "from": "showcase app"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/report/new",
+  "rule": "english",
+  "text": "Invoice Metrics",
+  "from": "showcase app"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/report/new",
+  "rule": "english",
+  "text": "Project Metrics",
+  "from": "showcase app"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/report/new",
+  "rule": "english",
+  "text": "Task Metrics",
+  "from": "showcase app"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Active",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Administrative notes",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Human-readable label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Target Object Name",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient of the shared access: a principal resolved once per rule, or — `type: field` — the user or users named by a field on each matched record",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient principal: the id or code of the user / team / position / business unit, the machine name of a queue — or, for `type: 'field'`, the snake_case nam…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Unique rule name (snake_case)",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Value",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_business_unit",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_contact",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_field_zoo",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_inquiry",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_project",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_task",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view/new",
+  "rule": "english",
+  "text": "Writable per ADR-# overlay opt-in",
+  "from": "console"
+ }
+]
