@@ -13,7 +13,7 @@ feat(plugin-security): one person can hold the same position in several business
 
 Clause-②: yes (widening)
 Metadata-protocol: none
-Skills-docs: none — `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule; no published skill teaches the assignment's key
+Skills-docs: follow-up #45313 — skills/objectstack-data/rules/security.md and skills/objectstack-data/evals/hooks-security-seeds-datasources.json still say that one person holds a position once; `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule here
 
 **One person holds a position once in each business unit.** `sys_user_position` was unique by `(user_id, position, organization_id)`, so "sales manager of East" and "sales manager of South" could not both be given to one person. The key is now `(user_id, position, business_unit_id, organization_id)`. Each assignment applies in its own unit, and they add up.
 
