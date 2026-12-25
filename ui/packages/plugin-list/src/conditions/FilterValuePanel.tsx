@@ -35,7 +35,7 @@ import {
 import { fromDateTimeInputValue, toDateTimeInputValue, zonelessDateTimeAsUtc } from '@object-ui/core';
 import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
 import { ChevronLeft } from 'lucide-react';
-import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe';
+import { DATE_RANGE_PRESET_MACRO_WINDOWS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { DateRangePreset } from '@objectstack/spec/data';
 import {
   isValuelessOperator,
@@ -207,7 +207,8 @@ function ValueBody({
 
 function asList(value: FilterBuilderRow['value']): Array<string | number> {
   if (Array.isArray(value)) return value;
-  if (value === undefined || value === null || value === '') return [];
+  // Another field of the record is no value to pick (objectstack#45477).
+  if (value === undefined || value === null || value === '' || isViewFilterFieldReference(value)) return [];
   return [typeof value === 'boolean' ? String(value) : value];
 }
 
