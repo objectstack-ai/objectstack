@@ -72,7 +72,9 @@ function openHistory(server: { job: ImportJobSummaryInfo; fails?: boolean }) {
   fireEvent.click(screen.getByTestId('import-history-toggle'));
   return ds;
 }
-const state = () => screen.findByTestId(`import-history-undo-state-${JOB_ID}`);
+/** Wait until the element says `text`. */
+const says = (testId: string, text: string) => waitFor(() => expect(screen.getByTestId(testId)).toHaveTextContent(text), WAIT);
+const STATE = `import-history-undo-state-${JOB_ID}`;
 const undoButton = () => screen.queryByTestId(`import-history-undo-${JOB_ID}`);
 
 describe('ImportWizard: an import undo that runs in the background (objectstack#45260)', () => {
@@ -82,23 +84,24 @@ describe('ImportWizard: an import undo that runs in the background (objectstack#
     const changes = recordChanges();
     fireEvent.click(await screen.findByTestId(`import-history-undo-${JOB_ID}`));
 
-    expect(await state()).toHaveTextContent('Undoing 7 of 400…');
+    await says(STATE, 'Undoing 7 of 400…');
     // Not an outcome: nothing is reported as left, and no second undo is offered.
     expect(screen.queryByTestId('import-history-undo-partial')).not.toBeInTheDocument();
     expect(undoButton()).not.toBeInTheDocument();
     const before = changes.length;
 
     server.job = undoing(150);
-    await waitFor(async () => expect(await state()).toHaveTextContent('Undoing 150 of 400…'), WAIT);
+    await says(STATE, 'Undoing 150 of 400…');
     server.job = UNDONE;
-    expect(await screen.findByTestId(`import-history-reverted-${JOB_ID}`, undefined, WAIT)).toHaveTextContent('Undone');
-    expect(screen.queryByTestId(`import-history-undo-state-${JOB_ID}`)).not.toBeInTheDocument();
+    await says(`import-history-reverted-${JOB_ID}`, 'Undone');
+    expect(screen.queryByTestId(STATE)).not.toBeInTheDocument();
     expect(screen.queryByTestId('import-history-undo-partial')).not.toBeInTheDocument();
     await waitFor(() => expect(changes.length).toBe(before + 1));
     expect(ds.undoImportJob).toHaveBeenCalledTimes(1);
 
     // Ended: nothing is read any more.
     const reads = ds.listImportJobs.mock.calls.length;
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- longer than one poll interval, to prove that nothing is read
     await act(async () => { await new Promise((r) => setTimeout(r, 2500)); });
     expect(ds.listImportJobs).toHaveBeenCalledTimes(reads);
   }, 20000);
@@ -106,23 +109,23 @@ describe('ImportWizard: an import undo that runs in the background (objectstack#
   it('History list: follows an undo it did not start, over a read that fails, and lists the rows it left', async () => {
     const server: { job: ImportJobSummaryInfo; fails?: boolean } = { job: undoing(150) };
     const ds = openHistory(server);
-    expect(await state()).toHaveTextContent('Undoing 150 of 400…');
+    await says(STATE, 'Undoing 150 of 400…');
     server.fails = true;
     await waitFor(() => expect(ds.listImportJobs).toHaveBeenCalledTimes(2), WAIT);
-    expect(await state()).toHaveTextContent('Undoing 150 of 400…');
+    await says(STATE, 'Undoing 150 of 400…');
     expect(screen.queryByTestId('import-history-error')).not.toBeInTheDocument();
 
     server.fails = false;
     server.job = PARTLY;
-    const notice = await screen.findByTestId('import-history-undo-partial', undefined, WAIT);
-    expect(notice).toHaveTextContent('1 row was not undone. Undo again to retry only that row.');
+    await says('import-history-undo-partial', '1 row was not undone. Undo again to retry only that row.');
+    const notice = screen.getByTestId('import-history-undo-partial');
     expect(within(notice).getAllByRole('listitem').map((li) => li.textContent)).toEqual([CLOSED_CASE]);
     expect(undoButton()).toBeEnabled();
   }, 20000);
 
   it('History list: an undo that was cut off says how far it got and offers Undo again', async () => {
     openHistory({ job: { ...JOB, undo: undoAt('interrupted', 150) } });
-    expect(await state()).toHaveTextContent('Undo stopped at 150 of 400 rows. Undo again to go on.');
+    await says(STATE, 'Undo stopped at 150 of 400 rows. Undo again to go on.');
     expect(undoButton()).toBeEnabled();
   });
 
@@ -148,10 +151,10 @@ describe('ImportWizard: an import undo that runs in the background (objectstack#
     fireEvent.click(await screen.findByTestId('import-cancel-async', undefined, WAIT));
     fireEvent.click(await screen.findByTestId('import-cancelled-undo', undefined, WAIT));
 
-    expect(await screen.findByTestId('import-cancelled-undo-state', undefined, WAIT)).toHaveTextContent('Undoing 7 of 400…');
+    await says('import-cancelled-undo-state', 'Undoing 7 of 400…');
     expect(screen.queryByTestId('import-cancelled-undo')).not.toBeInTheDocument();
     job = { ...asProgress(UNDONE), status: 'cancelled' };
-    expect(await screen.findByTestId('import-cancelled-reverted', undefined, WAIT)).toHaveTextContent('Undone');
+    await says('import-cancelled-reverted', 'Undone');
     expect(screen.queryByTestId('import-cancelled-undo-partial')).not.toBeInTheDocument();
   }, 20000);
 });
