@@ -6085,6 +6085,7 @@ const pt = {
   filterBuilder: {
     currency: 'Moeda',
     currencyNeedsAnd: 'Um valor em moeda só é comparado na moeda escolhida quando todas as condições devem ser atendidas (E).',
+    compareWithValue: 'Comparar com um valor',
     and: "E",
     or: "OU",
     clearAll: "Limpar tudo",

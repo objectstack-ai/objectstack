@@ -55,6 +55,7 @@ import {
   type RelatedConditionScope,
   type RelatedConditionSource,
 } from './conditions/ListConditionControls';
+import { fieldNamesOf } from './conditions/conditionModel';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
@@ -6862,7 +6863,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     defs: objectDef?.fields,
     perms,
     objectName: schema.objectName,
-    held: new Set((currentFilters.conditions ?? []).map((c) => c.field)),
+    held: fieldNamesOf(currentFilters.conditions),
     columnOrder: effectiveFields.map((column) => columnIdentity(column)).filter((name): name is string => !!name),
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);

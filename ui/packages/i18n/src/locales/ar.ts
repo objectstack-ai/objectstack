@@ -6550,6 +6550,7 @@ const ar = {
   filterBuilder: {
     currency: 'العملة',
     currencyNeedsAnd: 'لا تُقارن المبالغ بالعملة المختارة إلا عندما يجب تحقق كل الشروط (AND).',
+    compareWithValue: 'المقارنة مع قيمة',
     and: "و",
     or: "أو",
     clearAll: "مسح الكل",
