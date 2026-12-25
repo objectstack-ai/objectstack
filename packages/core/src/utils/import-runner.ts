@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
-import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
+import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
@@ -21,7 +21,7 @@ import {
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
 export { multiValueMatchKeyRefusal };
-import { isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
+import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
 
 /**
  * import-runner — the shared row-processing core for bulk import.
@@ -38,6 +38,23 @@ import { isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, 
  * one `p.createData` call per row — see framework#2678. A protocol that
  * doesn't implement `createManyData` falls back to the original per-row
  * `createData` path unchanged.
+ *
+ * ## A row whose key the database makes is sent once (#44981)
+ *
+ * A new row gets its id here, before the write, so that a retry after a lost
+ * answer can ask by that id which rows were stored (#3173). An external table
+ * whose key column is an identity, a `serial` or SQLite's
+ * `INTEGER PRIMARY KEY` takes no such id. Its rows are sent without one, and
+ * then nothing tells a stored row of ours from anybody else's: not the highest
+ * key, and not the content, because a file may hold two equal rows.
+ *
+ * So such a row is sent once, alone, and never again. Alone, because after a
+ * failed batch its rows could be sent singly only if the database surely
+ * stored none of them. A row it refuses fails with the usual reason; a row it
+ * never confirmed fails as `IMPORT_ROW_OUTCOME_UNKNOWN`, whose sentence says
+ * that it may be stored. Rows that bring their own id are written before the
+ * others of their batch, so the database's numbers may not follow the order of
+ * the file.
  *
  * ## The dry run asks; it does not predict (#4633 ruling D)
  *
@@ -218,6 +235,12 @@ export interface ImportProtocolLike {
    */
   insertManyData?(args: ImportProtocolRequest<{ object: string; records: any[] }>): Promise<{ outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> }>;
   /**
+   * [#44981] Whether the database makes the key of a new row of `object`
+   * (`IDataDriver.databaseMakesKey`). A protocol that omits it takes the
+   * runner's own ids on every object.
+   */
+  databaseMakesKey?(args: ImportProtocolRequest<{ object: string }>): Promise<boolean>;
+  /**
    * Validate-only (commit 18189983d — #4633 ruling D). The write path's verdict on a
    * candidate row, with nothing persisted. The dry run routes through THIS
    * rather than re-deriving a verdict of its own.
@@ -267,6 +290,14 @@ export interface RunImportOptions {
    * matched nor created (ruling 7792937708 on #39764).
    */
   matchFields: string[] | string[][];
+  /**
+   * [#44912] The fields of the one key set a row may leave blank: the row is
+   * then matched to a record where that field is empty too, instead of having
+   * no key (a saved mapping's `blankKeyFields`). A row blank on every field of
+   * the key still has none. Not read with ordered key sets, where a blank
+   * field means the next set.
+   */
+  blankKeyFields?: string[];
   /**
    * Target fields written only when a row is created (`FieldMappingEntry.applyOn:
    * 'create'`): an update leaves them out of its patch, except the fields of
@@ -323,7 +354,8 @@ export interface RunImportOptions {
    * batch whose answer it never saw. Not every id becomes a record: a refused
    * row creates none. An id the row itself supplied is not named: it may be the
    * id of a record that was there before the import, which an undo must not
-   * delete. `unnamed` says that the batch holds such rows.
+   * delete. Nor is one the database makes, which nobody knows yet. `unnamed`
+   * says that the batch holds such rows.
    */
   onBeforeCreate?: (ids: string[], unnamed: boolean) => void | Promise<void>;
   /**
@@ -343,6 +375,41 @@ export interface RunImportOptions {
    * from `validateData` and the write's from `ValidationError`.
    */
   translate?: ValidationMessageTranslator;
+}
+
+/**
+ * [#44981] The codes of a write whose answer never came: a dropped or timed-out
+ * socket, the drivers' own names for one (mysql2, tedious, node-oracledb), and
+ * a server that ended the session (PostgreSQL classes 08 and 57P0x, Oracle).
+ */
+const ANSWER_MISSING_CODES = /^(?:ECONN\w+|EPIPE|ETIMEDOUT|ETIMEOUT|ESOCKET|EHOSTUNREACH|ENETUNREACH|PROTOCOL_CONNECTION_LOST|08\w{3}|57P0[1-3]|NJS-5\d\d|ORA-0?31(?:13|14|35))$/i;
+/** node-oracledb and Oracle, where the code is only in the text. */
+const ORACLE_ANSWER_MISSING = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
+
+/**
+ * [#44981] Did a write fail without the database's answer, so that the row may
+ * be stored all the same? A lost connection or a timeout says so. A refusal the
+ * create door recognises (any 4xx) is an answer, whatever words are in it.
+ *
+ * Only the driver's code and the database's own words are read. knex puts the
+ * statement and its bound values before them (`<statement> - <diagnostic>`),
+ * and a row that says "duplicate entry" or "timeout" itself must not decide
+ * what happened to it. The cut is at the last ` - `, so of a diagnostic that
+ * holds one itself only the end is read.
+ */
+function isAnswerMissing(err: unknown, objectName: string): boolean {
+  // The engine reads a duplicate, or a required field left empty, off the whole
+  // message, the row's words included. Its envelope keeps the driver's error as `cause`.
+  const envelope = err as { code?: unknown; cause?: unknown } | null | undefined;
+  const refusal = envelope?.code === 'DUPLICATE_RECORD' || envelope?.code === 'VALIDATION_FAILED';
+  const fault = (refusal && envelope?.cause) || err;
+  if (typeof fault !== 'object' || fault === null) return false; // no driver throws a bare value
+  const { code, message } = fault as { code?: unknown; message?: unknown };
+  if (typeof code === 'string' && ANSWER_MISSING_CODES.test(code)) return true;
+  const text = String(message ?? '');
+  const diagnostic = looksLikeSql(text) ? text.slice(text.lastIndexOf(' - ') + 1) : text;
+  if (mapDataError(Object.create(fault, { message: { value: diagnostic } }), objectName).status < 500) return false;
+  return ORACLE_ANSWER_MISSING.test(diagnostic) || defaultIsTransientError({ message: diagnostic });
 }
 
 /** Extracts a created/updated record's id regardless of which response shape the protocol returned. */
@@ -586,21 +653,34 @@ export function sanitizeRowError(raw: unknown): string {
  * error DECLARED ({@link declaredRefusalSentence}), and only a text nothing
  * vouches for is cleaned. An author's validation message, which a
  * `ValidationError` carries, is such a sentence too.
+ *
+ * ## A sentence written for the person comes first (#44692)
+ *
+ * A refusal can carry two texts: a `message` for the developer
+ * (`[Security] Field write denied: not permitted to edit [unit_cost] on …`)
+ * and a `userMessage` for the person who made the write, with the field's
+ * label in their language. Every other door answers both; a row has one text
+ * and a person reads it, so the row takes `userMessage` whenever the producer
+ * wrote one, through {@link declaredUserMessage}, the one read those doors
+ * make. It wins over every rule above, the withheld fault included: the doors
+ * carry it on a 5xx too, since its producer wrote it for exactly this reader.
+ * The row's `code` and `field` are unchanged.
  */
 function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
   const first = firstFinding(e?.fields);
   const door = mapDataError(err, objectName);
+  const forPeople = declaredUserMessage(err);
   if (first === undefined) {
     const adopted = adoptDoorVerdict(rowNo, door.body);
-    if (adopted !== undefined) return adopted;
+    if (adopted !== undefined) return forPeople === undefined ? adopted : { ...adopted, error: forPeople };
   }
   const thrownCode = isEngineDuplicateRecordEnvelope(e) ? 'UNIQUE_VIOLATION' : e?.code;
   const code = first?.code ?? thrownCode ?? (isUndeclaredHookAbort(err) ? UNDECLARED_HOOK_REFUSAL_CODE : 'IMPORT_ROW_FAILED');
   const field = first?.field != null && first.field !== '' ? first.field : e?.field;
   const sandboxed = isSandboxOrigin(err) || isSandboxOwnFault(err);
   const sandboxFault = sandboxed && door.status >= 500 ? String(door.body.error) : undefined;
-  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
+  const message = forPeople ?? sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
   return {
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),
@@ -990,6 +1070,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // blank on it: only the ordered form reports that row as an error.
   const blankKeyIsRowError = isMatchKeySets(matchFields);
   const keySets: string[][] = matchKeySetsOf(matchFields);
+  const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
   const createOnly = new Set(createOnlyFields ?? []);
   // The patch an update writes: the row minus its create-only columns. The
   // key set the row was matched by stays, as the value it was found by.
@@ -997,7 +1078,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     if (createOnly.size === 0) return data;
     const patch: Record<string, any> = {};
     for (const [k, v] of Object.entries(data)) {
-      if (!createOnly.has(k) || keySet.includes(k)) patch[k] = v;
+      if (!createOnly.has(k) || keySet.includes(k)) defineOwnColumn(patch, k, v);
     }
     return patch;
   };
@@ -1149,7 +1230,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // rule (`match-key.ts`), read through this import's own `findData`, as the
   // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'inexact',
   // 'none', 'ambiguous') and the key set the row was matched by.
-  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
+  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data, blankKeyFields);
   // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
@@ -1161,6 +1242,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       keySets,
       data,
       inexactFields,
+      blankKeyFields,
       scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
       read: async (where, limit) => findRows(await p.findData(findArgsBase({
         object: objectName,
@@ -1274,6 +1356,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
 
+  /** [#44981] The sentence of a row the database never confirmed (`validation.field.import_outcome_unknown`), read as its siblings above are. */
+  const outcomeUnknownMessage = (): string =>
+    renderValidationMessage({ messageKey: 'import_outcome_unknown', label: fieldLabel('id'), field: 'id' }, { locale: coerceCtx.locale, translate: coerceCtx.translate });
+
   /**
    * [#26133] The rows of this import that share a match key, each mapped to
    * the row numbers carrying that key and the key set it was read by. Asked
@@ -1312,7 +1398,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    return rowsSharingKeyOf(keyed, keySets, inexact);
+    return rowsSharingKeyOf(keyed, keySets, inexact, blankKeyFields);
   };
 
   const writeCtx = {
@@ -1557,10 +1643,50 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     }));
     return new Map(findRows(r).map((rec: any) => [String(rec.id), rec]));
   };
+  // [#44981] Asked at each flush that holds a row without an id: the driver
+  // keeps its reading. A question that fails is a "no", the safe one: the id
+  // made here is then refused by the database, and nothing is stored twice.
+  const databaseMakesKey = async (): Promise<boolean> => {
+    try {
+      return await p.databaseMakesKey?.({ object: objectName, ...(context ? { context } : {}), ...(environmentId ? { environmentId } : {}) }) === true;
+    } catch {
+      return false;
+    }
+  };
+  const reportCreated = ({ index, rowNo }: PendingCreate, record: unknown, drops: readonly DroppedFieldsEvent[] | undefined): void => {
+    const id = extractRecordId(record);
+    okCount++; created++;
+    if (collectUndo && id != null) undoLog.created.push(id);
+    results[index] = { row: rowNo, ok: true, action: 'created', id,
+      ...(flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
+      ...rowDrops(drops) };
+  };
+  /** [#44981] Write one row whose key the database makes: one attempt, whatever it answers (module docblock). */
+  const createOnce = async (row: PendingCreate): Promise<void> => {
+    flushSummaryStale = false;
+    try {
+      const res = await p.createData({
+        object: objectName, data: row.data, context: writeCtxFor([row.kept]),
+        ...(environmentId ? { environmentId } : {}),
+      });
+      reportCreated(row, res, responseDrops(res));
+    } catch (e) {
+      const recovered = recoverSummaryStale(e);
+      if (recovered) return reportCreated(row, recovered[0], undefined); // record written; summary stale
+      errCount++;
+      results[row.index] = isAnswerMissing(e, objectName)
+        ? { row: row.rowNo, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN', error: outcomeUnknownMessage() }
+        : toFailedResult(row.rowNo, e, objectName);
+    }
+  };
   const flushPendingCreates = async (): Promise<void> => {
     if (pendingCreates.length === 0) return;
     flushSummaryStale = false;
-    const batch = pendingCreates.splice(0, pendingCreates.length);
+    const flushed = pendingCreates.splice(0, pendingCreates.length);
+    const isKeyless = ({ data }: PendingCreate) => data.id == null || data.id === '';
+    const databaseKeyed = flushed.some(isKeyless) && await databaseMakesKey() ? flushed.filter(isKeyless) : [];
+    for (const { data } of databaseKeyed) delete data.id;
+    const batch = databaseKeyed.length > 0 ? flushed.filter((b) => !databaseKeyed.includes(b)) : flushed;
     // Pre-assign ids once per row (framework#3173) — the closures below see
     // the same row objects on every retry attempt, so the ids are stable. An
     // id the user supplied explicitly is respected.
@@ -1568,7 +1694,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     for (const b of batch) {
       if (b.data.id == null || b.data.id === '') minted.push(b.data.id = randomUUID());
     }
-    if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < batch.length);
+    if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < flushed.length);
     if (shouldStop?.()) { cancelled = true; return; }
     // [#22183] Each row's kept option values, keyed by the row object itself
     // (the same objects `bulkWrite` hands the closures), so every write call
@@ -1713,18 +1839,18 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       },
     );
     for (const res of writeResults) {
-      const { index, rowNo, data } = batch[res.index];
+      const row = batch[res.index];
       if (res.ok) {
-        const id = extractRecordId(res.record);
-        okCount++; created++;
-        if (collectUndo && id != null) undoLog.created.push(id);
-        results[index] = { row: rowNo, ok: true, action: 'created', id,
-          ...(flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
-          ...rowDrops(dropsByRow.get(data)) };
+        reportCreated(row, res.record, dropsByRow.get(row.data));
       } else {
         errCount++;
-        results[index] = toFailedResult(rowNo, res.error, objectName);
+        results[row.index] = toFailedResult(row.rowNo, res.error, objectName);
       }
+    }
+    for (const row of databaseKeyed) {
+      // Asked before each: sent singly, a flush can take longer than one batch.
+      if (shouldStop?.()) { cancelled = true; return; }
+      await createOnce(row);
     }
   };
 

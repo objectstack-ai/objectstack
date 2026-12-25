@@ -43,7 +43,7 @@ function toggled<T>(set: ReadonlySet<T>, value: T): Set<T> {
 function FacetRow({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} data-testid={testId} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs font-medium text-muted-foreground" aria-hidden="true">{label}</span>
+      <span className="me-1 text-xs font-medium text-muted-foreground" aria-hidden="true">{label}</span>
       {children}
     </div>
   );
@@ -66,7 +66,7 @@ function FacetButton({ label, pressed, onClick, testId, count }: {
       data-testid={testId}
     >
       {label}
-      {count !== undefined && <span className="ml-1.5 tabular-nums opacity-70">{count}</span>}
+      {count !== undefined && <span className="ms-1.5 tabular-nums opacity-70">{count}</span>}
     </Button>
   );
 }

@@ -52,7 +52,7 @@ import type {
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { resume, resumeInternal, resolveResumeTarget } from './run-resume.js';
-import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
+import { ResumeGate, watchLateBranches } from './late-branch-watch.js';
 import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
 import { resumeInRecordChangeScope } from './record-change-chain.js';
 import type { ChildRunRefusal, FlowSuspendSignal } from './engine-signals.js';
@@ -87,12 +87,6 @@ export class SuspensionModule {
      * (`late-branch-watch.ts`) takes this same gate, waiting its turn.
      */
     private resuming = new ResumeGate();
-    /**
-     * [#38876] Failed descendants handed to an ancestor whose own pause was
-     * not stored yet when the late-branch watch's ancestor walk read it; its
-     * store step takes the entry (`late-branch-watch.ts`).
-     */
-    private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
     /** The parked runs and the durable store behind them. */
     private readonly parked: SuspendedRunsModule;
     /** The resume authority gate and the advance claim. */
@@ -175,6 +169,9 @@ export class SuspensionModule {
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
             (runId) => this.admission.storedUnderWay(runId),
+            (run) => this.admission.claimFailedAncestor(run),
+            (runId) => this.admission.releaseFailedAncestor(runId),
+            (runId) => this.evictConsumedSuspension(runId),
         );
     }
 
@@ -285,26 +282,21 @@ export class SuspensionModule {
      * just stored: when one of them later suspends too, or ends in a branch or
      * region refusal, the parked run cannot carry it and is failed where it
      * waited (claimed as a resume claims it, its ancestors failed, every
-     * child run the suspensions parked cancelled), and a failed descendant
-     * left for this run by an ancestor walk that could not read its pause yet
-     * fails it too. Armed by the three places that store a pause, after they
-     * stored it, and never awaited, so it neither delays the pause nor waits
-     * on a branch that never settles; it never rejects: a fault in it is said
-     * at `error`.
+     * child run the suspensions parked cancelled). Armed by the three places
+     * that store a pause, after they stored it, and never awaited, so it
+     * neither delays the pause nor waits on a branch that never settles; it
+     * never rejects: a fault in it is said at `error`.
      */
     watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
         // The body lives in ./late-branch-watch.ts.
         const host: ThisParameterType<typeof watchLateBranches> = {
             resuming: this.resuming,
-            pendingAncestorFailures: this.pendingAncestorFailures,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            loadSuspendedRun: (...a) => this.parked.loadSuspendedRun(...a),
             claimMarkedAdvance: (...a) => this.admission.claimMarkedAdvance(...a),
             releaseAdvance: (...a) => this.admission.releaseAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.bubble.failSuspendedRun(...a),
-            consumedSuspensions: this.consumed.readConsumedSuspensions(),
+            failAncestors: (...a) => this.bubble.failAncestors(...a),
             recordLog: (...a) => this.recordLog(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
@@ -530,9 +522,9 @@ export class SuspensionModule {
         return this.parked.parkedRunsOf(flowNames);
     }
 
-    /** `ResumeAdmissionModule#claimAdvance`; the method's docblock there is its contract. */
-    claimAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        return this.admission.claimAdvance(run);
+    /** `ResumeAdmissionModule#claimMarkedAdvance`; the method's docblock there is its contract. */
+    claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
+        return this.admission.claimMarkedAdvance(run);
     }
 
     /** `ResumeAdmissionModule#resolveSuspendedNodeType`; the method's docblock there is its contract. */

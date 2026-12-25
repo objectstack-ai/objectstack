@@ -92,6 +92,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
@@ -365,7 +366,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -1543,7 +1544,7 @@ export class ProtocolSaveFacet {
             {
                 const extensionRefusal = host.objectExtensionItemRefusal(
                     singularType, request.item, request.name,
-                    await host.saveWriteBinding(singularType, request, mode),
+                    await host.saveWriteBinding(singularType, request, mode), request.requestObjectExtensions,
                 );
                 if (extensionRefusal) throw extensionRefusal;
                 // [ADR-0168 D3.1] …and its default visibility against the published
@@ -2102,6 +2103,19 @@ export class ProtocolSaveFacet {
                 singularType, request.item, request.name, request.writeFace,
             );
             if (picklistRefusal) throw picklistRefusal;
+        }
+
+        // An `object` (or an `object_extension`) whose roll-up names a column
+        // the platform never returns is refused, in draft and in publish mode:
+        // stored, the engine does not compute it. A draft over an object that
+        // is itself still a draft is judged at its publish, and an extension the
+        // same request writes counts. A `migrate-stored` re-save rewrites a row
+        // the store already holds and is not judged. See {@link summaryReadSaveRefusal}.
+        if (writeSource !== 'migrate-stored') {
+            const summaryRefusal = await host.summaryReadSaveRefusal(
+                singularType, request.item, request.name, mode === 'draft' ? 'drafts' : request.requestObjectExtensions, request.writeFace,
+            );
+            if (summaryRefusal) throw summaryRefusal;
         }
 
         // [#28952] A keyed `seed` whose `externalId` names no field of its
@@ -2712,6 +2726,8 @@ export class ProtocolSaveFacet {
             const storedExpressions = mode === 'publish'
                 ? captureStoredExpressionChange(host.engine, singularTypeForRepo, request.name)
                 : undefined;
+            // [ADR-0153 D3] Which pull jobs write the same records, as served before this save.
+            const sharedSyncs = mode === 'publish' ? captureSharedSyncs(host.engine, singularTypeForRepo) : undefined;
             let storageSyncRefused = false;
             if (mode === 'publish') {
                 const registryRefusal = await host.applyRegistryWriteThrough({
@@ -2824,6 +2840,9 @@ export class ProtocolSaveFacet {
             // other nodes serve the change while the rows are written; before
             // the answer, which reports the counts.
             saveNotices.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageSyncRefused }));
+            // [ADR-0153 D3] A job this save switched on beside another that
+            // writes the same records, or off, is told so.
+            for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);
             const receiptPackageId = typeof request.packageId === 'string' && request.packageId !== ''
                 ? request.packageId
                 : inheritedDraftPackageId;

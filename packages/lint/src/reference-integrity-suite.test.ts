@@ -52,6 +52,9 @@ describe('reference-integrity suite — membership', () => {
       // live-but-mis-wired one report together.
       'validateActionDispatchContract',
       'validatePageFieldBindings',
+      // [#44031] The object the same page's blocks name, which the member above
+      // leaves alone when it does not resolve.
+      'validatePageObjectBindings',
       // [#14073] The same page, one question out: the BINDING behind each
       // visualization `appearance.allowedVisualizations` whitelists, resolved
       // against the source object's fields or the view named by `sourceView`.
@@ -74,11 +77,15 @@ describe('reference-integrity suite — membership', () => {
       // after the dataset member: both resolve field names written on a
       // collection other than the object itself.
       'validateMappingTargetFields',
+      // [#45166] The same mapping's `upsertKey`.
+      'validateMappingUpsertKeys',
       'validateMappingConnectorSources',
       'validateNavAccess',
       // The access matrix's second join: an action that writes as the caller,
       // placed beside the member that joins the same matrix against navigation.
       'validateCallerWriteUngranted',
+      // The approval flows the member above leaves out, judged step by step.
+      'validateDeciderWriteUngranted',
       'validateNavTargetRefs',
       // [#17063] `validateViewPageRefs` sat HERE, beside the nav twin that asks
       // the identical question one surface over. It left with the `type: 'page'`
@@ -255,6 +262,8 @@ describe('reference-integrity suite — every member actually runs', () => {
             components: [
               // validatePageFieldBindings: `budget` is not a field on crm_lead.
               { type: 'record:highlights', properties: { fields: [{ name: 'budget' }] } },
+              // validatePageObjectBindings: no object of that name anywhere.
+              { type: 'object-grid', properties: { objectName: 'crm_leed' } },
             ],
           },
         ],
@@ -289,8 +298,9 @@ describe('reference-integrity suite — every member actually runs', () => {
     // crm_lead, so the import door refuses this mapping before any row, on the
     // dry run and the commit alike. Its own collection, so no other member
     // can go silent behind it.
+    // validateMappingUpsertKeys (#45166): `reference_no` is no field either.
     mappings: [
-      { name: 'lead_import', targetObject: 'crm_lead', fieldMapping: [{ source: 'Budget', target: 'budget' }] },
+      { name: 'lead_import', targetObject: 'crm_lead', fieldMapping: [{ source: 'Budget', target: 'budget' }], mode: 'upsert', upsertKey: ['reference_no'] },
     ],
     reports: [
       {
@@ -420,9 +430,11 @@ describe('reference-integrity suite — every member actually runs', () => {
     expect(rules).toContain('sort-field-unsortable');
     expect(rules).toContain('action-name-undefined');
     expect(rules).toContain('page-field-unknown');
+    expect(rules).toContain('page-object-unknown');
     expect(rules).toContain('chart-measure-unknown');
     expect(rules).toContain('dataset-field-unknown');
     expect(rules).toContain('mapping-target-field-unknown');
+    expect(rules).toContain('mapping-upsert-key-unmatchable');
     expect(rules).toContain('nav-object-ungranted');
     expect(rules).toContain('nav-object-unservable');
     expect(rules).toContain('translation-target-unknown');

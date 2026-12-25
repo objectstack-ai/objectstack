@@ -438,7 +438,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "「已完成」：讀到的列全部寫入，之前的同步拒絕的列也沒有遺留。「降級」：同步已結束，但有些列在寫入時被拒絕（見「已拒絕」），或者之前被拒絕的列仍未寫入（見「仍未寫入的列數」）。「失敗」：同步被拒絕或中途停止（見「失敗原因」）。",
+        help: "「已完成」：讀到的列全部寫入，之前的同步拒絕的列也沒有遺留。「降級」：同步已結束，但有些列在寫入時被拒絕（見「已拒絕」），或者之前被拒絕的列仍未寫入（見「仍未寫入的列數」），或者連接器的回應在對應的 `paging.nextPath` 位置上什麼也沒有，來源可能還有沒讀到的記錄。「失敗」：同步被拒絕或中途停止（見「失敗原因」）。",
         options: {
           running: "執行中",
           completed: "已完成",
@@ -484,7 +484,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "刪除處理",
-        help: "此次同步怎樣處理來源中已刪除的列。`judged`：完整的全量讀取，沒有讀到的列都已標記為刪除。`by deletedField`：增量同步，按來源的 `deletedField` 標記。`ignored`：對應設為忽略刪除（`deletePolicy: 'ignore'`）。`unjudged, …`：沒有判斷，後面是全量同步沒有把未讀到的列標記為刪除的原因：`null watermark`（有列的位置欄位為空）、`no paging declared`（沒有宣告分頁）或 `rows refused`（有列被拒絕）；在連接器同步能讀取所有頁之前的記錄中，還可能是 `pages not followed`（沒有讀取後續頁）。`unjudged, deletedField not seen`：宣告了 `deletedField`，但讀到的列都不帶它，所以都當作未刪除；如果全量同步還有上面的某個原因，則記錄那個原因。來源只在已刪除的列上傳送這個標記時，這是正常的；否則說明來源可能去掉了這個欄位，「已取消刪除標記」不為 0 時尤其如此。同步失敗時為空；目標物件沒有同步來源欄的連接器同步不判斷刪除，也為空。"
+        help: "此次同步怎樣處理來源中已刪除的列。`judged`：完整的全量讀取，沒有讀到的列都已標記為刪除。`by deletedField`：增量同步，按來源的 `deletedField` 標記。`ignored`：對應設為忽略刪除（`deletePolicy: 'ignore'`）。`unjudged, …`：沒有判斷，後面是全量同步沒有把未讀到的列標記為刪除的原因：`null watermark`（有列的位置欄位為空）、`no paging declared`（沒有宣告分頁）、`next page marker not found`（回應在 `paging.nextPath` 位置上什麼也沒有，路徑可能寫錯了）或 `rows refused`（有列被拒絕）；在連接器同步能讀取所有頁之前的記錄中，還可能是 `pages not followed`（沒有讀取後續頁）。`unjudged, deletedField not seen`：宣告了 `deletedField`，但讀到的列都不帶它，所以都當作未刪除；如果全量同步還有上面的某個原因，則記錄那個原因。來源只在已刪除的列上傳送這個標記時，這是正常的；否則說明來源可能去掉了這個欄位，「已取消刪除標記」不為 0 時尤其如此。同步失敗時為空；目標物件沒有同步來源欄的連接器同步不判斷刪除，也為空。"
       },
       skipped_null_watermark: {
         label: "已跳過（位置欄位為空）",
@@ -512,11 +512,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "讀取起點",
-        help: "此次同步從哪裡開始讀取：最近一次保存了讀取位置的執行所保存的位置。沒有保存的位置時，資料來源同步從 `watermark.start` 開始（宣告了 `full: true` 的資料來源同步總是如此）；連接器同步從來源的開頭讀取，此處為空。值為 ISO 日期時間、ISO 日期或數字，或者連接器來源的目標欄位中的文字。"
+        help: "此次同步從哪裡開始讀取：最近一次保存了讀取位置的執行所保存的位置；對應宣告了要重讀的一段（`rereadSeconds` 或 `rereadAmount`）時，再往回退這一段。沒有保存的位置時，資料來源同步從 `watermark.start` 開始（宣告了 `full: true` 的資料來源同步總是如此）；連接器同步從來源的開頭讀取，此處為空。值為 ISO 日期時間、ISO 日期或數字，或者連接器來源的目標欄位中的文字。"
       },
       watermark_committed: {
         label: "已保存的讀取位置",
-        help: "此次執行保存的讀取位置：在最後一個完成的讀取區間結束時保存；來源是連接器時，在讀完最後一頁後保存（目標是日期欄位時，不會晚於開始讀取的時刻）。本組織內同一對應的下次同步從這裡開始，前提是來源、欄位和目標都相同。沒有保存位置時為空：沒有寫入任何列、對連接器來源做了全量同步，或者連接器同步在最後一頁之前停止。"
+        help: "此次執行保存的讀取位置：在最後一個完成的讀取區間結束時保存；來源是連接器時，在讀完最後一頁後保存（目標是日期欄位時，不會晚於開始讀取的時刻）。本組織內同一對應的下次同步從這裡開始（對應宣告了要重讀的一段時，再往回退這一段），前提是來源、欄位和目標都相同。沒有保存位置時為空：沒有寫入任何列、只寫入了位於續讀位置之前的列、對連接器來源做了全量同步、連接器同步在最後一頁之前停止，或者第一次回應中沒有下一頁標記。"
       },
       committed_at: {
         label: "位置保存時間",

@@ -29,15 +29,16 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
+import { lineFieldAccess } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 import {
   mergeFilterNodes,
@@ -90,9 +91,11 @@ const useLineItemsTranslation = createSafeTranslation(
  * What the panel's error banner shows. A failure the server described is shown
  * in its words (`message`). One it did not describe is shown as the panel's own
  * fallback for the operation that failed (`op`), resolved when the banner
- * renders, so it reads the session locale (objectui#11145).
+ * renders, so it reads the session locale (objectui#11145). `failedSave` is the
+ * error of a save, for the one refusal that has a sentence in place of the
+ * server's: more changes than one save takes (objectstack#45358).
  */
-type PanelError = { message: string } | { op: 'load' | 'save' } | { notExecuted: unknown };
+type PanelError = { message: string; failedSave?: unknown } | { op: 'load' | 'save' } | { notExecuted: unknown };
 
 function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   // The environment was still starting and executed nothing: the lines stay,
@@ -102,7 +105,8 @@ function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   const message = (e as { message?: string } | null | undefined)?.message;
   // Truthiness, as the `||` this replaces: an empty message falls through to
   // the fallback.
-  return message ? { message } : { op };
+  if (!message) return { op };
+  return op === 'save' ? { message, failedSave: e } : { message };
 }
 
 export interface LineItemsPanelSchema {
@@ -265,6 +269,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     && String(record.recordId) === String(parentId)
     && record.objectName === parentObject;
   const { saveBatchWithOcc, conflictDialog } = useOccSave();
+  // objectstack#45230 — a file reaches its line only when its upload settles, so
+  // Save waits for every upload in these lines. The scope chains: a page save
+  // around this panel still sees the same uploads.
+  const uploadGate = useUploadGate();
 
   const [rows, setRows] = useState<Record<string, any>[]>([]);
   const [original, setOriginal] = useState<Record<string, any>[]>([]);
@@ -299,6 +307,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // The parent whose lines a read failed to bring. It stands in the grid's
   // place, with Retry; a failed RE-read over lines that were read is `error`.
   const [failedRead, setFailedRead] = useState<{ parentId: string; reason?: string } | null>(null);
+
+  // objectstack#45351 — which set of lines the grid is drawn for. A file reaches
+  // the grid when its upload ends, and by then the lines it was picked in may
+  // have been discarded, or be another record's. Each new set draws a new grid
+  // (its `key`), and what an earlier grid still hands over is not taken. An
+  // in-place re-read keeps the set: the grid finds the file's line by its id.
+  const [lineSet, setLineSet] = useState(0);
+  const lineSetRef = useRef(0);
+  const startLineSet = useCallback(() => {
+    lineSetRef.current += 1;
+    setLineSet(lineSetRef.current);
+  }, []);
 
   // objectui#10712 (R3) — the same rule the default form applies to its own
   // background re-read (`ObjectForm.tsx`, `formDirtyRef` / `heldChangeRef`:
@@ -615,7 +635,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       return;
     }
     if (rereadsRowsOnScreen) setRefreshing(true);
-    else setLoading(true);
+    else {
+      startLineSet();
+      setLoading(true);
+    }
     try {
       // Parent relationship AND the panel's own criteria (objectstack#7137).
       // The parent condition is not negotiable — an "additional" criterion may
@@ -649,6 +672,14 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // the same); first, it ended the loading state and drew the grid while
       // the current read was pending.
       if (!isCurrent()) return;
+      if (rereadsRowsOnScreen && heldEditsRef.current.dirty) {
+        // objectstack#45351 — the grid takes no input during this read, but an
+        // upload that ended in the meantime has put its file in a line. The
+        // answer would drop that file, so it is held behind it like any
+        // re-read behind an unsaved edit.
+        heldReloadRef.current = true;
+        return;
+      }
       const fetched = (res?.data ?? []) as Record<string, any>[];
       const capped = printing && fetched.length > top;
       const data = capped ? fetched.slice(0, top) : fetched;
@@ -711,6 +742,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     filterKey,
     sortKey,
     printing,
+    startLineSet,
   ]);
 
   // objectui#10712 — the panel's latest `load` and the parent it reads, for the
@@ -732,9 +764,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   }, [load, heldReplay, invalidationNonce]);
 
   const onChange = useCallback((next: Record<string, any>[]) => {
+    if (lineSetRef.current !== lineSet) return;
     setRows(next);
     setDirty(true);
-  }, []);
+  }, [lineSet]);
 
   const save = useCallback(async () => {
     // `childObject` joins this guard for the same reason both reads decline
@@ -755,6 +788,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // The Save button is off in this state; this is the write contract's own
     // guard, on the function every caller of it reaches.
     if (!linesRead) return;
+    // A picked file is not in its line yet (objectstack#45230); the notice
+    // beside the button says so.
+    if (uploadGate.uploading) return;
     // objectui#10712 — the parent this save is for. Its batch may land after
     // the host has moved the panel to another parent, whose own load has by
     // then committed (or failed) over these rows. The save's reload and its
@@ -837,7 +873,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, linesRead, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
 
   // objectstack#44855 — the page is told of lines not saved and of a save under
   // way: its record actions wait, and leaving it (or its Edit) asks first.
@@ -845,6 +881,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     unsaved: dirty,
     saving,
     discard: () => {
+      startLineSet();
       setRows(original.map((r) => ({ ...r })));
       setDirty(false);
       // A refused save spoke of the lines dropped here.
@@ -938,14 +975,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
       const columns = servedColumns(hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }), served);
       return ({
-        // FLS gate, through the ONE render pass the record-form containers
-        // share: a column the caller may not read is omitted, and one they may
-        // read but not edit renders its cells locked — on the same page where
-        // the surrounding form already disables that field (objectui#10163).
+        // A column the caller may not read is left out above (`servedColumns`);
+        // a cell they may not write is locked by the grid (`fieldAccess`).
         // Adding and removing lines are the map rows above, on top of
         // `schema.readonly` below.
         //
-        // Before that pass, a column the author left untyped (`{ name }`, or
+        // A column the author left untyped (`{ name }`, or
         // `{ name, label }`) takes its `label`, `type` and `options` from the
         // child object's field, through the same `hydrateColumns` the
         // master-detail carriers call (objectui#12854). The child schema is
@@ -957,13 +992,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // written. Until the schema arrives the columns render as authored.
         //
         // Under the parent's hand lock (objectstack#38521) each hydrated
-        // column whose child field owns no hand lock is locked before that
-        // pass; an authored column no child schema has answered for carries
+        // column whose child field owns no hand lock is locked; an authored column no child schema has answered for carries
         // no mark yet and is locked too (the hand lock fails closed).
-        columns: applyColumnPermissions(
-          parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
-          { perms, objectName: schema.childObject },
-        ),
+        columns: parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
         // The grid's `totalField` is the CHILD column summed (this block's
         // `amountField`), shown whenever one is named, exactly as
         // `MasterDetailForm` maps it. This block's own `totalField` is only
@@ -988,6 +1019,20 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
   );
 
+  // objectstack#45096 — the summed column, worked out when `columns` leaves it out.
+  const offGridColumns = useMemo(
+    () => {
+      const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
+      return servedColumns(offGridAmountColumns(gridField.columns, gridField.totalField, childSchema), served);
+    },
+    [gridField, childSchema, perms, schema.childObject],
+  );
+
+  const fieldAccess = useMemo(
+    () => lineFieldAccess(perms, schema.childObject, childSchema),
+    [perms, schema.childObject, childSchema],
+  );
+
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
   // the hint renders the text on either side of it around the `<code>`.
@@ -996,17 +1041,24 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   }).split('{{property}}');
 
   return (
+    <UploadGateProvider gate={uploadGate}>
     <Card className={cn('shadow-none')}>
-      <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
+      <CardHeader className={cn('flex-row items-center justify-between gap-2 pb-2', uploadGate.uploading && 'flex-wrap')}>
         <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
+        {/* Why Save is off: beside the button, on its own line on a phone. */}
+        {!schema.readonly && uploadGate.uploading && (
+          <div className="order-last basis-full sm:order-none sm:ml-auto sm:basis-auto">
+            <UploadInFlightNotice gate={uploadGate} />
+          </div>
+        )}
         {!schema.readonly && (
           <Button
             type="button"
             size="sm"
             onClick={save}
-            disabled={saving || loading || !dirty || !linesRead}
+            disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
           >
-            {saving ? t('detail.saving') : t('common.save')}
+            {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : t('common.save')}
           </Button>
         )}
       </CardHeader>
@@ -1024,7 +1076,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             {'notExecuted' in error
               ? notExecutedSaveMessage(error.notExecuted, t)
               : 'message' in error
-                ? error.message
+                ? saveTooLargeMessage(error.failedSave, t) ?? error.message
                 : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}
           </p>
         )}
@@ -1103,6 +1155,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
                 read (filter clauses and non-essential columns). */}
             <WithheldFieldsNotice fields={withheldLeftOut} />
             <LineItemsField
+              key={lineSet}
               value={rows}
               onChange={onChange}
               field={gridField}
@@ -1113,6 +1166,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               columnCurrencies={lineColumnCurrencies}
               columnFields={lineCurrencyFields}
               columnHelp={lineColumnHelp}
+              offGridColumns={offGridColumns}
+              fieldAccess={fieldAccess}
               readonly={schema.readonly}
               // No input while the save is in flight (objectui#10631): `save`
               // reloads the rows once the batch lands, so a line edited in the
@@ -1132,5 +1187,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       </CardContent>
       {conflictDialog}
     </Card>
+    </UploadGateProvider>
   );
 };

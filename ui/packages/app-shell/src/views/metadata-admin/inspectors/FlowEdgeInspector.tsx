@@ -28,6 +28,7 @@
  */
 
 import * as React from 'react';
+import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import type { MetadataInspectorProps } from '../inspector-registry.js';
 import { t, tFormat } from '../i18n.js';
 import {
@@ -216,16 +217,21 @@ export function FlowEdgeInspector({
   };
 
   // Approval out-edges (ADR-0019/0044) route by branch *label*: the engine
-  // resumes down the out-edge whose label matches the decision — `approve` /
-  // `reject`, or `revise` (ADR-0044 send-back-for-revision). Offer those as a
-  // picker (mirrors APPROVAL_BRANCH_LABELS in @objectstack/spec) so the author
-  // need not recall the exact keyword; a free-text label is still allowed.
-  const isApprovalSource = sourceNode?.type === 'approval';
-  const APPROVAL_BRANCHES: readonly string[] = ['approve', 'reject', 'revise'];
-  const currentApprovalBranch = (() => {
-    const l = (edge.label ?? '').trim().toLowerCase();
-    return APPROVAL_BRANCHES.includes(l) ? l : '';
-  })();
+  // resumes down the out-edge whose label is exactly the decision's keyword
+  // (`APPROVAL_BRANCH_LABELS`). Out of a revise window the one keyword is
+  // `resubmit` (objectstack#45339). Offer those as a picker so nobody types the
+  // word; a free-text label is still allowed, and one that only resembles a
+  // keyword reads as custom, because the engine does not take it.
+  const labelKeywords: ReadonlyArray<{ value: string; label: string }> =
+    sourceNode?.type === 'approval'
+      ? [
+          { value: APPROVAL_BRANCH_LABELS.approve, label: t('engine.inspector.flowEdge.branchApprove', locale) },
+          { value: APPROVAL_BRANCH_LABELS.reject, label: t('engine.inspector.flowEdge.branchReject', locale) },
+          { value: APPROVAL_BRANCH_LABELS.revise, label: t('engine.inspector.flowEdge.branchRevise', locale) },
+        ]
+      : sourceNode?.type === APPROVAL_REVISE_NODE_TYPE
+        ? [{ value: APPROVAL_BRANCH_LABELS.resubmit, label: t('engine.inspector.flowEdge.branchResubmit', locale) }]
+        : [];
 
   const edgeType = (typeof edge.type === 'string' && edge.type) || 'default';
 
@@ -296,16 +302,11 @@ export function FlowEdgeInspector({
         />
       )}
 
-      {isApprovalSource && (
+      {labelKeywords.length > 0 && (
         <InspectorSelectField
           label={t('engine.inspector.flowEdge.approvalBranch', locale)}
-          value={currentApprovalBranch}
-          options={[
-            { value: 'approve', label: t('engine.inspector.flowEdge.branchApprove', locale) },
-            { value: 'reject', label: t('engine.inspector.flowEdge.branchReject', locale) },
-            { value: 'revise', label: t('engine.inspector.flowEdge.branchRevise', locale) },
-            { value: '', label: t('engine.inspector.flowEdge.branchCustom', locale) },
-          ]}
+          value={labelKeywords.some((k) => k.value === edge.label) ? edge.label! : ''}
+          options={[...labelKeywords, { value: '', label: t('engine.inspector.flowEdge.branchCustom', locale) }]}
           // Picking a branch writes the matching label; "Custom" keeps the
           // free-text label the author typed below.
           onCommit={(v) => { if (v) patchEdge({ label: v }); }}
@@ -340,7 +341,7 @@ export function FlowEdgeInspector({
         // A CEL parse refusal is the server's own sentence, so a held draft's
         // verdict that already quotes it is not drawn twice.
         const issue = isDefault ? null : validateExpressionClient('predicate', edge.condition, locale);
-        if (issue && conditionVerdict.some((e) => e.message.includes(issue.message))) return null;
+        if (issue && conditionVerdict.some((e) => e.message.includes(issue.served ?? issue.message))) return null;
         if (issue) {
           return (
             <p className="text-[11px] leading-snug text-destructive" role="alert">
@@ -514,8 +515,10 @@ function EdgeConditionEditor({
               </Button>
             </PopoverTrigger>
             {/* `end`: the panel sits at the window's right edge, so the
-                builder opens leftward over the canvas. */}
-            <PopoverContent align="end" className="w-[440px] max-w-[90vw] p-3">
+                builder opens leftward over the canvas. Wide enough that
+                "Greater than or equal" reads in full beside the field and
+                the value (objectstack#45035). */}
+            <PopoverContent align="end" className="w-[680px] max-w-[90vw] p-3">
               <FilterBuilder fields={fields as never} value={group as never} onChange={(g) => commitRows(g as EdgeConditionGroup)} />
             </PopoverContent>
           </Popover>

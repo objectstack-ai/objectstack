@@ -433,17 +433,39 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'events', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `events` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`responsive` / `style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
+/**
+ * `events` is not in the set above: the node refuses it too (#44412, a
+ * `retiredKey()` tombstone on `PageComponentSchema`), so "move it to the node"
+ * would send the author from one refusal to the next.
+ */
+const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_EVENTS_KEYS',
+    keys: ['events'],
+    prescription:
+      'No block the platform ships runs `events`, here or on the component node, where it was retired. Delete it and '
+      + 'write what the click should do on a block that has one: `drillDown` on a chart, an object\'s '
+      + 'action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, '
+      + 'or the inline `action` of an `element:button`.',
+  };
+
+/** The node keys and the retired `events`: what every props row refuses the same way. */
+const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
+  COMPONENT_NODE_KEYS_GUIDANCE,
+  COMPONENT_EVENTS_GUIDANCE,
+];
+
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_VISIBILITY_GUIDANCE,
-  COMPONENT_NODE_KEYS_GUIDANCE,
+  ...COMPONENT_NODE_GUIDANCE,
 ];
 
 /**
@@ -2466,7 +2488,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
  *
  * Two deliberate departures from this file's own defaults:
  *
- * - `guidanceSets` carries only `COMPONENT_NODE_KEYS_GUIDANCE`, because this
+ * - `guidanceSets` carries only `COMPONENT_NODE_GUIDANCE`, because this
  *   is the one record component whose PROPS carry a real visibility predicate:
  *   the renderer evaluates `properties.visible` (via `toPredicateInput` +
  *   `useCondition` — the same pipeline as every action button), so `visible`
@@ -2488,7 +2510,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
 export const RecordAlertProps = strictObject({
   surface: 'this `record:alert`',
   history: PROPS_HISTORY,
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: {
     // ADR-0089 made `visibleWhen` canonical for the component-NODE predicate,
     // and `visibility` is the pre-ADR-0089 page spelling — an author bringing
@@ -3065,7 +3087,7 @@ export const ElementTextPropsSchema = lazySchema(() => strictObject({
   )
     .optional().default('body').describe('Text style variant'),
   align: z.enum(['left', 'center', 'right'])
-    .optional().default('left').describe('Text alignment'),
+    .optional().describe('Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from'),
   /** ARIA accessibility */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));
@@ -4270,7 +4292,7 @@ const ACTION_NODE_GUIDANCE = {
 export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:button`',
   history: actionBlockHistory('action:button'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: ACTION_NODE_GUIDANCE,
 }, {
@@ -4379,7 +4401,7 @@ export type ActionButtonPropsParsed = z.infer<typeof ActionButtonPropsSchema>;
 export const ActionIconPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:icon`',
   history: actionBlockHistory('action:icon'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: {
     ...ACTION_NODE_GUIDANCE,
@@ -4778,7 +4800,7 @@ const actionMenuMember = () => (actionMenuMemberOnce ??= buildActionMenuMember()
 export const ActionGroupPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:group`',
   history: actionBlockHistory('action:group'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
   guidance: {
     name: '`action:group` reads no group-level `name` — nothing renders, forwards or keys on it. '
@@ -4841,7 +4863,7 @@ export type ActionGroupPropsParsed = z.infer<typeof ActionGroupPropsSchema>;
 export const ActionMenuPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:menu`',
   history: actionBlockHistory('action:menu'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
 }, {
   actions: z.array(actionMenuMember()).optional()
@@ -8228,8 +8250,9 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * parent-field detection), `filter` (read once through `useResolvedFilter`,
  * which resolves its context tokens — objectui#10666 — and holds the result:
  * it is sent to `$filter` on the object fetch and on the inline `value`
- * provider's `ValueDataSource` query, objectui#9136's), `tree` (the nested
- * config block `getTreeConfig` reads, and the registration's declared
+ * provider's `ValueDataSource` query, objectui#9136's), `sort` (through
+ * `convertSortToQueryParams` to `$orderby`, on the same two queries), `tree`
+ * (the nested config block `getTreeConfig` reads, and the registration's declared
  * `{ name: 'tree', type: 'object' }` input) and `navigation` (handed to
  * `useNavigationOverlay`, typed since objectui#11168 slice 3).
  *
@@ -8259,10 +8282,7 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * which `ViewData` cannot publish (a discriminated union over OBJECT variants),
  * for which `staticData` is this block's declared door, and which the renderer
  * itself no longer accepts from an authored node (see the host-prop read
- * above); `sort` — this renderer's fetch carries `$filter`, `$top` and
- * `$expand` and NO `$orderby`, the inline query carries `$filter` and `$top`
- * only, and nothing else reads an order, so declaring one would publish a key
- * with no read site; a row cap, for the same reason `object-gantt` declares
+ * above); a row cap, for the same reason `object-gantt` declares
  * none (the `$top` is the platform ceiling, spread in as core's
  * `nonGridRowCeilingQuery()` on both queries, marked "⛔ Not authorable"); and
  * `filter.tree`, the legacy stash — ⚠️ no longer read: objectui#9549 deleted
@@ -8329,6 +8349,9 @@ export const ObjectTreePropsSchema = lazySchema(() => strictObject({
     }),
   }).optional()
     .describe('Base query filter — the ViewFilterRule array form `[{ field, operator, value }, ...]`, the one filter orthography every `filter` door in this map shares; lowered to the wire `$filter`. The MongoDB-style record form is refused — see migration `element-data-source-and-object-block-filter-rule-array`'),
+  /** Row order — the platform's one `SortItem` array orthography, as on `object-gantt`. */
+  sort: z.array(SortItemSchema).optional()
+    .describe('Row order for the fetched and the inline rows — the SortItem array form `[{ field, order }, ...]`, the one sort orthography every declared `sort` door on this platform shares; lowered to the wire `$orderby`. A child stays under its parent: the records under one parent, and the roots, are each drawn in this order'),
   tree: TreeConfigSchema.optional()
     .describe('Tree/hierarchy configuration, the author face — the same block `ListViewSchema.tree` declares: { parentField?, labelField?, fields?, defaultExpandedDepth? }. `parentField` auto-detects from the object schema when omitted'),
   /**

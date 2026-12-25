@@ -103,7 +103,7 @@ import {
 // exporting components only; the reader's contract and its pin live there
 // (objectui#6790).
 import { readProps } from './record-alert.readProps';
-import { recordActionDispatch } from './recordActionDispatch';
+import { runRecordAction } from './recordActionDispatch';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { ActionDef } from '@object-ui/core';
 import { resolveDeclaredActionIds } from '@object-ui/types';
@@ -335,7 +335,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     if (!ctaAction?.name) return;
     // The record and its object ride the dispatch, as on `record:quick_actions`
     // (objectstack#42493, objectstack#43062, `./recordActionDispatch`).
-    void engine.getRunner().execute(recordActionDispatch(ctaAction, record, objectName));
+    void runRecordAction(engine.getRunner(), ctaAction, record, objectName, recordCtx?.recordId);
   };
 
   return (
@@ -343,7 +343,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     // alert block — no variant class or `default` fallback lands under it.
     <Alert
       variant={null}
-      className={cn('relative pr-12', ALERT_SEVERITY_CLASSES[severity], className)}
+      className={cn('relative pe-12', ALERT_SEVERITY_CLASSES[severity], className)}
       data-severity={severity}
       role={severity === 'error' ? 'alert' : 'status'}
       aria-live={severity === 'error' ? 'assertive' : 'polite'}
@@ -376,7 +376,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
           // pack. It borrows the dismissible home banner's key rather than
           // adding a second key for the same name.
           aria-label={t('home.recoveryReminder.dismiss', { defaultValue: 'Dismiss' })}
-          className="absolute right-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          className="absolute end-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <LazyIcon name="X" className="h-4 w-4" aria-hidden="true" />
         </button>

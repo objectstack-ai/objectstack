@@ -350,7 +350,7 @@
       "title": "Record-page authoring round-trip: created bound to its object, seeded from the default layout, block-edited, published, rendered",
       "since": "v16",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["admin (authors)", "end user (opens the record). The viewer is the admin unless a member is used: every signed-in member reads showcase_account through the showcase's everyone baseline, showcase_member_default (allowRead; examples/app-showcase/src/security/permission-sets.ts MemberDefaultPermissionSet, which the dev CLI adds to every member per request). QA run #29893 (at 589049b0) drove the member leg as phone.demo@example.com and the authored page rendered; record which viewer each run used"],
@@ -362,7 +362,7 @@
         ]
       },
       "steps": [
-        "open /_console/studio/~all/metadata/page/new — Studio's All metadata area, where the retired Setup create URL (/_console/apps/showcase_app/metadata/page/new) lands in one hop since #28818 (setupMetadataStudioPath); the same create form (MetadataResourceEditPage in create mode), and with no ?package= the Save first asks 'Which package should this Page go in?' and lists the writable packages, since a new item is saved into a package (ADR-0070; #38149): choose the run's writable package — and fill the create form: Label 'Invoice Page <uniq>' (slugifies into Name), set Page type = record (the create form defaults Page type to list — objectui metadata-admin anchors.ts, the page createSchema), Kind = full (a record page's Kind defaults to slotted, which saves regions [] and shows the object's synthesized default page by design; only an explicit full copies the default's regions into the draft, the page createSeed in ui/packages/app-shell/src/views/metadata-admin/anchors.ts), Object showcase_account (fixtures.requires[0]); Save",
+        "open /_console/studio/~all/metadata/page/new — Studio's All metadata area, where the retired Setup create URL (/_console/apps/showcase_app/metadata/page/new) lands in one hop since #28818 (setupMetadataStudioPath); the same create form (MetadataResourceEditPage in create mode), and with no ?package= the Save first asks 'Which package should this Page go in?' and lists the writable packages, since a new item is saved into a package (ADR-0070; #38149): choose the run's writable package, whose manifest must declare com.example.showcase in its `dependencies` unless it is the showcase's own pair com.example.showcase.custom, because the page is on showcase_account and the save is otherwise refused (422 page-object-outside-closure) — and fill the create form: Label 'Invoice Page <uniq>' (slugifies into Name), set Page type = record (the create form defaults Page type to list — objectui metadata-admin anchors.ts, the page createSchema), Kind = full (a record page's Kind defaults to slotted, which saves regions [] and shows the object's synthesized default page by design; only an explicit full copies the default's regions into the draft, the page createSeed in ui/packages/app-shell/src/views/metadata-admin/anchors.ts), Object showcase_account (fixtures.requires[0]); Save",
         "capture the PUT /api/v1/meta/page/<name> request the save issues",
         "assert the draft body: type:'record', object:'showcase_account', kind:'full', and regions seeded NON-empty from the object's synthesized default detail page (the page resource's createSeed hook) including the record:details field sections, and no record:highlights or record:path block: since #35891 the synthesized default page draws neither, so the copy carries neither (an author adds them as blocks) — never a blank canvas (ADR-0034 / objectui#1541)",
         "open the page editor (/_console/studio/~all/metadata/page/<name>, the All metadata item page — the generic editor, since the cross-package leg opens no designer page of its own): the Basics, Data Context and Advanced panels render (the layout is edited on the canvas, not in a Layout section — see acceptance[1].verify), and 'Add block' opens the block-type picker",
@@ -472,6 +472,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[4] said the draft autosaves and is then published through the editor's draft/publish chrome; since #36902 the editor saves on Save and Save publishes. Measured on the showcase at 54f3450e on a writable package's record page (Kind full): adding a Card sent nothing, Save turned available, no Publish button was drawn, and Save sent PUT …?mode=draft (200) then POST …/publish (200); the live read carried the card and the draft read answered 404. steps[0]: the cross-package create form no longer saves package-less; its Save asks which package (measured: the 'Which package should this Page go in?' dialog, nothing written before a choice). No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 19,
+          "date": "2026-12-24",
+          "change": "steps[0]: the writable package must declare com.example.showcase in its dependencies, or be com.example.showcase.custom. Since #44031 a page whose object is outside its package's closure is refused at the save (page-object-outside-closure, packages/lint/src/validate-page-object-bindings.ts), as a list view already was. No clause changed. Not re-run",
+          "ref": "#44031"
         }
       ]
     },
@@ -1196,7 +1202,7 @@
       "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades VISIBLY, never to a blank region",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai) driving the published showcase app as an end user"],
@@ -1221,7 +1227,7 @@
         "My Work: open /_console/apps/showcase_app/page/showcase_my_work — the personal object-grid is filtered `owner_id = {current_user_id}`; cross-check its rows against GET /api/v1/data/showcase_task filtered to the signed-in user's id, and confirm the page:card 'Leadership View' (visible: user.email == 'admin@objectos.ai') renders for admin",
         "Project Workspace: open /_console/apps/showcase_app/page/showcase_project_workspace — the object-master-detail-form renders the showcase_project parent form AND the inline Tasks child (the block composes parent + children, not a bare error)",
         "Active Projects (type:'list', interfaceConfig): open /_console/apps/showcase_app/page/showcase_active_projects — the always-on base filterBy (status != completed) hides completed rows, the default sort (budget desc) orders them, and the grid/kanban visualization switch (since objectui#12423 the Layout row, Grid / Kanban, inside the list toolbar's Display popover, not a toolbar control) + health/status userFilters render",
-        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is a NONEXISTENT object and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish, 200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — neither bad block may leave a silently blank region: in the app the bogus-`type` block shows one sentence for the page's users, 'This part of the page can’t be shown.' in the reader's language (`data-testid` `component-unavailable`, with no type and no JSON), and the missing-object grid shows the SchemaErrorBoundary 'Component … failed to render' panel or its own empty-or-error state. Then open the same page on Studio's design canvas (/_console/studio/com.example.showcase.custom/metadata/page/qa_page_probe) and screenshot: there the bogus-`type` block shows the builder's panel, 'Unknown component type: <t>' with the block's JSON",
+        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is showcase_custom_probe, an object that does not exist yet, and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish) and check that the answer is 422 INVALID_METADATA with rule page-object-outside-closure naming that object. To reach the state the block draws, save the object showcase_custom_probe, with the fields the grid's columns name, into the same package (PUT /api/v1/meta/object/showcase_custom_probe?package=com.example.showcase.custom, 200), publish the page again (200), then DELETE the object at the same address (200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — neither bad block may leave a silently blank region: in the app the bogus-`type` block shows one sentence for the page's users, 'This part of the page can’t be shown.' in the reader's language (`data-testid` `component-unavailable`, with no type and no JSON), and the grid whose object is gone shows its own error state ('数据加载失败' in the Chinese interface, with 'Metadata not found for object: showcase_custom_probe'). Then open the same page on Studio's design canvas (/_console/studio/com.example.showcase.custom/metadata/page/qa_page_probe) and screenshot: there the bogus-`type` block shows the builder's panel, 'Unknown component type: <t>' with the block's JSON, and the grid shows the same error state as in the app",
         "capture the server log across the whole sweep (the render-clean and no-restart baseline)"
       ],
       "acceptance": [
@@ -1262,9 +1268,9 @@
           "evidence": "screenshot + the master-detail DOM read"
         },
         {
-          "clause": "a page block that cannot bind degrades VISIBLY, never to a blank — in the app the scratch page's bogus-`type` block renders the notice (`data-testid` `component-unavailable`, one sentence, no type and no JSON), on Studio's design canvas the same block renders the panel that names it ('Unknown component type: <t>'), and the missing-object object-grid renders an attributable error/empty-state (the SchemaErrorBoundary or the block's own message), so a broken binding is SEEN, not swallowed",
+          "clause": "a page block that cannot bind degrades VISIBLY, never to a blank — in the app the scratch page's bogus-`type` block renders the notice (`data-testid` `component-unavailable`, one sentence, no type and no JSON), on Studio's design canvas the same block renders the panel that names it ('Unknown component type: <t>'), and the object-grid whose object was deleted after the publish renders its own error state, which names the object, so a broken binding is SEEN, not swallowed",
           "oracle": "screenshot",
-          "verify": "the qa_page_probe render in the app shows the notice for the bogus-`type` block and the attributable error/empty-state for the grid, and the Studio canvas shows the 'Unknown component type: <t>' panel; a silently blank region for either block, or the type or JSON on the app page of a production console build, would be the failure this clause exists for",
+          "verify": "the qa_page_probe render in the app shows the notice for the bogus-`type` block and the grid's error state naming showcase_custom_probe, and the Studio canvas shows the 'Unknown component type: <t>' panel and the same grid error; a silently blank region for either block, or the type or JSON on the app page of a production console build, would be the failure this clause exists for",
           "evidence": "the scratch-page screenshot in the app + the one on the Studio canvas"
         }
       ],
@@ -1293,7 +1299,8 @@
         { "revision": 2, "date": "2026-10-28", "change": "knownGaps/source re-pointed from ui/e2e/live/showcase-smoke.spec.ts, deleted by the triage of the live specs that ran in no CI lane (ruling Q3 B) as a duplicate: every surface it swept and each of its four assertions are in examples/app-showcase/e2e/showcase-smoke.spec.ts, which Nightly Tiers runs, with a wider surface list and stricter waits. That sweep includes showcase_command_center, which the old note said it did not. Still not marked automated: the sweep is render-clean only. No clause changed", "ref": "#25914" },
         { "revision": 3, "date": "2026-11-04", "change": "fixtures.requires (a planted foreign-owned task), steps[4], [7] and [8], acceptance[1].clause and acceptance[4].clause corrected from QA run #29893 (W5-STUDIO, at 589049b0): the work queue is filtered status = in_review; acceptance[3] needs a task the admin does not own, which the stock seed lacks; the grid/kanban switch is Display › Layout since objectui#12423; the probe page publishes through POST /api/v1/meta/page/NAME/publish. Read at base f68b47ca", "ref": "#29906" },
         { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" },
-        { "revision": 5, "date": "2026-12-23", "change": "title, steps[8], acceptance[0], acceptance[6], negative[0] and source[3]: a block of an unknown type has two renderings (ui/packages/react/src/UnknownComponentPanel.tsx). The published app shows its users one sentence, data-testid component-unavailable, with no type, no JSON and no role=alert; the 'Unknown component type' panel stays on Studio's canvas and previews and in a development build. As written, a correct build failed acceptance[6], and acceptance[0] passed over a shipped page whose block shows the new notice. The probe also opens the page on Studio's canvas. Not re-run", "ref": "#43572" }
+        { "revision": 5, "date": "2026-12-23", "change": "title, steps[8], acceptance[0], acceptance[6], negative[0] and source[3]: a block of an unknown type has two renderings (ui/packages/react/src/UnknownComponentPanel.tsx). The published app shows its users one sentence, data-testid component-unavailable, with no type, no JSON and no role=alert; the 'Unknown component type' panel stays on Studio's canvas and previews and in a development build. As written, a correct build failed acceptance[6], and acceptance[0] passed over a shipped page whose block shows the new notice. The probe also opens the page on Studio's canvas. Not re-run", "ref": "#43572" },
+        { "revision": 6, "date": "2026-12-24", "change": "steps[8] and acceptance[6]: publishing a page whose block names an object outside its package's closure answers 422 page-object-outside-closure since #44031 (packages/lint/src/validate-page-object-bindings.ts), so the probe can no longer publish its grid on an object that does not exist. The step now checks that refusal, then saves the object, publishes and deletes the object, and reads the grid's own error state. Measured on the showcase on the #44031 branch: object save, publish and object delete each 200, and the error state drawn in the app and on Studio's canvas", "ref": "#44031" }
       ]
     },
     {
@@ -6116,6 +6123,165 @@
           "date": "2026-12-22",
           "change": "steps[0]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the vocabulary rules pass meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
+        }
+      ]
+    },
+    {
+      "id": "studio-authoring.platform-object-fields",
+      "title": "Add fields to Users and Organizations in Studio: the organization customization package's object list holds the two, each opens on the object page an installed app's object has, and what would stop sign-up is refused at the save",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata; single posture)"
+      ],
+      "fixtures": {
+        "app": "crm",
+        "requires": [
+          "a fresh boot of the CRM example on its own port and DB (dogfood §0), signed in as the seeded admin (admin@objectos.ai / admin123), and a console from this tree",
+          "the package com.objectstack.organization-customization, created by POST /api/v1/packages/ensure-organization-customization"
+        ]
+      },
+      "steps": [
+        "open /studio/com.objectstack.organization-customization/metadata/object and read the rows and the menu's count beside Objects",
+        "open Users; on the Field layout tab press Add field, type 'Employee number', Create, Save; capture every write",
+        "add three more fields the same way: a select with two options, a lookup to crm_account, and a text field that is required with a default; Save",
+        "on the Validations tab add a rule from the common rules; on the Field layout tab select Email, change its label, and read the sentence under it; Save",
+        "add a text field, tick Required, give it no default, Save; read the answer and the page",
+        "read the Field layout and Actions tabs for a control that writes",
+        "open Setup → Users, View settings → Add column, and add the first field"
+      ],
+      "acceptance": [
+        {
+          "clause": "The list holds Users and Organizations and no other platform object, and offers no New",
+          "oracle": "dom",
+          "verify": "step 1: exactly the rows sys_organization and sys_user; the menu count is 2, and still 2 after a field is published",
+          "evidence": "the list screenshot"
+        },
+        {
+          "clause": "A field of each kind, a rule and a new label are saved into the organization customization package, never into a .custom pair or the object's own body",
+          "oracle": "network",
+          "verify": "steps 2–4: each Save sends PUT /api/v1/meta/object_extension/sys_user?mode=draft&package=com.objectstack.organization-customization and its publish, all 200; every added field ends in __c; the label is under fieldPatches; no object, translation or ensure-customization request is sent",
+          "evidence": "the network trace"
+        },
+        {
+          "clause": "What would stop sign-up is refused in the server's words, and the edit stays open",
+          "oracle": "network",
+          "verify": "step 5: 400 VALIDATION_ERROR naming the field and the way out; the message is on the page, and the field is still there, unsaved",
+          "evidence": "the answer and the screenshot"
+        },
+        {
+          "clause": "The field layout and the actions are read-only",
+          "oracle": "dom",
+          "verify": "step 6: no field can be moved, no group or action can be added",
+          "evidence": "the two screenshots"
+        },
+        {
+          "clause": "The published field can be put on Setup's list of users",
+          "oracle": "dom",
+          "verify": "step 7: the column shows under the field's label",
+          "evidence": "the list screenshot"
+        }
+      ],
+      "negative": [
+        "a session, account or member table of the sign-in library in this list is the FAIL: the server refuses an extension of any kernel object but these two"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "automation-input"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.platformObject-44452.test.tsx + platformObjects-44452.test.tsx (the list, the count, the props the designer opens with) + DataPillar.baseObjectExtension-28575.test.tsx (what it saves, the read-only layout). packages/qa/dogfood/test/organization-customization-added-fields.dogfood.test.ts drives the save door, the refusals and the export over HTTP. The browser legs remain the run's"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/studio-design/platformObjects.ts#isPlatformObjectOfPackage",
+        "packages/spec/src/system/constants/system-names.ts#EXTENSIBLE_IDENTITY_OBJECTS",
+        "docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md D3"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-24",
+          "change": "new item: the interface stage of the epic, fields on Users and Organizations in Studio (#44447, #44451, #44452). Run once on the tree that adds it",
+          "ref": "#42780"
+        }
+      ]
+    },
+    {
+      "id": "studio-authoring.platform-list-shared-view",
+      "title": "Save a shared view on a list of Setup: it goes into the organization customization package, every member who can see the list sees it, and only an administrator is offered it",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata; single posture)",
+        "a member without manage_metadata"
+      ],
+      "fixtures": {
+        "app": "crm",
+        "requires": [
+          "a fresh boot of the CRM example on its own port and DB (dogfood §0), signed in as the seeded admin (admin@objectos.ai / admin123), and a console from this tree",
+          "a second user without manage_metadata"
+        ]
+      },
+      "steps": [
+        "on Setup → Users change a filter or a column, then Save as a new view, Shared; capture every write",
+        "rename the view under Manage views, then delete a second one made the same way",
+        "on a list of the CRM app save a shared view the same way",
+        "as the member, open a Setup list the member can see, read the views and the Save menu, and send the view PUT of step 1"
+      ],
+      "acceptance": [
+        {
+          "clause": "The view is saved into the organization customization package and is live at once",
+          "oracle": "network",
+          "verify": "step 1: PUT /api/v1/meta/view/sys_user.NAME?package=com.objectstack.organization-customization answers 200 and the view is in the list's switcher",
+          "evidence": "the network trace and the screenshot"
+        },
+        {
+          "clause": "Rename and delete write the same package",
+          "oracle": "network",
+          "verify": "step 2: both answer 200 and name it",
+          "evidence": "the network trace"
+        },
+        {
+          "clause": "A business app's shared view still goes into that app's .custom package",
+          "oracle": "network",
+          "verify": "step 3: package=com.example.crm.custom",
+          "evidence": "the network trace"
+        },
+        {
+          "clause": "A member sees the view, is offered no Shared, and the server refuses the write",
+          "oracle": "api",
+          "verify": "step 4: the view is listed, the menu offers My view only, the PUT answers 403",
+          "evidence": "the screenshot and the answer"
+        }
+      ],
+      "negative": [
+        "a shared view of Setup that asks which package to save into, or that lands in the CRM app's package, is the FAIL"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "automation-input"
+      ],
+      "automated": {
+        "kind": "dogfood",
+        "ref": "packages/qa/dogfood/test/organization-customization-shared-view.dogfood.test.ts (the doors, the member's read and refusal, the export) + ui/packages/app-shell/src/views (the console's calls against a mocked server). The browser legs remain the run's"
+      },
+      "source": [
+        "ui/packages/app-shell/src/views/studio-design/packages-io.ts#customerPackageOf",
+        "docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md D3"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-24",
+          "change": "new item: shared views on the lists of an app the platform ships (#42766, #42776). Run once on the tree that adds it",
+          "ref": "#42780"
         }
       ]
     }

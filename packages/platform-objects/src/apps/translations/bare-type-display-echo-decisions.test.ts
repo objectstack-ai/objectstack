@@ -49,10 +49,10 @@
 //         "registry entries with a description" would sweep it in — the BARE
 //         predicate is what leaves it out, and it is authored, so a walk that
 //         wrongly included it would not even go red. Asserted by name.
-//     (2) INWARD: FOUR of the ten bare types — `job`, `datasource`,
-//         `external_catalog`, `translation` — are IN the population and come
-//         back NON-ECHOING. A hand-list of six cannot produce a negative
-//         result; this derivation does, on four of its own members, in the same
+//     (2) INWARD: some bare types — `datasource`, `external_catalog`,
+//         `translation` — are IN the population and come back NON-ECHOING. A
+//         hand-list of six cannot produce a negative result; this derivation
+//         does, on its own members, in the same
 //         run. That is the control the refusal said this family could not have.
 //
 //   ⭐ AND THE SUBSTITUTE IS STRICTLY STRONGER THAN A PANEL WALK IN ONE
@@ -458,8 +458,8 @@ const BARE_LEAVES: readonly BareLeaf[] = BARE_TYPES.flatMap((type) => {
     .map(([prop, v]) => ({ type, prop, en: v as string }));
 });
 
-/** The four bare types whose display pair was already authored — the INWARD dark control. */
-const AUTHORED_BARE_TYPES = ['job', 'datasource', 'external_catalog', 'translation'] as const;
+/** Bare types whose display pair was already authored — the INWARD dark control. */
+const AUTHORED_BARE_TYPES = ['datasource', 'external_catalog', 'translation'] as const;
 
 const S = (type: string): any => getMetadataTypeSchema(type);
 
@@ -812,7 +812,7 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(BARE_TYPES.length).toBeGreaterThan(0);
     expect(PANEL_TYPES.length).toBeGreaterThan(0);
     expect(BARE_TYPES.length + PANEL_TYPES.length).toBe(REGISTRY_TYPES.length);
-    for (const type of ['seed', 'mapping', 'api', 'doc', 'book', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension', 'picklist_extension', 'position_extension', 'permission_extension']) {
+    for (const type of ['seed', 'mapping', 'api', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension', 'picklist_extension', 'position_extension', 'permission_extension']) {
       expect(BARE_TYPES, `${type} is bare`).toContain(type);
     }
     for (const type of AUTHORED_BARE_TYPES) expect(BARE_TYPES, `${type} is bare`).toContain(type);
@@ -829,7 +829,7 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     // Round 6's `hook` and round 5's `action` are panel types, so a walk that
     // read the whole bundle would sweep in leaves this ledger has no business
     // deciding.
-    for (const type of ['object', 'hook', 'action', 'report', 'view', 'page', 'dataset']) {
+    for (const type of ['object', 'hook', 'action', 'report', 'view', 'page', 'dataset', 'doc', 'book']) {
       expect(BARE_TYPES, `${type} carries a form and is not bare`).not.toContain(type);
     }
     // …and the sharpest exclusion, by name: `dataset` carries a registry
@@ -841,7 +841,7 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(isBare('dataset')).toBe(false);
     const described = REGISTRY_TYPES.filter((t) => typeof registryEntry(t)?.description === 'string');
     expect([...described].sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'dataset', 'doc', 'mapping', 'object_extension', 'permission_extension', 'picklist', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule']);
-    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'doc', 'mapping', 'object_extension', 'permission_extension', 'picklist', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule']);
+    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'capability', 'mapping', 'object_extension', 'permission_extension', 'picklist', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule']);
     // And no panel type's own display pair echoes — the exclusion removes only
     // leaves that are already decided elsewhere or already authored.
     const panelEchoes: string[] = [];
@@ -855,10 +855,10 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(panelEchoes, 'a panel type-level display leaf echoes — it belongs to that panel\'s round').toEqual([]);
   });
 
-  it('⭐⭐ DARK, INWARD — four members of the population come back NON-ECHOING', () => {
+  it('⭐⭐ DARK, INWARD — members of the population come back NON-ECHOING', () => {
     // THE CONTROL ROUNDS 5 AND 6 SAID THIS FAMILY COULD NOT HAVE. A hand-list of
     // the six echoing types can only ever produce positives; this derivation
-    // produces a negative on four of its own members, in the same run, from the
+    // produces a negative on some of its own members, in the same run, from the
     // same walk. Without it, "all twelve were echoes" would be unfalsifiable.
     for (const type of AUTHORED_BARE_TYPES) {
       const leaves = BARE_LEAVES.filter((l) => l.type === type);

@@ -25,6 +25,8 @@ A flow declares `runAs`, and for approvals this is the decision that keeps it sa
 
 In Studio, open the flow and, with no step selected, set **Run as** in the Configuration panel. **User** is `runAs: 'user'` and **System** is `runAs: 'system'`.
 
+When you save the flow, the platform warns about a step that writes something the person it runs as may not write, and names the step and the person (`flow-decider-write-ungranted`). When you save a permission set, it warns the same way about the flows of the set's own package that the change breaks. It is a warning, not a refusal, and it does not see everything, such as a permission set granted directly to a person, or a change made in Setup to an installed app's permission set or position: `os explain flow-decider-write-ungranted` lists what is not judged.
+
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
 
 This is **not** a schedule-only concern, and for approvals it is the common case: the approvals service mirrors a decision back onto the target record with a **system** write, which carries no user. Any record-change flow bound to that object then runs with no triggering user — so a flow left at the default `runAs: 'user'` is refused. Nothing can flag that at authoring time (whether a given write carries a user is only knowable at run time), so declare `runAs: 'system'` on record-change flows that react to approval outcomes.
@@ -980,7 +982,9 @@ row: `actor_id` is the user who decided, and `acted_as` is the slot the decision
 took, in that slot's stored spelling — the multi-approver tally counts approvals
 by matching `acted_as` against the slate. A `reassign` row records the slot it
 moved the same way: `reassign_from` and `reassign_to` hold slot addresses (a
-user id, an email or a position address), not users. Always go through
+user id, an email or a position address), not users. An administrator who holds
+no slot and names no `from` replaces everyone still pending, and the log keeps
+one `reassign` row per slot replaced. Always go through
 these endpoints — never resume the flow run directly, and you
 **cannot**: `POST /api/v1/automation/{flow}/runs/{runId}/resume` answers 403 for
 a run parked on an `approval` node (including via a `subflow` pause) and changes
@@ -1088,7 +1092,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot. |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
@@ -1160,7 +1164,9 @@ is recorded: the request stays `pending` and takes another decision. A vote that
 would not end the request is judged the same way, and so is a `resubmit`, on the
 `resubmit` edge out of the revise window: label the edge that leads from the
 window back to the approval step `resubmit`. It can go without a label only
-while no other out-edge of the window carries one. A step whose out-edges carry
+while no other out-edge of the window carries one. The word is matched exactly,
+and publish refuses a flow whose window has other labels and not that one
+(`flow-approval-decision-unrouted`). A step whose out-edges carry
 no label has no branches to choose from, so every decision goes on along them;
 `fault` edges are not counted. An approval step needs an out-edge labelled
 `reject` for a rejection to take its own path: the server log names each flow
@@ -1971,9 +1977,9 @@ decided on. A put-back that is tried again after that, because the app refused
 the status it writes or the process stopped, leaves the outcome as it landed.
 
 An approval does not open a further request once a newer approval was decided on
-the record, where the object closes on their shared status field at `approved`,
-the newer approval ended in a decision the object closes on, and the field reads
-a closed value. A `resubmit` is refused `409 INVALID_STATE` with nothing
+the record, where that approval ended in a decision the object closes on
+(`approved`, `rejected` or both) in their shared status field, and the field
+reads a closed value. A `resubmit` is refused `409 INVALID_STATE` with nothing
 recorded, and the request can still be recalled. A later step opens no request
 and follows none of its out-edges: the flow run is cancelled, with the `subflow`
 runs waiting on it, and a batch (a `map` over records) goes on to its next item.
@@ -1991,13 +1997,18 @@ fails without opening a request. A `fault` edge does not handle that failure.
 
 The flow after an approval goes on from a pause only where no newer approval
 opened a request on their shared status field since. This is asked once the
-outcome was written on the record as a value the object closes on, where the
-object closes on `approved` as well. It holds for every pause after the approval
+outcome was written on the record as a value the object closes on, `approved` or
+`rejected`. It holds for every pause after the approval
 (a timer, a screen, a node of a plugin), in the flow that holds the approval, in
 one that called it, in one it calls, and in an item of a batch. The newer
 approval counts whatever became of it: pending, decided or recalled. What the
 record holds by now does not count, so a flow that moves its own status from
-`approved` to `paid` goes on. Where the flow does not go on, its run is
+`approved` to `paid` goes on. Where the object closes on `rejected` and not on
+`approved`, the flow after an approval that was approved does not go on once a
+newer approval was rejected and the field reads a closed value, also where the
+outcome of the older one was not written. Beside a newer approval that is
+pending, approved or recalled it goes on, and so it does where the record was
+moved to an open value since. Where the flow does not go on, its run is
 cancelled with the `subflow` runs waiting on it, a batch records the item as
 cancelled and goes on, and no edge is followed, `fault` included. A line on the
 request's timeline says why, and its submitter and the organization's

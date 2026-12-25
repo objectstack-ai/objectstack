@@ -22,8 +22,8 @@
  * create / update / delete exactly as the edit form diffs it.
  *
  * The pieces are `MasterDetailForm`'s: the `LineItemsField` grid, the child
- * columns `deriveDetail` derives, the field-permission pass
- * (`applyColumnPermissions`) and the add / remove rows of the
+ * columns `deriveDetail` derives, the field rights of a line
+ * (`lineFieldAccess`) and the add / remove rows of the
  * affordance-to-grant map (`relatedNew` / `relatedRowDelete`), so the lines
  * edit here as they edit in the form.
  *
@@ -42,6 +42,7 @@ import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
   useInlineEdit,
@@ -49,9 +50,9 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
@@ -173,7 +174,7 @@ export interface RecordEditRefusal {
   rowErrors: Record<string, BodyTableRowError[]>;
   /** Reasons about a table that no single line carries, by table id. */
   tableErrors: Record<string, string[]>;
-  /** The summary line for the whole save. */
+  /** The summary line for the whole save: the sentence the server marked for the person, else its text. */
   message: string;
 }
 
@@ -185,13 +186,17 @@ export interface RecordEditRefusal {
  * only the record's update carries it, on a line when exactly one line's write
  * carries it, and on its table when several lines of one table do. A reason
  * that names no field (a lock, a permission refusal) stays the summary.
+ *
+ * The summary is the server's own sentence for the person where the refusal
+ * carries one (`declaredUserMessage`, the reader the New and Edit forms ask
+ * first), so one refusal reads the same on the page and in the form.
  */
 export function attributeRecordEditRefusal(
   err: unknown,
   ops: ReadonlyArray<BatchTransactionOperation>,
   owners: ReadonlyArray<RecordEditOpOwner>,
 ): RecordEditRefusal {
-  const message = extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
+  const message = declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
   const out: RecordEditRefusal = { fieldErrors: null, rowErrors: {}, tableErrors: {}, message };
   const fields = extractFieldErrors(err);
   if (!fields) return out;
@@ -289,10 +294,15 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       });
       // objectstack#44800 — the columns and the total this reader has values for.
       const served = { objectName, objectSchema: childSchema, perms };
+      const columns = servedColumns(detail.columns, served);
+      const amountField = servedAmountField(detail.amountField, served);
       return {
         ...detail,
-        columns: servedColumns(detail.columns, served),
-        amountField: servedAmountField(detail.amountField, served),
+        columns,
+        amountField,
+        // objectstack#45096 — the total's column, worked out though the group leaves it out.
+        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {
       return null;
@@ -376,14 +386,14 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const saving = session?.saving;
   useLayoutEffect(() => {
     if (!rows || !derived || saving) return;
-    const columns = derived.columns as GridColumn[];
+    const columns = [...derived.columns, ...derived.offGridColumns];
     const settled = settleRows(rows, {
       childSchema,
       relationshipField,
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, objectName, 'create'),
-      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies, derived.fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
   }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
@@ -425,7 +435,16 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   }, [register, id]);
 
   const reportDirty = session?.reportDirty;
+  // objectstack#45351 — a file still uploading when the edit is cancelled
+  // reaches the grid after this editor is gone: the closed edit has no change
+  // to report, or the next one would open as already changed.
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   const onChange = useCallback((next: Record<string, any>[]) => {
+    if (!openRef.current) return;
     setRows(next);
     reportDirty?.(id, true);
   }, [reportDirty, id]);
@@ -461,16 +480,15 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
+          offGridColumns={derived.offGridColumns}
+          fieldAccess={derived.fieldAccess}
           newRowValues={newRowValues}
           // objectstack#35816 — a new line's empty required cell reads red
           // once a save was refused, not the moment the line appears; the
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: applyColumnPermissions(
-              parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
-              { perms, objectName, mode: 'edit' },
-            ),
+            columns: parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,

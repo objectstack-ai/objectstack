@@ -399,6 +399,26 @@ same limbs, and deliberately stop short of `pickLocalized`'s display-only
 fallbacks, so an author editing in `fr` while shown the `en` string can neither
 overwrite nor delete English.
 
+### Copy the server writes in several languages
+
+A server answer can carry one sentence as a map keyed by language
+(`{ en: '…', ko: '…', 'zh-CN': '…' }`). `readServerCopy` takes the map off the
+wire and `serverCopyFor` picks the reader's text:
+
+```tsx
+import { readServerCopy, serverCopyFor } from '@object-ui/i18n';
+
+const copy = readServerCopy({ en: 'Used up', ko: '모두 사용함', 'zh-CN': '已用完' });
+// { en, ko, 'zh-Hans' }, or null when there is no English
+copy && serverCopyFor(copy, 'ko');       // '모두 사용함'
+copy && serverCopyFor(copy, 'zh-Hant');  // '已用完' — no Traditional text was sent
+copy && serverCopyFor(copy, 'de');       // 'Used up'
+```
+
+Keys and the reader's language are read through the platform table's aliases,
+and a key outside the table is dropped. For a label an app author localized, use
+`pickLocalized` above.
+
 ## Scope — the Studio designer strings (the `studio` namespace)
 
 The metadata-admin / Studio surface — the metadata directory, the inspectors,
@@ -532,13 +552,25 @@ and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 
 `setupAccess.*` holds the words of Setup's access pages, one sub-group per
 surface. `setupAccess.positions.*` (the positions list, a position's page and
-its dialogs) and `setupAccess.members.*` (its Members tab) live in
+its dialogs), `setupAccess.members.*` (its Members tab),
+`setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
+line) and `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
+save really affects) live in
 [`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
 reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
 like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's
 `SetupAccessFrame` as the frame. Two of its catalogues have a subpath of their
 own, `…/setup-access/en` and `…/setup-access/zh-Hans`: app-shell reads them
 where one of these dialogs opens on a two-language surface (Studio).
+
+## The `chart-notes` namespace — what a chart says when it cannot draw everything
+
+`chartNotes.*` holds the sentences a chart draws in place of its plot, or under
+it, when its metadata or its rows give it something it cannot draw. They live in
+[`src/namespaces/chart-notes/`](./src/namespaces/chart-notes/index.ts), reached
+through the `@object-ui/i18n/namespaces/chart-notes` subpath:
+`useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
+frame. A chart that draws everything never asks for them.
 
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new

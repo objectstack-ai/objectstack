@@ -22,6 +22,7 @@ import { collectAndLintDocs } from '../utils/collect-docs.js';
 import { findUnloadedMetadataFiles } from '../utils/unloaded-metadata-files.js';
 import { scoreMetadata } from '../lint/score.js';
 import { checkHookBodyLowering } from '../lint/hook-body-lowering.js';
+import { findRepeatedCode } from '../lint/repeated-code.js';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { findUnboundViewContainers } from '../utils/view-container-names.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
@@ -55,6 +56,9 @@ import {
 // ─── Types ──────────────────────────────────────────────────────────
 
 type Severity = 'error' | 'warning' | 'suggestion';
+
+/** How many blocks of repeated code the console lists. */
+const MAX_LISTED_REPEATS = 10;
 
 interface LintIssue {
   severity: Severity;
@@ -1220,6 +1224,13 @@ export default class Lint extends Command {
       // `os validate` and `os build` make.
       issues.push(...findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles));
 
+      // ── Code that is in more than one place ── the console names the largest
+      // blocks and counts the others, `--json` has all.
+      const repeatedCode = findRepeatedCode(absolutePath, loaded.loadedFiles);
+      const listedRepeats = flags.json ? repeatedCode : repeatedCode.slice(0, MAX_LISTED_REPEATS);
+      issues.push(...listedRepeats);
+      const unlistedRepeats = repeatedCode.length - listedRepeats.length;
+
       // ── [#13718] `handler` functions of `logic/` ── the loader bundled each
       // into a `body`, which the rules above judged; what it refused, `os build`
       // refuses too.
@@ -1318,6 +1329,9 @@ export default class Lint extends Command {
       console.log('');
 
       const printFoldedSummaries = () => {
+        if (unlistedRepeats > 0) {
+          console.log(chalk.dim(`  repeated code: ${unlistedRepeats} smaller block(s) not listed — rerun with --json to list them`));
+        }
         const untranslatedLine = formatUntranslatedSummary(untranslated);
         if (untranslatedLine) console.log(chalk.dim(`  ${untranslatedLine}`));
         if (hiddenPlatform > 0) {

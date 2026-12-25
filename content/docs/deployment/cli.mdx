@@ -785,11 +785,25 @@ every checkpoint from the rows the database holds now, in the hot store and in t
 `archive` datasource, and judges each row. **It is read-only: it writes no row**, and
 starts no sealer.
 
+It checks every sealed object of the deployment: the platform's `sys_audit_log`, and any
+that a plugin of `objectstack.config.ts`, a plugin installed with `os plugin install` or an
+installed package declares, on a deployment without a project config too. For that it
+composes the object set `os serve` registers. Each plugin of the config and each installed
+plugin runs its `init()`, where it declares its objects, and not its `start()`. One plugin
+is the exception: the one that declares the crypto provider (`crypto-provider` in its
+`providesServices`) runs its `start()` too. A row write through the data driver is refused while the
+plugins load. Raw SQL that a plugin runs then, and an immediate `dropTable()`, are not held
+back. The report names both kinds (`guardNote` in `--json`). Run the command with the
+environment the config needs, a licence key and the `OS_HOME` of the deployment included. The
+run prints which installations file it read and how many plugins that file records
+(`installedPlugins` in `--json`).
+
 ```bash
 os audit verify                                     # every chain, the deployment chain included
 os audit verify --org org_123 --org org_456          # only these organizations' chains
 os audit verify --from 2026-11-01 --to 2026-11-08    # only the rows of these windows
 os audit verify --json                               # the machine-readable report
+os audit verify --expect-signer local --json         # state who signs, as a scheduled run should
 os audit verify --out ledger-proof.json              # also write the proof bundle
 os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check a bundle offline
 ```
@@ -800,6 +814,8 @@ os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check
 - `--from <iso>`, `--to <iso>` — judge only the rows of the windows this range overlaps
   (ISO-8601). Links and signatures are still checked over each whole chain. A row that a
   trusted checkpoint outside the range lists is left to a run that includes it.
+- `--expect-signer <local|registered>` — state who signs this deployment's checkpoints: its
+  own local key, or a checkpoint signer that a plugin registers (see below).
 - `--out <file>` — also write the run's proof bundle (see below), an export of the ledger
   that carries personal data. It is written whatever the verdict.
 - `--bundle <file>` — check a proof bundle offline instead of the live ledger (see below).
@@ -838,30 +854,98 @@ while their window still counts as sealed (another checkpoint of the object name
 window, or one's sealed-through passes it); otherwise the removal does not show. A row
 that two checkpoints list is a fault of its own.
 
+**A ledger that was not checked is not a pass.** When the database holds checkpoints of an
+object that this run does not know, none of its rows can be read. Its plugin was removed,
+its licence lapsed, or its installed package could not be read (named in the text,
+`installedPackages` in `--json`). A plugin that this run left out, a disabled one included,
+is a cause too when a signer is registered or you stated `--expect-signer local`. Without
+either, such a run ends before this report, because the signer is not known (see below).
+The report names the object as `NOT checked` (`unchecked` in `--json`) and the run does not
+exit 0. Run the check where the stack still declares the object. If the plugin is gone for good, or the
+object was renamed, every later run keeps exit 2: a script then reads `unchecked` in
+`--json` and accepts the names it knows. A stored checkpoint that names no object at all is
+counted too (`unnamed_checkpoints` in `--json`), and the run does not exit 0. The sealer
+never writes one.
+
 Trust comes only from the deployment's own signing key. A key is trusted only when its
 wrapped private half opens with the crypto provider `os serve` seals with (the declaring
 plugin's, or the existing data key from `OS_SECRET_KEY` or the persisted key file; this
 command never mints a key). A key row added to the database by hand is named and trusted
-by nothing. The command prints the fingerprints of the keys it trusted, so you can
-publish them out of band.
+by nothing. When a plugin of the host config, or an installed one, registers its own
+checkpoint signer in `init()`, that signer is asked instead. The command prints which of the
+two it judged with (`signer` in `--json`: `local` or `registered`) and the fingerprints of
+the keys it trusted, so you can publish them out of band. On a host with a signer of its
+own, `local` means that this run did not find it. When checkpoints are stored, none is
+registered and you did not state the signer, the report says that it checked with the local
+key and names the flag that settles it (`signerNote` in `--json`).
+
+**State the signer.** `--expect-signer` tells the run what you know about the deployment:
+
+- `local`: the deployment has no signer of its own. The check uses the local key, whatever
+  plugins this run does not hold. If a signer is registered in this run, that contradicts the
+  statement, and the run gives no verdict (`signer_registered` in `--json`, exit 2).
+- `registered`: a checkpoint signer that a plugin registers signs. If none is registered in
+  this run, it gives no verdict (`signer_unknown`, exit 2). It never uses the local key.
+
+State the signer with this flag in scheduled runs.
+
+**Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
+a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
+adds by itself, and these installed plugins: one that is disabled, one that waits for its
+uninstall, one whose manifest declares another `runtime` than `node` or none, and one that
+was refused after its import and declares no crypto provider, for example because another
+plugin holds its name. Each is named (`notComposed` in `--json`).
+
+An installed plugin that is refused in any other way is not left out: it ends the run,
+because it may be the one that provides the crypto. Its files are missing or changed, its
+signing key is revoked or not known, its import failed, or it declares the crypto provider
+and a plugin of the config or another installed plugin holds its name. The run names it,
+checks nothing and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel
+refuses, for its version string for example, or that needs a service of the running auth
+plugin in any other way, through `requiresServices` or a lookup in `init()`, stops the stack
+from booting (`boot_failed`, exit 2).
+
+**When the signer is not known.** If a signer is registered, the check runs under it, and a
+plugin left out is only named. If none is and you did not state the signer, one of these
+plugins may register one that this run does not hold: a plugin left out, a disabled one
+included; a plugin that declares `audit.checkpointSigner` in `providesServices` and did not
+register it in `init()`; and a plugin of yours whose `init()` hooks `kernel:bootstrapped` or
+`kernel:listening`, two phases that this command does not reach. When checkpoints are stored,
+the run then answers `Not checked: the signer is not known` (`signer_unknown` in `--json`,
+the plugins in `mayRegisterSigner`) and exits 2, with no verdict from the local key. To get
+one:
+
+- If the deployment has no signer of its own, run with `--expect-signer local`. The plugins
+  stay as they are.
+- If one of the plugins registers the signer, make it loadable here and run with
+  `--expect-signer registered`. Enable an installed plugin that is disabled. List the AI
+  plugin that `os serve` adds in `plugins` of the config. Register a checkpoint signer in
+  `init()`, and declare it in `providesServices`.
 
 Exit codes:
 
 - **0**: every chain, link and signature verifies under a trusted key, and every row is
-  `unmodified`, `late` (sealed), `redacted` or `expired`. Also 0 when nothing is sealed.
+  `unmodified`, `late` (sealed), `redacted` or `expired`, and no sealed ledger and no
+  stored checkpoint was left unchecked. Also 0 when nothing is sealed.
 - **1**: a row is `modified`, `missing` or `late` and unsealed, a link or signature
   fails, or two checkpoints list the same row. The report names every row that is not
-  `unmodified` and every fault.
-- **2**: no verdict is given. The cause is one of these: a usage error, a stack that would
-  not boot, a crypto provider that cannot open what is sealed, an archive datasource a
-  sealed object declares that this run did not connect (every archived row would read
-  `missing`), or a check that stopped partway.
+  `unmodified` and every fault. It is 1 also when a ledger was left unchecked beside them.
+- **2**: a sealed ledger was not checked, or a stored checkpoint names no object, and
+  nothing that was checked failed. Also 2 when no verdict is given. The cause is one of
+  these: a usage error, a stack that would not boot (a plugin whose `init()` throws
+  included), a host config that does not load, a checkpoint signer that is registered and
+  cannot be resolved, a checkpoint signer that is not known or that contradicts
+  `--expect-signer`, an installed plugin that was refused, a crypto provider that cannot
+  open what is sealed, an archive datasource a sealed object declares that this run did not
+  connect (every archived row would read `missing`), or a check that stopped partway.
 
 **The proof bundle.** `--out <file>` writes what an auditor needs to repeat the check
-without your database (format `objectstack.audit.proof-bundle.v1`): the public halves of
+without your database (format `objectstack.audit.proof-bundle.v1`, or `v2` when the run left
+something unchecked): the public halves of
 the keys this run trusted, every checkpoint and amendment in scope, and each judged row's
 leaf input. A leaf input holds the row's clear columns and, for its value columns, only
-the salted commitments. The bundle holds no value, no salt and no seed.
+the salted commitments. The bundle holds no value, no salt and no seed. It also says which
+signer the run judged with (`signer`: `local` or `registered`), as that run's own statement.
 
 **A bundle carries personal data.** Its clear columns (`user_id`, `actor`, `ip_address`,
 `user_agent`, `tenant_id`) identify people. It is an export of the ledger: keep it and pass
@@ -879,10 +963,15 @@ bundle carries is used only when it hashes to a fingerprint you gave. A bundle c
 for its own keys.
 
 - A bundle keeps the scope of the run that wrote it, so `--bundle` takes no `--org`,
-  `--from` or `--to`. It also takes no `--out` and no `--database-url`.
+  `--from` or `--to`. It also takes no `--out`, no `--database-url` and no
+  `--expect-signer`: the bundle says which signer that run judged with.
 - `--trusted-key` applies to `--bundle` only.
 - Any other combination is a usage error (exit 2), as are a missing `--trusted-key` and a
   file that is not a proof bundle.
+- A `v2` bundle names what the writing run left unchecked (`unchecked` and
+  `unnamed_checkpoints`) and does not pass (exit 2). An older version of this command
+  refuses it. The two values are information from that run and are not signed: a bundle
+  without them does not prove that every ledger was checked.
 - A bundle proves what its checkpoints hold. Rows of a sealed window that no checkpoint
   lists (`late` and unsealed) are carried as the writing run found them.
 
@@ -1295,13 +1384,14 @@ your data.
 
 #### Runtime-owned indexes apply builds
 
-`os migrate apply` also builds five unique indexes of its own once that DDL is
+`os migrate apply` also builds six unique indexes of its own once that DDL is
 done. Index metadata cannot spell them:
 
 | Table | What the index keeps to one |
 | :--- | :--- |
 | `sys_user_permission_set` | A grant per user, permission set and organization, among the grants that name no package |
 | `sys_connector_connection` | A connection per organization and connector instance, among the connections that name no package |
+| `sys_user_position` | An assignment per user, position and organization, among the assignments that name no business unit |
 | `sys_setting` | A row per setting on the tenant and global layers, where `user_id` is empty. Replaces the declared index of the same name |
 | `sys_notification_preference` | A default for all users per organization, topic and channel. Replaces the declared index of the same name |
 | `sys_metadata_activation` | A switch per metadata item, among the rows that name no package |
@@ -1313,6 +1403,7 @@ the drift, the order `apply` performs them in:
   Runtime-owned indexes (built when you apply, after the work above)
     + sys_user_permission_set.uniq_sys_user_permission_set_packageless [unique (user_id, permission_set, organization_id) WHERE permission_set_package IS NULL]
     + sys_connector_connection.uniq_sys_connector_connection_packageless [unique (organization_id, connector_name) WHERE connector_package IS NULL]
+    + sys_user_position.uniq_sys_user_position_unitless [unique (user_id, position, organization_id) WHERE business_unit_id IS NULL]
     + sys_setting.uniq_sys_setting_organization_id_namespace_key_scope_user_id [unique (organization_id, namespace, key, scope, COALESCE(user_id, '')), replacing the declared index of that name]
 ```
 
@@ -1322,7 +1413,7 @@ under an index make its line read as refused, with how many: `apply` leaves
 those rows as they are, applies the rest, and `os migrate duplicates` lists them.
 
 A server that runs as a database user without DDL rights cannot build these
-indexes, so `apply` has to. When one of the last three is missing, that alone is
+indexes, so `apply` has to. When one of the last four is missing, that alone is
 work for `apply`: it asks for confirmation and builds it, also on a database that
 an earlier version migrated and that needs nothing else. The first two are built
 beside other work, or by a serving boot that runs schema sync and may create
@@ -1341,15 +1432,22 @@ names, with `WHERE user_id IS NULL`.
 MySQL before 8.0.13, and MariaDB before 10.3, can build neither form. There the
 plan says so on their lines, with the server's version, and they are no work for
 `apply`. The declared index stays, and it lets rows with an empty `user_id`
-repeat; `os migrate duplicates` lists such rows.
+repeat; `os migrate duplicates` lists such rows. `sys_user_position` keeps its
+old key there, `(user_id, position, organization_id)`, so a person holds a
+position once in an organization, whatever the business unit.
 
-Once the grant's or the connection's guard stands, the next safe sync (or `os migrate apply`) retires the key
-it stands beside — the grant's `(user_id, permission_set, organization_id)`, the
-connection's `(organization_id, connector_name)` — as one `replace_unique_index`
-categorized safe, created before it is dropped. Until then that key stays and
-keeps refusing a second package's grant or connection of one name. On MySQL 8
+Once the guard of the grant, the connection or the assignment stands, the next
+safe sync (or `os migrate apply`) retires the key it stands beside — the grant's
+`(user_id, permission_set, organization_id)`, the connection's
+`(organization_id, connector_name)`, the assignment's `(user_id, position,
+organization_id)` — as one `replace_unique_index` categorized safe, created
+before it is dropped. `apply` reads what to retire before it builds the guards,
+so a run that builds a guard leaves the old key; the next run, or the next start
+that applies safe changes, retires it. Until then that key stays and keeps
+refusing a second package's grant or connection of one name, and a second
+business unit for one person and position. On MySQL 8
 the guard is a functional key part, and `driver-sql` reads it as the guard it is,
-so an upgraded MySQL database retires both old keys the same way. A database
+so an upgraded MySQL database retires the old keys the same way. A database
 created fresh on MySQL never has the old keys.
 
 Under `--json` the section is the `schemaSyncIndexes` array, whose entries carry
@@ -1487,10 +1585,59 @@ every change is shown by `os migrate plan` before you apply it deliberately.
 </Callout>
 
 <Callout type="warn">
-`os migrate` only sees objects in your **compiled artifact** — run `os build`
-first. It never drops a table that is absent from your metadata, and on SQLite
-it reconciles via a table rebuild (copy → swap) that preserves your data.
+`os migrate` sees the objects in your **compiled artifact** (run `os build`
+first). The commands listed under [Apps installed on the
+deployment](#apps-installed-on-the-deployment), `plan` and `apply` among them,
+also see the installed apps; the others do not. `os migrate` never drops a table
+that is absent from your metadata, and on SQLite it reconciles via a table
+rebuild (copy → swap) that preserves your data.
 </Callout>
+
+#### Apps installed on the deployment
+
+An app installed with `os package install` or in Setup is not in your compiled
+artifact. Its record is in the install ledger under `OS_HOME`. These commands
+read it from there, as the served deployment does, and write nothing to the
+ledger: `plan`, `apply`, `unmapped-columns`, `security-catalog-overlays`,
+`packageless-overlays`, `stored-forms`, `protocol`, `stored-references` (and
+`bind`), `organization-ownership --apply` and `record-depth`. The other
+`os migrate` commands, `value-shapes`, `files-to-references`, `duplicates` and
+`multi-value-columns` among them, do **not** read installed apps yet: what they
+report does not cover these apps' data.
+
+- **Run them with the deployment's own `OS_HOME`** (`os start` prints it as
+  `Home`). The database does not record which apps are installed, so a run with
+  another home finds none and cannot tell. The runs name the directory they
+  read and the apps they found there. Check that line before
+  `os migrate apply --allow-destructive`: a field that an unseen app added to
+  one of your tables reads as orphaned.
+- **An app this release cannot load is named**, with the reason: it was built for
+  another protocol major, its metadata was refused, or its record cannot be
+  read. The run then says that its answer is incomplete.
+- **A deployment that consists of installed apps alone is not covered by `plan`,
+  `apply` and `unmapped-columns`.** With no `objectstack.config.ts` and no
+  compiled artifact these three examine only the platform's metadata tables, and
+  name each installed app as not examined. Nothing is wrong with those apps.
+  The other commands read them there.
+- **A field that an app not read adds to another table is kept.** `plan` and
+  `apply` take it from the app's install record and list it with the app's name;
+  it is never dropped, with `--allow-destructive` either. A record that cannot be
+  read at all says nothing about its fields, so repair it before a destructive run.
+- **Leftover columns in an installed app's own tables are kept.** A column there
+  that the app no longer declares is listed by `plan` and `apply` with the app's
+  name, and `apply` does not drop it, with `--allow-destructive` either. Every
+  other change to these tables is planned and applied as for your own.
+- **`plan`, `apply` and `unmapped-columns` read an app's own datasource.** An app
+  that declares one is planned against it. If it cannot be connected, `plan` and
+  `apply` name the app's tables there as not examined and create nothing for them
+  in the primary database.
+
+Under `--json`, `installedPackages` holds the directory (`ledger`), the packages
+read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,
+`version`, `reason` and `message`). It is `null` where no install record was
+looked at, which does not mean that none is installed. `plan` and `apply` list
+the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
+`app_not_read`; they are never in `changes`, `applied` or `skipped`.
 
 #### `os migrate multi-value-columns`
 
@@ -1584,7 +1731,9 @@ os migrate unmapped-columns --object contact --database-url postgres://…
 
 The conversion route is three steps: read the values with this command, write
 them into the declared fields with your own script, then run
-`os migrate apply --allow-destructive` to drop the columns.
+`os migrate apply --allow-destructive` to drop the columns. For the table of an
+[app installed on the deployment](#apps-installed-on-the-deployment) the last
+step does not apply: `apply` keeps its leftover columns, and the command says so.
 
 - **One column set.** It reads exactly the columns `os migrate plan` reports as
   `unmapped_column` for that object's table: the same differ, the same boot.
@@ -1648,7 +1797,7 @@ where the data lives.
 | `os migrate meta --stored` | Replay the metadata conversion chain over this deployment's `sys_metadata` rows and rewrite the ones still carrying a pre-protocol shape. Hygiene, not a gate — nothing depends on it having run |
 | `os migrate security-catalog-overlays` | List the environment-wide permission-set and position rows (the legacy plurals `permissions` / `positions` included) stored over a name a configured package holds — the rows a v18 cold boot refuses — each with the package that holds its name; a permission set stored for a package that declares a namespace of its own (not the holder's, not a shared one such as `base`, not the holder's customization package) is that package's own, unless the platform requests the name itself, and is neither listed nor deleted; `--apply` deletes each listed row, one history tombstone per row. Run it before the first v18 boot, with the flags and environment the deployment boots with: the platform security plugin's sets are held only where `os serve` composes it (an auth secret set, and the `auth` tier on), and the step takes `serve`'s `--preset` and `--dev` with `serve`'s meaning. Adopts nothing; exits 1 while it lists a row |
 | `os migrate packageless-overlays` | List the package-less view, dashboard, report, translation and email-template rows stored over a name exactly one installed package ships — the customizations Setup saved before that write was closed — and with `--apply` move each into that package's paired `<base>.custom` (created when absent) as a declared override, `basedOn` the base's installed version; the package-less row is deleted only after the moved one reads back as served. A name no package ships is environment metadata and is not touched, including a row left behind when its app was uninstalled, which a reinstall makes that app's customization again; a name several packages ship, or one the pair already holds a row of, is listed and left with the reason. So is a view container (`list` and `listViews`, and the `form` / `formViews` members a row stored before protocol 19 holds): only a single view declares an override, so it is listed `cannot_declare` and never attempted, with the way out — save each of its lists into the pair as a single view, then, once `os migrate protocol --to 19 --apply` has moved its form members, delete the container row. Takes `serve`'s `--preset` and `--dev`. Idempotent: a second run moves nothing. Run it once after upgrading |
-| `os migrate record-depth` | Read-only: list the people whose record reach changes when a record depth (`readScope` / `writeScope`) is read post by post: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (what the version without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, use a second position (one person holds a position once in an organization), replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, so run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
+| `os migrate record-depth` | Read-only: list the people whose record reach changes when a record depth (`readScope` / `writeScope`) is read post by post: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (what the version without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, assign the same position in the other unit too (a version before these rules refuses that: there, assign a second position), replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, so run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
 | `os migrate stored-forms` | Read-only: list what the upgrade to protocol 19 does with every stored row that still holds a form in an old shape (a view container's `form`, a `formViews` entry, a `viewKind: 'form'` item) — kept, moved, folded, removed as an internal record form, or left in place — and whether that upgrade can switch, naming each row that holds it (its `.custom` pair cannot be created, or its form content cannot be read) with the action for its cause, and listing the old-shape drafts that cannot be published after the upgrade. No `--apply`: the move runs only inside the upgrade command. Takes `serve`'s `--preset` and `--dev`. See [Check stored forms before the next major](/docs/deployment/stored-forms-upgrade) |
 | `os migrate protocol --to 19` | The protocol-19 switch of one deployment. Previews by default: what the switch does with every stored form in an old shape, and whether it can switch, exiting `1` with each holding row and its action when it cannot. `--apply` moves the stored forms all or nothing, runs the check again, and only when nothing is left to move or remove records the switch as a verified `sys_migration` row (`adr-0159-form-type-switch`); a held run writes nothing. Refused on a database whose driver cannot roll back a transaction. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [What the upgrade command writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes) |
 | `os migrate stored-references` | List the stored references the upgrade left naming no package because the one resolution rule refuses them: a user's permission-set assignment, an audience-binding suggestion, a managed sharing rule, a queue membership, an open approval request, a paused flow run, a flow credential, a flow dispatch key, a connector connection, an assignment cursor or a legacy email template whose name more than one package holds, each with its row id and every candidate by its qualified address (`namespace/name`). A suggestion a package wrote naming an environment-authored permission set, or one held only outside the package's declared dependencies, is listed with the fix and is never bindable. Also lists the packaged fields whose picklist the rule refuses (served with no options) the names two packages held before the one-holder rule, and each installed package whose namespace spells a literal segment of the address grammar (`actions`, `connectors`, `global`, `hooks`, `oauth`, `runs`, `trigger`): the boot keeps it with one warning, its items are read with `?package=ID`, and only a rename of its namespace gives them qualified addresses at the door that reads the literal (for `runs` that door is the inbound hook alone, reached at its bare address until then). Read-only, and `--json` prints the same bytes on every run. Run before the release's first boot, it reads a table that has no package column yet as nothing bound yet, lists the rows that boot's backfill will leave unbound, and says so once; it adds no column. A table this composition does not carry (automation, approvals) is named, not skipped: compose as `os serve` does, with `--preset`/`--dev`. Then `os migrate stored-references bind --table T --id ID --package P` writes the package you chose into that one row: it asks the rule again first and refuses, writing nothing, when the row is already bound, now resolves on its own, or the package is no longer a candidate (a stale report), and refuses (`duplicate`) a bind the table's unique key refuses because a row bound to that package already holds the key, such as a connector connection the instance already has in that organization. Each bind leaves a `sys_audit_log` row; a second run writes nothing. Confirm with `--yes`. For a flow credential, prefer saving it again on the flow, because the row does not say which package saved it; bind it only after checking with the system that signs or receives the calls |
@@ -2193,7 +2342,9 @@ each in its own home currency, and is never refused for that (it writes no value
 chose). A malformed `--since` is refused with `VALIDATION_FAILED` /
 400 before the database is opened; an object the deployment does not declare
 (`OBJECT_NOT_FOUND`), or one or a `--field` that declares no home amount (`INVALID_FIELD`),
-is refused after the boot and before any row is read.
+is refused after the boot and before any row is read. So is an object with an amount whose
+declaration in an object extension is refused at the write (`INVALID_FIELD`, naming the
+amount): correct it first, or give `--field` another amount of the object.
 
 **Rows it cannot convert are listed and skipped**, each with its reason, and never written:
 
@@ -2215,6 +2366,10 @@ partway still writes that entry, marked `aborted` with the counts it reached, be
 command fails. A walk cut short by `--max-records` also exits 1: rows past the bound were
 not looked at. Idempotent: re-running until it lists nothing and changes nothing *is* the
 verification, which is why it records no flag.
+
+Where the object refuses the update of a row (a rule, a locked record, an object whose rows
+take no updates), that row is reported as a failed write and keeps the run open: the command
+exits 1 while one is left.
 
 #### `os migrate recompute-base-quantities`
 
@@ -2250,7 +2405,9 @@ organization.
 An apply writes both kinds that change. It writes only the base quantity and the factor
 used, and `updated_at` keeps its stored value, so a consumer that syncs by `updated_at` does
 not see a recomputed row. Each one is an ordinary write: hooks and validation rules run, and
-parent summaries move with it. A row that a rule refuses is reported and the others are written.
+parent summaries move with it. A row whose update the object refuses (a rule, a locked record,
+an object whose rows take no updates) is reported as a failed write, keeps the run open and
+makes the command exit 1; the others are written.
 
 **Rows it cannot convert are listed and skipped**, each with the field to correct:
 
@@ -3304,7 +3461,57 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os verify` | The author-time rules `validate` runs, then boot the app in-process and verify it through the real HTTP stack |
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
 | `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+
+#### `os run`
+
+Runs one hook, action or job of the app once and prints what happened, so you
+can try a function without starting the server or running the whole test suite.
+It reads the source: no build is needed.
+
+```bash
+# A hook, through the write that fires it: an insert, an update, a delete
+os run hook order_defaults --input '{"customer":{"name":"Acme"},"qty":3}'
+os run hook order_guard --record '{"number":"SO-1001"}' --input '{"status":"open"}'
+os run hook order_guard --record '{"number":"SO-1001"}'
+
+# An action, on a record and with parameters; a job
+os run action order_ship --record '{"number":"SO-1001"}' --input '{"qty":2}' --as ada@example.com
+os run job check_reorder_levels
+```
+
+```text
+hook order_guard, by an update of order 7Hk2mVt9, as the development admin
+  info  checking {"status":"open"}
+✗ refused in 41 ms
+  ORDER_CLOSED 409: SO-1001 is closed.
+  at src/logic/order.ts:18:9 (hook 'order_guard')
+     called from src/logic/guard.ts:7:3
+```
+
+- `-r, --record <id or JSON>` — The record: its id, or the field values that one record has. Ids are new in each run, so field values are easier
+- `-i, --input <JSON>` — The field values of the write, or the parameters of the action. A lookup takes an id, or the field values that one record has
+- `--as <email>` — The user to run as: an account the app declares in `demoStaff`. Without it, the development admin. A job runs as the system
+- `-a, --app <path>` — The app config (default: `objectstack.config.ts` in the current directory)
+- `--json` — The whole report as JSON, with every write
+
+<Callout type="warn">
+For a hook, `--record` without `--input` **deletes** the record. The first line of the output says so.
+</Callout>
+
+Each run boots the app on a new in-memory database, loads its seed data and
+throws all of it away at the end, so it changes no database and no two runs
+affect each other. No mail, SMS or webhook is sent, and a flow stops at a node
+that would call another system; a mail is printed as a log line. A write to an
+object on another datasource is refused. A function of the host that the app
+calls by name (`functions`) runs as it is, and can reach the network.
+
+The other hooks and flows of the app run as well, as they do on a server: the
+output lists what they wrote. Its other jobs do not. A job that is a `pull` from
+another system has no function, and is refused. The command exits 0 when the item ran and was
+accepted, and 1 when it was refused, failed, or did not run (for example, the
+hook's condition did not hold).
 
 #### `os locate`
 
@@ -3403,6 +3610,14 @@ the draft waits among that package's pending changes in Studio (Overview → Pen
 the command reads the draft back and prints the publish verdict the runtime serves
 on it (`valid`, its errors and warnings; `publishVerdict` on `--format json`).
 `--mode draft` without `--package` is refused before any request.
+
+**Repeated code (`repeated-code`).** Five or more equal lines inside function
+bodies, in two or more places of `src/`, are one suggestion that names the
+places. Comments, layout, imports, tests and definitions (two views that look
+alike) do not count, and neither does a body written as text. The console lists
+the ten largest blocks, `--json` lists all with every place in `places`. It
+never fails a run. The way out is a function in `src/logic/` that each place
+imports: see [Shared code](/docs/automation/hook-bodies#shared-code--a-handler-from-logic).
 
 It does not replace `os validate`: `os lint` never parses the stack against the
 Zod schema (a schema error is `os validate`'s verdict to give), and it emits no

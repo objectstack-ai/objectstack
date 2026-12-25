@@ -911,6 +911,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大ファイルサイズ",
         helpText: "許可する最大ファイルサイズ（バイト単位の正の整数）。書き込み時にサーバー側で保存済みのファイルサイズと照合します。サイズが記録されていないファイルは判定対象になりません。"
       },
+      requiredParts: {
+        label: "必須の住所項目",
+        helpText: "住所のうち入力が必要な項目: 番地、市区町村、都道府県、郵便番号、国。フィールド自体が必須でなければ、住所全体を空のままにできます。いずれかの項目を入力した場合、またはフィールドが必須の場合は、ここで選んだ項目をすべて入力する必要があります。未設定: いずれか 1 項目の入力で足ります。"
+      },
       accept: {
         label: "許可するファイル形式",
         helpText: "アップロードを許可する形式。MIME タイプ、type/* ワイルドカード、または .ext 拡張子で指定します（例：image/*、.pdf）。ファイルピッカーに渡され、書き込み時にサーバー側で保存済みのファイルと照合して再チェックされます。未設定の場合はすべての形式を許可します。"
@@ -3213,7 +3217,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "フロー ID と開始方法。"
+        description: "フローの名前と用途。"
       },
       canvas: {
         label: "キャンバス",
@@ -3364,21 +3368,140 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   job: {
     label: "バックグラウンドジョブ",
-    fields: {
-      name: {
-        label: "名前"
-      },
-      label: {
-        label: "表示名"
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ジョブの名前と、実行するかどうか。"
       },
       schedule: {
-        label: "スケジュール"
+        label: "実行するタイミング",
+        description: "ジョブはここで決めた日時に自動で実行されます。"
       },
-      enabled: {
-        label: "有効"
+      pull: {
+        label: "取り込むデータ",
+        description: "実行のたびにジョブが行う処理。ここで作成したジョブは、1 つのインポートマッピングのデータを取り込みます。"
+      },
+      limits: {
+        label: "制限時間と再試行",
+        description: "1 回の試行にかけられる時間と、失敗した後の動作。"
+      },
+      code: {
+        label: "パッケージ内のコード",
+        description: "パッケージが提供するジョブのコードを表示します。コードを持つジョブはパッケージ側で作成するもので、ここでは保存できません。"
+      }
+    },
+    fields: {
+      label: {
+        label: "表示名",
+        helpText: "画面に表示する名前。例: 夜間の注文取り込み。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ジョブの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "管理する人のために、ジョブの内容と目的を書きます。"
+      },
+      enabled: {
+        label: "有効",
+        helpText: "オフにすると、ジョブは残りますが実行されません。"
+      },
+      organization: {
+        label: "組織",
+        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
+      },
+      schedule: {
+        label: "スケジュール",
+        helpText: "繰り返し方を選び、表示された項目を入力します。"
+      },
+      "schedule.type": {
+        label: "繰り返し",
+        helpText: "cron 式、一定の間隔、または 1 回だけ。",
+        options: {
+          cron: "Cron 式",
+          interval: "一定の間隔",
+          once: "1 回だけ"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 式",
+        helpText: "分、時、日、月、曜日を空白で区切って入力します。例: 0 2 * * * は毎日 02:00 に実行します。"
+      },
+      "schedule.timezone": {
+        label: "タイムゾーン",
+        helpText: "cron 式を読み取るタイムゾーン。例: Asia/Shanghai、America/New_York。空欄の場合は UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "間隔（ms）",
+        helpText: "実行と実行の間の時間（ミリ秒）。1 時間は 3600000 です。"
+      },
+      "schedule.at": {
+        label: "実行日時",
+        helpText: "実行する日時（UTC）。例: 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "取り込み",
+        helpText: "実行のたびにデータを取り込むインポートマッピング。"
+      },
+      "pull.mapping": {
+        label: "インポートマッピング",
+        helpText: "インポートマッピングの名前（snake_case）。コネクタまたはデータソースから読み取るものを指定します。書き込み先のオブジェクトと書き込み方は、マッピングが決めます。"
+      },
+      timeoutMs: {
+        label: "制限時間（ms）",
+        helpText: "1 回の試行にかけられる最長時間（ミリ秒）。空欄の場合、ジョブは制限を設けません。"
+      },
+      retryPolicy: {
+        label: "再試行",
+        helpText: "失敗またはタイムアウトした実行をやり直します。すべて空欄にすると、1 回だけ実行し、再試行しません。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "再試行回数",
+        helpText: "やり直す回数（1～10）。ここの他の項目を設定するときは必ず入力します。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。1 にすると毎回同じです。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "再試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "retryPolicy.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "待ち時間をランダムに短くし、同時に失敗したジョブが一斉に再試行するのを防ぎます。"
+      },
+      body: {
+        label: "スクリプト",
+        helpText: "取り込みの代わりにジョブが実行するスクリプト。"
+      },
+      "body.language": {
+        label: "言語",
+        helpText: "ジョブで実行できるのは JavaScript だけです。",
+        options: {
+          js: "JavaScript（サンドボックス）"
+        }
+      },
+      "body.source": {
+        label: "ソース",
+        helpText: "スクリプトの本文。他のファイルは読み込めません。"
+      },
+      "body.capabilities": {
+        label: "ケイパビリティ",
+        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append。"
+      },
+      "body.memoryMb": {
+        label: "メモリ上限（MB）",
+        helpText: "1 回の実行で使えるメモリの上限（MB）。最大 256。"
+      },
+      handler: {
+        label: "ハンドラー",
+        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。空にするとジョブはデータのインポートに変わります。コードを持つジョブはここでは保存できません。"
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "ドキュメント",
     description: "Markdown で書かれたヘルプページ。パッケージに同梱されるほか、自分で作成することもできます",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ドキュメントの名前と、読者が見つける手がかり。"
+      },
+      page: {
+        label: "ドキュメント",
+        description: "ドキュメントの本文、翻訳、ブック内の位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はドキュメントの名前。"
       },
-      group: {
-        label: "グループ"
-      },
-      tags: {
-        label: "タグ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ドキュメントのアドレスにも使います。ドキュメントの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ドキュメントの内容を 1 行で説明します。ドキュメントの一覧に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "グループ内での位置。数字の小さい順に並び、同じ場合はタイトル順です。"
+      },
+      tags: {
+        label: "タグ",
+        helpText: "ブックのグループはタグでドキュメントを集められます。そのタグを持つドキュメントがすべて並びます。"
+      },
+      group: {
+        label: "グループ",
+        helpText: "このドキュメントが属するブックのグループのキー。グループが名前やタグですでにこのドキュメントを集めている場合は、空欄にします。"
+      },
+      content: {
+        label: "本文",
+        helpText: "ドキュメントの本文（Markdown）。"
+      },
+      translations: {
+        label: "翻訳",
+        helpText: "他の言語のドキュメント。言語ごとに 1 件追加します（例: zh-CN）。読者の言語がない場合は、上の本文を表示します。"
+      },
+      "translations.label": {
+        label: "表示名",
+        helpText: "この言語でのタイトル。"
+      },
+      "translations.description": {
+        label: "説明",
+        helpText: "この言語での 1 行の説明。"
+      },
+      "translations.content": {
+        label: "本文",
+        helpText: "この言語でのドキュメントの本文（Markdown）。"
       }
     }
   },
   book: {
     label: "ドキュメントブック",
     description: "ヘルプページを順序付きのセクションにまとめた目次",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ブックの名前と、読める人。"
+      },
+      contents: {
+        label: "目次",
+        description: "読者に表示するグループ。各グループは、名前やタグでドキュメントを集めるか、指定した一覧を使います。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "読者に表示するタイトル。空欄の場合はブックの名前。"
       },
-      audience: {
-        label: "対象者"
-      },
-      groups: {
-        label: "グループ"
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ブックの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "ブックで扱う内容。"
+      },
+      audience: {
+        label: "対象者",
+        helpText: "ブックを読める人。空欄の場合は、サインインしている全員。特定の権限セットやケイパビリティに限定するには、ブックのソースで設定します。",
+        options: {
+          org: "サインインしている全員",
+          public: "誰でも（サインイン不要）"
+        }
+      },
+      slug: {
+        label: "アドレス",
+        helpText: "ブックの Web アドレスの末尾。空欄の場合は名前から作られます。"
+      },
+      icon: {
+        label: "アイコン",
+        helpText: "タイトルの横に表示されます。"
+      },
+      order: {
+        label: "順序",
+        helpText: "ブック一覧での位置。数字の小さい順に並びます。"
+      },
+      groups: {
+        label: "グループ",
+        helpText: "グループごとに 1 件、読む順に並べます。"
+      },
+      "groups.label": {
+        label: "表示名",
+        helpText: "グループのタイトル。"
+      },
+      "groups.key": {
+        label: "キー",
+        helpText: "snake_case の短い識別子。このブック内で一意にします。ドキュメントでこのキーを指定すると、グループに入ります。"
+      },
+      "groups.include": {
+        label: "集めるドキュメント",
+        helpText: "集めるドキュメントの名前。* は任意の文字列を表します。例: crm_guide_* は、名前が crm_guide_ で始まるドキュメントをすべて集めます。タグで集める場合は、ブックのソースで設定します。"
+      },
+      "groups.pages": {
+        label: "この順に並べるドキュメント",
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。"
+      },
+      "groups.order": {
+        label: "順序",
+        helpText: "ブック内での位置。数字の小さい順に並びます。空欄の場合は、ここでの並び順です。"
+      },
+      "groups.package": {
+        label: "パッケージ",
+        helpText: "ドキュメントを集めるパッケージの ID。空欄の場合は、ブックと同じパッケージ。"
       }
     }
   },
@@ -3729,7 +3946,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       write_back: {
         label: "書き戻し",
-        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。オブジェクト 1 つと、その項目を 5 つまで指定します。"
       },
       trigger: {
         label: "バックグラウンドトリガー",
@@ -3796,11 +4013,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       writeBack: {
         label: "書き戻し先",
-        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
+        helpText: "実行結果を書き込むオブジェクトと、その項目（1～5 個）。項目ごとに値を 1 つ書き込みます。使える項目の型は、テキスト・テキストエリア・Markdown・数値・ブール値・単一選択です。存在しないオブジェクトや項目、他の型の項目、重複した項目、複数選択、独自の選択肢がない選択項目、最小値と最大値の両方がそろっていない数値項目があると、公開は拒否されます。"
       },
       "writeBack.object": {
         label: "オブジェクト",
-        helpText: "実行結果をレコードに書き込むオブジェクト。"
+        helpText: "実行でレコードに書き込むオブジェクト。"
       },
       "writeBack.fields": {
         label: "項目",
@@ -3815,8 +4032,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "選択項目のみ：実行で書き込める選択肢の値（保存値）。空欄ならすべての選択肢を許可します。"
       },
       "writeBack.field": {
-        label: "項目",
-        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
+        label: "項目（以前の単一項目形式）",
+        helpText: "このエージェントは、書き戻す項目を以前の形式で 1 つだけ指定しています。この形式も引き続き動作します。さらに項目を書き込むには、ここを空にして、「項目」にすべての項目を列挙します。両方の形式を同時に使うことはできません。"
       },
       trigger: {
         label: "トリガー",
@@ -3833,7 +4050,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "条件",
-        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。空欄にすると、該当する変更のたびに実行します。"
+        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。新しいレコードには previous がありません。previous の項目を読み取る条件では、新規レコードの実行は開始されません。空欄にすると、該当する変更のたびに実行します。"
       },
       guardrails: {
         label: "ガードレール",

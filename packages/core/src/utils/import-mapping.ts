@@ -20,7 +20,7 @@ import {
     type ImportMappingTargetHead,
     type UnknownImportMappingTarget,
 } from '@objectstack/spec/data';
-import { isBlank } from './import-coerce.js';
+import { defineOwnColumn, isBlank } from './import-coerce.js';
 
 export interface MappingArtifactLike {
     name: string;
@@ -38,6 +38,8 @@ export interface MappingArtifactLike {
     }>;
     mode?: 'insert' | 'update' | 'upsert';
     upsertKey?: string[];
+    /** The fields of `upsertKey` a row may leave blank (#44912). */
+    blankKeyFields?: string[];
 }
 
 export type MappingFailure = { ok: false; status: number; code: string; error: string };
@@ -211,7 +213,7 @@ function compoundPartsOfRow(options: ApplyMappingOptions) {
             // A later cell naming the same part wins, blank included, as a
             // repeated flat target's last write does.
             if (isBlank(value, options.nullValues)) { delete parts[at.part]; return; }
-            parts[at.part] = trim && typeof value === 'string' ? value.trim() : value;
+            defineOwnColumn(parts, at.part, trim && typeof value === 'string' ? value.trim() : value);
         },
     };
 }
@@ -270,13 +272,13 @@ export function assembleFieldKeyedParts(
         const compound = compoundPartsOfRow(options);
         for (const [key, value] of Object.entries(row)) {
             const at = partOf.get(key);
-            if (at) compound.write(at, value); else next[key] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(next, key, value);
             if (isBlank(value, options.nullValues)) continue;
             if (at && !partAt.has(at.field)) partAt.set(at.field, { row: i + 1, key });
             if (compoundFields.has(key) && !wholeAt.has(key)) wholeAt.set(key, i + 1);
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) next[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(next, field, value);
         }
         return next;
     });
@@ -291,6 +293,45 @@ export function assembleFieldKeyedParts(
         };
     }
     return { ok: true, rows: out, partFields };
+}
+
+/**
+ * The header a row carries a mapping's `source` under: the source itself, or
+ * the template's marked spelling of it ({@link applyMappingToRows}, [#44464]);
+ * `undefined` when the row has neither.
+ */
+function sourceColumnReader(
+    artifact: MappingArtifactLike,
+): (row: Record<string, unknown>, source: string) => string | undefined {
+    const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
+    const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
+    return (row, source) => {
+        if (has(row, source)) return source;
+        const marked = source + IMPORT_REQUIRED_HEADER_MARK;
+        return has(row, marked) && !sources.has(marked) ? marked : undefined;
+    };
+}
+
+/**
+ * [#44912] Those of `fields` that no raw row carries a source column for: the
+ * file does not have the column, which is not the same as a cell left blank.
+ * Each comes with the headers the mapping reads it from, none when no entry
+ * writes it. A field a `constant` entry writes needs no column.
+ */
+export function fieldsWithoutSourceColumn(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    artifact: MappingArtifactLike,
+    fields: readonly string[],
+): Array<{ field: string; sources: string[] }> {
+    const columnOf = sourceColumnReader(artifact);
+    return fields.flatMap((field) => {
+        const entries = artifact.fieldMapping.filter((entry) =>
+            importMappingEntryTargets(entry).some(({ target }) => target === field));
+        if (entries.some((entry) => entry.transform === 'constant')) return [];
+        const sources = entries.flatMap(importMappingEntrySources);
+        const present = rows.some((row) => sources.some((source) => columnOf(row, source) !== undefined));
+        return present ? [] : [{ field, sources }];
+    });
 }
 
 /**
@@ -340,14 +381,8 @@ export function applyMappingToRows(
         artifact.fieldMapping.flatMap((entry) => importMappingEntryTargets(entry).map(({ target }) => target)),
         options.objectSchema,
     );
-    const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
-    const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
-    const cell = (row: Record<string, unknown>, source: string): unknown => {
-        const marked = source + IMPORT_REQUIRED_HEADER_MARK;
-        return !has(row, source) && has(row, marked) && !sources.has(marked)
-            ? row[marked]
-            : row[source];
-    };
+    const columnOf = sourceColumnReader(artifact);
+    const cell = (row: Record<string, unknown>, source: string): unknown => row[columnOf(row, source) ?? source];
 
     const out: Array<Record<string, unknown>> = [];
     for (const row of rows) {
@@ -355,7 +390,7 @@ export function applyMappingToRows(
         const compound = compoundPartsOfRow(options);
         const write = (target: string, value: unknown): void => {
             const at = partOf.get(target);
-            if (at) compound.write(at, value); else mapped[target] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(mapped, target, value);
         };
         for (const entry of artifact.fieldMapping) {
             const transform = entry.transform ?? 'none';
@@ -409,7 +444,7 @@ export function applyMappingToRows(
             }
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) mapped[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(mapped, field, value);
         }
         out.push(mapped);
     }

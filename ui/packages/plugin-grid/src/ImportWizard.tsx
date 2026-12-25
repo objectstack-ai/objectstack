@@ -28,6 +28,7 @@ import {
 import {
   BOOLEAN_IMPORT_TOKENS, REFERENCE_IMPORT_TYPES, isIdentityEmail, isImportableDateCell, isImportableTimeCell,
   isRecordEmail,
+  parseImportNumber,
 } from './importCoercionContract';
 import type {
   DataSource,
@@ -246,6 +247,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // Undo / logical rollback
   'grid.import.undoImport': 'Undo import',
   'grid.import.undoing': 'Undoing…',
+  // An undo that goes on in the background, and one that was cut off.
+  'grid.import.undoingProgress': 'Undoing {{processed}} of {{total}}…',
+  'grid.import.undoInterrupted': 'Undo stopped at {{processed}} of {{total}} rows. Undo again to go on.',
   'grid.import.undoConfirm': 'Undo this import? Records it created will be deleted and records it updated will be restored to their previous values.',
   'grid.import.reverted': 'Undone',
   // A partial undo (the answer reads `success: false`): how many rows stayed,
@@ -436,6 +440,9 @@ export interface ImportWizardProps {
      *  engine strips readonly values from updates and respects explicitly
      *  seeded values on insert. */
     matchOnly?: boolean;
+    /** Map a column to this field by itself only when the header is the field's
+     *  name, its label or a synonym, not when they share a word. */
+    wholeHeaderOnly?: boolean;
     /** Which rule the preview checks an `email` column's cells by. Left out,
      *  it is the record validator's rule, the one the generic import meets.
      *  `'identity'` is the user import endpoint's own rule (printable ASCII,
@@ -614,6 +621,10 @@ const ASYNC_IMPORT_THRESHOLD = 5000;
 /** How often (ms) to poll an in-flight import job for progress. */
 const IMPORT_JOB_POLL_INTERVAL = 800;
 
+/** How often (ms) to re-read a job whose undo runs in the background: the
+ *  server stores how far it is about as often. */
+const IMPORT_UNDO_POLL_INTERVAL = 2000;
+
 /** Text colour for the auto-match confidence hint, keyed by confidence bucket. */
 const CONFIDENCE_CLASS: Record<MappingConfidence, string> = {
   high: 'text-emerald-600',
@@ -778,36 +789,6 @@ function importFillsDefault(field: Pick<ImportTargetField, 'defaultValue' | 'opt
  */
 function importRequiresValue(field: ImportTargetField): boolean {
   return field.required === true && !importFillsDefault(field);
-}
-
-/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
-
-/**
- * A numeric cell read the way the server's `parseNumberCell` reads it, or
- * `undefined` where the server answers `invalid_number`. It takes a thousands
- * grouping, one leading currency symbol, a trailing percent sign and an
- * accounting-style parenthesised negative, and nothing else.
- *
- * `Number()` did this job before and disagreed with the server both ways: it
- * refused `1,234`, `$12` and `25%`, which the server takes, and took `0x10`,
- * `Infinity` and `12.`, which the server refuses.
- */
-function parseImportNumber(cell: string): number | undefined {
-  let s = cell.trim();
-  if (s === '') return undefined;
-  let negative = false;
-  if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1).trim(); }
-  s = s.replace(/^[$¥€£￥]\s*/, '');
-  s = s.replace(/%$/, '').trim();
-  if (s.includes(',')) {
-    if (!THOUSANDS_GROUPED_INTEGER.test(s)) return undefined;
-    s = s.replace(/,/g, '');
-  }
-  if (s === '' || !/^[+-]?\d*\.?\d+(e[+-]?\d+)?$/i.test(s)) return undefined;
-  const n = Number(s);
-  if (!Number.isFinite(n)) return undefined;
-  return negative ? -n : n;
 }
 
 /** An option's stored value and its label; a bare-string option is both. */
@@ -1424,27 +1405,42 @@ type ImportUndoOutcome =
   | { kind: 'error'; message: string }
   | { kind: 'partial'; answer: ImportJobUndoResult };
 
+/** No job shown yet: one value, so an effect over the jobs does not run at every render. */
+const NO_IMPORT_JOBS: ImportJobProgressInfo[] = [];
+
+/** Whether an undo of the job is running in the background, started here or elsewhere. */
+function isImportUndoRunning(job: Pick<ImportJobSummaryInfo, 'undo'>): boolean {
+  return job.undo?.state === 'running';
+}
+
 /** The Undo action, shared by the History list and the cancelled-result
  *  screen: confirm (destructive + irreversible), roll the job back, tell the
  *  object's mounted readers their data changed (the undo deleted and restored
  *  records, so an open list refetches in place), hand anything the user must
- *  read to `onOutcome` (cleared to `null` when an undo starts), then call
- *  `onSettled` so the caller re-reads the job and the Undo button gives way to
- *  "Undone".
+ *  read to `onOutcome` (cleared to `null` when an undo starts), then `reread`
+ *  the jobs shown, so the Undo button gives way to "Undone".
  *
  *  An answer of `success: false` is not a throw: the server reverted what it
  *  could, listed every row it did not revert in `failures`, and kept the job
  *  undoable for those rows only. So the readers still refetch, the outcome
- *  carries the answer, and the re-read job still offers Undo (objectui#13015). */
+ *  carries the answer, and the re-read job still offers Undo (objectui#13015).
+ *
+ *  A long undo is answered with `running: true` and goes on in the background.
+ *  `jobs` are the jobs the caller shows: while the undo of one runs, whoever
+ *  started it, they are re-read, and once it ended its outcome is read off the
+ *  job's progress and handled like an answer. */
 function useImportJobUndo(
   dataSource: unknown,
   objectName: string,
   t: (key: string, vars?: Record<string, unknown>) => string,
   onOutcome: (outcome: ImportUndoOutcome | null) => void,
-  onSettled: () => void,
+  jobs: ReadonlyArray<ImportJobSummaryInfo | ImportJobProgressInfo>,
+  reread: (quiet?: boolean) => Promise<void>,
 ): { undoingId: string | null; undo: (jobId: string) => Promise<void> } {
   // Job id currently being undone (disables its Undo button + confirm).
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  // Jobs whose undo was last known to run: their outcome is still to be read.
+  const watched = React.useRef<ReadonlySet<string>>(new Set());
   const undo = useCallback(async (jobId: string) => {
     const ds = dataSource as Partial<DataSource> | undefined;
     if (typeof ds?.undoImportJob !== 'function') return;
@@ -1453,16 +1449,67 @@ function useImportJobUndo(
     try {
       const answer = await ds.undoImportJob(jobId);
       notifyDataChanged({ objectName });
-      if (!answer.success) onOutcome({ kind: 'partial', answer });
+      // The undo may end before the re-read below, which then never shows it running.
+      if (answer.running) watched.current = new Set([...watched.current, jobId]);
+      else if (!answer.success) onOutcome({ kind: 'partial', answer });
     } catch (err) {
       onOutcome({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     } finally {
+      // The button waits for the re-read, which says what it becomes.
+      await reread();
       setUndoingId(null);
-      onSettled();
     }
-  }, [dataSource, objectName, t, onOutcome, onSettled]);
+  }, [dataSource, objectName, t, onOutcome, reread]);
+
+  const anyRunning = jobs.some(isImportUndoRunning);
+  useEffect(() => {
+    if (!anyRunning) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      timer = setTimeout(() => { void reread(true).then(() => { if (live) next(); }); }, IMPORT_UNDO_POLL_INTERVAL);
+    };
+    next();
+    return () => { live = false; clearTimeout(timer); };
+  }, [anyRunning, reread]);
+
+  useEffect(() => {
+    const ended = jobs.filter((job) => watched.current.has(job.jobId) && !isImportUndoRunning(job));
+    watched.current = new Set(jobs.filter(isImportUndoRunning).map((job) => job.jobId));
+    const ds = dataSource as Partial<DataSource> | undefined;
+    for (const { jobId, revertedAt, undo: last } of ended) {
+      void (async () => {
+        try {
+          // An interrupted undo is said on the job itself, and every row of a reverted one is gone.
+          if (!revertedAt && last?.state === 'finished') {
+            const { undo: end } = await ds!.getImportJobProgress!(jobId);
+            if (end) {
+              const { deleted, restored, failed, failures = [], unrecorded } = end;
+              onOutcome({ kind: 'partial', answer: { success: false, jobId, object: objectName, deleted, restored, failed, failures, unrecorded } });
+            }
+          }
+        } catch { /* the job still offers Undo for the rows that remain */ }
+        notifyDataChanged({ objectName });
+      })();
+    }
+  }, [jobs, dataSource, objectName, onOutcome]);
   return { undoingId, undo };
 }
+
+/** What a job shows of an undo that runs in the background or was cut off, beside its Undo button. */
+const ImportUndoState: React.FC<{
+  job: ImportJobSummaryInfo | ImportJobProgressInfo;
+  t: (key: string, vars?: Record<string, unknown>) => string;
+  testId: string;
+}> = ({ job, t, testId }) => {
+  if (!job.undo || job.revertedAt || job.undo.state === 'finished') return null;
+  const { state, processed, total } = job.undo;
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums" data-testid={testId}>
+      {t(state === 'running' ? 'grid.import.undoingProgress' : 'grid.import.undoInterrupted', { processed, total })}
+    </span>
+  );
+};
 
 /** How many distinct refusal sentences a partial-undo notice lists before it
  *  counts the rest, as the result screen does for row errors. */
@@ -2577,17 +2624,20 @@ const ImportHistoryPanel: React.FC<{
   const supported = typeof ds?.listImportJobs === 'function';
   const canUndo = typeof ds?.undoImportJob === 'function';
 
-  const load = useCallback(async () => {
+  // `quiet`: a read nobody asked for, while an undo runs. It keeps the list as
+  // it is when it fails, and the next one tries again.
+  const load = useCallback(async (quiet = false) => {
     if (typeof ds?.listImportJobs !== 'function') return;
-    setLoading(true); setError(null);
+    if (!quiet) { setLoading(true); setError(null); }
     try {
       const list = await ds.listImportJobs({ object: objectName, limit: 50 });
       setJobs(list);
     } catch (err) {
+      if (quiet) return;
       setError(err instanceof Error ? err.message : String(err));
       setJobs([]);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [ds, objectName]);
 
@@ -2605,8 +2655,7 @@ const ImportHistoryPanel: React.FC<{
   // offering Undo for the rows that remain. What the undo left lives in its own
   // slot: the reload clears `error` as it starts, and would wipe it there.
   const [undoOutcome, setUndoOutcome] = useState<ImportUndoOutcome | null>(null);
-  const reload = useCallback(() => { void load(); }, [load]);
-  const { undoingId, undo: handleUndo } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, reload);
+  const { undoingId, undo: handleUndo } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, jobs ?? NO_IMPORT_JOBS, load);
 
   if (!supported) {
     return (
@@ -2681,6 +2730,10 @@ const ImportHistoryPanel: React.FC<{
                       {t('grid.import.reverted')}
                     </span>
                   )}
+                  {/* A narrow column of its own: the sentence wraps, not the job's time and counts. */}
+                  <div className="ml-auto max-w-44">
+                    <ImportUndoState job={job} t={t} testId={`import-history-undo-state-${job.jobId}`} />
+                  </div>
                   {isImportJobUndoable(job, canUndo) && (
                     <Button
                       variant="ghost"
@@ -3676,16 +3729,17 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // Re-read the finished job after an Undo so its button gives way to "Undone"
   // (or, after a partial undo, keeps offering Undo for the rows that remain).
   // A read that lands after the wizard moved to another job is dropped.
-  const rereadFinishedJob = useCallback(() => {
+  const rereadFinishedJob = useCallback(async () => {
     const ds = dataSource as Partial<DataSource> | undefined;
     const id = finishedJob?.jobId;
     if (!id || typeof ds?.getImportJobProgress !== 'function') return;
-    ds.getImportJobProgress(id).then(
+    await ds.getImportJobProgress(id).then(
       (job) => setFinishedJob((current) => (current?.jobId === job.jobId ? job : current)),
       () => { /* keep the last read */ },
     );
   }, [dataSource, finishedJob?.jobId]);
-  const { undoingId, undo: undoFinishedJob } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, rereadFinishedJob);
+  const finishedJobs = useMemo(() => (finishedJob ? [finishedJob] : NO_IMPORT_JOBS), [finishedJob]);
+  const { undoingId, undo: undoFinishedJob } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, finishedJobs, rereadFinishedJob);
   const canUndoJob = typeof (dataSource as Partial<DataSource> | undefined)?.undoImportJob === 'function';
 
   const reset = useCallback(() => {
@@ -4000,6 +4054,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                 {t('grid.import.reverted')}
               </span>
             )}
+            {result.cancelled && finishedJob && <ImportUndoState job={finishedJob} t={t} testId="import-cancelled-undo-state" />}
             {result.cancelled && finishedJob && isImportJobUndoable(finishedJob, canUndoJob) && (
               <Button
                 variant="outline"

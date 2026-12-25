@@ -15,27 +15,45 @@
  *
  * Sibling of DraftChangesPanel (which lists PENDING drafts before a publish);
  * this lists what already LANDED, and can undo it.
+ *
+ * [ADR-0067 D3] A commit whose items were changed since it was made is not
+ * reverted on the first click: the server writes nothing and names those
+ * items, and {@link ChangedSinceDialog} asks the person whether to keep the
+ * later edits or revert everything. A revert that ran but could not revert
+ * every item says so, and the list is read again either way.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, Undo2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatDateTimeStamp } from '@object-ui/core';
 import {
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
 } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import {
   fetchCommits,
+  isCommitRevertConfirmation,
   isCommitStoreUnreachable,
   revertCommit,
+  type CommitChangedItem,
   type CommitEntry,
+  type RevertChoice,
 } from './commitHistory.js';
+import { subscribeMetadataRefresh } from '../assistant/assistantBus.js';
+import { useHistoryActorNames } from '../views/item-tools/historyActors.js';
 
 export interface CommitTimelineProps {
   open: boolean;
@@ -58,6 +76,95 @@ function relativeTime(iso?: string): string {
   return `${Math.round(hrs / 24)}d`;
 }
 
+/** A revert the server refused until the person chooses: the commit, its items changed since, and the token to answer with. */
+interface PendingRevert {
+  commit: CommitEntry;
+  findings: CommitChangedItem[];
+  findingSet: string;
+}
+
+/**
+ * The one question a revert can ask: these items were changed after the commit
+ * (by whom and when) or the server cannot tell whether they were; keep them as
+ * they are, or revert everything. When every item of the commit is listed,
+ * keeping them would revert nothing: only "revert everything" and cancel show.
+ */
+function ChangedSinceDialog({
+  pending,
+  busy,
+  onChoose,
+  onCancel,
+}: {
+  pending: PendingRevert | null;
+  busy: boolean;
+  onChoose: (laterEdits: RevertChoice['laterEdits']) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useObjectTranslation();
+  const locale = useDisplayLocale();
+  const names = useHistoryActorNames((pending?.findings ?? []).flatMap((f) => (f.by ? [f.by] : [])));
+  const changeLabel: Record<CommitChangedItem['change'], string> = {
+    edited: t('preview.history.changedSince.edited', { defaultValue: 'Edited' }),
+    deleted: t('preview.history.changedSince.deleted', { defaultValue: 'Deleted' }),
+    recreated: t('preview.history.changedSince.recreated', { defaultValue: 'Deleted and created again' }),
+    unknown: t('preview.history.changedSince.unknown', { defaultValue: 'Cannot tell whether it was changed' }),
+  };
+  const keepsSomething = pending !== null && pending.findings.length < pending.commit.itemCount;
+  return (
+    <Dialog open={pending !== null} onOpenChange={(next) => { if (!next && !busy) onCancel(); }}>
+      {pending ? (
+        <DialogContent data-testid="commit-changed-since">
+          <DialogHeader>
+            <DialogTitle>{t('preview.history.changedSince.title', { defaultValue: 'Later changes could be lost' })}</DialogTitle>
+            <DialogDescription>
+              {t('preview.history.changedSince.description', {
+                defaultValue:
+                  'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+            {pending.findings.map((f) => {
+              const actor = f.by ? names.get(f.by) : undefined;
+              const who = actor?.kind === 'resolved' ? actor.name : f.by;
+              return (
+                <li
+                  key={JSON.stringify([f.type, f.name, f.member])}
+                  className="rounded-md border px-2.5 py-2 text-sm"
+                  data-testid="commit-changed-item"
+                >
+                  <p className="truncate font-mono text-xs">
+                    {f.type}/{f.name}
+                    {f.member ? ` · ${f.member}` : ''}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <Badge tone="neutral" className="whitespace-normal">{changeLabel[f.change]}</Badge>
+                    {who ? <span>{who}</span> : null}
+                    {f.at ? <span>{formatDateTimeStamp(f.at, { locale })}</span> : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="ghost" disabled={busy} onClick={onCancel} data-testid="commit-changed-cancel">
+              {t('common.cancel', { defaultValue: 'Cancel' })}
+            </Button>
+            <Button variant="destructive" disabled={busy} onClick={() => onChoose('replace')} data-testid="commit-changed-replace">
+              {t('preview.history.changedSince.replace', { defaultValue: 'Revert everything' })}
+            </Button>
+            {keepsSomething ? (
+              <Button disabled={busy} onClick={() => onChoose('keep')} data-testid="commit-changed-keep">
+                {t('preview.history.changedSince.keep', { defaultValue: 'Keep the later edits' })}
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  );
+}
+
 export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: CommitTimelineProps) {
   const { t } = useObjectTranslation();
   const [commits, setCommits] = useState<CommitEntry[] | null>(null);
@@ -70,13 +177,22 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
    */
   const [error, setError] = useState<{ message: string; unreachable: boolean } | null>(null);
   const [reverting, setReverting] = useState<string | null>(null);
+  const [asking, setAsking] = useState<PendingRevert | null>(null);
+
+  // The one read this panel waits for, up to a minute while the system starts.
+  // A later read, another package and closing the panel end it.
+  const readRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    readRef.current?.abort();
+    const { signal } = (readRef.current = new AbortController());
     setCommits(null);
     setError(null);
     try {
-      setCommits(await fetchCommits(packageId));
+      const listed = await fetchCommits(packageId, signal);
+      if (!signal.aborted) setCommits(listed);
     } catch (e) {
+      if (signal.aborted) return;
       // Still fail-loud: `commits` stays null, so the empty-history copy below
       // is unreachable on an error path (ADR-0110 D3 / objectstack#5980).
       setError({ message: (e as Error).message, unreachable: isCommitStoreUnreachable(e) });
@@ -84,17 +200,54 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
   }, [packageId]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    void load();
+    return () => readRef.current?.abort();
   }, [open, load]);
 
-  const onRevert = async (commitId: string) => {
-    setReverting(commitId);
+  // A failed read is read again on the pulse the connection notice's Retry sends.
+  const failed = error !== null;
+  useEffect(
+    () => (open && failed ? subscribeMetadataRefresh(() => void load()) : undefined),
+    [open, failed, load],
+  );
+
+  const onRevert = async (commit: CommitEntry, choice?: RevertChoice) => {
+    setReverting(commit.id);
     try {
-      await revertCommit(packageId, commitId);
-      toast.success(t('preview.history.reverted', { defaultValue: 'Reverted — the change has been undone.' }));
-      onReverted?.();
+      const outcome = await revertCommit(packageId, commit.id, choice);
+      setAsking(null);
+      if (!outcome.success) {
+        // The revert ran and left some items as they were: say how many of
+        // each, and the server's sentence for the first one it names.
+        const [first] = outcome.failed;
+        toast.error(
+          t('preview.history.revertPartial', {
+            reverted: outcome.revertedCount,
+            failed: outcome.failed.length,
+            defaultValue: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+          }) + (first ? ` ${first.type}/${first.name}: ${first.error}` : ''),
+        );
+      } else if (outcome.keptCount > 0) {
+        toast.success(
+          outcome.revertedCount > 0
+            ? t('preview.history.revertedKept', { defaultValue: 'Reverted — the later edits were kept.' })
+            : t('preview.history.keptAll', { defaultValue: 'Nothing was reverted — the later edits were kept.' }),
+        );
+      } else {
+        toast.success(t('preview.history.reverted', { defaultValue: 'Reverted — the change has been undone.' }));
+      }
+      if (outcome.revertedCount > 0) onReverted?.();
+      // Read again whatever the outcome: a partial revert changed the list too.
       await load();
     } catch (e) {
+      if (isCommitRevertConfirmation(e)) {
+        // Nothing was written. Ask; a choice made for an older state comes
+        // back here with the items as they stand now.
+        setAsking({ commit, findings: e.findings, findingSet: e.findingSet });
+        return;
+      }
+      setAsking(null);
       toast.error(
         // A WRITE that could not reach the store is not simply "try again": the
         // revert may or may not have landed (a proxy can shed a 503 after
@@ -216,7 +369,7 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
                     variant="ghost"
                     className="shrink-0"
                     disabled={reverting !== null}
-                    onClick={() => onRevert(c.id)}
+                    onClick={() => onRevert(c)}
                     data-testid="commit-revert"
                   >
                     {reverting === c.id ? (
@@ -234,6 +387,12 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
           )}
         </div>
       </SheetContent>
+      <ChangedSinceDialog
+        pending={asking}
+        busy={reverting !== null}
+        onChoose={(laterEdits) => asking && void onRevert(asking.commit, { laterEdits, findingSet: asking.findingSet })}
+        onCancel={() => setAsking(null)}
+      />
     </Sheet>
   );
 }

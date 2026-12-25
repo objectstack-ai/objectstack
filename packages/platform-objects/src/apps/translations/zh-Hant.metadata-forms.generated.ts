@@ -911,6 +911,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "最大檔案大小",
         helpText: "允許的最大檔案大小，單位為位元組（正整數）。寫入時在伺服器端依已記錄的檔案大小驗證——沒有記錄大小的檔案不會被它攔下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必須填寫的部分：街道、城市、省 / 州、郵遞區號、國家 / 地區。除非欄位本身必填，否則整個地址仍可留空；只要填寫了任一部分，或欄位本身必填，這裡選取的每一部分都必須填寫。未設定：填寫任一部分即可。"
+      },
       accept: {
         label: "允許的檔案類型",
         helpText: "允許上傳的類型，可寫 MIME 類型、type/* 萬用字元或 .ext 字尾（例如 image/*、.pdf）。提供給檔案選擇器，並在寫入時於伺服器端對照已儲存的檔案再次檢查。未設定：任何類型。"
@@ -1176,7 +1180,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "觸發時執行的內嵌運算式或沙箱 JavaScript"
       },
       legacy_handler: {
-        label: "舊版處理器",
+        label: "舊版處理程式",
         description: "函式名參照——已廢棄，請改用 body"
       },
       execution: {
@@ -1236,7 +1240,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       refusals: {
         label: "拒絕目錄",
-        helpText: "拒絕目錄，以掛鉤丟擲的 SCREAMING_SNAKE 錯誤碼為鍵（例如 CLEAN_VERSION_REQUIRED）。呼叫方讀到宣告的提示語（依其語言翻譯）和宣告的狀態碼。適用於 JavaScript（L2）內文或處理器；運算式內文宣告會被拒絕"
+        helpText: "拒絕目錄，以掛鉤丟擲的 SCREAMING_SNAKE 錯誤碼為鍵（例如 CLEAN_VERSION_REQUIRED）。呼叫方讀到宣告的提示語（依其語言翻譯）和宣告的狀態碼。適用於 JavaScript（L2）內文或處理程式；運算式內文宣告會被拒絕"
       },
       "refusals.message": {
         label: "提示語",
@@ -1260,7 +1264,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       texts: {
         label: "文字",
-        helpText: "掛鉤寫入記錄的句子，以其程式碼透過 ctx.text 請求的 snake_case 鍵為鍵（例如 follow_up_subject）。掛鉤取得依組織語言翻譯的宣告句子，無翻譯時退回宣告的句子。適用於 JavaScript（L2）內文或處理器；運算式內文宣告會被拒絕"
+        helpText: "掛鉤寫入記錄的句子，以其程式碼透過 ctx.text 請求的 snake_case 鍵為鍵（例如 follow_up_subject）。掛鉤取得依組織語言翻譯的宣告句子，無翻譯時退回宣告的句子。適用於 JavaScript（L2）內文或處理程式；運算式內文宣告會被拒絕"
       },
       "texts.message": {
         label: "句子",
@@ -1271,8 +1275,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "句子可填入的名稱（例如 lead）：程式碼請求 ctx.text(key, { lead })，{{ lead }} 預留位置即顯示該值。不填：句子為純文字"
       },
       handler: {
-        label: "處理器",
-        helpText: "處理器函式名（已廢棄——建議使用 body）"
+        label: "處理程式",
+        helpText: "處理程式函式名（已廢棄——建議使用 body）"
       },
       async: {
         label: "非同步",
@@ -3213,7 +3217,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     sections: {
       basics: {
         label: "基礎資訊",
-        description: "流程識別資訊與啟動方式"
+        description: "流程的名稱和用途"
       },
       canvas: {
         label: "畫布",
@@ -3364,21 +3368,140 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   },
   job: {
     label: "背景工作",
-    fields: {
-      name: {
-        label: "名稱"
-      },
-      label: {
-        label: "顯示名稱"
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "工作叫什麼，是否執行。"
       },
       schedule: {
-        label: "排程"
+        label: "何時執行",
+        description: "工作會在這些時間自動執行。"
       },
-      enabled: {
-        label: "已啟用"
+      pull: {
+        label: "要匯入的資料",
+        description: "工作每次執行做什麼。在這裡建立的工作依一個匯入對應匯入資料。"
+      },
+      limits: {
+        label: "時限與重試",
+        description: "一次嘗試最多用多久，執行失敗後怎麼辦。"
+      },
+      code: {
+        label: "套件中的程式碼",
+        description: "顯示套件提供的工作所執行的程式碼。帶程式碼的工作在套件裡編寫，不能在這裡儲存。"
+      }
+    },
+    fields: {
+      label: {
+        label: "顯示名稱",
+        helpText: "給人看的名稱，例如「夜間匯入訂單」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼，使用 snake_case。工作建立後不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "寫明工作做什麼、為什麼需要它，方便維護的人查看。"
+      },
+      enabled: {
+        label: "已啟用",
+        helpText: "關閉後保留工作，但不再執行。"
+      },
+      organization: {
+        label: "組織",
+        helpText: "工作以哪個組織的身分執行，填寫組織 ID。系統中有多個組織時，匯入資料必須填寫；否則請留空。"
+      },
+      schedule: {
+        label: "排程",
+        helpText: "先選擇工作怎樣重複，再填寫隨之出現的各項。"
+      },
+      "schedule.type": {
+        label: "重複方式",
+        helpText: "依 cron 運算式、依固定間隔，或只執行一次。",
+        options: {
+          cron: "Cron 運算式",
+          interval: "固定間隔",
+          once: "僅一次"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 運算式",
+        helpText: "依序為分鐘、小時、日、月、星期，用空格隔開。例如 0 2 * * * 表示每天 02:00 執行。"
+      },
+      "schedule.timezone": {
+        label: "時區",
+        helpText: "依哪個時區解讀 cron 運算式，例如 Asia/Shanghai 或 America/New_York。留空則為 UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "間隔（毫秒）",
+        helpText: "兩次執行之間的時間，以毫秒計。一小時是 3600000。"
+      },
+      "schedule.at": {
+        label: "執行時間",
+        helpText: "執行的日期和時間，使用 UTC，例如 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "匯入",
+        helpText: "每次執行依哪個匯入對應取回資料。"
+      },
+      "pull.mapping": {
+        label: "匯入對應",
+        helpText: "匯入對應的名稱，使用 snake_case。它必須從連接器或資料來源讀取資料；資料寫入哪個物件、怎樣寫入，都由它決定。"
+      },
+      timeoutMs: {
+        label: "時限（毫秒）",
+        helpText: "一次嘗試最多用多久，以毫秒計。留空表示工作不設時限。"
+      },
+      retryPolicy: {
+        label: "重試",
+        helpText: "執行失敗或逾時後再試。各項都留空則只執行一次，不重試。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "重試次數",
+        helpText: "最多再試幾次，1 到 10。只要填寫了這裡的其他項，就必須填寫此項。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重試前等待多久，以毫秒計。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "等待倍數",
+        helpText: "之後每次等待都是上一次乘以這個數。填 1 則每次等待相同。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最長等待（毫秒）",
+        helpText: "兩次重試之間的等待不會超過這個時長，以毫秒計。"
+      },
+      "retryPolicy.jitter": {
+        label: "隨機調整等待",
+        helpText: "隨機縮短每次等待，避免同時失敗的工作在同一時刻一起重試。"
+      },
+      body: {
+        label: "指令碼",
+        helpText: "工作執行的指令碼，用來代替匯入。"
+      },
+      "body.language": {
+        label: "語言",
+        helpText: "工作只能執行 JavaScript。",
+        options: {
+          js: "JavaScript（沙箱）"
+        }
+      },
+      "body.source": {
+        label: "原始碼",
+        helpText: "指令碼本身。不能引用其他檔案。"
+      },
+      "body.capabilities": {
+        label: "能力",
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+      },
+      "body.memoryMb": {
+        label: "記憶體上限（MB）",
+        helpText: "一次執行最多使用多少記憶體，以 MB 計，最大 256。"
+      },
+      handler: {
+        label: "處理程式",
+        helpText: "工作所執行的套件函式的名稱。這是提供程式碼的舊方式；同時設定了指令碼時，執行的是指令碼。清空後工作改為匯入資料；帶程式碼的工作不能在這裡儲存。"
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   doc: {
     label: "文件",
     description: "以 Markdown 編寫的說明頁面，可由套件隨附，也可自行編寫",
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "文件叫什麼，讀者怎樣找到它。"
+      },
+      page: {
+        label: "文件",
+        description: "文件的內文、譯文，以及它在手冊中的位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名稱"
-      },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "讀者看到的標題。留空則顯示文件名稱。"
       },
-      group: {
-        label: "分組"
-      },
-      tags: {
-        label: "標籤"
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼，使用 snake_case，也用作文件位址。文件建立後不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句話說明文件內容，顯示在文件清單中。"
+      },
+      order: {
+        label: "排序",
+        helpText: "文件在分組中的位置：數字小的在前，相同時依標題排列。"
+      },
+      tags: {
+        label: "標籤",
+        helpText: "手冊分組可以依標籤收集文件：帶有該標籤的文件都會列出。"
+      },
+      group: {
+        label: "分組",
+        helpText: "文件所屬的手冊分組，填寫分組的鍵。分組已依名稱或標籤收集到此文件時，請留空。"
+      },
+      content: {
+        label: "內文",
+        helpText: "文件的內文，使用 Markdown 編寫。"
+      },
+      translations: {
+        label: "譯文",
+        helpText: "文件的其他語言版本，每種語言一項，例如 zh-CN。讀者的語言沒有譯文時，顯示上面的內文。"
+      },
+      "translations.label": {
+        label: "顯示名稱",
+        helpText: "這種語言的標題。"
+      },
+      "translations.description": {
+        label: "描述",
+        helpText: "這種語言的一句話說明。"
+      },
+      "translations.content": {
+        label: "內文",
+        helpText: "這種語言的文件內文，使用 Markdown 編寫。"
       }
     }
   },
   book: {
     label: "文件手冊",
     description: "將說明頁面依順序分節組織的目錄",
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "手冊叫什麼，誰可以閱讀。"
+      },
+      contents: {
+        label: "目錄",
+        description: "讀者看到的分組。每個分組依名稱或標籤收集文件，也可以直接列出文件。"
+      }
+    },
     fields: {
-      name: {
-        label: "名稱"
-      },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "讀者看到的標題。留空則顯示手冊名稱。"
       },
-      audience: {
-        label: "受眾"
-      },
-      groups: {
-        label: "分組"
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼，使用 snake_case。手冊建立後不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "手冊包含哪些內容。"
+      },
+      audience: {
+        label: "受眾",
+        helpText: "誰可以閱讀這本手冊。留空則為所有已登入的人。如需只開放給某個權限集或某項能力，請在手冊的原始碼中設定。",
+        options: {
+          org: "所有已登入的人",
+          public: "任何人，無需登入"
+        }
+      },
+      slug: {
+        label: "位址",
+        helpText: "手冊網址的最後一段。留空則由名稱產生。"
+      },
+      icon: {
+        label: "圖示",
+        helpText: "顯示在標題旁邊。"
+      },
+      order: {
+        label: "排序",
+        helpText: "手冊在手冊清單中的位置：數字小的在前。"
+      },
+      groups: {
+        label: "分組",
+        helpText: "每個分組一項，依閱讀順序排列。"
+      },
+      "groups.label": {
+        label: "顯示名稱",
+        helpText: "分組標題。"
+      },
+      "groups.key": {
+        label: "鍵",
+        helpText: "簡短識別碼，使用 snake_case，在本手冊內唯一。文件填寫它即可加入該分組。"
+      },
+      "groups.include": {
+        label: "收集的文件",
+        helpText: "要收集的文件名稱，* 代表任意文字。例如 crm_guide_* 會收集名稱以 crm_guide_ 開頭的所有文件。如需依標籤收集，請在手冊的原始碼中設定。"
+      },
+      "groups.pages": {
+        label: "依此順序的文件",
+        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。"
+      },
+      "groups.order": {
+        label: "排序",
+        helpText: "分組在手冊中的位置：數字小的在前。留空則依此處的排列順序。"
+      },
+      "groups.package": {
+        label: "套件",
+        helpText: "從哪個套件收集文件，填寫套件 ID。留空則為手冊所在的套件。"
       }
     }
   },
@@ -3728,8 +3945,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "智慧體可使用的技能與知識來源"
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "回寫",
+        description: "執行結果寫回所執行記錄的哪個位置：一個物件，以及它的最多五個欄位。"
       },
       trigger: {
         label: "背景觸發",
@@ -3791,16 +4008,16 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "這個 AI 智慧體使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。工具來自所關聯的技能；知識依據在指令中描述。"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "網路搜尋",
+        helpText: "允許執行透過模型供應商自帶的搜尋工具搜尋網頁。預設關閉。搜尋詞由模型根據執行讀取的內容（記錄以及技能讀取的任何內容）產生，並由供應商作為網頁搜尋執行，因此這些文字會離開模型呼叫。搜尋結果是公開網頁上的文字，會進入執行並可能改變回覆。尚未生效：在讀取此設定的託管執行環境上線前，執行既不會搜尋，也不會被拒絕。上線後，目前環境的 AI 設定或模型所屬供應商不支援網路搜尋時，執行會被拒絕。"
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "回寫目標",
+        helpText: "執行結果寫入的物件，以及它的欄位（1 到 5 個），每個欄位寫入一個值：文字、多行文字、Markdown、數字、布林或單選欄位。發佈時會拒絕不存在的物件或欄位、其他類型或重複列出的欄位、多選欄位、沒有自帶選項的單選欄位，以及沒有同時設定最小值和最大值的數字欄位。"
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "物件",
+        helpText: "執行寫入其記錄的物件。"
       },
       "writeBack.fields": {
         label: "欄位",
@@ -3815,8 +4032,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "僅用於單選欄位：執行可以寫入的選項值，依儲存值填寫。留空表示允許所有選項。"
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "欄位（舊的單欄位寫法）",
+        helpText: "此智慧體用舊寫法指定了唯一的回寫欄位，仍然有效。要寫入更多欄位，請清空此項，並在「欄位」下列出所有欄位：兩種寫法不能同時使用。"
       },
       trigger: {
         label: "觸發器",
@@ -3833,7 +4050,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "trigger.condition": {
         label: "條件",
-        helpText: "可選。一個 CEL 運算式，成立時才開始執行：record 是儲存後的記錄，previous 是修改前的記錄（如：record.status == 'open'）。留空表示每次這樣的變化都執行。"
+        helpText: "可選。一個 CEL 運算式，成立時才開始執行：record 是儲存後的記錄，previous 是修改前的記錄（如：record.status == 'open'）。新增的記錄沒有 previous：條件讀取它的欄位時，不會為新記錄開始執行。留空表示每次這樣的變化都執行。"
       },
       guardrails: {
         label: "護欄",

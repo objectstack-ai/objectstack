@@ -166,21 +166,18 @@ import {
 // (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
 // [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
 // `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence schema sync runs at init (the SQLite
-// backfills, and the MySQL widening's column reads and ALTER runner, `runWideningAlters`).
-// [#25521 cut 17] And the data-lifecycle rotation sub-banner's shard path (`ensureRotation`, `rotationShardKey`,
-// `rotationColumnList`), the builtin-column collision warning (`warnBuiltinColumnCollisions`) and the DDL-free
-// federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews (`previewDeferredSchemaWork`, `previewDatetimeConvergence`,
-// `previewTimeConvergence`): the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`):
-// what a field's `defaultValue` becomes in the DDL of a fresh or rebuilt column.
+// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
+// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
+// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
+// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
+// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
+import { databaseMakesKey } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -416,10 +413,10 @@ export class SqlDriver implements IDataDriver {
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
       readableIdsLeaf: true,
-      // [ADR-0155 D4] One subquery per `SharedRecordIds` leaf (`applyFilterCondition`)
+      // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
-      fixedReadLeaves: ['SharedRecordIds' as const],
+      fixedReadLeaves: ['SharedRecordIds' as const, 'UnitSharedRecordIds' as const],
     };
   }
 
@@ -3308,24 +3305,26 @@ export class SqlDriver implements IDataDriver {
   // ===================================
 
   /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it: the inserted
-   * rows, each through `formatOutput()` for read-back parity with
-   * {@link create}. The annotation used to be an explicit `Promise<any>`, which
-   * erased both the array and the row shape on the published `.d.ts`; it is the
-   * contract's type now, pinned by `sql-driver-doors-declared-types.test.ts`.
+   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
+   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
+   * `formatOutput()` for read-back parity with {@link create}.
    */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
   }
 
+  /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
+  databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    return databaseMakesKey(bulkOperationsHost.of(this), object, options);
+  }
+
   /**
    * Batch-update multiple records by ID — atomically, as ONE unit.
    *
-   * [#13854] The loop itself is unchanged, and deliberately so: each id carries
-   * its OWN patch, so there is no single statement that expresses N different
-   * SET lists (the reason `bulkCreate`'s "send it as one INSERT" shape does not
-   * transfer). What this card changed is the transaction boundary around it.
+   * [#44290] On PostgreSQL one statement for the entries that write the same columns, its rows locked in the
+   * order its plan reads them and not in the batch's (`sql-driver-update-each.ts`); else one `update` for each id.
+   * [#13854] The loop runs in one transaction.
    *
    * ## The defect
    *

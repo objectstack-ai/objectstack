@@ -29,8 +29,10 @@
  */
 
 import {
+  assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
+  databaseMakesKey,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -64,7 +66,7 @@ import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
-import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { REPORT_MISSING_MS, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
 import { waitingWriteLimit } from './remote-write-gate.js';
@@ -296,6 +298,13 @@ export interface TursoDriverConfig {
    * datasource does not take the key.
    */
   shortTransactions?: boolean;
+
+  /**
+   * [#45232] Called when a short transaction has ended, with how long it waited
+   * for the database and how long it held the write lock. For the host's log.
+   * Nothing waits for it. An error it throws is logged and goes nowhere else.
+   */
+  onShortTransaction?: (reading: ShortTransactionReading) => void;
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -1147,6 +1156,8 @@ export const REMOTE_FACE_ANSWERS = {
   // face's own `getNextSequenceValue`, `autoNumberValueExists` and
   // `resyncSequenceToDataMax` (see "Autonumber on the remote face" above).
   issueAutonumbers: 'inherited',
+  // [#44981] Who makes a new row's key, read from the remote catalog.
+  databaseMakesKey: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -2507,6 +2518,37 @@ export class TursoDriver extends SqlDriver {
     }
   }
 
+  /**
+   * [#44882] Give each of `rows`, new rows of an external object, the key the
+   * local face gives it ({@link assignInsertKeys}). An `id` sent as `null` or as
+   * an empty text counts as none: stored as sent, it left a row no id opens.
+   * Answers whether the database makes the key of a row that still has none.
+   */
+  private async assignRemoteKeys(transport: RemoteTransport, object: string, rows: readonly Record<string, any>[]): Promise<boolean> {
+    if (this.physicalTableByObject[object] === undefined || this.remoteManagedObjects.has(object)) return false;
+    try {
+      await assignInsertKeys(this.remoteKeyTextHost(transport), object, rows);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+    return true;
+  }
+
+  /**
+   * [#44981] Whether the database makes the key of a new row of `object`. The
+   * remote arm reads the remote catalog, as {@link assignRemoteKeys} does for
+   * the write itself: the inherited read goes through Knex.
+   */
+  override async databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    if (!this.isRemote) return super.databaseMakesKey(object, options);
+    const transport = this.transportFor(options, 'databaseMakesKey');
+    try {
+      return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+  }
+
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
   private async primeRemoteKeys(transport: RemoteTransport, object: string, where: unknown): Promise<void> {
     try {
@@ -3368,13 +3410,14 @@ export class TursoDriver extends SqlDriver {
       // numbers, which are issued per organization). Without it the row landed
       // with no organization. An explicit value on the row is kept.
       const row: Record<string, any> = { ...data };
+      const keyed = await this.assignRemoteKeys(transport, object, [row]);
       this.injectTenantOnInsert(object, row, options);
       // The record numbers are issued HERE, on the layer that holds the
       // schema, before the transport builds its INSERT — see "Autonumber on
       // the remote face" at the top of this file. A row that already carries
       // its number (seed replay, import) is written through unchanged.
       const written = await this.writeRemoteRowsWithAutoNumbers(object, [row], options, () =>
-        transport.create(object, this.toRemoteWriteForms(object, row), table),
+        transport.create(object, this.toRemoteWriteForms(object, row), table, keyed),
       );
       return this.formatRemoteRow(object, written);
     }
@@ -3472,6 +3515,7 @@ export class TursoDriver extends SqlDriver {
       //    re-seed wrapper: the refusal is not a counter collision, and nothing
       //    was written to re-seed for.
       const row: Record<string, any> = { ...data };
+      const keyed = await this.assignRemoteKeys(transport, object, [row]);
       this.injectTenantOnInsert(object, row, options);
       const fence = this.upsertTenantGuard(object, row, options);
       const insertOnly = [...this.insertOnlyUpsertColumns(object)];
@@ -3483,6 +3527,7 @@ export class TursoDriver extends SqlDriver {
           table,
           insertOnly,
           fence ? { column: fence.column, value: fence.value } : undefined,
+          keyed,
         ),
       );
       if (written === null) throw this.upsertConflictRefusal(object, conflictKeys);
@@ -4267,6 +4312,7 @@ export class TursoDriver extends SqlDriver {
         this.injectTenantOnInsert(object, copy, options);
         return copy;
       });
+      const keyed = await this.assignRemoteKeys(transport, object, rows);
       // [#44245] One request for the batch, stored whole or not at all. Only a
       // batch past what one request may carry takes more (`insertRequests`), and
       // then each of them is numbered, sent and, on a stale counter, repeated on
@@ -4277,7 +4323,7 @@ export class TursoDriver extends SqlDriver {
         for (const request of insertRequests(formed)) {
           const batch = rows.slice(results.length, results.length + request.length);
           results.push(...await this.writeRemoteRowsWithAutoNumbers(object, batch, inside, () =>
-            this.transportFor(inside).bulkCreate(object, batch.map((row) => this.toRemoteWriteForms(object, row)), table),
+            this.transportFor(inside).bulkCreate(object, batch.map((row) => this.toRemoteWriteForms(object, row)), table, keyed),
           ));
         }
         return results;
@@ -4554,7 +4600,15 @@ export class TursoDriver extends SqlDriver {
       throw err;
     }
     const root = this.remoteTransport!;
+    const receipts = this.tursoConfig.shortTransactions === true;
     if (this.writeReceipts === undefined) await this.lookForWriteReceipts();
+    if (receipts && this.writeReceipts === 'missing') {
+      // `supports.shortTransactions` was still on: the look at connect had failed.
+      throw Object.assign(new Error(`The table \`${WRITE_RECEIPT_TABLE}\` is missing, so no short transaction can be opened. Run the schema sync of this database. Nothing was stored.`), {
+        code: StandardErrorCode.enum.NOT_IMPLEMENTED,
+        status: 501,
+      });
+    }
     // On the root connection, before the lock is held: no DDL runs in a unit. If
     // it fails, only a save that needs a record number is refused, with this error.
     const counterFault = await this.ensureRemoteSequencesTable(root).then(() => undefined, (error: unknown) => ({ error }));
@@ -4564,12 +4618,24 @@ export class TursoDriver extends SqlDriver {
       takePlace: () => this.shortTransactionPlaces.take(),
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
+      onReading: (reading) => {
+        const failed = (error: unknown) => {
+          this.logger.warn(`[TursoDriver] \`onShortTransaction\` failed. ${error instanceof Error ? error.message : String(error)}`);
+        };
+        try {
+          // An async function fits the type too.
+          const told: unknown = this.tursoConfig.onShortTransaction?.(reading);
+          if (told instanceof Promise) told.catch(failed);
+        } catch (error) {
+          failed(error);
+        }
+      },
       onHandle: (handle, owner) => {
         const transport = root.forUnit(owner, handle);
         if (counterFault) this.shortTransactionCounterFaults.set(transport, counterFault.error);
         this.shortTransactions.set(handle, { unit: owner, transport });
       },
-    }, options, this.writeReceipts === 'there' || options?.receipt ? new WriteReceipt(options?.receipt) : undefined);
+    }, options, receipts || options?.receipt ? new WriteReceipt(options?.receipt) : undefined);
     this.openShortTransactions.add(unit);
     await unit.claimKey();
     return unit.handle;

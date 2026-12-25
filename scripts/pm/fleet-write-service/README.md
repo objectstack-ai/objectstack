@@ -1,12 +1,15 @@
 # fleet-write-service
 
-A small Cloudflare Worker that receives the fleet's write requests from the fleet App's webhook. It has three modes:
+A small Cloudflare Worker that receives the fleet's write requests from the fleet App's webhook. It has four modes:
 
 - **`record`, the default:** it records each relay request and writes nothing. `.github/workflows/fleet-write.yml` does every write. The service makes no call to GitHub.
 - **`trial`:** it also executes comments and label changes, as the fleet App, for the seats that ask for it with `OS_FLEET_ROUTE=service`. Every other seat stays on the relay. It needs the App's private key.
 - **`write`:** the same, for every seat.
+- **`write-all`:** also assignees, card edits, new cards, new pull requests, review requests, ready, draft and auto-merge. `ALL_SERVICE_OPS` in `service-route.mjs` is the list. A stroke with one of the last three gets a token that also holds `contents`, and `workflows` for turning auto-merge on; it is made for that stroke and revoked after it.
 
-⛔ Leaving `record`, and going from `trial` to `write`, are each the maintainer's decision (#43325).
+⛔ In every mode, strokes for a private repository stay on the relay, all but those that only set labels, people or a state (`TEXTLESS_OPS`). A seat's tool reads that from GitHub before each stroke, and the service refuses one that comes all the same, with zero writes; an answer that is not a plain "public" counts as private.
+
+⛔ Leaving `record`, going from `trial` to `write`, and from `write` to `write-all`, are each the maintainer's decision (#43325).
 
 | File | What it is |
 |---|---|
@@ -27,11 +30,11 @@ One row per delivery: delivery id, request id, dispatch time, receive time, send
 
 **GitHub keeps the payload too.** While the App's webhook is active, GitHub stores each delivery's full payload for 3 days on the App's page (Advanced, Recent deliveries). Owners of the organization and managers of the App can read it there, and a payload can carry a security report. That is outside this service's control.
 
-In the modes `trial` and `write` the queue also holds the payload of a stroke sent to it, until the stroke has run or was refused. Then the payload is deleted. The request id and the outcome stay for 7 days. A security report never goes this way: its op is not one the service takes.
+In every mode but `record` the queue also holds the payload of a stroke sent to it, until the stroke has run or was refused. Then the payload is deleted. The request id and the outcome stay for 7 days. Strokes for a private repository (all but `TEXTLESS_OPS`) and the advisory ops stay on the relay.
 
 ## Writing
 
-A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing` (or `trial`, for a seat with `OS_FLEET_ROUTE=service`), and the stroke holds only ops it takes. Everything else goes to the relay. The service says that it is not writing when no delivery arrived for 15 minutes, and while GitHub has asked for a back-off longer than a minute. It still says `writing` while the App's comments fill the minute; a comment that then waits too long ends with zero writes. The status names how many content-creating requests of the App it saw in the last hour. It does not count the service's own check runs. That number holds nothing back: the relay would write the same strokes with the same App. The two routes have different event types, so no request can run on both.
+A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing` (or `trial`, for a seat with `OS_FLEET_ROUTE=service`), and the stroke holds only ops the status lists. The list follows the mode, so a deploy moves every seat with it; a checkout from before `write-all` stays with the first four ops. Everything else goes to the relay. The service says that it is not writing when no delivery arrived for 15 minutes, and while GitHub has asked for a back-off longer than a minute. It still says `writing` while the App's comments fill the minute; a comment that then waits too long ends with zero writes. The status names how many content-creating requests of the App it saw in the last hour. It does not count the service's own check runs. That number holds nothing back: the relay would write the same strokes with the same App. The two routes have different event types, so no request can run on both.
 
 The answer is a check run named `fleet-write <request id>` on the repository's first commit:
 
@@ -43,6 +46,8 @@ The answer is a check run named `fleet-write <request id>` on the repository's f
 | completed, `failure` | refused, too old or failed. The title says which, and the summary names what landed |
 | completed, `timed_out` | cut off, or GitHub gave no answer to a write. It may have written: read the target before any resend. The seat's tool exits 6, UNCONFIRMED |
 
+The number of a card that a written stroke created stands in the first lines of the summary, where the seat's tool reads it.
+
 ### Turn writing on
 
 After the maintainer's approval, in this order:
@@ -52,6 +57,7 @@ After the maintainer's approval, in this order:
 3. In Cloudflare, on the Worker's settings page, add it as the secret `OS_FLEET_PRIVATE_KEY`. It does not go through this repository, and a deploy keeps it.
 4. In the environment `fleet-write-service`, set the variable `FLEET_WRITE_SERVICE_MODE` to `trial`, then run the workflow "Fleet-write service" by hand with the task `deploy`. The seats on trial prefix their tools with `OS_FLEET_ROUTE=service`, on a checkout that holds the mode `trial`; an older one stays on the relay.
 5. After the trial and a second approval, set it to `write` and deploy again. Every seat whose checkout holds #44172 then takes the service.
+6. For the other ops, after an approval of its own, set it to `write-all` and deploy again. Back to `write` the same way: until a seat reads the new status, a stroke with one of those ops is refused with zero writes, and a resend is safe. One the queue already holds is still written.
 
 ### Turn writing off
 
@@ -74,12 +80,12 @@ The first four live in the environment `fleet-write-service` of this repository:
 | `CLOUDFLARE_API_TOKEN` | secret | deploys the Worker and reads and writes its table: template "Edit Cloudflare Workers" plus D1 Edit, for one account | nowhere |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | names the account; not a secret | nowhere |
 | `OS_FLEET_WEBHOOK_SECRET` | secret | lets the service check that GitHub sent a delivery; it can write nothing. A long random string | the App's "Webhook secret" field, the same value |
-| `FLEET_WRITE_SERVICE_MODE` | variable | `trial` or `write` lets the service write; `record`, or no such variable anywhere, and it only records. ⛔ `trial` and `write` each need the maintainer's approval | nowhere: ⛔ never in the repository or the organization as well |
+| `FLEET_WRITE_SERVICE_MODE` | variable | `trial`, `write` or `write-all` lets the service write; `record`, or no such variable anywhere, and it only records. ⛔ Each of the three needs the maintainer's approval | nowhere: ⛔ never in the repository or the organization as well |
 | `OS_FLEET_APP_ID` | variable of the organization, already there for the relay | names the App; not a secret | nowhere |
 
 ## Deploy
 
-`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A service that is writing is first asked to finish the stroke in hand. A missing setting is a red run that names it.
+`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A service that is writing is first asked to finish the stroke in hand and take no other; the uploaded version starts again at once, so a deploy holds writes for a few seconds. A missing setting is a red run that names it.
 
 The first run prints the webhook URL. Then, on the App's settings page: webhook active, that URL (`https://…workers.dev/webhook`), the same secret, and the event **Repository dispatch**.
 

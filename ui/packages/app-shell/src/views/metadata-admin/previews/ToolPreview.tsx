@@ -165,7 +165,7 @@ function RoutedApiConsoleLink({ toolName, locale }: { toolName: string; locale?:
   const segments = componentRefToUrlSegments(API_CONSOLE_REF).join('/');
   return (
     <span className="inline-flex items-center gap-2 min-w-0">
-      <span id={noteId} className="text-[11px] text-muted-foreground text-right">
+      <span id={noteId} className="text-[11px] text-muted-foreground text-end">
         {tr('engine.toolPreview.openApiConsoleNote', locale)}
       </span>
       <Link
@@ -240,7 +240,7 @@ export function ToolPreview({ name, draft, locale }: MetadataPreviewProps) {
               </div>
             </div>
             {description && (
-              <div className="pl-6 text-xs text-foreground whitespace-pre-wrap">{description}</div>
+              <div className="ps-6 text-xs text-foreground whitespace-pre-wrap">{description}</div>
             )}
           </div>
 
@@ -320,7 +320,7 @@ function ParamTable({
                     )}
                     {k}
                     {isReq && (
-                      <span className="text-[9px] uppercase text-emerald-700 ml-1">{tr('engine.toolPreview.required', locale)}</span>
+                      <span className="text-[9px] uppercase text-emerald-700 ms-1">{tr('engine.toolPreview.required', locale)}</span>
                     )}
                   </div>
                 </td>

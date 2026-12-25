@@ -296,6 +296,113 @@ describe('[ADR-0153 D3] a full paged pull marks deletes only when it read to its
         });
 });
 
+describe('[ADR-0153 D2, D3] a full read that cannot tell whether the source has more says so, and marks nothing by absence', () => {
+    const misspelt = (paging: Rec, nextPath = 'body.nxt'): Rec => ({ ...paging, nextPath });
+    const UNFOUND = 'unjudged, next page marker not found';
+    /** The statuses of every run so far. */
+    const statuses = async (e: Awaited<ReturnType<typeof onEngine>>): Promise<unknown[]> =>
+        (await e.ql.find(SYNC_RUN_OBJECT, { context: SYS } as never) as Rec[]).map((r) => r.status);
+    const recording = () => {
+        const warn = vi.fn();
+        return { logger: { ...silent, warn } as Rec, warned: () => warn.mock.calls.map((c) => String(c[0])) };
+    };
+
+    it.each([
+        ['page', BY_PAGE, 'rest', 'body.nxt'], ['offset', BY_OFFSET, 'rest', 'body.nxt'], ['cursor', BY_CURSOR, 'rest', 'body.nxt'],
+        ['openapi, page', BY_PAGE, 'openapi', 'body.nxt'], ['a path whose holder is not there either', BY_CURSOR, 'rest', 'meta.paging.next'],
+    ])('%s: a misspelt nextPath over 250 records keeps the first 100, ends degraded and marks none; corrected, it heals', async (_name, paging, provider, nextPath) => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ paging }, paged(() => range(1, 250)), { logger, provider });
+        await e.pull();
+        expect(warned()).toEqual([]);
+
+        e.define('crm_contacts', { paging: misspelt(paging, nextPath) });
+        const cut = await e.pull();
+        expect({ pulled: cut.pulled, calls: e.queries.length, deletes: cut.deletes }).toEqual({ pulled: 100, calls: 1, deletes: { note: UNFOUND, marked: 0, cleared: 0 } });
+        expect(await e.marks()).toEqual([]);
+        const runs = await e.ql.find(SYNC_RUN_OBJECT, { where: { deletes: UNFOUND }, context: SYS } as never) as Rec[];
+        expect(runs.map((r) => [r.status, r.read_count, r.marked_deleted_count, r.failure_reason])).toEqual([['degraded', 100, 0, null]]);
+        expect(warned()).toHaveLength(1);
+        for (const part of ['"crm_contacts"', `"${nextPath}"`, '100 record(s)', 'no row was marked deleted']) expect(warned()[0]).toContain(part);
+
+        e.define('crm_contacts', { paging });
+        e.state.answer = paged(() => range(1, 249));
+        expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+        expect(await e.marks()).toEqual(['c250']);
+    });
+
+    it('no paging declared and a page of records: completed, unjudged, and a warning names the way out', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ paging: BY_PAGE }, paged(() => range(1, 250)), { logger });
+        await e.pull();
+        e.define('crm_contacts', {});
+        const cut = await e.pull();
+        expect([cut.pulled, cut.deletes]).toEqual([100, { note: 'unjudged, no paging declared', marked: 0, cleared: 0 }]);
+        expect(await e.marks()).toEqual([]);
+        const runs = await e.ql.find(SYNC_RUN_OBJECT, { where: { deletes: 'unjudged, no paging declared' }, context: SYS } as never) as Rec[];
+        expect(runs.map((r) => r.status)).toEqual(['completed']);
+        expect(warned()).toHaveLength(1);
+        for (const part of ['"crm_contacts"', 'declares no connectorSource.paging', "paging: { style: 'none' }"]) expect(warned()[0]).toContain(part);
+    });
+
+    it.each([['no paging declared', {}], ['a nextPath', { paging: BY_CURSOR }]])('CONTROL: a source with no records, %s: completed, with no warning', async (_name, source) => {
+        const { logger, warned } = recording();
+        const e = await onEngine(source, () => ok({ items: [] }), { logger });
+        expect((await e.pull()).pulled).toBe(0);
+        expect(await statuses(e)).toEqual(['completed']);
+        expect(warned()).toEqual([]);
+    });
+
+    it.each([['null', null], ['false', false], ['empty text', '']])('CONTROL: a marker that is %s on the only page is there: the read is complete and judges deletions', async (_name, end) => {
+        const { logger, warned } = recording();
+        for (const paging of [BY_CURSOR, { ...BY_PAGE, nextPath: 'body.next' }]) {
+            const all = range(1, 3);
+            const e = await onEngine({ paging }, () => ok({ items: all, next: end }), { logger });
+            await e.pull();
+            all.pop();
+            expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+            expect(await e.marks()).toEqual(['c3']);
+            expect(await statuses(e)).toEqual(['completed', 'completed']);
+        }
+        expect(warned()).toEqual([]);
+    });
+
+    it.each([['short', 250, 'c250'], ['full', 200, 'c200']])('CONTROL: a marker found on the first page and left out of a %s last page: the read is complete and judges deletions', async (_name, size, gone) => {
+        const { logger, warned } = recording();
+        const all = range(1, size);
+        const e = await onEngine({ paging: BY_CURSOR }, paged(() => all), { logger });
+        await e.pull();
+        all.pop();
+        expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+        expect(await e.marks()).toEqual([gone]);
+        expect(warned()).toEqual([]);
+    });
+
+    it('with a watermark: it commits no position, so the corrected mapping reads the records it never saw', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ ...incremental, paging: misspelt(BY_CURSOR) }, paged(() => range(1, 250).reverse()), { logger });
+        expect((await e.pull()).watermark?.committed).toBeUndefined();
+        expect(await statuses(e)).toEqual(['degraded']);
+        expect(await e.committed()).toEqual([]);
+        expect(warned()[0]).toContain('no read position was stored');
+
+        e.define('crm_contacts', { ...incremental, paging: BY_CURSOR });
+        expect((await e.pull()).pulled).toBe(250);
+        expect(await e.rows()).toHaveLength(250);
+        expect(await e.committed()).toEqual([stamp(250)]);
+    });
+
+    it('CONTROL: a later incremental pull reads one page with no marker, as many sources answer: completed and committed', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, paged(() => range(1, 250)), { logger });
+        await e.pull();
+        e.state.answer = () => ok({ items: [rec(251)] });
+        const later = await e.pull();
+        expect([later.watermark?.from, later.watermark?.committed]).toEqual([stamp(250), stamp(251)]);
+        expect(warned()).toEqual([]);
+    });
+});
+
 describe('[ADR-0153 D2] a read that would never end is refused, and commits nothing', () => {
     const NOT_ADVANCING = ['INTEGRATION_ERROR', 502, 'paging_not_advancing'];
 
@@ -445,6 +552,112 @@ describe('[ADR-0153 D2] the committed position never passes the instant the read
     it('a number has no clock to be compared with: the highest value is committed', async () => {
         const e = await onEngine({ watermark: { field: 'seq', param: 'min' }, deletePolicy: 'ignore', paging: BY_CURSOR }, changedWhileRead().answer);
         expect((await e.pull()).watermark?.committed).toBe(1008);
+    });
+});
+
+describe('[ADR-0153 D2] a re-read stretch: a pull starts below the committed position, which never moves back', () => {
+    const DAY = (n: number): string => new Date(Date.UTC(2026, 0, n)).toISOString().slice(0, 10);
+    /** One kind of position: the field, how the n-th record is stamped, and a stretch that reaches three stamps down. */
+    interface Kind { field: string; mapped: Rec[]; value: (n: number) => string | number; stretch: Rec; from: string | number }
+    const KINDS: Array<[string, Kind]> = [
+        ['a date-time', { field: 'updated_at', mapped: FIELDS, value: stamp, stretch: { rereadSeconds: 3 }, from: stamp(7) }],
+        ['a date, in whole days', {
+            field: 'day', mapped: [{ source: 'id', target: 'external_id' }, { source: 'day', target: 'changed_on' }], value: DAY,
+            stretch: { rereadSeconds: 2 * 86_400 + 600 }, from: DAY(7),
+        }],
+        ['a number', { field: 'seq', mapped: FIELDS, value: (n) => n, stretch: { rereadAmount: 3 }, from: 7 }],
+    ];
+    const runs = async (e: Awaited<ReturnType<typeof onEngine>>): Promise<Rec[]> =>
+        e.ql.find(SYNC_RUN_OBJECT, { orderBy: [{ field: 'started_at', order: 'asc' }], context: SYS } as never) as never;
+    /** A source that filters as an API does, `since` included, and counts what it sent. */
+    async function filtering(kind: Kind, stretch: Rec, first: number[]) {
+        const row = (n: number): Rec => ({ ...rec(n), [kind.field]: kind.value(n) });
+        const source = { rows: first.map(row) };
+        const e = await onEngine({ watermark: { field: kind.field, param: 'since', ...stretch }, deletePolicy: 'ignore', paging: BY_PAGE },
+            (query) => paged(() => source.rows.filter((r) => query.since === undefined || (r[kind.field] as string | number) >= (query.since as string | number)))(query),
+            { mapping: { fieldMapping: kind.mapped } });
+        return { e, source, row };
+    }
+
+    it.each(KINDS)('%s: a record stamped below the position and visible only after the read is found by the next pull', async (_name, kind) => {
+        const { e, source, row } = await filtering(kind, kind.stretch, [1, 5, 10]);
+        expect((await e.pull()).watermark?.committed).toBe(kind.value(10));
+        source.rows.push(row(8));
+        const next = await e.pull();
+        expect(e.queries[0].since).toBe(kind.from);
+        // c10 is read again: it updates its one copy, and c5 lies past the stretch.
+        expect([next.pulled, next.summary.created, next.summary.updated]).toEqual([2, 1, 1]);
+        expect(await e.ids()).toEqual(['c1', 'c10', 'c5', 'c8']);
+        // Only rows of the stretch were written, so nothing is stored, and the position stays.
+        expect(next.watermark).toMatchObject({ from: kind.from });
+        expect(next.watermark?.committed).toBeUndefined();
+        expect((await runs(e)).map((r) => [r.watermark_from, r.watermark_committed, Boolean(r.holds_position)])).toEqual([
+            [null, String(kind.value(10)), true], [String(kind.from), null, false],
+        ]);
+        await e.pull();
+        expect(e.queries[0].since).toBe(kind.from);
+        expect(await e.rows()).toHaveLength(4);
+    });
+
+    it.each(KINDS)('CONTROL: %s: without the setting it is missed, and no run says so', async (_name, kind) => {
+        const { e, source, row } = await filtering(kind, {}, [1, 5, 10]);
+        await e.pull();
+        source.rows.push(row(8));
+        const next = await e.pull();
+        expect(e.queries[0].since).toBe(kind.value(10));
+        expect([next.pulled, next.summary.created]).toEqual([1, 0]);
+        expect(await e.ids()).toEqual(['c1', 'c10', 'c5']);
+        expect((await runs(e)).map((r) => r.status)).toEqual(['completed', 'completed']);
+    });
+
+    it('a newer record moves the position on, and the next pull reads the stretch below the new one', async () => {
+        const { e, source, row } = await filtering(KINDS[2]![1], { rereadAmount: 3 }, [1, 10]);
+        await e.pull();
+        source.rows.push(row(9), row(20));
+        expect((await e.pull()).watermark).toMatchObject({ from: 7, committed: 20 });
+        await e.pull();
+        expect(e.queries[0].since).toBe(17);
+    });
+
+    it('a first pull has no position to start below: no starting point is sent', async () => {
+        const { e } = await filtering(KINDS[0]![1], { rereadSeconds: 3 }, [1]);
+        expect((await e.pull()).watermark?.from).toBeUndefined();
+        expect(e.queries[0]).toEqual({ page: 1 });
+    });
+
+    it('a stretch longer than time is spelled starts at the first day a date can be', async () => {
+        const { e } = await filtering(KINDS[0]![1], { rereadSeconds: Number.MAX_SAFE_INTEGER }, [1]);
+        await e.pull();
+        await e.pull();
+        expect(e.queries[0].since).toBe('0001-01-01T00:00:00.000Z');
+    });
+
+    it('a row refused inside the stretch is asked for again, and leaves the open list when it is written', async () => {
+        const { e, source, row } = await filtering(KINDS[2]![1], { rereadAmount: 3 }, []);
+        source.rows = [{ ...row(9), updated_at: 'not a date' }, row(10)];
+        expect((await e.pull()).summary.errors).toBe(1);
+        source.rows = [row(9), row(10)];
+        const next = await e.pull();
+        expect([next.summary.created, next.openRefused]).toEqual([1, undefined]);
+        // The run that holds the position holds the list, and it is empty now.
+        expect((await runs(e)).map((r) => [r.status, r.open_refused_rows ?? null, Boolean(r.holds_position)]))
+            .toEqual([['degraded', null, true], ['completed', null, false]]);
+    });
+
+    it.each([
+        ['both keys', { field: 'seq', rereadSeconds: 5, rereadAmount: 5 }, /states both rereadSeconds and rereadAmount/],
+        ['seconds on a number', { field: 'seq', rereadSeconds: 5 }, /target field 'seq', of type 'number'\. Write rereadAmount/],
+        ['an amount on a date-time', { field: 'updated_at', rereadAmount: 5 }, /target field 'changed_at', of type 'datetime'\. Write rereadSeconds/],
+        ['seconds on a text', { field: 'name', rereadSeconds: 5 }, /which a pull keeps as text/],
+        ['an amount on a text', { field: 'name', rereadAmount: 5 }, /which a pull keeps as text/],
+        ['a value no parse saw', { field: 'seq', rereadAmount: '5' }, /is "5", and it is a positive whole number/],
+    ])('%s refuses the pull reread_unhonourable (400) before the action is called', async (_name, watermark, sentence) => {
+        const e = await onEngine({ ...incremental, watermark: { param: 'since', ...watermark } }, () => ok({ items: [rec(1)] }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['VALIDATION_ERROR', 400, 'reread_unhonourable']);
+        expect(err.message).toMatch(sentence);
+        expect(e.handler).not.toHaveBeenCalled();
+        expect((await runs(e)).map((r) => [r.status, r.failure_reason])).toEqual([['failed', 'reread_unhonourable']]);
     });
 });
 

@@ -47,8 +47,8 @@ import { HistoryTimeline } from './HistoryTimeline';
 import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
-import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, declaresQuantityUnit, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
+import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope, PressedRecordProvider } from '@object-ui/react';
+import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -58,7 +58,7 @@ import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPerc
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext } from './provisionalRecord';
-import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';
 import { chipTakesCellRenderer } from './summaryChipRenderers';
 import { summaryChipPercentPoints } from './summaryChipPercent';
@@ -612,14 +612,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
    *
    * Render-only: the record read above keeps `schema`'s lists (a `$expand`
    * built from what is drawn would refetch whenever the verdict moved), and
-   * the verdict is the SAVED record's, as on the details body.
+   * the verdict is the saved record's, or while the record is edited in place
+   * the edited values', as on the details body.
    */
   const predicateScope = usePredicateScope();
   const drawn = React.useMemo(() => {
     const gate: FieldPredicateGate = {
       objectFields,
-      record: lazyPredicateRecord(data, objectFields),
-      scope: predicateScope,
+      gate: recordPredicateGate(data, objectFields, predicateScope, editedValues),
       where: (n) => `field '${n}' of detail-view on object '${schema.objectName ?? ''}'`,
     };
     const dropSection = <S extends { fields: unknown[] }>(section: S): S => ({
@@ -632,7 +632,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       sectionGroups: schema.sectionGroups?.map((group) => ({ ...group, sections: group.sections.map(dropSection) })),
       shows: (name: string) => dropFieldPredicateHidden([name], gate).length === 1,
     };
-  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, predicateScope]);
+  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, editedValues, predicateScope]);
 
   // Fire onDataLoaded whenever the record changes so hosts can publish it
   // (e.g. to the navigation breadcrumb or document title).
@@ -1228,7 +1228,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
       </EmptySectionsFold>
     );
 
+  // An action among the nodes this view draws is pressed on its record.
+  const pressedRecord = actionRecordPair(schema.objectName, schema.resourceId ?? data?.id ?? data?._id);
+
   return (
+    <PressedRecordProvider record={pressedRecord}>
     <TooltipProvider>
       <div className={cn('space-y-6', className)}>
         {/* Header - Airtable-inspired layout. Suppressed when the host page
@@ -1386,12 +1390,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       // The shared parse step, never `new Date(val)`: a
                       // date-only value is UTC midnight to the engine and read
                       // back here in the viewer's zone, one day early west of
-                      // UTC (objectui#10183). The face stays this chip's own.
+                      // UTC (objectui#10183). The face stays this chip's own;
+                      // the zone is the page's, for a moment only: a calendar
+                      // day is its own day in every zone.
                       const d = toDisplayDate(val);
                       if (!Number.isNaN(d.getTime())) {
+                        const timeZone = isCalendarDay(d) ? undefined : getDisplayTimeZone();
                         display = armType === 'datetime'
-                          ? d.toLocaleString(displayLocale, { dateStyle: 'medium', timeStyle: 'short' })
-                          : d.toLocaleDateString(displayLocale, { dateStyle: 'medium' } as any);
+                          ? d.toLocaleString(displayLocale, { dateStyle: 'medium', timeStyle: 'short', timeZone })
+                          : d.toLocaleDateString(displayLocale, { dateStyle: 'medium', timeZone });
                       }
                     } else if (armType === 'percent') {
                       const num = Number(val);
@@ -2330,5 +2337,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
       ))}
       </div>
     </TooltipProvider>
+    </PressedRecordProvider>
   );
 };

@@ -114,8 +114,12 @@ exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothin
 written, because the database could round it to a neighbouring row. The same goes for a
 lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
 refused the same way over any number column, decimals included, because MySQL reads it as
-the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
-`"1abc"` are ordinary keys.
+the number it starts with, or as 0. SQL Server reads an empty key as 0 too, so over any
+number column there a key with no letter and no digit (`""`, `" "`, `"-"`) is refused the same
+way. Over a `bit` key `"true"` and `"false"` name 1 and 0; any other text that is no number
+answers the database's own error. A fraction is not refused on SQL Server, and over a decimal
+key the database rounds it. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""`
+are ordinary keys.
 
 **A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
 keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
@@ -133,6 +137,25 @@ UUID too. `VARBINARY(16)` is left as it is.
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
 table everyone may read, choose `sharingModel: 'public_read'`.
+
+**Names come from the table, in a form a field can hold.** A draft, an import and the sync
+wizard keep a column name that is already lower-case snake_case, and spell any other one that
+way (`OrderDate` becomes `order_date`). Chinese is written in pinyin, word by word, as Studio
+does when you type a Chinese label: `客户名称` becomes `kehu_mingcheng`, and `客户ID` becomes
+`kehu_id`. A leading digit gets a prefix: `2024_sales` becomes `_2024_sales`, and `2024年销售`
+becomes `n_2024_nian_xiaoshou`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
+is named by its place in the table (`column_7`), and the draft's review asks you to rename it.
+An imported table's own name follows the same rule, except that one with nothing to spell is named
+`table_` and eight characters derived from its name. The label is the remote name itself wherever
+the spelling loses part of it, and `external.columnMap` holds the remote name of every column
+whose field is named differently. Over the API, `rename` gives a column a field name of your
+choice.
+
+Importing a table again refreshes the object that has the name an import gives the table. It keeps
+that name and the field names the object already gives the columns, so only a column added since is
+named by this rule. If you imported the table under a `name` of your own, give the same `name`
+again; without it, a second object is made. Do the same if a Node.js upgrade on the server changes
+how a Chinese table name is split into words, and so the name an import gives it.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
@@ -547,7 +570,7 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
-An `id` sent as `null` or as an empty text counts as none, except on a remote Turso database.
+An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**

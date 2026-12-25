@@ -15,6 +15,9 @@ import { useObjectTranslation } from '@object-ui/react';
  * without an I18nProvider on the React tree.
  */
 export const GANTT_DEFAULT_TRANSLATIONS: Record<string, string> = {
+  'gantt.loading': 'Loading Gantt chart…',
+  // The load-failure sentence the calendar and the map draw too.
+  'calendar.loadError': 'Error: {{message}}',
   'gantt.column.taskName': 'Task Name',
   'gantt.column.start': 'Start',
   'gantt.column.end': 'End',
@@ -194,6 +197,7 @@ export function useGanttTranslation() {
     if (typeof hostValue === 'string' && hostValue !== key) return hostValue;
     return fallback(key, options);
   };
-  return { t, language };
+  // The way the page reads, `'ltr'` with no provider.
+  return { t, language, direction: result.direction };
 }
 

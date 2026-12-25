@@ -34,10 +34,14 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
 import { HttpDispatcher } from './http-dispatcher.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 const OBJECT = 'crm_lead';
 
@@ -359,9 +363,9 @@ describe('MCP resumeRun — (a) a paused screen flow is completed', () => {
             result: { success: true, status: 'completed', output: { taskCreated: true }, durationMs: 2 },
         });
         // The values reached the engine as the screen's variables, built one
-        // field at a time: nothing else rides on the signal.
+        // field at a time: nothing else of the call rides on the signal.
         expect(h.engine.resume).toHaveBeenCalledTimes(1);
-        expect(h.engine.resume).toHaveBeenCalledWith(runId, { variables: values });
+        expect(h.engine.resume).toHaveBeenCalledWith(runId, { variables: values, ...RECORD_CHECK });
         // The side effect: the flow's task, for this lead, as this caller.
         expect(h.engine.tasks).toEqual([{ flow: 'schedule_followup', lead: 'lead_1', by: 'u1', values }]);
     });
@@ -1059,7 +1063,6 @@ describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organizati
     for (const [who, memberOf, organization] of [
         ['a member of no organization', [], inA],
         ['a member of another organization', ['org_b'], inA],
-        ['a member, when the run\'s organization cannot be read', ['org_a'], async () => { throw new Error('store down'); }],
         ['a member, on a service that cannot say a run\'s organization', ['org_a'], undefined],
     ] as const) {
         it(`${who} is answered as for a run id that does not exist, and the run stays parked`, async () => {
@@ -1072,6 +1075,13 @@ describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organizati
             expect([h.engine.resume.mock.calls.length, h.engine.runs.get(runId)?.status]).toEqual([0, 'paused']);
         });
     }
+
+    it('a member, when the run\'s organization cannot be read, is told that the store is unavailable, and the run stays parked', async () => {
+        const { h, runId } = await parkedIn(async () => { throw new Error('store down'); });
+        const refused = await refusalOf(bridge(h, ['org_a']).resumeRun(runId, { values: { subject: 'x' } }));
+        expect(refused).toMatchObject({ code: 'STORE_UNAVAILABLE', status: 503 });
+        expect([h.engine.resume.mock.calls.length, h.engine.runs.get(runId)?.status]).toEqual([0, 'paused']);
+    });
 
     it('CONTROL: a current member, and a platform administrator, resume the run they started', async () => {
         for (const [memberOf, extra] of [[['org_a'], {}], [[], { posture: 'PLATFORM_ADMIN' }]] as const) {

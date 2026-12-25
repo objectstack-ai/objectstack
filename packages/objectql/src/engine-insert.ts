@@ -62,10 +62,12 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from '
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
+import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedRequiredWhen, preserveAuditIgnoredOnInsertWarning, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import type { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
@@ -75,6 +77,7 @@ import { linkBatchRows, storedAnswer } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
+import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
   WRITE_PRECONDITION_OPTION, autonumberFieldNames, callerKeySets, callerSuppliedRow, computeStoredExpressions,
@@ -353,7 +356,7 @@ export class InsertFacet {
     // commit on every object. Nothing between here and the executor writes.
     const ownUnit = this.opensAfterAbortUnit('afterInsert', object, options?.context);
     const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-      ownUnit ? () => this.inAfterAbortUnit(body) : body;
+      ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
     this.logger.debug('Insert operation starting', { object, isBatch: Array.isArray(data) });
     this.assertWriteAllowed(object, 'insert');
     // [ADR-0153 D4] A `_sync_` provenance column is written by the sync-in pull
@@ -382,6 +385,10 @@ export class InsertFacet {
     // the value the driver stores (`normalizeNumericStringValues`).
     data = normalizeBlankTypedValues(this._registry.getObject(object), data);
     data = normalizeNumericStringValues(this._registry.getObject(object), data);
+    // A check judges the row that is written: reduce each row to its own
+    // columns, so every later reader of the write reads one image of the row
+    // (`writeDataOwnKeys`). An ordinary row is kept as it is, the same reference.
+    data = writeDataOwnKeys(data);
 
     // [#21682] What the CALLER sent, recorded before any write middleware
     // fills the payload. See `callerKeySets`.
@@ -593,7 +600,8 @@ export class InsertFacet {
       const storedExpressionPlan = planStoredExpressions(this._registry.getObject(object));
       const storedExpressionServing: StoredExpressionServing = {
         permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
-        onFault: this.formulaFaultSink(object),
+        // [#45037] A fault on a record number not issued yet is not this insert's answer.
+        onFault: withoutAwaitedNumberFaults(this.formulaFaultSink(object), storedExpressionPlan, this._registry.getObject(object)),
         relatedFor: (plan, records) => this.resolveFormulaRelated(this._registry.getObject(object), plan, records, opCtx.context),
         optionLabelsFor: (plan) => declaredOptionLabels(this._registry.getObject(object), plan),
         workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
@@ -1460,6 +1468,22 @@ export class InsertFacet {
         // [#43730] A new row whose `tree` parent chain leads back to itself is
         // refused, over the rows this batch admitted before it.
         const treeParents = treeParentGuard(schemaForValidation as any, (o, q) => this.facade.find(o, q), opCtx.context, msgCtx);
+        // [#45182] The records the rows' references name, read in batches before
+        // the rows are judged one by one: see `reference-check-batch.ts`.
+        const referenceAnswers = await BatchReferenceAnswers.read({
+          resolveObjectName: (target) => this.resolveObjectName(target),
+          getObject: (name) => this._registry.getObject(name),
+          callerReads: (o, ids, context) => this.masterDetailHeadersCallerReads(o, ids, context, 'throw'),
+          find: (o, q) => this.facade.find(o, q),
+          elevated: (context) => ObjectQL.referenceCheckContext(context),
+        }, opCtx.context, rows.length, async (i, answers) => {
+          if (rowErrors[i] !== undefined) return;
+          const view = { ...rows[i] };
+          normalizeMultiValueFields(schemaForValidation, view, 'include');
+          await this.assertReferencesResolve(
+            schemaForValidation, view, suppliedPerRow[i], opCtx.context, undefined, undefined, wallJudgesOrganization, answers,
+          );
+        });
         for (let i = 0; i < rows.length; i++) {
           if (rowErrors[i] !== undefined) continue;
           try {
@@ -1491,7 +1515,7 @@ export class InsertFacet {
             const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
             const checkReferences = async () => {
               await this.assertReferencesResolve(
-                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
+                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization, referenceAnswers,
               );
               await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
             };

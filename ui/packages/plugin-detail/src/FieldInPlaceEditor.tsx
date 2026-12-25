@@ -33,6 +33,11 @@
  * field with the editor left open and the typed value kept, the 409 dialog and
  * the fill-in dialog. The record is read again after a save, so every
  * condition that depends on the field is judged anew.
+ *
+ * A record the page read again under the open editor (objectstack#44608) leaves
+ * the typed value alone. When that read brought another value for THIS field,
+ * the save goes out on the version the edit began on, so the server's 409 asks
+ * before the newer value is replaced.
  */
 
 import * as React from 'react';
@@ -50,10 +55,10 @@ import {
   hasFieldEditWidget,
   hasInCellPanelEditWidget,
 } from '@object-ui/fields';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { InlineEditProvider, useInlineEdit, useOpenRowEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
-import { InlineFieldInput } from './InlineFieldInput';
+import { InlineFieldInput, fieldRowPartId } from './InlineFieldInput';
 import { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   LONG_CONTENT_LAYER_CLASS,
@@ -86,6 +91,14 @@ export interface FieldInPlaceEditorProps {
   onClose: () => void;
   /** The field's label, as the row shows it (the long-content panel's header). */
   label?: string;
+  /**
+   * The id of the label the row draws beside the value: the accessible name of
+   * the editor and of its input, as in the whole-record edit
+   * (`InlineFieldInputProps`, objectstack#44886).
+   */
+  'aria-labelledby'?: string;
+  /** The field must have a value, as its object declares it. */
+  'aria-required'?: boolean;
 }
 
 /** Types whose editor is multi-line: Enter is a new line there. */
@@ -137,12 +150,21 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   toggle = false,
   onClose,
   label,
+  'aria-labelledby': labelledBy,
+  'aria-required': required,
 }) => {
+  const refusalId = fieldRowPartId(React.useId(), name, 'refusal');
   const session = useInlineEdit();
   const uploadGate = useInlineEditUploadGate();
   const uploading = !!uploadGate?.uploading;
   const saveRef = React.useRef<InlineEditSave | null>(null);
-  const savedValue = record?.[name];
+  // The record the edit began on: what the reader saw, and types over.
+  const [startedOn] = React.useState(record);
+  const savedValue = startedOn?.[name];
+  // Only a change of this field is a question for the reader. A newer version
+  // that left it alone, such as the reader's own save of the field before, is
+  // the one to write over.
+  const savedOver = sameValue(savedValue, record?.[name]) ? record : startedOn;
   const [value, setValue] = React.useState<unknown>(toggle ? savedValue !== true : savedValue);
   // The value last handed over, read by a save that runs before a re-render.
   const stagedRef = React.useRef<{ value: unknown } | null>(toggle ? { value: savedValue !== true } : null);
@@ -156,6 +178,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   }, [enter, name]);
 
   const editing = !!session?.editing;
+  // The session ends once its save has settled, every question on the way included.
+  useOpenRowEdit(writer.recordId, editing);
   React.useEffect(() => {
     if (editing) {
       enteredRef.current = true;
@@ -225,7 +249,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       dataSource={writer.dataSource}
       objectName={writer.objectName}
       recordId={writer.recordId}
-      data={record}
+      data={savedOver}
       refresh={writer.refresh}
       onNotExecuted={setNotExecutedNotice}
     />
@@ -271,6 +295,11 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
     );
   }
 
+  const aria = {
+    'aria-labelledby': labelledBy,
+    'aria-describedby': reason ? refusalId : undefined,
+    'aria-required': required || undefined,
+  };
   const onChange = (next: unknown) => {
     stage(next);
     if (discrete) commit();
@@ -297,6 +326,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         setFullscreen(true);
       }}
       saving={!!session?.saving}
+      error={reason}
+      aria={aria}
     />
   ) : type && (hasFieldEditWidget(type) || hasInCellPanelEditWidget(type)) ? (
       <FieldEditWidget
@@ -307,6 +338,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onCommit={commit}
         autoFocus
         error={reason}
+        {...aria}
+        // With an id a checkbox leaves out its own hidden label, as in `InlineFieldInput`.
+        id={labelledBy ? `${labelledBy}-control` : undefined}
         dataSource={writer.dataSource}
         dependentValues={record}
       />
@@ -318,6 +352,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         dataSource={writer.dataSource}
         autoFocus
         error={reason}
+        {...aria}
         dependentValues={record}
       />
     );
@@ -332,6 +367,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         side="bottom"
         align="start"
         sideOffset={-anchorHeight}
+        aria-labelledby={labelledBy}
         data-field-in-place-editor={name}
         data-owns-escape=""
         className={cn(
@@ -376,7 +412,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
           </div>
         )}
         {reason && (
-          <p role="alert" data-inline-field-hint={name} className={cn(
+          <p id={refusalId} role="alert" data-inline-field-hint={name} className={cn(
               'px-2 py-1 text-xs',
               reason === notExecutedNotice ? 'bg-warning-subtle text-warning-subtle-foreground' : 'text-destructive',
             )}>

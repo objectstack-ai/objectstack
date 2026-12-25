@@ -424,6 +424,15 @@ describe('query_dataset output', () => {
     expect(Object.keys(DatasetProvenanceSchema.parse(filtered))).not.toContain('filterFields');
   });
 
+  it('a filter field carries the options the filter compares it with; absent is fine', () => {
+    const stage = { name: 'stage', label: 'Stage', options: [{ value: 'needs_analysis', label: '需求分析' }] };
+    const block = { ...provenance, runtimeFilter: { stage: 'needs_analysis', region: 'emea' }, filterFields: [stage, { name: 'region', label: 'Region' }] };
+    expect(DatasetProvenanceSchema.parse(block)).toEqual(block);
+    // An option value a field did not declare in the authored spelling still parses: the block says what was sent.
+    const external = { ...block, filterFields: [{ ...stage, options: [{ value: 'Closed Won', label: 'Won' }] }] };
+    expect(DatasetProvenanceSchema.parse(external)).toEqual(external);
+  });
+
   it('refuses a null, an empty list, and an entry with no name or no label', () => {
     const refused: Array<[unknown, PropertyKey[]]> = [
       [null, ['filterFields']],
@@ -431,6 +440,9 @@ describe('query_dataset output', () => {
       [{ closed_on: 'Close date' }, ['filterFields']],
       [[{ name: 'closed_on' }], ['filterFields', 0, 'label']],
       [[{ label: 'Close date' }], ['filterFields', 0, 'name']],
+      [[{ name: 'stage', label: 'Stage', options: null }], ['filterFields', 0, 'options']],
+      [[{ name: 'stage', label: 'Stage', options: [] }], ['filterFields', 0, 'options']],
+      [[{ name: 'stage', label: 'Stage', options: [{ value: 'won' }] }], ['filterFields', 0, 'options', 0, 'label']],
     ];
     for (const [filterFields, path] of refused) {
       const parsed = DatasetProvenanceSchema.safeParse({ ...provenance, filterFields });

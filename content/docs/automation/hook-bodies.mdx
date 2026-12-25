@@ -101,11 +101,13 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
 | `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
 | `ctx.api.object(name).insert\|update\|delete` | Cross-object writes. `delete` takes its options, never a bare id: `delete({ where: { id } })` deletes one record, `delete({ where: { id: { $in: ids } }, multi: true })` a list. A body also has `updateById(id, { … })`. It cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: see [Writes a body cannot run](#writes-a-body-cannot-run). | `api.write` |
+| `ctx.api.object(name).updateEach([{ where, data }])` | Changes many records in one call, each with its own values and its own condition. See [Changing many records](#changing-many-records-each-with-its-own-values). | `api.write` |
 | `ctx.api.transaction(async (tx, { owned }) => { … })` | Runs the callback in one transaction: commit when it returns, rollback when it throws. Inside the callback `tx.object(name)` and `ctx.api.object(name)` reach the same transaction. `owned` is `false` when the call joined a transaction that was already open, or the driver has none. Pass `{ require: true }` as the second argument to refuse with `ERR_TRANSACTION_UNSUPPORTED`, before the callback runs, when there is no transaction to open or join. See [what it joins, and where it stops](/docs/automation/hooks#what-ctxapitransaction-joins-and-where-it-stops). | `api.transaction`, plus the token of each read or write inside |
 | `ctx.title()` | This record's title — the object's `nameField`, **including when it is a `formula`** (evaluated server-side against the record already in hand: no extra read over the record's own columns, one read per lookup a title such as `record.book.title + ' · ' + record.reader.name` reads through). | none |
 | `ctx.title('<lookup field>')` | The related record's title, through a lookup / master_detail / user / tree column. Costs one `findOne` (plus the lookups that record's own title reads through). | `api.read` |
 | `ctx.text('<key>', params?)` | A sentence the hook — or the `script` action — declared under `texts`, in the **organization's** language (translated, holes filled from `params`), for a value it writes into a record. Hook and action bodies; a job body has no `texts`. See [Writing a sentence people read](/docs/automation/hooks#writing-a-sentence-people-read--texts) and [Write in the organization's language](/docs/ui/actions#write-in-the-organizations-language--texts). | none |
 | `ctx.timezone` | The time zone of the organization the body runs for, as an IANA name: the environment's `OS_LOCALIZATION_TIMEZONE`, else the organization's setting, else the deployment's, else `UTC`. Hook, action and job bodies. See [Which day it is](#which-day-it-is--ctxtimezone). | none |
+| `ctx.currency` | The default currency of the organization the body runs for, an ISO 4217 code such as `EUR`: the environment's `OS_LOCALIZATION_CURRENCY`, else the organization's setting, else the deployment's. `undefined` when none of them is set, or when the settings cannot be read. Hook, action and job bodies. See [The organization's currency](#the-organizations-currency--ctxcurrency). | none |
 | `ctx.crypto.randomUUID()` | UUID generation. | `crypto.uuid` |
 | `ctx.log.{info,warn,error}` | Structured logging. | `log` |
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
@@ -134,6 +136,19 @@ For stock, points or a balance, pass the amount and not a result the body worked
 await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
 ```
 
+### The organization's currency — `ctx.currency`
+
+The default currency under **Setup → Company Settings → Language & Region**, wherever it was set. Use it where a record names no currency of its own, and decide what happens when nobody set one:
+
+```js
+if (!ctx.input.currency) {
+  if (!ctx.currency) throw { code: 'CURRENCY_MISSING' }; // declared in the hook's `refusals`
+  ctx.input.currency = ctx.currency;
+}
+```
+
+It is read together with `ctx.timezone`, for the same organization: a job reads its `organization`'s. It is `undefined`, never a guess, when no currency is set, for an anonymous request, and in a hook that fires on a read of a platform table (`sys_*`) made by the system. It can also be `undefined` although a currency is set: for a short time, 30 seconds by default, after the settings could not be read. A body cannot tell the two apart, so take `undefined` as "not known now", and refuse the record, as above, rather than write a currency of your own. An action `handler` registered in code has no `ctx.currency`.
+
 ### Writes a body cannot run
 
 `upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. An action or hook body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. A job body is not checked for these calls before it runs. At run time the call throws in any body, a job body included, and does nothing.
@@ -157,6 +172,25 @@ else await account.insert({ code, name });
 ```
 
 This needs `api.read` beside `api.write`. Declare the field you match on `unique: true`, so that two runs at the same time cannot insert it twice: the second insert is refused.
+
+### Changing many records, each with its own values
+
+`updateEach` takes a list. Each entry names one record by its `id`, may add conditions beside it, and carries the new values of that record:
+
+```js
+const { changed, unchanged } = await ctx.api.object('stock').updateEach([
+  { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+  { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+]);
+```
+
+- Each entry runs the permissions, hooks, validation, audit and events of an update of its own.
+- An entry changes nothing, and is no error, when the record is gone, the caller may not change it, it does not meet the entry's conditions, or every field of `data` was dropped as read-only. Its position in the list is in `unchanged`. To refuse the whole document then, throw inside `ctx.api.transaction`.
+- An entry that is refused, by a validation rule for example, fails the whole call. To be sure that nothing of the call is kept, make it inside `ctx.api.transaction` and let the refusal out: a body that catches it there and goes on keeps the entries written before it. With no transaction open, the call opens its own where the object is on the default datasource and its driver has transactions; elsewhere the entries before the refused one stay written.
+- In a transaction of the object's own datasource, on SQLite, PostgreSQL or MySQL, all `before` hooks run first, then the write, then all `after` hooks, each in list order. So a `before` hook does not see the new values of an earlier entry, as in a `multi` update. Two entries for one record run one after the other: the second sees what the first wrote. Elsewhere (MongoDB, the in-memory driver, a remote Turso database, an object on another datasource than the transaction, or with no transaction) the entries run one by one, hooks and write of one before those of the next, so a `before` hook sees what earlier entries wrote. So does every list on an object with a reference to itself (`lookup`, `master_detail` or `tree`), on an object whose own records are added up in a roll-up of it, directly or through the roll-ups of other objects, on an object with a validation rule that reads a related record (`record.account.status`), with a `readonlyWhen`, a `requiredWhen` or the `visibleWhen` of a required field that reads `parent`, or with a stored computed field whose `expression` reads a related record, and on a platform object (`sys_*`, or `isSystem: true`). So does a list with a condition on a related record (`{ id, account: { tier: 'gold' } }`). So does a list in which one entry spells the `id` of a record that was read unlike the record does, such as `07` for `7` or upper case for lower case: the whole list, or, where a record is named twice, the part between two such repeats. Two spellings of one `id` are not put in order when neither entry met its conditions at that read. If a hook then makes the first one's conditions hold, the second is read before the first has written. It is left in `unchanged`, or, where its own conditions hold before and after that write, it is written, and its hooks were handed the earlier record. Pass each `id` as you read it.
+- A list holds at most 10,000 entries.
+
+Use it in place of a loop of `update` calls. A loop sends several database statements for every record; in a transaction of the object's own datasource, on SQLite, PostgreSQL or MySQL, `updateEach` reads the records of a list together, and on PostgreSQL it writes them in one statement too.
 
 ### Write provenance — `ctx.provenance`
 
@@ -297,6 +331,7 @@ Four literal write shapes are recognized, and only these:
 - `ctx.input` writes in a wildcard (`object: '*'`) hook — there is no single target to resolve against;
 - multi-target hooks where the field exists on *some* target: a body may legitimately branch per object, so only a field missing on **every** named target is flagged;
 - objects declared by another package;
+- the entries of an `updateEach` list: neither this check nor the [read-only checks](#writing-a-readonly-field) (`hook-api-update-readonly-field` and its action twin) read them, so a wrong or read-only field there is found at run time. In a [typed function](#checking-names-with-typescript) `tsc` finds a wrong name;
 - aliased input (`const doc = ctx.input; doc.x = 1`) — v1 does no data-flow analysis;
 - `ctx.record` writes in a body that hands `ctx.record` to anything — an argument, an assignment RHS, a spread, a return. Mutating the snapshot and then persisting it (`ctx.record.stage = 'won'; await ctx.api.object('crm_deal').update(ctx.record)`) is a **live** payload, so the whole body's record writes are skipped rather than guessed at. Truthiness and type guards (`ctx.record && ctx.record.id`, `if (!ctx.record) …`) are not escapes — they cannot persist anything.
 
@@ -371,6 +406,7 @@ export async function byId<O extends AppObjectName>(api: BodyApi, name: O, ids: 
 
 - **A name you only have as a `string`**, such as one read from a record or a setting: write `api.object(name as AppObjectName)`. Fields that every object has, such as `id`, are then typed. TypeScript cannot check that the object exists.
 - **In a function that is generic over the object**, TypeScript cannot check a literal `where` or row against an object it does not know yet. Write the cast in the example, or take the condition or the row as a parameter typed `AppWhere<O>` or `AppRecordWrite<O>`.
+- **The `data` of an `updateEach` entry** holds no `id`, and `AppRecordWrite` may hold one. Type a parameter or a variable for it `AppRecordWrite<O> & { id?: never }`, and the `where` of an entry `{ id: string } & AppWhere<O>`.
 - **An object of another installed app** is not in the generated file. Add it by hand, in a file of your own that imports something from `@objectstack/spec/data`, with the same `declare module` block the generated file ends with.
 
 **What is not checked:**
@@ -442,7 +478,7 @@ Mutating the snapshot *as a payload* and then handing it to such a call is fine 
 
 The sandbox engine is **`quickjs-emscripten`** — pure-WASM, runs on every JS host. We considered `isolated-vm` but its native dependency disqualifies edge targets. The choice is hidden behind the `ScriptRunner` interface in `packages/runtime/src/sandbox/`, so a node-only deployment can swap in a faster engine later without touching call sites.
 
-Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock: time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. Per-invocation memory caps at **32 MB**. All are overridable per body and deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`.
+Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock: time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. On PostgreSQL and MySQL, a write that waits for a record another transaction holds gives up shortly before that ceiling and throws [`LOCK_CONFLICT`](/docs/api/error-catalog#lock_conflict); it is not carried out later. A statement that is slow for any other reason is not stopped: at the ceiling the body is answered as timed out, a transaction it had open is rolled back, and a write outside a transaction can still be stored after the answer. Per-invocation memory caps at **32 MB**. All are overridable per body and deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`.
 
 ### Nested cross-object writes
 
@@ -468,7 +504,7 @@ The dropped case is the dangerous one: nothing fails, the step reports success, 
 
 Which hooks these rules can *see* depends on the command, because every rule in this family opens on `body.language === 'js'`. A hook authored as an inline `handler` function carries no `body`, so it is judged only where the command has first lowered the handler to a metadata body: `objectstack build` always has (it lowers before it parses — see [How the build lowers a handler](#build-pipeline)), and `objectstack lint` judges that same lowered view, so an author who runs only the pre-flight is told the same thing the build would refuse. `objectstack validate` lowers before it parses as well, so all three commands judge the same view of a handler-authored hook — a stack `objectstack validate` passes is one `objectstack build` does not refuse on this family. A handler the build cannot lower (a forbidden token, a module-scope identifier) has no body on any command and is reported by the lowering rules instead, never guessed at here.
 
-Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: on the VM-side `ctx.api.object()` a body writes with `insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field`, and it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
+Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: on the VM-side `ctx.api.object()` a body writes with `insert` / `update` / `updateById` / `updateEach` / `delete`, and there is no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field`, and it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
 
 The table above is about a **hook** body. An **action** body is the one surface where the answer changes, so read this before you move a body from one to the other: an action body runs **elevated** — its `ctx.api` is built over the caller's envelope with `isSystem` set, which is the same trusted posture that lets an action bypass row and field permissions — and the static strip applies only to non-system callers. So `ctx.api.object('x').update({ someReadonlyField })` **lands** in an action, and there is no finding for it. Elevation does not waive the *conditional* lock, though, so that half does carry across: `action-api-update-readonly-when-field` — a **warning** — on an action body's literal `ctx.api` update to a `readonlyWhen` field. Net effect when you move a body: a `readonly` write changes behaviour, a `readonlyWhen` write does not.
 
@@ -677,7 +713,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 |---|---|
 | `*.object(…).find / findOne / count / aggregate / get / list` | `api.read` |
 | The same read leaves on a bound handle — `const h = ctx.api.object('x'); h.find(…)` | `api.read` |
-| `*.object(…).insert / update / updateById / delete`, and the names a body cannot run (`upsert`, `updateMany`, `deleteMany`, `create`, `patch`, `remove`), which the grant does not make work | `api.write` |
+| `*.object(…).insert / update / updateById / updateEach / delete`, and the names a body cannot run (`upsert`, `updateMany`, `deleteMany`, `create`, `patch`, `remove`), which the grant does not make work | `api.write` |
 | `*.transaction(…)` — `ctx.api.transaction(…)`, the same call on an alias of `ctx.api` (`const api = ctx.api; api.transaction(…)`), `?.` allowed on either side, or the member destructured off it (`const { transaction } = ctx.api; transaction(…)`) | `api.transaction` |
 | `ctx.crypto.randomUUID`, or a `randomUUID()` call on a local alias of `ctx.crypto` (`const c = ctx.crypto; c.randomUUID()`, `const { crypto } = ctx; crypto.randomUUID()`) | `crypto.uuid` |
 | `ctx.log.info / warn / error / debug`, or the same calls on a local alias of `ctx.log` (`const l = ctx.log; l.info(…)`, `const { log } = ctx; log.warn(…)`) | `log` |

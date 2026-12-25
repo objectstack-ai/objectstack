@@ -438,7 +438,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`); 'failed': the pull was refused or stopped (`failure_reason`).",
+        help: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`), or a connector source's answer held nothing at the mapping's `paging.nextPath`, so the source may have more records than were read; 'failed': the pull was refused or stopped (`failure_reason`).",
         options: {
           running: "running",
           completed: "completed",
@@ -484,7 +484,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Deletes",
-        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
+        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at `paging.nextPath`: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
       },
       skipped_null_watermark: {
         label: "Skipped (NULL Watermark)",
@@ -512,11 +512,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Read From",
-        help: "Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
+        help: "Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again (`rereadSeconds` or `rereadAmount`), if any. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
       },
       watermark_committed: {
         label: "Committed Position",
-        help: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page."
+        help: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, less the stretch the mapping declares to read again, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, or only rows below the position it resumed from, it is a full pull of a connector source, a connector pull stopped before its last page, or its first answer held no next-page marker."
       },
       committed_at: {
         label: "Committed At",

@@ -23,7 +23,7 @@ import {
   fieldGroupsPlaceRelationship,
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
-import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { summaryDeclaresCurrency, withRecordBeingEdited, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import {
   declaresUnitCode,
   effectiveUiReadonlyWhen,
@@ -234,13 +234,20 @@ function applyPickerColumnProps(col: GridColumn, d: any): void {
  *
  * Carried only onto a column over the field's own target: the filters name
  * fields of that object, and a column an author pointed at another object
- * would send them to the wrong one. A `{ $record }` entry rides along as
- * declared; the cell is not a record form, so its picker leaves the entry out
- * (the spec's `lookupFilters` contract).
+ * would send them to the wrong one.
+ *
+ * A line is one record being edited, so filters that read `{ $record }` get
+ * the record form's own stamp (`withRecordBeingEdited`, objectstack#44929),
+ * each hop's object named off the child's field map: the cell resolves the
+ * entries against its line, unsaved cells included, as the line's form does.
  */
 type LookupColumnPicker = Pick<SpecField, 'lookupFilters' | 'allowCreate'>;
 
-function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+function withLookupPicker(
+  col: GridColumn,
+  d: Record<string, unknown> | null | undefined,
+  childSchema: ChildObjectSchemaLike | undefined,
+): GridColumn {
   if (col.type !== 'lookup' || !d || d.reference == null || col.reference !== d.reference) return col;
   const lookupFilters = Array.isArray(d.lookupFilters) && d.lookupFilters.length > 0
     ? (d.lookupFilters as LookupColumnPicker['lookupFilters'])
@@ -250,7 +257,7 @@ function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | u
   const next = { ...col } as GridColumn & LookupColumnPicker;
   if (lookupFilters !== undefined) next.lookupFilters = lookupFilters;
   if (allowCreate !== undefined) next.allowCreate = allowCreate;
-  return next;
+  return withRecordBeingEdited(next, childSchema?.fields);
 }
 
 /**
@@ -411,7 +418,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withNumberField(withUnitCode(withLookupPicker(col, d), d, childSchema), d);
+  return withNumberField(withUnitCode(withLookupPicker(col, d, childSchema), d, childSchema), d);
 }
 
 /**
@@ -510,7 +517,7 @@ export function hydrateColumns(
       // its lookup's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema), def);
+      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -541,7 +548,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withNumberField(withUnitCode(withLookupPicker(next, d), d, childSchema), d);
+    return withNumberField(withUnitCode(withLookupPicker(next, d, childSchema), d, childSchema), d);
   });
 }
 
@@ -785,6 +792,48 @@ export function placingGroupOverrides(
     ...(group.inlineEdit === 'grid' || group.inlineEdit === 'form' ? { inlineEdit: group.inlineEdit } : {}),
     ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
   };
+}
+
+/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
+export const operandsOf = (expr: unknown): string[] =>
+  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
+
+/**
+ * The columns a line grid works out for its total without drawing them
+ * (`GridField`'s `offGridColumns`, objectstack#45096): the child field
+ * `amountField` names, when `columns` leaves it out, and every computed field
+ * its expression reads, however deep, that `columns` leaves out too. A formula
+ * the grid does not hold keeps the value the server last stored, so the total
+ * stood still while the lines moved, and a new line added nothing.
+ *
+ * In memory only: nothing here is drawn, offered in the column chooser or
+ * judged by the row form's offer, and the author's `columns` are untouched.
+ */
+export function offGridAmountColumns(
+  columns: readonly GridColumn[] | undefined,
+  amountField: string | undefined,
+  childSchema: ChildObjectSchemaLike | null | undefined,
+): GridColumn[] {
+  const fields = childSchema?.fields;
+  if (!amountField || !fields || typeof fields !== 'object') return [];
+  const listed = new Map((columns ?? []).map((c) => [c.name, c]));
+  const seen = new Set<string>();
+  const out: GridColumn[] = [];
+  const visit = (name: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const d = (fields as Record<string, any>)[name];
+    const computed = isExpressionComputedField(d);
+    const expr = listed.get(name)?.expr ?? (computed ? expressionSource(d) : undefined);
+    if (!listed.has(name) && d && typeof d === 'object' && (computed || name === amountField)) {
+      const col: GridColumn = { name, label: d.label || name, type: fieldTypeToColumnType(columnValueType(d)) };
+      if (computed) Object.assign(col, { computed, expr }, typeof d.scale === 'number' ? { scale: d.scale } : undefined);
+      out.push(withNumberField(col, d));
+    }
+    operandsOf(expr).forEach(visit);
+  };
+  visit(amountField);
+  return out;
 }
 
 export interface DerivedDetail {

@@ -587,9 +587,9 @@ describe('?template=true — the filled template imports through a saved mapping
     expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'ACME' })]);
   });
 
-  it('CONTROL: a mapping that names other columns is still refused, for the fields it could not fill', async () => {
+  it('CONTROL: a mapping that names other columns is refused, for the match key no column fills (#45166)', async () => {
     const { report, stored } = await importFilled('en', ['Item No', 'Description', 'Maker']);
-    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 0, errors: 1, created: 0 });
+    expect(report).toMatchObject({ code: 'INVALID_REQUEST', error: expect.stringContaining('upsertKey names "code", but no column') });
     expect(stored).toEqual([]);
   });
 });

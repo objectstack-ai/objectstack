@@ -214,7 +214,7 @@ export function ObjectViewSwitcherMenu({
                     aria-current={active ? 'true' : undefined}
                     title={view.label}
                     className={cn(
-                        'flex min-w-0 flex-1 items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm max-sm:min-h-11',
+                        'flex min-w-0 flex-1 items-start gap-2 rounded-sm px-2 py-1.5 text-start text-sm max-sm:min-h-11',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         active ? 'font-medium text-foreground' : 'text-foreground/90',
                     )}

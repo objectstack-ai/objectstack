@@ -21,6 +21,7 @@ import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { CrudHost } from './sql-driver-crud.js';
 import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
@@ -137,6 +138,8 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     // WHERE
     if (query.where) {
       this.applyFilters(b, query.where, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(b, query.where);
     }
     if (latestPer !== undefined) {
       b.whereIn(

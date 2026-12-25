@@ -911,6 +911,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحد الأقصى للحجم",
         helpText: "الحد الأقصى المسموح لحجم الملف بالبايت (عدد صحيح موجب). يُفرض من جهة الخادم عند الكتابة مقابل حجم الملف المخزَّن — والملف الذي لم يُسجَّل حجمه لا يمكن أن يفشل فيه."
       },
+      requiredParts: {
+        label: "الأجزاء المطلوبة",
+        helpText: "أجزاء العنوان التي يجب ملؤها: الشارع، المدينة، الولاية / المقاطعة، الرمز البريدي، البلد. يبقى العنوان الفارغ تمامًا مسموحًا به ما لم يكن الحقل مطلوبًا؛ وعند ملء أي جزء، أو إذا كان الحقل مطلوبًا، يجب ملء كل جزء محدد هنا. غير معيّن: يكفي أي جزء واحد."
+      },
       accept: {
         label: "الأنواع المقبولة",
         helpText: "أنواع الرفع المسموح بها، كأنواع MIME أو أحرف بدل type/* أو لواحق .ext ‏(مثل image/*، .pdf). تُعرض على منتقي الملفات ويُعاد فحصها من جهة الخادم عند الكتابة مقابل الملف المخزَّن. عند عدم التعيين: أي نوع."
@@ -3213,7 +3217,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "الأساسيات",
-        description: "هوية التدفق وكيف يبدأ."
+        description: "ما اسم التدفق وما الغرض منه."
       },
       canvas: {
         label: "لوحة الرسم",
@@ -3364,21 +3368,140 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "مهمة خلفية",
-    fields: {
-      name: {
-        label: "الاسم"
-      },
-      label: {
-        label: "التسمية"
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم المهمة وما إذا كانت تعمل."
       },
       schedule: {
-        label: "الجدول الزمني"
+        label: "متى تعمل",
+        description: "تعمل المهمة من تلقاء نفسها في هذه الأوقات."
       },
-      enabled: {
-        label: "مُفعَّل"
+      pull: {
+        label: "البيانات المراد استيرادها",
+        description: "ما تفعله المهمة في كل تشغيل. المهمة المنشأة هنا تستورد بيانات تعيين استيراد واحد."
+      },
+      limits: {
+        label: "حد الوقت وإعادة المحاولة",
+        description: "المدة القصوى للمحاولة الواحدة وما يحدث بعد فشل التشغيل."
+      },
+      code: {
+        label: "شيفرة من حزمة",
+        description: "تعرض الشيفرة التي تشغّلها مهمة مرفقة بحزمة. المهمة التي تتضمن شيفرة تُكتب في الحزمة نفسها ولا يمكن حفظها هنا."
+      }
+    },
+    fields: {
+      label: {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: استيراد الطلبات الليلي."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. لا يمكن تغييره بعد إنشاء المهمة."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "ما تفعله المهمة ولماذا، لمن يتولى صيانتها."
+      },
+      enabled: {
+        label: "مُفعَّل",
+        helpText: "أوقف التفعيل للاحتفاظ بالمهمة دون تشغيلها."
+      },
+      organization: {
+        label: "المؤسسة",
+        helpText: "معرّف المؤسسة التي تعمل المهمة باسمها. مطلوب للاستيراد عندما يخدم النشر أكثر من مؤسسة، وإلا فاتركه فارغًا."
+      },
+      schedule: {
+        label: "الجدول الزمني",
+        helpText: "اختر كيفية تكرار المهمة، ثم املأ الحقول التي تظهر."
+      },
+      "schedule.type": {
+        label: "التكرار",
+        helpText: "وفق تعبير cron، أو بفاصل ثابت، أو مرة واحدة فقط.",
+        options: {
+          cron: "تعبير cron",
+          interval: "فاصل ثابت",
+          once: "مرة واحدة"
+        }
+      },
+      "schedule.expression": {
+        label: "تعبير cron",
+        helpText: "الدقيقة والساعة ويوم الشهر والشهر ويوم الأسبوع، تفصل بينها مسافات. مثلًا 0 2 * * * يعمل كل يوم في الساعة 02:00."
+      },
+      "schedule.timezone": {
+        label: "المنطقة الزمنية",
+        helpText: "المنطقة الزمنية التي يُقرأ بها تعبير cron، مثل Asia/Shanghai أو America/New_York. إذا تُرك فارغًا: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "الفاصل (مللي ثانية)",
+        helpText: "الوقت بين تشغيلين بالمللي ثانية. الساعة الواحدة تساوي 3600000."
+      },
+      "schedule.at": {
+        label: "وقت التشغيل",
+        helpText: "تاريخ التشغيل ووقته بتوقيت UTC، مثل 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "الاستيراد",
+        helpText: "تعيين الاستيراد الذي يجلب كل تشغيل بياناته."
+      },
+      "pull.mapping": {
+        label: "تعيين الاستيراد",
+        helpText: "اسم تعيين الاستيراد بصيغة snake_case. يجب أن يقرأ من موصل أو من مصدر بيانات، وهو الذي يحدد الكائن الذي تُكتب فيه الصفوف وطريقة كتابتها."
+      },
+      timeoutMs: {
+        label: "حد الوقت (مللي ثانية)",
+        helpText: "أطول مدة يمكن أن تستغرقها المحاولة الواحدة بالمللي ثانية. إذا تُرك فارغًا: لا تضع المهمة حدًا."
+      },
+      retryPolicy: {
+        label: "إعادة المحاولة",
+        helpText: "إعادة تشغيل ما فشل أو تجاوز الوقت. اترك كل الحقول فارغة للتشغيل مرة واحدة دون إعادة."
+      },
+      "retryPolicy.maxRetries": {
+        label: "عدد مرات الإعادة",
+        helpText: "كم مرة تُعاد المحاولة، من 1 إلى 10. املأه كلما ضبطت أي شيء آخر هنا."
+      },
+      "retryPolicy.backoffMs": {
+        label: "الانتظار الأول (مللي ثانية)",
+        helpText: "مدة الانتظار قبل أول إعادة بالمللي ثانية."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "مضاعف الانتظار",
+        helpText: "كل انتظار لاحق يساوي سابقه مضروبًا في هذا الرقم. مع 1 تبقى كل المدد متساوية."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "أطول انتظار (مللي ثانية)",
+        helpText: "لا يتجاوز أي انتظار بين إعادتين هذه المدة بالمللي ثانية."
+      },
+      "retryPolicy.jitter": {
+        label: "تنويع الانتظار",
+        helpText: "يقصّر كل انتظار عشوائيًا حتى لا تُعاد المهام التي فشلت معًا كلها في اللحظة نفسها."
+      },
+      body: {
+        label: "النص البرمجي",
+        helpText: "النص البرمجي الذي تشغّله المهمة بدلًا من الاستيراد."
+      },
+      "body.language": {
+        label: "اللغة",
+        helpText: "لا تشغّل المهام إلا JavaScript.",
+        options: {
+          js: "JavaScript (في بيئة معزولة)"
+        }
+      },
+      "body.source": {
+        label: "المصدر",
+        helpText: "النص البرمجي نفسه. لا يمكنه استيراد ملفات أخرى."
+      },
+      "body.capabilities": {
+        label: "القدرات",
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append."
+      },
+      "body.memoryMb": {
+        label: "حد الذاكرة (ميغابايت)",
+        helpText: "أقصى ذاكرة يستخدمها التشغيل الواحد بالميغابايت، حتى 256."
+      },
+      handler: {
+        label: "المعالج",
+        helpText: "اسم دالة الحزمة التي تشغّلها المهمة. هذه طريقة قديمة لإعطاء المهمة شيفرتها، وإذا ضُبط نص برمجي أيضًا فهو المستخدم. أفرغ الحقل لتحويل المهمة إلى استيراد؛ لا يمكن هنا حفظ مهمة تحتوي على شيفرة."
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "الوثائق",
     description: "صفحة مساعدة مكتوبة بصيغة Markdown تشحنها حزمة أو تكتبها بنفسك",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الصفحة وكيف يجدها القراء."
+      },
+      page: {
+        label: "الصفحة",
+        description: "نص الصفحة وترجماتها وموضعها في كتاب."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "العنوان الذي يراه القراء. إذا تُرك فارغًا: اسم الصفحة."
       },
-      group: {
-        label: "المجموعة"
-      },
-      tags: {
-        label: "الوسوم"
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case، وهو أيضًا عنوان الصفحة على الويب. لا يمكن تغييره بعد إنشاء الصفحة."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "سطر واحد عمّا تتناوله الصفحة، يظهر في قوائم الصفحات."
+      },
+      order: {
+        label: "الترتيب",
+        helpText: "موضع الصفحة في مجموعتها: الأرقام الأصغر أولًا، ثم حسب العنوان."
+      },
+      tags: {
+        label: "الوسوم",
+        helpText: "يمكن لمجموعة في الكتاب أن تجمع صفحاتها حسب الوسم، فتعرض كل صفحة تحمله."
+      },
+      group: {
+        label: "المجموعة",
+        helpText: "مفتاح مجموعة الكتاب التي تنتمي إليها هذه الصفحة. اتركه فارغًا إذا كانت المجموعة تجمع الصفحة بالفعل حسب الاسم أو الوسم."
+      },
+      content: {
+        label: "المحتوى",
+        helpText: "نص الصفحة بصيغة Markdown."
+      },
+      translations: {
+        label: "الترجمات",
+        helpText: "الصفحة بلغات أخرى، إدخال لكل لغة، مثل zh-CN. إذا لم تتوفر لغة القارئ فسيرى النص أعلاه."
+      },
+      "translations.label": {
+        label: "التسمية",
+        helpText: "العنوان بهذه اللغة."
+      },
+      "translations.description": {
+        label: "الوصف",
+        helpText: "الوصف في سطر واحد بهذه اللغة."
+      },
+      "translations.content": {
+        label: "المحتوى",
+        helpText: "نص الصفحة بهذه اللغة بصيغة Markdown."
       }
     }
   },
   book: {
     label: "كتاب الوثائق",
     description: "جدول محتويات يجمّع صفحات المساعدة في أقسام مرتبة",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الكتاب ومن يمكنه قراءته."
+      },
+      contents: {
+        label: "جدول المحتويات",
+        description: "المجموعات التي يراها القراء. تجمع كل مجموعة صفحاتها حسب الاسم أو الوسم، أو تأخذها من قائمة تحددها."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "العنوان الذي يراه القراء. إذا تُرك فارغًا: اسم الكتاب."
       },
-      audience: {
-        label: "الجمهور"
-      },
-      groups: {
-        label: "المجموعات"
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. لا يمكن تغييره بعد إنشاء الكتاب."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "ما يتناوله الكتاب."
+      },
+      audience: {
+        label: "الجمهور",
+        helpText: "من يمكنه قراءة الكتاب. إذا تُرك فارغًا: كل من سجّل الدخول. لقصره على مجموعة أذونات واحدة أو قدرة واحدة، حدّد ذلك في مصدر الكتاب.",
+        options: {
+          org: "كل من سجّل الدخول",
+          public: "أي شخص، دون تسجيل الدخول"
+        }
+      },
+      slug: {
+        label: "العنوان على الويب",
+        helpText: "الجزء الأخير من عنوان الكتاب على الويب. إذا تُرك فارغًا: يُنشأ من الاسم."
+      },
+      icon: {
+        label: "الأيقونة",
+        helpText: "تظهر بجانب العنوان."
+      },
+      order: {
+        label: "الترتيب",
+        helpText: "موضع الكتاب في قائمة الكتب: الأرقام الأصغر أولًا."
+      },
+      groups: {
+        label: "المجموعات",
+        helpText: "إدخال لكل مجموعة، بترتيب القراءة."
+      },
+      "groups.label": {
+        label: "التسمية",
+        helpText: "عنوان المجموعة."
+      },
+      "groups.key": {
+        label: "المفتاح",
+        helpText: "معرّف قصير بصيغة snake_case، فريد في هذا الكتاب. يمكن للصفحة أن تذكره لتنضم إلى المجموعة."
+      },
+      "groups.include": {
+        label: "الصفحات المراد جمعها",
+        helpText: "أسماء الصفحات المراد جمعها، حيث تمثل * أي نص. مثلًا crm_guide_* تجمع كل صفحة يبدأ اسمها بـ crm_guide_. للجمع حسب الوسم، اضبط ذلك في مصدر الكتاب."
+      },
+      "groups.pages": {
+        label: "الصفحات بهذا الترتيب",
+        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه."
+      },
+      "groups.order": {
+        label: "الترتيب",
+        helpText: "موضع المجموعة في الكتاب: الأرقام الأصغر أولًا. إذا تُرك فارغًا: كما هي مدرجة هنا."
+      },
+      "groups.package": {
+        label: "الحزمة",
+        helpText: "معرّف الحزمة التي تُجمع منها الصفحات. إذا تُرك فارغًا: حزمة الكتاب نفسه."
       }
     }
   },
@@ -3728,8 +3945,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "المهارات ومصادر المعرفة التي يمكن للوكيل استخدامها."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "كتابة النتيجة",
+        description: "المكان الذي يكتب فيه التشغيل إجابته في السجل الذي عمل عليه: كائن واحد، وحتى خمسة من حقوله."
       },
       trigger: {
         label: "مشغّل الخلفية",
@@ -3791,16 +4008,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "أسماء المهارات (بنية Agent←Skill←Tool)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "البحث في الويب",
+        helpText: "يسمح للتشغيل بالبحث في الويب بأداة البحث الخاصة بمزوّد النموذج. متوقف افتراضيًا. يكتب النموذج عبارات البحث مما يقرؤه التشغيل، أي السجل وكل ما تقرؤه مهاراته، وينفذها المزوّد كعمليات بحث في الويب، لذا يخرج هذا النص من استدعاء النموذج. نتائج البحث نصوص من الويب العام: تدخل في التشغيل وقد تغيّر الرد. غير سارٍ بعد: إلى أن تصدر بيئة التشغيل المستضافة التي تقرأ هذا الإعداد، لا يبحث التشغيل ولا يُرفض. وبعد صدورها يُرفض التشغيل إذا كانت إعدادات الذكاء الاصطناعي في هذه البيئة أو مزوّد النموذج لا تسمح بالبحث في الويب."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "هدف الكتابة",
+        helpText: "الكائن وحقوله (من 1 إلى 5) التي يكتب التشغيل في كل منها قيمة واحدة: نص، أو مساحة نص، أو markdown، أو رقم، أو قيمة منطقية، أو اختيار بقيمة واحدة. يرفض النشر كائنًا أو حقلًا غير موجود، وحقلًا من أي نوع آخر أو مذكورًا مرتين، واختيارًا متعدد القيم، واختيارًا بلا خيارات خاصة به، ورقمًا ليس له حد أدنى وحد أقصى معًا."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "الكائن",
+        helpText: "الكائن الذي يكتب التشغيل في سجلاته."
       },
       "writeBack.fields": {
         label: "الحقول",
@@ -3815,8 +4032,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "لحقول الاختيار فقط: قيم الخيارات التي يمكن للتشغيل كتابتها، بقيمتها المخزنة. اتركه فارغًا للسماح بكل الخيارات."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "الحقل (الصيغة الأقدم بحقل واحد)",
+        helpText: "يحدد هذا الوكيل حقل الكتابة الوحيد بالطريقة الأقدم، وهي ما زالت تعمل. لكتابة حقول أكثر، أفرغ هذا الحقل واذكر كل الحقول ضمن «الحقول»: لا يمكن لهدف واحد استخدام الطريقتين معًا."
       },
       trigger: {
         label: "المشغّل",
@@ -3833,7 +4050,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "الشرط",
-        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
+        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). السجل الجديد ليس له previous: الشرط الذي يقرأ أحد حقوله لا يبدأ أي تشغيل له. اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
       },
       guardrails: {
         label: "حواجز الحماية",

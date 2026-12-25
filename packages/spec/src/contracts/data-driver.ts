@@ -435,6 +435,22 @@ export interface IDataDriver {
     afterCollision?: unknown,
   ): Promise<string[][]>;
 
+  /**
+   * Whether the database makes the key of a new row of `object` that is sent
+   * without an `id`, so that no key the caller makes up would be stored: an
+   * identity or auto-increment column, a `serial`, SQLite's
+   * `INTEGER PRIMARY KEY`. It answers what `create()` does with such a row.
+   *
+   * A bulk writer asks before it writes. Where the answer is `false` it may
+   * name each row itself, and after a lost answer ask by that name which rows
+   * were stored. Where it is `true` nothing tells its row from another's, so
+   * it must not send the row a second time.
+   *
+   * Optional: a driver that omits it takes the caller's key on every object it
+   * serves, and callers read "absent" as `false`.
+   */
+  databaseMakesKey?(object: string, options?: DriverOptions): Promise<boolean>;
+
   // ===========================================================================
   // Temporal Storage Convention (ADR-0053 D-A1/D-A2, #3912)
   // ===========================================================================
@@ -515,7 +531,11 @@ export interface IDataDriver {
    *  - with a `receipt`, stores one save per `receipt.id`. When it is stored
    *    already, this call throws and nothing runs: an error that carries the
    *    stored records in `storedSaveRecords`, or `ERR_IDEMPOTENCY_KEY_REUSED`
-   *    when the content differs.
+   *    when the content differs. `commit` throws the same, with this save rolled
+   *    back, when its own COMMIT was lost and another save took the key meanwhile;
+   *  - when it ended by itself, says why in the handle's `endedEarly`, an
+   *    `Error`. The engine answers the save with that, and not with what a
+   *    check inside made of a read that was refused.
    */
   beginShortTransaction?(options?: { maxWaitMs?: number; receipt?: SaveReceipt }): Promise<unknown>;
 

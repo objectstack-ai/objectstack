@@ -14,6 +14,14 @@ afterAll(() => {
   for (const dir of roots) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * Every case runs the real type check, three of them twice, and one check reads
+ * the spec's built declarations: 1.3 to 2.2 s on an idle four-core box, 1.9 to
+ * 3.6 s beside four busy processes, where the slowest case of two took 6.5 s.
+ * Loading the app is at most 0.2 s of that, so the 5 s default cuts the work short.
+ */
+const CASE_TIMEOUT_MS = 60_000;
+
 type Files = Record<string, string>;
 const TYPES = "import type { HookContext } from '@objectstack/spec/data';\n"
   + "import type { ActionContext } from '@objectstack/spec/ui';\n"
@@ -78,14 +86,14 @@ describe('the code of a bundle', () => {
       "src/logic/code.ts:7: Argument of type 'number' is not assignable to parameter of type 'string'. (TS2345)",
       "src/logic/code.ts:10: Type 'string' is not assignable to type 'number'. (TS2322)",
     ]);
-  });
+  }, CASE_TIMEOUT_MS);
 
   it('follows an app that is not strict', async () => {
     const code = 'export function run(ctx) { ctx.input.note = null; }\n';
     const loose = { 'tsconfig.json': '{ "compilerOptions": { "strict": false, "module": "esnext", "moduleResolution": "bundler" } }' };
     expect((await check(code, `hooks: [${hook('run')}]`, loose)).messages).toEqual([]);
     expect((await check(code, `hooks: [${hook('run')}]`)).messages).toEqual([expect.stringContaining('(TS7006)')]);
-  });
+  }, CASE_TIMEOUT_MS);
 
   it('checks object and field names once the app has generated its types, and says when it has not', async () => {
     const code = 'export async function nightly(ctx: JobContext) {\n'
@@ -101,7 +109,7 @@ describe('the code of a bundle', () => {
       expect.stringMatching(/^src\/logic\/code\.ts:6: .*'quantty' does not exist/),
     ]);
     expect(typed.note).toContain('run `os generate types` again');
-  });
+  }, CASE_TIMEOUT_MS);
 });
 
 describe('a function in its slot', () => {
@@ -132,7 +140,7 @@ describe('a function in its slot', () => {
     const definitions = `hooks: [${hooks.join(', ')}], jobs: [${jobs.join(', ')}], actions: [${actions.join(', ')}], objects: ${objects}`;
     expect((await check(CODE, definitions)).messages).toEqual([]);
     expect((await check(CODE, definitions, GENERATED)).messages).toEqual([]);
-  });
+  }, CASE_TIMEOUT_MS);
 
   it('is refused in the wrong one, with the definition and the line of the function', async () => {
     const definitions = `hooks: [${[hook('batch'), hook('after'), hook('post')].join(', ')}], `
@@ -151,7 +159,7 @@ describe('a function in its slot', () => {
       'src/logic/code.ts:5: job "j": `move` needs `ctx.object`, `ctx.event`, `ctx.input`, `ctx.previous`, `ctx.result`, `ctx.title`, '
         + '`ctx.text`, which a job does not have.',
     ]);
-  });
+  }, CASE_TIMEOUT_MS);
 });
 
 describe('the body a bundle becomes', () => {
@@ -161,5 +169,5 @@ describe('the body a bundle becomes', () => {
       "actions: [{ name: 'post', label: 'Post', type: 'script', refusals: { DECLARED: { message: 'No' } }, capabilities: [], handler: code.post }]",
     );
     expect(bundledBodyProblems(bundled)).toEqual([expect.stringMatching(/^action "post": .*NOT_DECLARED/)]);
-  });
+  }, CASE_TIMEOUT_MS);
 });

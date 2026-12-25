@@ -710,8 +710,8 @@ export const ERROR_CODE_LEDGER = {
     // [#24254] The invitation placement gate's two refusals (ADR-0105 D8), thrown
     // 403 from `beforeCreateInvitation` after the role cap, registered AHEAD of
     // their producer: today both are a bare `FORBIDDEN`, and #24243 stamps these.
-    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), so no invitation is created; the gate's own verdict, not a failure to reach one
-    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit and positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
+    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), or, for every issuer, the business unit does not exist, is switched off, or belongs to another organization than the invitation's; no invitation is created; the gate's own verdict, not a failure to reach one
+    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit, with or without positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
     'INVITE_REQUIRES_EMAIL',
     'INVITE_ROLE_ABOVE_ISSUER',   // [#24082] 403: the requested role grades above the issuer's own (an invitation never confers authority above its issuer)
     'INVALID_REQUEST',
@@ -788,6 +788,9 @@ export const ERROR_CODE_LEDGER = {
     'BATCH_ABORTED',              // sibling item in an all-or-nothing publish; it never ran
     'CLONE_DISABLED',
     'COMMIT_NOT_FOUND',
+    // The per-commit revert wrote nothing: an item of the commit was changed
+    // since, and the request made no choice for it (ADR-0067 D3, amended), 409.
+    'COMMIT_REVERT_CONFIRMATION_REQUIRED',
     'CONCURRENT_UPDATE',
     'DESTRUCTIVE_CHANGE',         // change would drop data; needs an explicit opt-in
     // [#23015] The save door's half of "one default record page per object per
@@ -1458,6 +1461,11 @@ export const ERROR_CODE_LEDGER = {
     // the row, and `update` mode or `skipBlankMatchKey` reports it skipped
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
+    // [#44981] An import row whose write was not confirmed (a lost connection, a
+    // timeout) and whose key the database makes: the row may be stored, and
+    // nothing can tell, so it is not sent again. A row's `code`, never a
+    // response status.
+    'IMPORT_ROW_OUTCOME_UNKNOWN',
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a

@@ -152,7 +152,7 @@ const KIND_TONE: Record<string, KindTone> = {
  * inline style). The spec nests one level under a `group`; deeper trees take
  * the last step.
  */
-const DEPTH_INDENT = ['', 'pl-4', 'pl-8'] as const;
+const DEPTH_INDENT = ['', 'ps-4', 'ps-8'] as const;
 
 function kindTone(kind: string): KindTone {
   return KIND_TONE[kind] ?? KIND_TONE.untyped;
@@ -872,7 +872,7 @@ function NavCard({
         // keeps the handle, the label, the kind chip and the trash, which fit
         // the Studio's 240 px rail.
         title={target ? `${label} · ${target}` : label}
-        className={`group flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-1.5 text-left text-xs transition-colors hover:border-primary/40 ${
+        className={`group flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-1.5 text-start text-xs transition-colors hover:border-primary/40 ${
           isSelected ? 'border-primary ring-1 ring-primary' : 'border-border'
         } ${canEdit && !editing ? 'cursor-grab active:cursor-grabbing' : ''}`}
       >

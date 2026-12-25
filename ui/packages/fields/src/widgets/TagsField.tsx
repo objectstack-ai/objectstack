@@ -7,6 +7,7 @@ import { useFieldTranslation } from './useFieldTranslation.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { isImeKey } from './imeKey.js';
 import { InCellOptionList } from './InCellOptionList.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 
 /**
  * The box. Below `sm` every line of it is 44 px high (the tags and the draft
@@ -31,7 +32,7 @@ const TAG_CLASS =
  * the `::after` adds, so it never reaches another tag or the draft input.
  */
 const REMOVE_CLASS =
-  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:relative max-sm:ml-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+  "ms-0.5 rounded-full text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:relative max-sm:ms-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
 
 /** The draft input's face. Below `sm` it is a 44 px touch target (objectstack#42817). */
 const DRAFT_INPUT_CLASS =
@@ -102,7 +103,7 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
         onPick={(v) => (tags.includes(v) ? removeTag(v) : onChange([...tags, v]))}
         onAdd={addTag}
         placeholder={field?.placeholder || t('fields.tags.placeholder')}
-        inputProps={{ id: domProps.id, 'aria-describedby': domProps['aria-describedby'], 'aria-invalid': !!error }}
+        inputProps={inCellSearchProps(domProps, error)}
       />
     );
   }

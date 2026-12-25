@@ -12,6 +12,7 @@ import {
     openRequestSessionRead,
     withRequestSessionRead,
     withoutRequestSessionRead,
+    withRequestGrantRows,
     type RequestSessionReadHandle,
 } from '@objectstack/core';
 import type {
@@ -108,6 +109,7 @@ import {
  * the only way a password with a character above U+00FF can be sent from a
  * browser; without it here a cross-origin client could send only the
  * passwords a raw header can carry.
+ * `Idempotency-Key` names a batch that may be sent twice (#44544).
  */
 export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'Content-Type',
@@ -119,6 +121,7 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'If-None-Match',
     'X-Share-Password',
     'X-Share-Password-Encoding',
+    'Idempotency-Key',
 ]);
 
 /**
@@ -131,12 +134,14 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
  * channel remains the primary, cross-origin-safe surface. `ETag` is the version
  * the metadata reads answer, which a cached read sends back as `If-None-Match`
  * and a save can pin as `If-Match` — without it here cross-origin JS reads it
- * as `null` (#28970).
+ * as `null` (#28970). `Idempotent-Replayed` marks the answer to a batch that
+ * was stored before (#44544).
  */
 export const DEFAULT_CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
     'set-auth-token',
     'x-objectstack-dropped-fields',
     'ETag',
+    'idempotent-replayed',
 ]);
 
 /**
@@ -920,9 +925,13 @@ export class HonoHttpServer implements IHttpServer {
      * object: the seam and the route each get a request object of their own,
      * built from the same request, so nothing held on either could carry the
      * limiter's read to the route.
+     *
+     * The request's grant rows (`withRequestGrantRows`) are opened here for the
+     * whole request, every route included: who reads them, and behind which
+     * door, does not change them.
      */
     private installSessionReadIsolationSeam(): void {
-        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => next()));
+        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => withRequestGrantRows(() => next())));
     }
 
     /**

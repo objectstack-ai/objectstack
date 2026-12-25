@@ -51,7 +51,9 @@ import { PageHeader } from '../../../layout/PageHeader.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { AdjustmentChange } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
+import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { everyoneSuggestions } from '../positions/positionsModel.js';
+import { SetupAccessFrame, joinNames } from '../positions/setupAccessWords.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
 import { SuggestedForEveryone, SuggestionsRefused } from './SuggestedForEveryone.js';
 import { useUpgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.js';
@@ -79,6 +81,14 @@ const label = (item: { name?: unknown; label?: unknown } | undefined, name: stri
   typeof item?.label === 'string' && item.label ? item.label : name;
 
 export function UpgradeNoticesPage(): React.ReactElement {
+  return (
+    <SetupAccessFrame>
+      <UpgradeNoticesOrRefusal />
+    </SetupAccessFrame>
+  );
+}
+
+function UpgradeNoticesOrRefusal(): React.ReactElement {
   const { c } = useUpgradeNoticesCopy();
   const canWrite = useCanAuthorMetadata();
   if (!canWrite) {
@@ -116,6 +126,7 @@ const keepKey = (row: AdjustmentRowRef): string => `keep|${rowKey(row)}`;
 
 function UpgradeNotices(): React.ReactElement {
   const { c } = useUpgradeNoticesCopy();
+  const { c: say } = usePositionsCopy();
   const { read, refresh } = useUpgradeFindings(true);
   const setsData = useSetupPermissionSets();
   const positionsData = useSetupPositions({ canWrite: true });
@@ -205,7 +216,7 @@ function UpgradeNotices(): React.ReactElement {
       title: c('confirm.keepTitle', { subject }),
       body: c('confirm.keepBody', {
         subject,
-        n: rowNotices(found, row).length,
+        count: rowNotices(found, row).length,
         version: found.apps.find((a) => a.package === row.package)?.version ?? '',
       }),
       run: () => void keep(row),
@@ -226,7 +237,7 @@ function UpgradeNotices(): React.ReactElement {
 
   let body: React.ReactNode;
   if (read.state === 'loading' || read.state === 'off') {
-    body = <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={c('loading')} />;
+    body = <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={say('list.loading')} />;
   } else if (read.state === 'forbidden') {
     body = (
       <Alert data-testid="upgrade-notices-not-allowed">
@@ -250,7 +261,7 @@ function UpgradeNotices(): React.ReactElement {
     body = (
       <div className="space-y-6">
         {groups.length > 0 || waiting.length > 0 ? null : suggestions.state === 'idle' ? (
-          <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={c('loading')} />
+          <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={say('list.loading')} />
         ) : (
           <Empty data-testid="upgrade-notices-empty">
             <EmptyTitle>{c('emptyTitle')}</EmptyTitle>
@@ -276,7 +287,7 @@ function UpgradeNotices(): React.ReactElement {
                 <h2 className={cn('text-sm font-semibold', attention && 'text-destructive')}>
                   {attention
                     ? c('group.attention')
-                    : c('group.app', { app: appName(group.package!), version: app?.version ?? '' }).trim()}
+                    : [appName(group.package!), app?.version].filter(Boolean).join(' ')}
                 </h2>
                 {attention ? <p className="text-xs text-muted-foreground">{c('group.attentionHint')}</p> : null}
               </div>
@@ -330,7 +341,7 @@ function UpgradeNotices(): React.ReactElement {
         })}
         {read.answer.planOnlyVendorAddedSets.length > 0 ? (
           <p className="text-xs text-muted-foreground" data-testid="upgrade-notices-plan-only">
-            {c('planOnly', { apps: read.answer.planOnlyVendorAddedSets.map(appName).join('、') })}
+            {c('planOnly', { apps: joinNames(read.answer.planOnlyVendorAddedSets.map(appName), say('list.sep')) })}
           </p>
         ) : null}
       </div>
@@ -348,7 +359,7 @@ function UpgradeNotices(): React.ReactElement {
       </div>
       <Dialog open={pending !== null} onOpenChange={(open) => (!open ? setPending(null) : undefined)}>
         <DialogContent data-testid="upgrade-notices-confirm">
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{pending?.title}</DialogTitle>
             <DialogDescription>{pending?.body}</DialogDescription>
           </DialogHeader>

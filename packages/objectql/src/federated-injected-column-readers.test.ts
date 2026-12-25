@@ -209,10 +209,6 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "compares a field name with the object's tenant column, on a relation its callers already read through cascadeRelationBehavior; it reads no row",
   },
-  'engine-top-level.ts#<module> :: organization_id': {
-    disposition: 'not-a-read',
-    why: "names the field a write-wall verdict (WriteWallRowVerdict, #25062) refuses, in the verdict's type; the plugin that owns the wall decides it, and the engine reads no row",
-  },
   'lifecycle/lifecycle-service.ts#tenantWindowsFor :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'a federated object whose organization_id is the injection has no tenant partition',
@@ -274,6 +270,11 @@ const READERS: Record<string, Row> = {
   'closed-state-lock.ts#lineProbeServes :: isFederatedObject()': {
     disposition: 'exempt',
     why: 'a federated master declines the line probe, so no subquery is compiled against it; it reads no row',
+  },
+  // [#45182] The references of a multi-row insert, read in batches.
+  'reference-check-batch.ts#readBatches :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated target is not read in a batch, so each reference to it is asked by the single check; it reads no row',
   },
   // [latest per group] A federated object refuses the one-row-per-group read
   // before anything is read, so no window is compiled against its remote table.
@@ -439,6 +440,10 @@ const READERS: Record<string, Row> = {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
   },
+  'summary-read-guard.ts#summaryReadRefusal :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
+  },
   'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
@@ -578,6 +583,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'predicate-write-rows.ts#reachOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'leaves the condition of a write alone on a remote table; it reads and names no injected column',
+  },
   'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
@@ -589,6 +598,14 @@ const READERS: Record<string, Row> = {
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
+  },
+  'engine-update-each.ts#isReferenceTo :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a field refers to its own object, to decide if the entries of an updateEach run one by one; it reads no row',
+  },
+  'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
@@ -613,6 +630,10 @@ const READERS: Record<string, Row> = {
   'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#rollUpRefusal :: summaryRelationOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which reference the engine would read through where none is written, when a declaration is judged; it reads no row',
   },
   'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
     disposition: 'not-a-read',

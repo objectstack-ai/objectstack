@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
+      setup_write: 'Save changes to tenant/Setup settings pages, start a data sync now, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -191,6 +191,13 @@ const en = {
     ungroupedSection: 'Other',
   },
   actions: {
+    // objectstack#44828 — a menu item whose action could not run.
+    nav: {
+      notConfigured: 'This menu item is not configured to run an action.',
+      loadFailed: 'Could not load action "{{name}}".',
+      notDefined: 'Action "{{name}}" is not defined.',
+      runFailed: 'Action "{{name}}" failed to run.',
+    },
     decisionOutput: {
       help: 'Handed to the flow as a decision output.',
     },
@@ -231,6 +238,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // An action that crashed on the server, whose answer says nothing more
+    // (objectstack#42846).
+    serverFault: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
     recordStillLoading: 'This record is still loading. Try again in a moment.',
@@ -266,6 +276,9 @@ const en = {
   },
   validation: {
     required: '{{field}} is required',
+    // An address that lacks parts its field requires; `{{parts}}` is their
+    // `fields.address.*` names joined by `formInvalidJoiner`.
+    requiredParts: '{{field}} must include {{parts}}',
     minLength: '{{field}} must be at least {{min}} characters',
     maxLength: '{{field}} must be at most {{max}} characters',
     min: '{{field}} must be at least {{min}}',
@@ -303,6 +316,7 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -1251,6 +1265,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',
@@ -1440,6 +1457,12 @@ const en = {
     dropBlocked: 'A card in {{from}} cannot be moved to {{to}}.',
     cardTitlePlaceholder: 'Enter card title…',
     uncategorized: 'Uncategorized',
+    // objectstack#44828 — the badge of a lane over its `limit`, the board's
+    // accessible names, and its failed load.
+    laneFull: 'Full',
+    boardLabel: 'Kanban board',
+    swimlaneBoardLabel: 'Kanban board with swimlanes',
+    loadError: 'Error loading kanban data: {{message}}',
     loadMore: 'Load more',
     columns: 'columns',
     requiredFieldsTitle: 'Complete required fields',
@@ -1490,8 +1513,14 @@ const en = {
     unconfigured: {
       noDateAxis: 'Timeline date axis required — this view declares no date field, and an object-bound timeline will not invent one. Declare one of: {{fields}}. The first is the spec spelling; the rest are legacy aliases.',
     },
+    // objectstack#44828 — the object timeline's loading and failure states, and
+    // its record drawer's heading.
+    loadError: 'Error loading timeline: {{message}}',
+    loading: 'Loading timeline…',
+    itemTitle: 'Timeline Item',
   },
   gantt: {
+    loading: 'Loading Gantt chart…',
     column: {
       taskName: 'Task Name',
       start: 'Start',
@@ -2260,6 +2289,11 @@ const en = {
     totals: 'Totals',
     subtotal: 'Subtotal',
     loading: 'Loading…',
+    // objectstack#42555 — a report with nothing to draw; no rows reads `common.noData`.
+    noMeasures: 'This report has no measures yet. Choose at least one measure to show it.',
+    chartTypeUnsupported: 'This report can’t draw the chart type “{{type}}”. Its table has the numbers.',
+    sourceUnsupported: 'This data source does not support reports.',
+    nothingToDisplay: 'No report to display',
     // objectui#12330 — the report's no-access state; its title is `dashboard.widgetForbiddenTitle`.
     forbiddenMessage: 'You don’t have permission to view the data behind this report.',
     // objectstack-ai/objectstack#25873 — the report period chip (`ReportSchema.dateRange`); its preset labels are `dashboard.filters.*`.
@@ -2269,6 +2303,7 @@ const en = {
       comparePrevious: 'Compare with previous period',
       datasetUnreadable: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
+      dimensionWithoutField: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
     },
     aggregate: {
       count: 'Count',
@@ -2385,6 +2420,14 @@ const en = {
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',
     drillUnavailable: 'The records behind this value can’t be listed from here.',
     drillFailed: 'The records behind this value couldn’t be loaded. Try again later.',
+    // objectstack#44828 — a failed read that gave no message of its own.
+    dataLoadFailed: 'Failed to load data',
+    metricLoadFailed: 'Failed to load metric',
+    pivot: {
+      unsupportedAggregation: 'Unsupported aggregation “{{aggregation}}” — this pivot table renders {{supported}}.',
+      drillHeader: 'Drill into {{field}}: {{value}}',
+      drillCell: 'Drill into {{row}}, {{column}}',
+    },
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3547,6 +3590,7 @@ const en = {
       passwordsNote: 'Temporary passwords — shown once, never stored. Save them now; each user must change theirs at first sign-in.',
       passwordsMore: 'More entries omitted — use the download.',
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
+      businessUnitHint: 'Business unit: map a column with the code or the name of each user\'s business unit. The user joins it, and the positions on the row are held there. A unit that does not exist, or that several units match, is reported on its row without the unit and its positions, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
       deliveryTitle: 'How each created user signs in',
@@ -3558,11 +3602,18 @@ const en = {
       notSavedTitle: 'Imported, but part of the row was not saved',
       notSaved: {
         fields: 'Fields',
+        businessUnit: 'Business Unit',
         positions: 'Positions',
         manager: 'Manager',
         notAllowed: 'you may not change it',
         duplicate: 'the value is already in use',
         notFound: 'not found',
+        ambiguous: 'several business units match',
+        switchedOff: 'the business unit is switched off',
+        membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
+        unitNotAssigned: 'the business unit was not assigned',
+        heldElsewhere: 'already held in another business unit',
+        heldWithoutUnit: 'already held, with no business unit',
         unreadable: 'the cell could not be read',
       },
       ignoredTitle: 'Columns the import did not save, and how many rows had a value',
@@ -3641,6 +3692,18 @@ const en = {
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
     objectView: {
+      // objectstack#44746 — Setup → Work Queues, Assignment Rules, Sharing Rules: the installed apps' own.
+      installedItems: {
+        queue: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        queue_one: 'Installed apps have {{count}} work queue in force that is not in this list.',
+        queue_other: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        assignmentRule: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        assignmentRule_one: 'Installed apps have {{count}} assignment rule in force that is not in this list.',
+        assignmentRule_other: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        sharingRule: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+        sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
+        sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
@@ -4550,6 +4613,7 @@ const en = {
     bookNotFoundDescription: 'No book named {{name}} is installed.',
     bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
     bookEmpty: 'This book has no documents yet.',
+    appHasNoDocs: 'This app does not ship any documentation yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',
@@ -5160,6 +5224,10 @@ const en = {
     noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your system.',
     appNotAvailable: 'App not available',
     appNotAvailableDescription: 'This app is not available — try again in a moment.',
+    // objectstack#44828 — a menu item naming a screen nothing registered;
+    // `{{ref}}` and `{{call}}` are drawn as code.
+    componentNotRegistered: 'Component not registered',
+    componentNotRegisteredDescription: 'No component is registered for {{ref}}. Ensure the plugin that provides this surface is installed and has called {{call}}.',
     appNotFound: "This app can't be opened",
     appNotFoundDescription: 'The server did not return this app for your account.',
     appUnreachable: "Couldn't reach the server",
@@ -5434,6 +5502,20 @@ const en = {
       revertAction: 'Revert',
       reverted: 'Reverted — the change has been undone.',
       revertFailed: 'Revert failed',
+      revertPartial: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+      revertedKept: 'Reverted — the later edits were kept.',
+      keptAll: 'Nothing was reverted — the later edits were kept.',
+      changedSince: {
+        title: 'Later changes could be lost',
+        description:
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+        edited: 'Edited',
+        deleted: 'Deleted',
+        recreated: 'Deleted and created again',
+        unknown: 'Cannot tell whether it was changed',
+        replace: 'Revert everything',
+        keep: 'Keep the later edits',
+      },
       // The WRITE half of the same fact. Not "try again": the revert may have
       // landed before the 503, and re-issuing appends a second revert commit.
       revertUnavailable:
@@ -5445,7 +5527,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
-    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
+    placementIncomplete: 'Pick {{label}} too: positions need a business unit. To invite without a placement, clear the positions.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -6914,6 +6996,9 @@ const en = {
     // Terminal success, used only when the flow declares no `successMessage`
     // of its own.
     completed: 'Flow "{{flow}}" completed',
+    // The run paused with no screen to answer (a timer, a signal, an approval):
+    // it is not completed, and no time or cause is promised (objectstack#44726).
+    waiting: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     // A resume whose answer was lost had already gone through: the dialog now
     // shows the step the run waits on (objectstack#36831).
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
@@ -7235,6 +7320,26 @@ const en = {
       retry: 'Try the map again',
       listLabel: 'Locations',
       listEmpty: 'No locations to list.',
+      // objectstack#44828 — the map's other words: MapLibre's own (`canvasLabel`,
+      // `closePopup`, `resetBearing`, `toggleAttribution`) go in through its
+      // `locale` option.
+      loading: 'Loading map…',
+      searchPlaceholder: 'Search locations…',
+      showMyLocation: 'Show my location',
+      yourLocation: 'Your location',
+      geolocationUnavailable: 'Geolocation is not available in this browser.',
+      locationFailed: 'Unable to retrieve location.',
+      detailsTitle: 'Location Details',
+      detailsLabel: 'Location details',
+      closeDetails: 'Close details',
+      untitledMarker: 'Marker',
+      clusterCount: '{{count}} markers',
+      clusterCount_one: '{{count}} marker',
+      clusterCount_other: '{{count}} markers',
+      canvasLabel: 'Map',
+      closePopup: 'Close popup',
+      resetBearing: 'Drag to rotate map, click to reset north',
+      toggleAttribution: 'Toggle attribution',
     },
     timeline: {
       sourceUnresolved: 'This timeline’s data source could not be resolved',
@@ -7248,9 +7353,20 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#45350 — what the person reads under `apiUnreadable`, by why the
+      // read failed, when the server marked no sentence for them.
+      apiUnauthorized: 'Your session has expired or you are signed out. Sign in again to view this data.',
+      apiForbidden: 'You don’t have permission to view this data.',
+      apiNotFound: 'This data doesn’t exist, or you don’t have access to it.',
+      apiUnreachable: 'This data can’t be reached right now. Check your connection and try again.',
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',
+      // objectstack#44828 — what the person who BUILDS the page reads there.
+      // `{{type}}` and `{{suggestion}}` are drawn in bold.
+      unknownType: 'Unknown component type: {{type}}',
+      unknownTypeSuggestion: "Unknown component type: {{type}} — did you mean '{{suggestion}}'?",
+      pluginLoadFailed: 'Failed to load plugin: {{message}}',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is

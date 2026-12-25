@@ -45,6 +45,7 @@ import {
   type QuickJSHandle,
 } from 'quickjs-emscripten';
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
+import { runWithLockWaitLimit } from '@objectstack/core';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
 import { TransactionUnsupportedError, isUnlandedWriteRefusal } from '@objectstack/objectql';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
@@ -198,6 +199,18 @@ class HostCalls extends Set<QuickJSDeferredPromise> {
   }
 }
 
+/** What one run of a body is given. */
+interface BodyRun {
+  isExpression: boolean;
+  source: string;
+  capabilities: HookBodyCapability[];
+  timeoutMs: number;
+  memoryMb: number;
+  ctx: ScriptContext;
+  origin: ScriptOrigin;
+  resultChange?: ScriptRunOptions['resultChange'];
+}
+
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
   /**
@@ -301,16 +314,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     return explicit.length > 0 ? Math.min(...explicit) : def;
   }
 
-  private async execute(args: {
-    isExpression: boolean;
-    source: string;
-    capabilities: HookBodyCapability[];
-    timeoutMs: number;
-    memoryMb: number;
-    ctx: ScriptContext;
-    origin: ScriptOrigin;
-    resultChange?: ScriptRunOptions['resultChange'];
-  }): Promise<ScriptResult> {
+  private async execute(args: BodyRun): Promise<ScriptResult> {
     // A job may compute for minutes, so its body runs off this thread. No worker
     // here (`undefined`, said once at `warn`): it runs below, as every body does.
     if (args.origin.kind === 'job') {
@@ -328,6 +332,20 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // The variant shares only the compiled, stateless code (D3); each call still
     // builds a new instance and a new memory.
     const mod = await newQuickJSWASMModule(await sandboxVariant());
+    const start = Date.now();
+    const wallCeiling = Math.max(this.opts.wallCeilingMs, args.timeoutMs);
+    // [#44798] What the body asks of the database gives up a lock in time for this
+    // run to answer inside its limit, and is not carried out after the answer.
+    return runWithLockWaitLimit(start + wallCeiling, () => this.executeIn(mod, args, start, wallCeiling));
+  }
+
+  /** One run in its own module, begun at `start` and cut off `wallCeiling` later. */
+  private async executeIn(
+    mod: Awaited<ReturnType<typeof newQuickJSWASMModule>>,
+    args: BodyRun,
+    start: number,
+    wallCeiling: number,
+  ): Promise<ScriptResult> {
     const vm = mod.newContext();
     const runtime = vm.runtime;
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
@@ -341,8 +359,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // while the script is merely waiting. A separate wall ceiling bounds a body
     // stuck forever on a host call that never settles.
     const cpuBudget = args.timeoutMs;
-    const wallCeiling = Math.max(this.opts.wallCeilingMs, cpuBudget);
-    const start = Date.now();
     const wallDeadline = start + wallCeiling;
     let cpuMs = 0; // sum of completed VM slices
     // Init to `start`, NOT 0: the interrupt handler reads `now - sliceStart`, and a
@@ -406,7 +422,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // closes it on commit/rollback. The execute() finally consults it to roll
     // back a transaction the body left open (threw mid-tx, or timed out before
     // its commit/rollback settled).
-    const txState: TxState = { api: null, handle: null, open: false, owned: true };
+    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false };
 
     // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
     // contract requires each be `dispose()`d. On the settled path the runner
@@ -749,7 +765,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           const relayed = readRelayedRefusal(vm);
           const thrown = new SandboxError(
             `${args.origin.kind} '${args.origin.name}' threw: ${errStr}`,
-            relayed ?? refusalSentence(userFacingMessage(withoutSandboxErrorPrefix(String(errStr))), info),
+            lostLockSentence(vm, args.origin, txState, info)
+              ?? relayed
+              ?? refusalSentence(userFacingMessage(withoutSandboxErrorPrefix(String(errStr))), info),
             info,
           );
           if (relayed !== undefined) relayedRefusals.add(thrown);
@@ -820,11 +838,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const apiTx = args.ctx.api as Record<string, unknown> | undefined;
         const rollback = apiTx?.rollbackTransaction;
         if (typeof rollback === 'function') {
-          try {
-            await (rollback as (h: unknown) => Promise<void>).call(apiTx, txState.handle);
-          } catch {
+          const rolledBack = (async () => (rollback as (h: unknown) => Promise<void>).call(apiTx, txState.handle))().catch(() => {
             /* best-effort cleanup — swallow so the real outcome surfaces */
-          }
+          });
+          // [#44798] Past the wall limit a statement of the body may still be
+          // running, and the rollback waits behind it on the connection. The
+          // answer does not: nothing of this transaction can be stored any more.
+          if (Date.now() <= wallDeadline) await rolledBack;
         }
       }
       // Free every host-side deferred (settled or not) — the `newPromise`
@@ -903,6 +923,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       vm.setProp(ctxObj, 'timezone', tzH);
       tzH.dispose();
     }
+    if (typeof ctx.currency === 'string') {
+      const currencyH = vm.newString(ctx.currency);
+      vm.setProp(ctxObj, 'currency', currencyH);
+      currencyH.dispose();
+    }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
     }
@@ -945,7 +970,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // crossing ({@link ID_ARGUMENT_INDEX}). `updateMany`, `deleteMany` and
       // `upsert` are installed only to answer with the form that works
       // ({@link UNRUNNABLE_WRITE_FORMS}): no repository implements them.
-      const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+      const WRITE = ['insert', 'update', 'updateById', 'updateEach', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
       return wrap;
@@ -1069,7 +1094,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // outer caller's control and let them survive its rollback.
       if (open && owned && handle != null && typeof commit === 'function') {
         await (commit as (h: unknown) => Promise<void>).call(apiTx, handle);
+        txState.stored ||= txState.wrote;
       }
+      txState.wrote = false;
     });
 
     installTxLeaf('__txRollback', async () => {
@@ -1086,6 +1113,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (open && owned && handle != null && typeof rollback === 'function') {
         await (rollback as (h: unknown) => Promise<void>).call(apiTx, handle);
       }
+      txState.wrote = false;
     });
 
     vm.setProp(ctxObj, 'api', apiObj);
@@ -1200,6 +1228,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
               );
             }
             const value = await seam(input);
+            txState.stored = true;
             if (!vm.alive) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
@@ -1699,6 +1728,10 @@ interface TxState {
    * the runner closes what the runner opened.
    */
   owned: boolean;
+  /** A write of the body succeeded inside the transaction now open. */
+  wrote: boolean;
+  /** Something the body wrote is stored, or will be by whoever owns the transaction it joined. */
+  stored: boolean;
 }
 
 /**
@@ -1767,12 +1800,19 @@ function installApiMethod(
         // otherwise use the base ctx.api. Read `txState` HERE (at call time,
         // inside the async body) — the tx may have opened after this method
         // was installed.
+        const inOwnTransaction = txState.handle != null && txState.owned;
         const ret = await callApiMethod(txState.api ?? apiAny, objectName, method, args);
+        if (required === 'api.write') {
+          if (inOwnTransaction) txState.wrote = true;
+          else txState.stored = true;
+        }
         if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
         const h = jsonToHandle(vm, ret);
         deferred.resolve(h);
         h.dispose();
       } catch (err) {
+        // A write can be refused and stored all the same (`hook-result-stored.ts`).
+        if (isStoredWriteRefusal(err)) txState.stored = true;
         if (!vm.alive) return;
         // The load-bearing one: this is the `ctx.api.object(x).<op>()` rejection,
         // i.e. where a record `ValidationError` enters the VM.
@@ -1818,6 +1858,7 @@ const QUERY_ARGUMENT_INDEX: ReadonlyMap<string, number> = new Map([
   ['aggregate', 0],
   ['delete', 0],
   ['update', 1],
+  ['updateEach', 0],
 ]);
 
 /**
@@ -1999,8 +2040,23 @@ function dumpQueryArgument(
   if (text === undefined) return vm.dump(h);
   const value: unknown = JSON.parse(text);
   if (!text.includes(crossing.markText)) return value;
+  if (method === 'updateEach' && Array.isArray(value)) settleEntryData(value, crossing.markText);
   return settleUndefinedMarks(value, crossing.markText, namesNoCondition(method, value, crossing.markText));
 }
+
+/**
+ * The `data` of each `updateEach` entry is a record's values and holds no
+ * filter, so it crosses as the payload of `update` does: a field of it named
+ * `where` is a field. Settled before the entries' own filters are.
+ */
+function settleEntryData(entries: readonly unknown[], mark: string): void {
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    settleUndefinedMarks((entry as { data?: unknown }).data, mark, false, NO_FILTER_KEYS);
+  }
+}
+
+const NO_FILTER_KEYS: ReadonlySet<string> = new Set();
 
 /**
  * Do these options belong to a write and give it no condition? Then an unset
@@ -2015,13 +2071,13 @@ function namesNoCondition(method: string, options: unknown, mark: string): boole
 }
 
 /**
- * Settle each `mark` in a parsed query argument: under a {@link FILTER_KEYS}
- * key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
+ * Settle each `mark` in a parsed query argument: under a `filterKeys`
+ * ({@link FILTER_KEYS}) key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
  * becomes what `vm.dump` would have answered there. `keepTop` also keeps the
  * root's own keys, not what is nested under them. Iterative, so nesting depth
  * costs no host stack.
  */
-function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): unknown {
+function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean, filterKeys: ReadonlySet<string> = FILTER_KEYS): unknown {
   if (root === null || typeof root !== 'object') return root;
   const pending: Array<{ node: Record<string, unknown> | unknown[]; keep: boolean }> = [
     { node: root as Record<string, unknown> | unknown[], keep: false },
@@ -2038,7 +2094,7 @@ function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): un
     }
     for (const key of Object.keys(node)) {
       const v = node[key];
-      const keepHere = keep || FILTER_KEYS.has(key);
+      const keepHere = keep || filterKeys.has(key);
       if (v === mark) {
         // An own key of a `JSON.parse` result, so these touch that key only.
         if (keepHere || (keepTop && node === root)) node[key] = undefined;
@@ -2875,6 +2931,27 @@ function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHos
   return waitingOnHostCalls
     ? `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit while waiting on platform calls, and was stopped.`
     : `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit and was stopped.`;
+}
+
+/**
+ * [#44798] The caller sentence of an action that ended because another request
+ * held what it needed, when nothing the action wrote is stored: `undefined` for
+ * every other ending.
+ *
+ * The driver says that the one operation was not carried out, for it cannot
+ * know what else the request did (`sql-driver-lock-conflict.ts`). This runner
+ * does. If a write of the body did land, the driver's sentence stays. Only a
+ * conflict that a host call raised and the body let leave unchanged is read
+ * here, never a body's own throw of the same code.
+ */
+function lostLockSentence(
+  vm: QuickJSContext,
+  origin: ScriptOrigin,
+  txState: TxState,
+  info: SandboxErrorInfo | undefined,
+): string | undefined {
+  if (origin.kind !== 'action' || info?.code !== 'LOCK_CONFLICT' || txState.stored || !readErrorFromHost(vm)) return undefined;
+  return 'Somebody else is working on the same records. Nothing was saved. Please try again.';
 }
 
 function formatErr(err: unknown): string {

@@ -191,11 +191,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -830,11 +830,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -950,11 +950,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Affectation principale",
-        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
+        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. La suivante rejointe après la fin de la principale le devient aussi. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -5019,7 +5019,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Empreinte de l'organisation, de l'utilisateur et de la clé de l'opération."
+        help: "Avec une clé de l'appelant : empreinte de l'organisation, de l'utilisateur et de cette clé. Sinon, un ID aléatoire."
       },
       state: {
         label: "État",
@@ -5039,7 +5039,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le",
-        help: "Moment où l'opération a commencé."
+        help: "Moment où cette ligne a été écrite."
       }
     }
   },

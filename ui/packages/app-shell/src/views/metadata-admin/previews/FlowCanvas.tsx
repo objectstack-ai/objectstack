@@ -37,6 +37,7 @@ import * as React from 'react';
 import { AlertCircle, AlertTriangle, Maximize2, Plus, ZoomIn, ZoomOut } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { uniqueId, appendArray, spliceArray } from '../inspectors/_shared.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { useFlowLabelTranslationsContext } from './flow-label-translations.js';
@@ -44,6 +45,7 @@ import {
   computeLayoutWithGeometry,
   NODE_W,
   NODE_H,
+  PADDING,
   bottomAnchor,
   topAnchor,
   rightAnchor,
@@ -286,7 +288,7 @@ export function FlowCanvas({
     return map;
   }, [nodes, regionsByNode, expandedIds]);
 
-  const { positions: layout, heights, size } = React.useMemo(
+  const { positions: layout, heights, size: cardsSize } = React.useMemo(
     () => computeLayoutWithGeometry(nodes, edges, (n) => nodeHeights.get(n.id) ?? NODE_H),
     [nodes, edges, nodeHeights],
   );
@@ -344,9 +346,28 @@ export function FlowCanvas({
   // objectstack#34818 item 4 — which edges are an approval's outcomes, so
   // their pills read in the designer's language.
   const approvalWords = React.useMemo<ApprovalWords>(
-    () => ({ sources: new Set(nodes.filter((n) => n.type === 'approval').map((n) => n.id)), locale }),
+    () => ({
+      sources: new Set(nodes.filter((n) => n.type === 'approval').map((n) => n.id)),
+      windows: new Set(nodes.filter((n) => n.type === APPROVAL_REVISE_NODE_TYPE).map((n) => n.id)),
+      locale,
+    }),
     [nodes, locale],
   );
+
+  // objectstack#45340 — the diagram's own size: the cards, and the label of each
+  // branch that leads back, which stands right of them. The canvas opens, fits
+  // and centres by this size, so it cuts neither.
+  const size = React.useMemo(() => {
+    let width = cardsSize.width;
+    for (const edge of edges) {
+      const from = layout.get(edge.source);
+      const to = layout.get(edge.target);
+      const pill = branchPillSize(edge, approvalWords);
+      if (!isBackEdge(edge) || !from || !to || !pill) continue;
+      width = Math.max(width, backEdgeLabelAnchor(rightAnchor(from), rightAnchor(to)).x + pill.width / 2 + PADDING);
+    }
+    return { width, height: cardsSize.height };
+  }, [cardsSize, edges, layout, approvalWords]);
 
   const positionOf = React.useCallback(
     (id: string): Point => {
@@ -492,38 +513,36 @@ export function FlowCanvas({
   });
 
   /**
-   * ADR-0044 one-click "add revision loop": drop a signal `wait` node plus the
-   * two edges that form a send-back-for-revision loop on an approval node —
-   * a `revise` out-edge to the wait point, and a declared `back`-edge closing
-   * the loop (resubmit re-enters the approval node as round N+1). Reproduces the
-   * canonical `showcase_budget_approval` shape in a single gesture. The wait
-   * node is left unpinned so the layered auto-layout slots it among the
-   * approval node's other branches.
+   * ADR-0044 one-click "add revision loop": drop a revise window plus the two
+   * edges that form a send-back-for-revision loop on an approval node — a
+   * `revise` out-edge to the window, and a declared `back`-edge closing the
+   * loop (resubmit re-enters the approval node as round N+1). Reproduces the
+   * canonical `showcase_budget_approval` shape in a single gesture. The window
+   * is an `approval_revise` node, as amended ADR-0044 requires: publish and
+   * `sendBack` refuse a `revise` edge into any other type. It is left unpinned
+   * so the layered auto-layout slots it among the approval's other branches.
    */
   const addReviseLoop = React.useCallback(
     (approvalId: string) => {
       if (!onPatch) return;
       if (!nodes.some((n) => n.id === approvalId)) return;
-      const waitId = newNodeId();
-      const waitNode: FlowDesignerNode = {
-        id: waitId,
-        type: 'wait',
+      const windowId = newNodeId();
+      const windowNode: FlowDesignerNode = {
+        id: windowId,
+        type: APPROVAL_REVISE_NODE_TYPE,
         label: tr('engine.flowCanvas.awaitingRevision', locale),
-        // Signal-flavored wait: the submitter's resubmit signal resumes the run.
-        // No `onTimeout` — retired in spec 17 (framework#4158); writing it makes
-        // `FlowNodeSchema.parse()` reject the node this button just created.
-        waitEventConfig: { eventType: 'signal', signalName: 'revision' },
+        ...defaultNodeExtras(APPROVAL_REVISE_NODE_TYPE, nodes),
       };
       const existingEdgeIds = edges.map((e) => e.id).filter(Boolean) as string[];
       const reviseId = uniqueId('edge', existingEdgeIds);
       const backId = uniqueId('edge', [...existingEdgeIds, reviseId]);
-      const reviseEdge: FlowDesignerEdge = { id: reviseId, source: approvalId, target: waitId, label: 'revise' };
-      const backEdge: FlowDesignerEdge = { id: backId, source: waitId, target: approvalId, label: 'resubmit', type: 'back' };
+      const reviseEdge: FlowDesignerEdge = { id: reviseId, source: approvalId, target: windowId, label: 'revise' };
+      const backEdge: FlowDesignerEdge = { id: backId, source: windowId, target: approvalId, label: 'resubmit', type: 'back' };
       onPatch({
-        nodes: appendArray(nodes, waitNode),
+        nodes: appendArray(nodes, windowNode),
         edges: appendArray(appendArray(edges, reviseEdge), backEdge),
       });
-      onSelect(waitNode);
+      onSelect(windowNode);
     },
     [edges, nodes, onPatch, onSelect, locale, newNodeId],
   );
@@ -1514,7 +1533,7 @@ function branchLabelOf(edge: FlowDesignerEdge, approval?: ApprovalWords): Branch
   // objectstack#34818 item 4 — an approval's outcome label reads in the
   // designer's language (`approve` → 通过); the engine's keyword stays in the
   // title beside it.
-  const outcome = approval && approval.sources.has(edge.source) ? approvalOutcomeWord(edge.label, approval.locale) : undefined;
+  const outcome = approval && approvalOutcomeWord(edge, approval);
   const full = outcome || edge.label || ifCond;
   if (!full) return undefined;
   const chars = Array.from(full);
@@ -1522,22 +1541,33 @@ function branchLabelOf(edge: FlowDesignerEdge, approval?: ApprovalWords): Branch
   return { text, title: [outcome, edge.label, ifCond].filter(Boolean).join('\n') };
 }
 
-/** The approval nodes of the flow, and the language their outcome pills read in. */
+/** The approval nodes and revise windows of the flow, and the language their outcome pills read in. */
 interface ApprovalWords {
   sources: ReadonlySet<string>;
+  windows: ReadonlySet<string>;
   locale?: string;
 }
 
-const APPROVAL_OUTCOME_KEYS: Readonly<Record<string, string>> = {
+const APPROVAL_OUTCOME_KEYS: Readonly<Record<keyof typeof APPROVAL_BRANCH_LABELS, string>> = {
   approve: 'engine.inspector.flowEdge.branchApprove',
   reject: 'engine.inspector.flowEdge.branchReject',
   revise: 'engine.inspector.flowEdge.branchRevise',
+  resubmit: 'engine.inspector.flowEdge.branchResubmit',
 };
 
-/** The words for an approval outcome label, or `undefined` for any other label. */
-function approvalOutcomeWord(label: string | undefined, locale?: string): string | undefined {
-  const key = typeof label === 'string' ? APPROVAL_OUTCOME_KEYS[label.trim().toLowerCase()] : undefined;
-  return key ? tr(key, locale) : undefined;
+/**
+ * The words for an edge the engine routes by an approval keyword, or `undefined`
+ * for any other edge. `resubmit` is the keyword out of a revise window; the
+ * others are the keywords out of an approval. Anywhere else the same text is
+ * the author's own label. The label is matched exactly, as the engine matches
+ * it: `Resubmit` is no branch, so it is drawn as it was typed (objectstack#45339).
+ */
+function approvalOutcomeWord(edge: FlowDesignerEdge, { sources, windows, locale }: ApprovalWords): string | undefined {
+  const keywords = Object.keys(APPROVAL_OUTCOME_KEYS) as Array<keyof typeof APPROVAL_OUTCOME_KEYS>;
+  const keyword = keywords.find((k) => APPROVAL_BRANCH_LABELS[k] === edge.label);
+  if (!keyword) return undefined;
+  const from = keyword === APPROVAL_BRANCH_LABELS.resubmit ? windows : sources;
+  return from.has(edge.source) ? tr(APPROVAL_OUTCOME_KEYS[keyword], locale) : undefined;
 }
 
 /**

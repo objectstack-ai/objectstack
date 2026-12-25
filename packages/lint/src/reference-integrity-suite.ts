@@ -113,15 +113,18 @@ import { validateActionNameRefs } from './validate-action-name-refs.js';
 import { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 import { validateActionDispatchContract } from './validate-action-dispatch-contract.js';
 import { validatePageFieldBindings } from './validate-page-field-bindings.js';
+import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
 import { validateReportRuntimeFilters } from './validate-report-runtime-filter.js';
 import { validateDatasetReferences } from './validate-dataset-references.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
+import { validateMappingUpsertKeys } from './validate-mapping-upsert-key.js';
 import { validateMappingConnectorSources } from './validate-mapping-connector-source.js';
 import { validateNavAccess } from './validate-nav-access.js';
 import { validateCallerWriteUngranted } from './validate-caller-write-ungranted.js';
+import { validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 import { validateNavTargetRefs } from './validate-nav-target-refs.js';
 import { validateNavObjectServability } from './validate-nav-object-servability.js';
 import { validateTranslationReferences } from './validate-translation-references.js';
@@ -200,7 +203,7 @@ export interface ReferenceIntegrityRule {
   /**
    * [#32666] The context collections this member judges as SUBJECTS — entries
    * the written item can break without touching them (`RuntimeStackContext.flows`
-   * on an object write). The runtime gate withholds those collections from its
+   * on an object or a permission-set write). The runtime gate withholds those collections from its
    * ordinary pass and judges them in a separate subject pass, which runs only
    * the members declaring them (see {@link ReferenceIntegrityRunOptions.subjectPass}),
    * so no other rule of the door ever reads a carried subject. ABSENT = none.
@@ -607,6 +610,31 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     run: (stack, ctx) =>
       validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
   },
+  // [#44031] The object itself. The member above leaves a block alone when the
+  // snapshot does not carry its object, so a page showing an object its package
+  // never declared was stored unjudged. Same two statements of the snapshot as
+  // `validateListViewFieldRefs` reads, and the same reason `page` is safe: it
+  // resolves against `stack.objects` alone, which the page snapshot carries.
+  // MEASURED before crossing, on the pages this repository and HotCRM ship (42
+  // pages, 117 platform objects as context), written with and without their
+  // package and through `os validate`'s two runs: 0 findings. With every object
+  // renamed the same sweep gives 74.
+  {
+    name: 'validatePageObjectBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageObjectBindings(
+        stack,
+        ctx?.packageScope
+          ? {
+              packageScope: ctx.packageScope,
+              ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+            }
+          : ctx?.runtimeWriteType !== undefined
+            ? { wholeCollection: true }
+            : undefined,
+      ),
+  },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member
   // resolves the BINDING behind each visualization the page whitelists —
@@ -725,6 +753,10 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // write at the runtime publish gate would be its own crossing, with its own
   // measurement; at runtime the import door already refuses the mapping.
   { name: 'validateMappingTargetFields', run: validateMappingTargetFields },
+  // [#45166] The same mapping's `upsertKey`, against the same fields and the
+  // targets it writes. It gates, and judges no runtime write, for the reasons
+  // above: the import door refuses such a key before any row.
+  { name: 'validateMappingUpsertKeys', run: validateMappingUpsertKeys },
   // The mapping's other name: `connectorSource.connector`, resolved against the
   // `connectors[]` entries (this stack's and its sibling packages') whose
   // provider a pull reads through, rest or openapi. It advises: the connector
@@ -742,6 +774,21 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // which no per-write snapshot carries, so on a flow snapshot it finds no
   // action and contributes nothing.
   { name: 'validateCallerWriteUngranted', run: validateCallerWriteUngranted },
+  // The same join for the flows the member above leaves out: an approval flow
+  // that runs as the person, whose submitter or approver holds no grant for a
+  // record a step writes. Advisory for the same reason. A `flow` write judges
+  // the written flow; a `permission` write judges the written package's live
+  // flows, carried as subjects, because taking a right away from a set breaks a
+  // flow nobody touches, and the differential charges it only with what it
+  // adds. Both read `stack.positions`, which the host states on those two
+  // writes (`runRuntimeAuthoringRules`' `servedPositions`); without it an
+  // approver named by position is judged as one the metadata does not resolve.
+  {
+    name: 'validateDeciderWriteUngranted',
+    runtimeTypes: ['flow', 'permission'],
+    subjects: ['flows'],
+    run: validateDeciderWriteUngranted,
+  },
   // Nav targets that are NOT object names — page/report/dashboard. Restores the
   // coverage `defineStack`'s own cross-reference block switches off whenever the
   // stack declares none of that collection (`pageNames.size > 0 && …`), which is
@@ -1030,13 +1077,19 @@ export interface ReferenceIntegrityRunOptions {
    * `stack.objects` to — spells the same key as
    * `AuthoringRuleContext.packageScope`. Present only when a closure was in
    * force; ABSENT on the CLI commands and on a write that names no package.
-   * Read by `validateListViewFieldRefs` and `validateRelatedListRefs`, which
-   * read its absence beside a set `runtimeWriteType` as the whole collection
-   * (#24668), and by `validateObjectReferences`, whose
+   * Read by `validateListViewFieldRefs`, `validatePageObjectBindings` and
+   * `validateRelatedListRefs`, which read its absence beside a set
+   * `runtimeWriteType` as the whole collection (#24668), and by `validateObjectReferences`, whose
    * `object-reference-unknown` fix line names the dependency declaration
    * under it (#27827).
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] On a page write under a closure, every object name the deployment
+   * holds; spells the same key as `AuthoringRuleContext.deploymentObjectNames`.
+   * Read by `validatePageObjectBindings` only.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
 }
 
 /**

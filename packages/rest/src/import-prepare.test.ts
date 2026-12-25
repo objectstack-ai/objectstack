@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { prepareImportRequest, mergeLocalizedOptionSynonyms } from './import-prepare';
+import { prepareImportRequest, mergeLocalizedOptionSynonyms, parseCsvToRows } from './import-prepare';
 import { matchOption } from '@objectstack/core';
 import { buildFieldMetaMap } from './export-format';
 
@@ -121,5 +121,42 @@ describe('prepareImportRequest — runAutomations default (#2922)', () => {
   it('treats any non-false value as true', async () => {
     expect(await prepWith({ runAutomations: true })).toBe(true);
     expect(await prepWith({ runAutomations: 'no' })).toBe(true);
+  });
+});
+
+describe('an import builder builds each row from its own columns', () => {
+    it('a CSV header named like the reserved key, unmapped, is the row\'s own column on a plain row', () => {
+        const rows = parseCsvToRows('__proto__,name\nv,Acme');
+        expect(rows).toHaveLength(1);
+        const row = rows[0];
+        // A header becomes the row's own column, on a plain-prototype row.
+        expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(row, '__proto__')).toBe(true);
+        expect(row.name).toBe('Acme');
+    });
+});
+
+describe('prepareImportRequest — a blank key field the object fills (#44912)', () => {
+  it('is refused in both shapes `fields` takes', async () => {
+    const mapping = {
+      name: 'tasks', targetObject: 'task', mode: 'upsert', upsertKey: ['title', 'status'], blankKeyFields: ['status'],
+      fieldMapping: [{ source: 'title', target: 'title' }, { source: 'status', target: 'status' }],
+    };
+    const status = { name: 'status', type: 'select', options: [{ label: 'Backlog', value: 'backlog', default: true }] };
+    const title = { name: 'title', type: 'text' };
+    for (const fields of [{ title, status }, [title, status]]) {
+      const served = async ({ type }: { type: string }) => ({ type, item: type === 'mapping' ? mapping : { name: 'task', fields } });
+      const prep = await prepareImportRequest(
+        { format: 'json', rows: [{ title: 'a', status: null }], mappingName: 'tasks' },
+        { p: { getMetaItem: served }, objectName: 'task', maxRows: 10 } as any,
+      );
+      expect(prep).toMatchObject({ ok: false, status: 400, code: 'INVALID_REQUEST', error: expect.stringContaining('"status" (by its default)') });
+      // An update creates no record, and one that is blank there may exist.
+      const update = await prepareImportRequest(
+        { format: 'json', rows: [{ title: 'a', status: null }], mappingName: 'tasks', writeMode: 'update' },
+        { p: { getMetaItem: served }, objectName: 'task', maxRows: 10 } as any,
+      );
+      expect(update).toMatchObject({ ok: true, prepared: { writeMode: 'update', blankKeyFields: ['status'] } });
+    }
   });
 });

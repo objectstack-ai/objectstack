@@ -180,7 +180,7 @@ Data-aware plugins may also use optional methods such as `batchTransaction`, `bu
 
 ### Bulk writes: per-record results and one refresh per run
 
-`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error }` entry per record the server refused, with the server's reason. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). An adapter that has only a count keeps returning the number. A caller handles both:
+`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
 ```typescript
 import type { DataSource } from '@object-ui/types';
@@ -192,11 +192,11 @@ if (typeof res === 'number') {
   console.log(`${res} updated`);
 } else if (res) {
   console.log(`${res.succeeded} updated`);
-  for (const { id, error } of res.errors) console.warn(`${id}: ${error}`);
+  for (const { id, error, userMessage } of res.errors) console.warn(`${id}: ${userMessage ?? error}`);
 }
 ```
 
-The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason, and **Retry** works on it, whatever the action's `batchSize`.
+The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason (the dialog shows `userMessage` when there is one, the CSV always keeps `error`), and **Retry** works on it, whatever the action's `batchSize`.
 
 Every `create` / `update` / `delete` normally fires one `onMutation` event, and every bound view refetches once per event. A loop that writes many rows (a bulk action on its per-row path, an undo) would refetch the list once per row. Wrap such a loop in the optional `batchMutationEvents(work)`: the events its writes fire are held and delivered when `work` settles, one per touched resource and mutation type, so bound views refresh once. The grid's bulk executor does this when the adapter has the method.
 
@@ -306,10 +306,17 @@ provides for it:
   why. That is the binding's default face, `face: 'panel'`, and the face an
   omitted `face` draws; it is unchanged. With the default face the node is
   never drawn without its data.
+- What a failed read says under the panel's title is for the person who uses the
+  page: the `userMessage` of the error answer, word for word, or, when the
+  answer carries none, a sentence in the page's language for signed out (401),
+  no permission (403), not found (404, 410) or not reachable right now (no
+  answer, 408, 429, 5xx). Any other failure shows the title alone. The line that
+  names the endpoint and its status goes to the browser console, and a design or
+  preview surface also draws it after the sentence.
 - `face: 'quiet'` draws an inline muted dash (—) in the node's place instead,
   with no loading line and no error panel, for a small figure inside a line of
   text. The failure is not dropped: on a refused binding or a failed read the
-  dash carries the panel's title and the reason as its hover `title` and as
+  dash carries the panel's title and text as its hover `title` and as
   screen-reader text, in the page's language; while the read is in flight it
   is a polite busy status. A `stat` keeps its label and hint and draws only its
   value as the dash, so it is drawn before its data; a label or hint holding a
@@ -374,4 +381,7 @@ read from the row) and its `bodyExtra` (constant body fields), and its
 names a path where the answer carries a sentence of its own; a column's
 `secondary` parts draw a muted second line under its value; and below `md` each
 row is a stacked card that keeps the row's menu beside its first column. `tile-grid` and `avatar-stack` take a list the same way
-(`items: '${data.apps}'`): one tile or one avatar per item.
+(`items: '${data.apps}'`): one tile or one avatar per item. When the answer
+holds something other than a list there, the person using the page reads the
+error panel's title alone, in the page's language; the line that names the key
+goes to the browser console, and a design or preview surface also draws it.

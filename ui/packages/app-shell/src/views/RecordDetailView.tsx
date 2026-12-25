@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -49,7 +49,8 @@ import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
 import { RecordChangesScope } from './RecordChangesScope.js';
-import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
+import { useRecordPageReread } from './recordPageReread.js';
+import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -837,6 +838,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [barTitleSlot, setBarTitleSlot] = useState<HTMLElement | null>(null);
   const [barActionSlot, setBarActionSlot] = useState<HTMLElement | null>(null);
   const [barClaimed, setBarClaimed] = useState(false);
+  // objectstack#45476 — the record whose header `⋯` is open, remembered for the
+  // header that replaces this one: the default page's stands until the pages
+  // are read, then the object's own page draws its own.
+  const [headerMoreOpenFor, setHeaderMoreOpenFor] = useState<string | null>(null);
   const pageHeaderBar = useMemo<RecordHeaderBar>(
     () => ({ titleSlot: barTitleSlot, actionSlot: barActionSlot, claim: setBarClaimed }),
     [barTitleSlot, barActionSlot],
@@ -1378,6 +1383,19 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // page's request is the route's, and joins it.
   const pageRecordExpand = JSON.stringify(recordPageRecordExpandOf(objectName, objectDef, perms));
 
+  // objectstack#44608 — the assistant beside the page may have written the
+  // record: it is read again once the turn is over, and the page with it when
+  // it differs. `rowEdits` is what it waits for: the edits under way.
+  const { rowEdits, takeRead: takeRereadRecord } = useRecordPageReread({
+    enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
+    dataSource,
+    objectName,
+    recordId: pureRecordId,
+    expand: pageRecordExpand,
+    held: pageRecordFor === routeRecordKey ? pageRecord : null,
+    refreshPage: notifyViewChanged,
+  });
+
   useEffect(() => {
     let cancelled = false;
     if (!hasPage || !pureRecordId || !objectName || !dataSource?.findOne) {
@@ -1398,9 +1416,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       && opened.generation === recordInvalidationNonce + childInvalidationNonce
         ? opened.payload
         : null;
+    // objectstack#44608 — or it has just been read after an assistant's turn,
+    // and that answer is what makes the page read again.
+    const reread = takeRereadRecord(objectName, pureRecordId, pageRecordExpand);
     const loadRecord = (fresh = false) => {
       setPageRecordStatus('loading');
-      const findOnePromise = !fresh && openPayload
+      const findOnePromise = !fresh && reread
+        ? Promise.resolve(reread)
+        : !fresh && openPayload
         ? openPayload.then((page) => page?.record ?? null)
         : params
           ? dataSource.findOne(objectName, pureRecordId, params)
@@ -1455,7 +1478,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // adapter the read goes through. ⛔ Do not list `objectDef`,
     // `effectivePage` or `perms` here — derive what the read sends from them
     // above instead (AGENTS.md #10).
-  }, [hasPage, objectName, pureRecordId, dataSource, pageRecordExpand, recordInvalidationNonce, childInvalidationNonce]);
+  }, [hasPage, objectName, pureRecordId, dataSource, pageRecordExpand, recordInvalidationNonce, childInvalidationNonce, takeRereadRecord]);
 
   // objectstack#33827 — a save to THIS record draws its saved values from the
   // save's own answer, not from the re-read above. The adapter hands the answer
@@ -1836,9 +1859,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (options?.external || options?.newTab) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
-      // An action that only opens an address is never held, so it asks
-      // before it drops what the page has not saved (objectstack#44855).
-      confirmUnsavedLeave(() => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
+      // An action that only opens an address is never held, so it asks before
+      // it drops what the page has not saved (objectstack#44855). A link the
+      // page follows itself comes here too, asked at its click already.
+      confirmUnsavedLeaveTo(url, () => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
     }
   }, [navigate, hostAppSegment, appName]);
 
@@ -2340,14 +2364,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
    * copies of one contract did not survive contact with PR #4764
    * (objectui#4767). Change the contract there, not here.
    */
-  const modalActionHandler = useCallback(async (action: ActionDef) => {
+  const modalActionHandler = useCallback(async (action: ActionDef, context?: ActionContext) => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
     // The package whose page the target names (objectstack#43601).
     const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId: servedPackageId(assignedPage) });
     const descriptor = schema == null
       ? null
       : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
-    if (descriptor) return modalHandler(descriptor);
+    if (descriptor) return modalHandler(descriptor, context);
     return {
       success: false,
       error: modalTargetRefusalMessage({
@@ -4209,6 +4233,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     || pageRecordStatus === 'forbidden'
     || pageRecordStatus === 'failed'
   );
+  // A page with no header to draw closes the `⋯`: a Retry never opens it again.
+  useEffect(() => {
+    if (settledWithoutRecord) setHeaderMoreOpenFor(null);
+  }, [settledWithoutRecord]);
   const paneRecordTitle = recordTitle
     || ((holdsRouteRecord || settledWithoutRecord) && recordCrumbName ? recordCrumbName : undefined);
   useEffect(() => {
@@ -5533,6 +5561,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#43809 — the ⌘K palette lists every entry the header of the
     // record on top draws, on its page and in a drawer or a pane alike.
     drawnActions: recordActions,
+    moreMenu: {
+      open: headerMoreOpenFor === routeRecordKey,
+      onOpenChange: (open) => setHeaderMoreOpenFor(open ? routeRecordKey : null),
+    },
   };
   const sharedChrome = (
     <>
@@ -5644,6 +5676,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             `editLockedByState` (objectstack#32756) joins for the same
             mirror: a record whose state locks every field has no pencil. */}
         <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
+        <OpenRowEditsContext.Provider value={rowEdits}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6101,6 +6134,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
+        </OpenRowEditsContext.Provider>
         </RecordChangesScope>
       </RecordContextProvider>
 

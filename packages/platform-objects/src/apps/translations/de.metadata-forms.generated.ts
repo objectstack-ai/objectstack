@@ -911,6 +911,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Maximale Größe",
         helpText: "Maximal zulässige Dateigröße in BYTES (positive ganze Zahl). Wird serverseitig beim Schreiben anhand der gespeicherten Dateigröße durchgesetzt – eine Datei ohne erfasste Größe kann daran nicht scheitern."
       },
+      requiredParts: {
+        label: "Pflichtbestandteile",
+        helpText: "Bestandteile der Adresse, die ausgefüllt sein müssen: Straße, Stadt, Bundesland / Provinz, Postleitzahl, Land. Eine ganz leere Adresse bleibt erlaubt, sofern das Feld kein Pflichtfeld ist. Sobald ein Bestandteil ausgefüllt ist oder wenn das Feld ein Pflichtfeld ist, müssen alle hier gewählten Bestandteile ausgefüllt sein. Nicht gesetzt: Ein beliebiger Bestandteil genügt."
+      },
       accept: {
         label: "Zulässige Typen",
         helpText: "Zulässige Upload-Typen als MIME-Typen, Platzhalter type/* oder Endungen .ext (z. B. image/*, .pdf). Werden der Dateiauswahl angeboten und serverseitig beim Schreiben anhand der gespeicherten Datei erneut geprüft. Nicht gesetzt: jeder Typ."
@@ -3213,7 +3217,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Grundlagen",
-        description: "Identität des Flows und wie er startet."
+        description: "Wie der Flow heißt und wofür er da ist."
       },
       canvas: {
         label: "Arbeitsfläche",
@@ -3364,21 +3368,140 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Hintergrundjob",
-    fields: {
-      name: {
-        label: "Name"
-      },
-      label: {
-        label: "Bezeichnung"
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie der Job heißt und ob er ausgeführt wird."
       },
       schedule: {
-        label: "Zeitplan"
+        label: "Wann er läuft",
+        description: "Der Job läuft zu diesen Zeiten von selbst."
       },
-      enabled: {
-        label: "Aktiviert"
+      pull: {
+        label: "Zu importierende Daten",
+        description: "Was der Job bei jeder Ausführung tut. Ein hier angelegter Job importiert die Daten einer Importzuordnung."
+      },
+      limits: {
+        label: "Zeitlimit und Wiederholungen",
+        description: "Wie lange ein Versuch dauern darf und was nach einer fehlgeschlagenen Ausführung geschieht."
+      },
+      code: {
+        label: "Code aus einem Paket",
+        description: "Zeigt den Code, den ein mitgelieferter Job ausführt. Ein Job mit Code wird im Paket selbst geschrieben und kann hier nicht gespeichert werden."
+      }
+    },
+    fields: {
+      label: {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen, zum Beispiel „Nächtlicher Auftragsimport“."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case. Nach dem Anlegen des Jobs nicht mehr änderbar."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Was der Job tut und warum, für die Person, die ihn betreut."
+      },
+      enabled: {
+        label: "Aktiviert",
+        helpText: "Ausschalten, um den Job zu behalten, ohne ihn auszuführen."
+      },
+      organization: {
+        label: "Organisation",
+        helpText: "ID der Organisation, für die der Job ausgeführt wird. Für einen Import erforderlich, wenn die Bereitstellung mehrere Organisationen bedient; sonst leer lassen."
+      },
+      schedule: {
+        label: "Zeitplan",
+        helpText: "Wählen Sie, wie sich der Job wiederholt, und füllen Sie dann die angezeigten Felder aus."
+      },
+      "schedule.type": {
+        label: "Wiederholung",
+        helpText: "Nach Cron-Ausdruck, in festem Abstand oder nur einmal.",
+        options: {
+          cron: "Cron-Ausdruck",
+          interval: "Fester Abstand",
+          once: "Einmal"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron-Ausdruck",
+        helpText: "Minute, Stunde, Tag des Monats, Monat und Wochentag, durch Leerzeichen getrennt. Beispiel: 0 2 * * * läuft täglich um 02:00 Uhr."
+      },
+      "schedule.timezone": {
+        label: "Zeitzone",
+        helpText: "Die Zeitzone, in der der Cron-Ausdruck gelesen wird, zum Beispiel Asia/Shanghai oder America/New_York. Leer: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Abstand (ms)",
+        helpText: "Zeit zwischen zwei Ausführungen in Millisekunden. Eine Stunde sind 3600000."
+      },
+      "schedule.at": {
+        label: "Ausführen am",
+        helpText: "Datum und Uhrzeit der Ausführung in UTC, zum Beispiel 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Datenimport",
+        helpText: "Die Importzuordnung, deren Daten jede Ausführung holt."
+      },
+      "pull.mapping": {
+        label: "Importzuordnung",
+        helpText: "Name der Importzuordnung in snake_case. Sie muss aus einem Konnektor oder einer Datenquelle lesen und bestimmt, in welches Objekt die Zeilen geschrieben werden und wie."
+      },
+      timeoutMs: {
+        label: "Zeitlimit (ms)",
+        helpText: "Wie lange ein Versuch höchstens dauern darf, in Millisekunden. Leer: Der Job setzt kein Limit."
+      },
+      retryPolicy: {
+        label: "Wiederholungen",
+        helpText: "Eine fehlgeschlagene oder abgelaufene Ausführung erneut versuchen. Alle Felder leer: einmal ausführen und nicht wiederholen."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft erneut versucht wird, 1 bis 10. Immer ausfüllen, wenn Sie hier etwas anderes festlegen."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Bei 1 bleibt sie immer gleich."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Wiederholungen ist länger als dieser Wert in Millisekunden."
+      },
+      "retryPolicy.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Verkürzt jede Wartezeit zufällig, damit gemeinsam fehlgeschlagene Jobs nicht alle im selben Moment wiederholt werden."
+      },
+      body: {
+        label: "Skript",
+        helpText: "Das Skript, das der Job anstelle eines Imports ausführt."
+      },
+      "body.language": {
+        label: "Sprache",
+        helpText: "Jobs führen nur JavaScript aus.",
+        options: {
+          js: "JavaScript (in der Sandbox)"
+        }
+      },
+      "body.source": {
+        label: "Quelltext",
+        helpText: "Das Skript selbst. Es kann keine anderen Dateien importieren."
+      },
+      "body.capabilities": {
+        label: "Funktionen",
+        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send oder activity.append."
+      },
+      "body.memoryMb": {
+        label: "Speicherlimit (MB)",
+        helpText: "Wie viel Speicher eine Ausführung höchstens nutzen darf, in Megabyte, bis 256."
+      },
+      handler: {
+        label: "Handler-Funktion",
+        helpText: "Name der Paketfunktion, die der Job ausführt. Eine ältere Art, einem Job Code zu geben; ist auch ein Skript gesetzt, wird das Skript verwendet. Leeren Sie das Feld, um aus dem Job einen Import zu machen; ein Job mit Code kann hier nicht gespeichert werden."
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Dokumentation",
     description: "Eine in Markdown geschriebene Hilfeseite, die ein Paket mitliefert oder die Sie selbst schreiben",
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie die Seite heißt und wie Leser sie finden."
+      },
+      page: {
+        label: "Seite",
+        description: "Der Text der Seite, ihre Übersetzungen und ihr Platz in einem Buch."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Titel, den Leser sehen. Leer: der Name der Seite."
       },
-      group: {
-        label: "Gruppe"
-      },
-      tags: {
-        label: "Schlagwörter"
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case, zugleich die Adresse der Seite. Nach dem Anlegen der Seite nicht mehr änderbar."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Eine Zeile zum Inhalt der Seite, die in Seitenlisten angezeigt wird."
+      },
+      order: {
+        label: "Reihenfolge",
+        helpText: "Position der Seite in ihrer Gruppe: niedrigere Zahlen zuerst, dann nach Titel."
+      },
+      tags: {
+        label: "Schlagwörter",
+        helpText: "Eine Gruppe des Buchs kann ihre Seiten nach Schlagwort sammeln und zeigt dann jede Seite mit diesem Schlagwort."
+      },
+      group: {
+        label: "Gruppe",
+        helpText: "Schlüssel der Buchgruppe, zu der diese Seite gehört. Leer lassen, wenn die Gruppe die Seite bereits über Name oder Schlagwort sammelt."
+      },
+      content: {
+        label: "Inhalt",
+        helpText: "Der Text der Seite in Markdown."
+      },
+      translations: {
+        label: "Übersetzungen",
+        helpText: "Die Seite in anderen Sprachen, ein Eintrag pro Sprache, zum Beispiel zh-CN. Fehlt die Sprache eines Lesers, sieht er den Text oben."
+      },
+      "translations.label": {
+        label: "Bezeichnung",
+        helpText: "Der Titel in dieser Sprache."
+      },
+      "translations.description": {
+        label: "Beschreibung",
+        helpText: "Die einzeilige Beschreibung in dieser Sprache."
+      },
+      "translations.content": {
+        label: "Inhalt",
+        helpText: "Der Text der Seite in dieser Sprache, in Markdown."
       }
     }
   },
   book: {
     label: "Dokumentationsbuch",
     description: "Ein Inhaltsverzeichnis, das Hilfeseiten in geordnete Abschnitte gruppiert",
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie das Buch heißt und wer es lesen darf."
+      },
+      contents: {
+        label: "Inhaltsverzeichnis",
+        description: "Die Gruppen, die Leser sehen. Jede Gruppe sammelt ihre Seiten nach Name oder Schlagwort oder übernimmt sie aus einer von Ihnen angegebenen Liste."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Titel, den Leser sehen. Leer: der Name des Buchs."
       },
-      audience: {
-        label: "Zielgruppe"
-      },
-      groups: {
-        label: "Gruppen"
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case. Nach dem Anlegen des Buchs nicht mehr änderbar."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Worum es im Buch geht."
+      },
+      audience: {
+        label: "Zielgruppe",
+        helpText: "Wer das Buch lesen darf. Leer: alle angemeldeten Personen. Um es auf einen Berechtigungssatz oder eine Fähigkeit zu beschränken, legen Sie das im Quelltext des Buchs fest.",
+        options: {
+          org: "Alle angemeldeten Personen",
+          public: "Alle, auch ohne Anmeldung"
+        }
+      },
+      slug: {
+        label: "Adresse",
+        helpText: "Letzter Teil der Webadresse des Buchs. Leer: aus dem Namen gebildet."
+      },
+      icon: {
+        label: "Symbol",
+        helpText: "Wird neben dem Titel angezeigt."
+      },
+      order: {
+        label: "Reihenfolge",
+        helpText: "Position des Buchs in der Liste der Bücher: niedrigere Zahlen zuerst."
+      },
+      groups: {
+        label: "Gruppen",
+        helpText: "Ein Eintrag pro Gruppe, in Lesereihenfolge."
+      },
+      "groups.label": {
+        label: "Bezeichnung",
+        helpText: "Titel der Gruppe."
+      },
+      "groups.key": {
+        label: "Schlüssel",
+        helpText: "Kurzer Bezeichner in snake_case, eindeutig in diesem Buch. Eine Seite kann ihn angeben, um zur Gruppe zu gehören."
+      },
+      "groups.include": {
+        label: "Zu sammelnde Seiten",
+        helpText: "Namen der zu sammelnden Seiten; * steht für beliebigen Text. Beispiel: crm_guide_* sammelt jede Seite, deren Name mit crm_guide_ beginnt. Zum Sammeln nach Schlagwort legen Sie das im Quelltext des Buchs fest."
+      },
+      "groups.pages": {
+        label: "Seiten in dieser Reihenfolge",
+        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet."
+      },
+      "groups.order": {
+        label: "Reihenfolge",
+        helpText: "Position der Gruppe im Buch: niedrigere Zahlen zuerst. Leer: wie hier aufgeführt."
+      },
+      "groups.package": {
+        label: "Paket",
+        helpText: "ID des Pakets, aus dem die Seiten gesammelt werden. Leer: das Paket des Buchs."
       }
     }
   },
@@ -3728,8 +3945,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Fähigkeiten und Wissensquellen, die der Agent nutzen kann."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Rückschreiben",
+        description: "Wohin ein Lauf seine Antwort in den Datensatz schreibt, für den er lief: ein Objekt und bis zu fünf seiner Felder."
       },
       trigger: {
         label: "Hintergrundauslöser",
@@ -3791,16 +4008,16 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Namen der Fähigkeiten (Architektur Agent→Fähigkeit→Werkzeug)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Websuche",
+        helpText: "Erlaubt einem Lauf, mit dem Suchwerkzeug des Modellanbieters im Web zu suchen. Standardmäßig aus. Das Modell formuliert die Suchanfragen aus dem, was der Lauf liest, also dem Datensatz und allem, was seine Skills lesen, und der Anbieter führt sie als Websuchen aus; dieser Text verlässt also den Modellaufruf. Suchergebnisse sind Text aus dem öffentlichen Web: Sie gelangen in den Lauf und können die Antwort verändern. Noch nicht wirksam: Bis die gehostete Laufzeit erscheint, die diese Einstellung liest, sucht ein Lauf weder, noch wird er abgelehnt. Danach wird ein Lauf abgelehnt, wenn die KI-Einstellungen dieser Umgebung oder der Anbieter des Modells keine Websuche zulassen."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Rückschreibziel",
+        helpText: "Das Objekt und seine Felder (1 bis 5), in die ein Lauf je einen Wert schreibt: Text, Textbereich, Markdown, Zahl, Boolean oder Einzelauswahl. Beim Veröffentlichen abgelehnt werden ein Objekt oder Feld, das es nicht gibt, ein Feld eines anderen Typs oder ein doppelt genanntes Feld, eine Mehrfachauswahl, eine Auswahl ohne eigene Optionen und eine Zahl, der Minimum oder Maximum fehlt."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Objekt",
+        helpText: "Das Objekt, in dessen Datensätze ein Lauf schreibt."
       },
       "writeBack.fields": {
         label: "Felder",
@@ -3815,8 +4032,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Nur Auswahlfelder: die Optionswerte, die ein Lauf schreiben darf, nach ihrem gespeicherten Wert. Leer lassen, um alle Optionen zuzulassen."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Feld (ältere Form mit einem Feld)",
+        helpText: "Dieser Agent nennt sein einziges Rückschreibfeld in der älteren Form. Sie funktioniert weiterhin. Um mehr Felder zu schreiben, leeren Sie dieses Feld und führen Sie alle unter „Felder“ auf: Ein Ziel kann nicht beide Formen verwenden."
       },
       trigger: {
         label: "Auslöser",
@@ -3833,7 +4050,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Bedingung",
-        helpText: "Optional. Ein CEL-Ausdruck, der wahr sein muss, damit ein Lauf startet: record ist der gespeicherte Datensatz, previous der Datensatz vor der Änderung (z. B. record.status == 'open'). Leer lassen, um bei jeder solchen Änderung auszuführen."
+        helpText: "Optional. Ein CEL-Ausdruck, der wahr sein muss, damit ein Lauf startet: record ist der gespeicherte Datensatz, previous der Datensatz vor der Änderung (z. B. record.status == 'open'). Ein neuer Datensatz hat kein previous: Eine Bedingung, die eines seiner Felder liest, startet für ihn keinen Lauf. Leer lassen, um bei jeder solchen Änderung auszuführen."
       },
       guardrails: {
         label: "Schutzmaßnahmen",

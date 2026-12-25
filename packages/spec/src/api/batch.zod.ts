@@ -107,7 +107,9 @@ export const BatchOptionsSchema = lazySchema(() => z.object({
     + 'carries `errors[0].code` ROLLED_BACK (written, then undone), the causal row its own error, and rows '
     + 'never reached NOT_ATTEMPTED. A runtime that cannot roll back REFUSES the request '
     + '(501 NOT_IMPLEMENTED) rather than silently degrading to best-effort — probe '
-    + '`capabilities.transactionalBatch` on /discovery first. Takes precedence over continueOnError. '
+    + '`capabilities.transactionalBatch` on /discovery first. On a database that has only short transactions '
+    + '(remote Turso) that answer holds for `POST /data/{object}/batch` and `POST /batch`; `updateMany` and '
+    + '`deleteMany` still refuse atomic there. Takes precedence over continueOnError. '
     + 'Default false: sequential best-effort.'),
   returnRecords: z.boolean().optional().default(false).describe('If true, return full record data in response'),
   continueOnError: z.boolean().optional().default(false).describe(

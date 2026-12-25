@@ -911,6 +911,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Max Size",
         helpText: "Maximum permitted file size in BYTES (positive integer). Enforced server-side on write against the stored file size — a file with no recorded size cannot fail it."
       },
+      requiredParts: {
+        label: "Required Parts",
+        helpText: "Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough."
+      },
       accept: {
         label: "Accept",
         helpText: "Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type."
@@ -3213,7 +3217,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Basics",
-        description: "Flow identity and how it starts."
+        description: "What the flow is called and what it is for."
       },
       canvas: {
         label: "Canvas",
@@ -3364,21 +3368,140 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Background Job",
-    fields: {
-      name: {
-        label: "Name"
-      },
-      label: {
-        label: "Label"
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the job is called, and whether it runs."
       },
       schedule: {
-        label: "Schedule"
+        label: "When it runs",
+        description: "The job runs by itself at these times."
       },
-      enabled: {
-        label: "Enabled"
+      pull: {
+        label: "Data to import",
+        description: "What the job does on each run. A job created here imports the data of one mapping."
+      },
+      limits: {
+        label: "Time limit and retries",
+        description: "How long one attempt may take, and what happens after a failed run."
+      },
+      code: {
+        label: "Code from a package",
+        description: "Shows the code a packaged job runs. A job with code is written in the package itself and cannot be saved here."
+      }
+    },
+    fields: {
+      label: {
+        label: "Label",
+        helpText: "The name people see, for example Nightly order import."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the job is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the job does and why, for the person who looks after it."
+      },
+      enabled: {
+        label: "Enabled",
+        helpText: "Turn off to keep the job without running it."
+      },
+      organization: {
+        label: "Organization",
+        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
+      },
+      schedule: {
+        label: "Schedule",
+        helpText: "Choose how the job repeats, then fill in the boxes that choice shows."
+      },
+      "schedule.type": {
+        label: "Repeats",
+        helpText: "By cron expression, at a fixed interval, or only once.",
+        options: {
+          cron: "Cron expression",
+          interval: "Fixed interval",
+          once: "Once"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron expression",
+        helpText: "Minute, hour, day of month, month and day of week, separated by spaces. For example, 0 2 * * * runs every day at 02:00."
+      },
+      "schedule.timezone": {
+        label: "Time zone",
+        helpText: "The time zone the cron expression is read in, for example Asia/Shanghai or America/New_York. Blank: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Interval (ms)",
+        helpText: "Time between two runs, in milliseconds. One hour is 3600000."
+      },
+      "schedule.at": {
+        label: "Run at",
+        helpText: "Date and time of the run in UTC, for example 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Import",
+        helpText: "The mapping whose data each run brings in."
+      },
+      "pull.mapping": {
+        label: "Mapping",
+        helpText: "Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how."
+      },
+      timeoutMs: {
+        label: "Time limit (ms)",
+        helpText: "The longest one attempt may take, in milliseconds. Blank: the job sets no limit."
+      },
+      retryPolicy: {
+        label: "Retries",
+        helpText: "Try a failed or timed-out run again. Leave every box blank to run once and never retry."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Number of retries",
+        helpText: "How many times to try again, 1 to 10. Fill this in whenever you set anything else here."
+      },
+      "retryPolicy.backoffMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. 1 keeps every wait the same."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two retries is longer than this, in milliseconds."
+      },
+      "retryPolicy.jitter": {
+        label: "Vary the wait",
+        helpText: "Shorten each wait by a random amount, so that jobs that failed together do not all retry at the same moment."
+      },
+      body: {
+        label: "Script",
+        helpText: "The script the job runs in place of an import."
+      },
+      "body.language": {
+        label: "Language",
+        helpText: "Jobs run JavaScript only.",
+        options: {
+          js: "JavaScript (sandboxed)"
+        }
+      },
+      "body.source": {
+        label: "Source",
+        helpText: "The script itself. It cannot import other files."
+      },
+      "body.capabilities": {
+        label: "Capabilities",
+        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send or activity.append."
+      },
+      "body.memoryMb": {
+        label: "Memory limit (MB)",
+        helpText: "The most memory one run may use, in megabytes, up to 256."
+      },
+      handler: {
+        label: "Handler",
+        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here."
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Documentation",
     description: "A help page written in Markdown that a package ships or you write yourself",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the page is called, and how readers find it."
+      },
+      page: {
+        label: "Page",
+        description: "The text of the page, its translations, and its place in a book."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the page name."
       },
-      group: {
-        label: "Group"
-      },
-      tags: {
-        label: "Tags"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, also the page's address. It cannot be changed after the page is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One line on what the page covers, shown in page lists."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the page comes in its group: lower numbers first, then by title."
+      },
+      tags: {
+        label: "Tags",
+        helpText: "A book group can gather its pages by tag: it then lists every page that has the tag."
+      },
+      group: {
+        label: "Group",
+        helpText: "Key of the book group this page belongs to. Leave it blank when the group already gathers the page by name or tag."
+      },
+      content: {
+        label: "Content",
+        helpText: "The text of the page, in Markdown."
+      },
+      translations: {
+        label: "Translations",
+        helpText: "The page in other languages, one entry per language, for example zh-CN. A reader whose language is missing sees the text above."
+      },
+      "translations.label": {
+        label: "Label",
+        helpText: "The title in this language."
+      },
+      "translations.description": {
+        label: "Description",
+        helpText: "The one-line description in this language."
+      },
+      "translations.content": {
+        label: "Content",
+        helpText: "The text of the page in this language, in Markdown."
       }
     }
   },
   book: {
     label: "Documentation Book",
     description: "A table of contents that groups help pages into ordered sections",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the book is called, and who can read it."
+      },
+      contents: {
+        label: "Table of contents",
+        description: "The groups readers see. Each group gathers its pages by name or tag, or takes them from a list you give."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the book name."
       },
-      audience: {
-        label: "Audience"
-      },
-      groups: {
-        label: "Groups"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the book is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the book covers."
+      },
+      audience: {
+        label: "Audience",
+        helpText: "Who can read the book. Blank: everyone who is signed in. To limit it to one permission set or capability, set that in the book's source.",
+        options: {
+          org: "Everyone who is signed in",
+          public: "Anyone, without signing in"
+        }
+      },
+      slug: {
+        label: "Address",
+        helpText: "Last part of the book's web address. Blank: made from the name."
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the title."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the book comes in the list of books: lower numbers first."
+      },
+      groups: {
+        label: "Groups",
+        helpText: "One entry per group, in reading order."
+      },
+      "groups.label": {
+        label: "Label",
+        helpText: "Group title."
+      },
+      "groups.key": {
+        label: "Key",
+        helpText: "Short identifier in snake_case, unique in this book. A page can name it to join the group."
+      },
+      "groups.include": {
+        label: "Pages to gather",
+        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book's source."
+      },
+      "groups.pages": {
+        label: "Pages in this order",
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
+      },
+      "groups.order": {
+        label: "Order",
+        helpText: "Where the group comes in the book: lower numbers first. Blank: as listed here."
+      },
+      "groups.package": {
+        label: "Package",
+        helpText: "ID of the package to gather pages from. Blank: the book's own package."
       }
     }
   },
@@ -3833,7 +4050,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",

@@ -74,10 +74,6 @@ export interface BulkActionDialogProps {
    * widgets (candidate search) + the confirm step's id→label resolution.
    */
   dataSource: BulkExecutorOptions['dataSource'] & {
-    find?: (
-      resource: string,
-      query?: Record<string, unknown>,
-    ) => Promise<{ data?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>;
     // ⚠️ The id is a `string`, not `string | number` (objectui#9511). This is a
     // hand-restated face, so it does not follow `DataSource` on its own — and
     // because it declares `findOne` as a PROPERTY rather than a method, it is
@@ -196,7 +192,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // confirm step — the params step needs no preloaded option list because the
   // picker widgets fetch their own candidates (#3064).
   const [lookupLabels, setLookupLabels] = useState<Record<string, Record<string, string>>>({});
-  const { run, undo, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
+  const { run, undo, undoable, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
   const [retrying, setRetrying] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [undoneAt, setUndoneAt] = useState<number | null>(null);
@@ -359,15 +355,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     URL.revokeObjectURL(url);
   }, [result, def?.name]);
 
-  // Undo is only meaningful for `update` runs where at least one row landed.
-  // For delete / custom we never captured a snapshot, so the executor will
-  // refuse the undo — but we hide the button up-front to avoid dead UI.
-  const canUndo =
-    !!def
-    && def.operation === 'update'
-    && !!result
-    && result.succeeded > 0
-    && undoneAt === null;
+  // Undo is offered only when the executor can put back everything the run
+  // wrote: an `update` run that landed, with every prior value known.
+  const canUndo = !!result && undoable;
 
   const handleUndo = useCallback(async () => {
     setUndoing(true);
@@ -763,7 +753,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                         <XCircle className="h-3 w-3 mt-0.5 shrink-0 text-destructive" />
                         <div className="min-w-0 flex-1">
                           <div className="break-words">
-                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.userMessage ?? e.error}
+                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.changedSince
+                              ? t('actions.undoConflict', { defaultValue: 'This record was changed after that action, so its latest values were kept.' })
+                              : e.userMessage ?? e.error}
                           </div>
                         </div>
                         {/* A plain `custom` callout has nothing to re-run, but
@@ -773,8 +765,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                             re-attempt: the whole-run re-run is the retry (a
                             total failure keeps the selection for exactly that),
                             so the button is hidden — the executor's retry()
-                            refuses it anyway. */}
-                        {(def.operation !== 'custom' || !!def.actionDef)
+                            refuses it anyway. Nor does a record someone changed
+                            after the run: its restore is refused every time. */}
+                        {!e.changedSince && (def.operation !== 'custom' || !!def.actionDef)
                           && def.execution !== 'aggregate' && (
                           <Button
                             variant="ghost"
@@ -997,7 +990,7 @@ const ParamField: React.FC<ParamFieldProps> = ({ param, multiple, value, onChang
               `*` sits inside a `<Label htmlFor>`, so without `aria-hidden`
               accname folds it into the referenced control's name and every
               required bulk param announces as "Label asterisk". */}
-          {param.required && <span className="text-destructive ml-0.5" aria-hidden="true">*</span>}
+          {param.required && <span className="text-destructive ms-0.5" aria-hidden="true">*</span>}
         </Label>
       </div>
       <Suspense fallback={<div className="h-9 w-full animate-pulse rounded-md bg-muted" aria-hidden="true" />}>

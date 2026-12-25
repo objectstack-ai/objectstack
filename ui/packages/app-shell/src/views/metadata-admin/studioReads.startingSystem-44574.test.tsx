@@ -3,7 +3,7 @@
 /**
  * objectstack#44574 — the reads of Studio that have a fetch of their own (flow
  * states, runs, node types, connectors, the activation ledger, sharing rules,
- * agent runs, datasources, the changes panel, packages and more), the two asked
+ * agent runs, datasources, the changes panel, publish history, packages and more), the two asked
  * by a listed POST included, go out through the console's shared fetch,
  * so the data adapter waits for a system that is still starting and sends them
  * again. An answer that is no declared "still starting" is never waited on, and
@@ -20,9 +20,12 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveOrganizationStorage, TokenStorage } from '@object-ui/auth';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { fetchCommits, revertCommit } from '../../preview/commitHistory';
+import { CommitTimeline } from '../../preview/CommitTimeline';
 import { DraftChangesPanel } from '../../preview/DraftChangesPanel';
 import { readDraftChecks } from '../../preview/flowDraftChecks';
 import {
@@ -31,7 +34,10 @@ import {
   listSuggestedBindings,
   reopenSuggestedBinding,
 } from '../../services/suggestedBindingsApi';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
+import { fetchPendingDrafts, PENDING_DRAFTS_POLL_MS, usePendingDrafts } from '../../preview/usePendingDrafts';
 import { readFlowRuntimeRows } from '../studio-design/FlowOffMark';
+import { StudioPackageOverviewPage } from '../studio-design/StudioPackageOverviewPage';
 import { AccessExplainPanel } from './AccessExplainPanel';
 import { readAgentActivation, readCatalogLedger, writeAgentActivation, writeCatalogActivation } from './catalog-activation';
 import { DatasourceResourcePage } from './datasource/DatasourceResourcePage';
@@ -89,6 +95,7 @@ const ANSWERS: Record<string, unknown> = {
   '/api/v1/meta/dashboard/sales': { type: 'dashboard', name: 'sales', item: { name: 'sales', label: 'Sales' } },
   '/api/v1/meta/flow/nightly': { item: { name: 'nightly', _diagnostics: { warnings: [{ message: 'No trigger.' }] } } },
   '/api/v1/packages/app.crm': { writable: true },
+  '/api/v1/packages/app.crm/commits': { commits: [{ id: 'c1', operation: 'apply', message: 'Add tickets', itemCount: 1 }] },
   '/api/v1/email/render': { subject: 'Welcome', html: '', text: '', version: 'published', locale: 'en-US' },
   [`${AGENT}/batches`]: { batches: [BATCH] },
   [`${AGENT}/batches/b1`]: BATCH,
@@ -187,6 +194,7 @@ const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ["an agent's batches", calling(() => fetchAgentBatches({ agentName: 'helper' })), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
   ["what a flow draft's publish would say", calling(() => readDraftChecks([{ type: 'flow', name: 'nightly', packageId: null }])), '/api/v1/meta/flow/nightly', (checks) => checks?.length === 1],
   ["a package's own row", calling(() => readPackageLifecycle('app.crm')), '/api/v1/packages/app.crm', (facts) => facts?.writable === true],
+  ["a package's publish history", calling(() => fetchCommits('app.crm')), '/api/v1/packages/app.crm/commits', (commits) => commits?.[0]?.id === 'c1'],
   ['why a person has access', explainPanel, EXPLAIN, (verdict) => !!verdict],
   ['the preview of an email template', calling(() => renderEmailTemplate({ template: 'welcome', data: {} })), '/api/v1/email/render', (result) => result?.kind === 'rendered'],
   ['one batch', calling(() => fetchAgentBatch({ agentName: 'helper' }, 'b1')), `${AGENT}/batches/b1`, (result) => result?.kind === 'ok'],
@@ -274,6 +282,7 @@ const WRITES: Array<[string, () => Promise<unknown>, string]> = [
   ['check a datasource', () => validateDatasource('erp'), 'POST'],
   ['import a remote table', () => importRemoteTable('erp', { name: 'orders' } as never), 'POST'],
   ['take a package back', () => revertPackage('app.crm'), 'POST'],
+  ['revert one publish', () => revertCommit('app.crm', 'c1'), 'POST'],
   ['disable a package', () => setPackageEnabled('app.crm', false), 'PATCH'],
   ['delete a package', () => deletePackage('app.crm', 'structure'), 'DELETE'],
   ['move items into a package', () => packagesApiJson('/api/v1/packages/app.crm/move-in', { method: 'POST', body: '{}' }), 'POST'],
@@ -320,4 +329,194 @@ it('the poll of a running batch: one read waits at a time, and leaving ends the 
   unmount();
   await pass(30_000);
   expect(server.sent).toHaveLength(5);
+});
+
+describe('the list of pending drafts (objectstack#44574)', () => {
+  const DRAFTS = '/api/v1/meta/_drafts';
+  let ledger: unknown[] = [];
+  let tries = 0;
+  /** The system answers from the given request on, with the drafts it holds then. */
+  const upFrom = (nth: number) => () => (++tries < nth ? starting() : json({ drafts: ledger }));
+  const draft = (name: string) => ({ type: 'dashboard', name, packageId: 'app.crm' });
+  const mount = () => renderHook(() => usePendingDrafts({ packageId: 'app.crm' }));
+  const hidden = (value: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  beforeEach(() => { ledger = [draft('sales')]; tries = 0; });
+  afterEach(() => { Reflect.deleteProperty(document, 'hidden'); });
+
+  it('two readers wait for one request, sent again until the system answers', async () => {
+    server.answer = upFrom(3);
+    const surfaces = [mount(), mount()];
+    let called: unknown;
+    void fetchPendingDrafts('app.crm').then((rows) => { called = rows; }, () => {});
+    await pass(4_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([null, null]);
+    await pass(5_200);
+    expect(sentTo(DRAFTS)).toHaveLength(3);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([1, 1]);
+    expect(called).toHaveLength(1);
+  });
+
+  it.each([
+    ['a publish', () => emitMetadataRefresh()],
+    ['a saved draft', (refresh: (o: { afterSave: boolean }) => Promise<void>) => { void refresh({ afterSave: true }); }],
+  ] as const)('%s during the wait: one new request, the older one ends', async (_name, happen) => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    ledger = [draft('sales'), draft('costs')];
+    act(() => happen(result.current.refresh));
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current).toMatchObject({ count: 2, behindSave: false });
+    expect(sentTo(DRAFTS)[0].init.signal?.aborted).toBe(true);
+    await pass(20_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(2);
+  });
+
+  it('a refresh that is after no save joins the waiting request', async () => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    act(() => { void result.current.refresh(); });
+    await pass(3_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    await pass(200);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(1);
+  });
+
+  it('the wait ends with its last reader, not with the first', async () => {
+    server.answer = starting;
+    const [one, two] = [mount(), mount()];
+    await pass(1_000);
+    one.unmount();
+    await pass(5_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    two.unmount();
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+  });
+
+  it('a check that waits is dropped when the tab is hidden, and asks once on the way back', async () => {
+    server.answer = upFrom(1);
+    const { result } = mount();
+    await pass(0);
+    expect(result.current.count).toBe(1);
+    server.answer = starting;
+    await pass(PENDING_DRAFTS_POLL_MS);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    hidden(true);
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    ledger = [];
+    server.answer = upFrom(1);
+    hidden(false);
+    await pass(0);
+    expect(result.current.count).toBe(0);
+  });
+
+  it('a wait that ran out leaves the count unknown, and the pulse of Retry reads again', async () => {
+    server.answer = starting;
+    const { result } = mount();
+    await pass(59_000);
+    const spent = sentTo(DRAFTS).length;
+    expect(result.current.count).toBeNull();
+    server.answer = upFrom(1);
+    act(() => emitMetadataRefresh());
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(spent + 1);
+    expect(result.current.count).toBe(1);
+  });
+});
+
+describe('publish history on its two surfaces (objectstack#44574)', () => {
+  const COMMITS = '/api/v1/packages/app.crm/commits';
+  const page = (packageId: string) => (
+    <MemoryRouter initialEntries={['/studio/app.crm/overview?tab=history']}>
+      <StudioPackageOverviewPage
+        packageId={packageId}
+        packageName="CRM"
+        writable
+        pairId={null}
+        publishReadOnly={false}
+        canManage
+        apps={[]}
+        app={null}
+        pendingCount={null}
+        locale="en-US"
+        menu={null}
+        pending={null}
+        refreshKey={0}
+        onChanged={() => {}}
+        beforeNavigate={() => true}
+        navigate={() => {}}
+      />
+    </MemoryRouter>
+  );
+  const timeline = (packageId: string) => <CommitTimeline open onOpenChange={() => {}} packageId={packageId} />;
+  const SURFACES = [
+    ['the overview page', page, 'studio-overview-history-failed'],
+    ['the build history panel', timeline, 'commit-history-error'],
+  ] as const;
+
+  it.each(SURFACES)('%s: waits with no error, then lists what was published', async (_name, surface, failed) => {
+    server.answer = (p) => (p === COMMITS && sentTo(COMMITS).length < 3 ? starting() : up(p));
+    render(surface('app.crm'));
+    await pass(4_900);
+    expect(screen.queryByTestId(failed)).toBeNull();
+    expect(screen.queryByText('Add tickets')).toBeNull();
+    await pass(5_200);
+    expect(sentTo(COMMITS)).toHaveLength(3);
+    expect(screen.queryByText('Add tickets')).not.toBeNull();
+  });
+
+  it.each(SURFACES)('%s: after the wait ran out, the pulse of Retry reads again', async (_name, surface, failed) => {
+    server.answer = (p) => (p === COMMITS ? starting() : up(p));
+    render(surface('app.crm'));
+    await pass(70_000);
+    const spent = sentTo(COMMITS).length;
+    expect(spent).toBeGreaterThan(1);
+    expect(screen.queryByTestId(failed)).not.toBeNull();
+    server.answer = up;
+    act(() => emitMetadataRefresh());
+    await pass(0);
+    expect(sentTo(COMMITS)).toHaveLength(spent + 1);
+    expect(screen.queryByTestId(failed)).toBeNull();
+    expect(screen.queryByText('Add tickets')).not.toBeNull();
+  });
+
+  it.each(SURFACES)('%s: the wait ends when it moves to another package, and when it closes', async (_name, surface, failed) => {
+    const other = '/api/v1/packages/app.hr/commits';
+    server.answer = (p) => (p === COMMITS || p === other ? starting() : up(p));
+    const { rerender, unmount } = render(surface('app.crm'));
+    await pass(1_000);
+    rerender(surface('app.hr'));
+    await pass(5_500);
+    expect([sentTo(COMMITS).length, sentTo(other).length]).toEqual([1, 2]);
+    expect(screen.queryByTestId(failed)).toBeNull();
+    unmount();
+    await pass(70_000);
+    expect([sentTo(COMMITS).length, sentTo(other).length]).toEqual([1, 2]);
+  });
+});
+
+it('the changes panel: its list read ends when the panel closes, and is asked anew when it opens again', async () => {
+  const drafts = '/api/v1/meta/_drafts';
+  server.answer = (p) => (p === drafts ? starting() : up(p));
+  const panel = (open: boolean) => <DraftChangesPanel open={open} onOpenChange={() => {}} posture="review" onPublish={() => {}} />;
+  const { rerender } = render(panel(true));
+  await pass(1_000);
+  rerender(panel(false));
+  await pass(70_000);
+  expect(sentTo(drafts)).toHaveLength(1);
+  server.answer = up;
+  rerender(panel(true));
+  await pass(0);
+  expect(sentTo(drafts)).toHaveLength(2);
+  expect(screen.queryByText('New')).not.toBeNull();
 });

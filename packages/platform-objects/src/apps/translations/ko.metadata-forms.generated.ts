@@ -911,6 +911,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "최대 크기",
         helpText: "허용되는 최대 파일 크기(바이트, 양의 정수)입니다. 쓰기 시 저장된 파일 크기에 대해 서버에서 강제됩니다. 크기가 기록되지 않은 파일은 이 검사에 실패하지 않습니다."
       },
+      requiredParts: {
+        label: "필수 주소 항목",
+        helpText: "주소에서 반드시 입력해야 하는 항목: 도로명, 시/군/구, 시/도, 우편번호, 국가. 필드 자체가 필수가 아니면 주소 전체를 비워 둘 수 있습니다. 한 항목이라도 입력하거나 필드가 필수이면 여기서 선택한 항목을 모두 입력해야 합니다. 설정하지 않으면 한 항목만 입력해도 됩니다."
+      },
       accept: {
         label: "허용 형식",
         helpText: "허용되는 업로드 유형으로, MIME 유형, type/* 와일드카드 또는 .ext 접미사(예: image/*, .pdf)입니다. 파일 선택기에 제공되며 쓰기 시 저장된 파일에 대해 서버에서 다시 확인합니다. 설정하지 않으면 모든 유형이 허용됩니다."
@@ -3213,7 +3217,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "기본 정보",
-        description: "플로우 ID와 시작 방식."
+        description: "플로우의 이름과 용도."
       },
       canvas: {
         label: "캔버스",
@@ -3364,21 +3368,140 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "백그라운드 작업",
-    fields: {
-      name: {
-        label: "이름"
-      },
-      label: {
-        label: "레이블"
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "작업의 이름과 실행 여부입니다."
       },
       schedule: {
-        label: "일정"
+        label: "실행 시점",
+        description: "작업이 여기서 정한 시점에 자동으로 실행됩니다."
       },
-      enabled: {
-        label: "사용"
+      pull: {
+        label: "가져올 데이터",
+        description: "실행할 때마다 작업이 하는 일입니다. 여기서 만든 작업은 가져오기 매핑 하나의 데이터를 가져옵니다."
+      },
+      limits: {
+        label: "시간 제한과 재시도",
+        description: "한 번의 시도에 허용하는 시간과 실행이 실패한 뒤의 동작입니다."
+      },
+      code: {
+        label: "패키지의 코드",
+        description: "패키지가 제공하는 작업이 실행하는 코드를 보여 줍니다. 코드가 있는 작업은 패키지에서 작성하며 여기서는 저장할 수 없습니다."
+      }
+    },
+    fields: {
+      label: {
+        label: "레이블",
+        helpText: "사람에게 보이는 이름입니다. 예: 야간 주문 가져오기."
+      },
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 작업을 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "작업을 관리하는 사람을 위해 하는 일과 이유를 적습니다."
+      },
+      enabled: {
+        label: "사용",
+        helpText: "끄면 작업은 남지만 실행되지 않습니다."
+      },
+      organization: {
+        label: "조직",
+        helpText: "작업을 실행할 조직의 ID입니다. 여러 조직이 쓰는 배포에서는 가져오기에 꼭 필요하며, 그 밖에는 비워 둡니다."
+      },
+      schedule: {
+        label: "일정",
+        helpText: "반복 방식을 고른 다음 나타나는 항목을 입력합니다."
+      },
+      "schedule.type": {
+        label: "반복",
+        helpText: "cron 식, 고정 간격 또는 한 번만 실행합니다.",
+        options: {
+          cron: "Cron 식",
+          interval: "고정 간격",
+          once: "한 번"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 식",
+        helpText: "분, 시, 일, 월, 요일을 공백으로 구분해 입력합니다. 예: 0 2 * * *는 매일 02:00에 실행합니다."
+      },
+      "schedule.timezone": {
+        label: "시간대",
+        helpText: "cron 식을 해석할 시간대입니다. 예: Asia/Shanghai, America/New_York. 비워 두면 UTC입니다."
+      },
+      "schedule.intervalMs": {
+        label: "간격(ms)",
+        helpText: "실행과 실행 사이의 시간(밀리초)입니다. 한 시간은 3600000입니다."
+      },
+      "schedule.at": {
+        label: "실행 시각",
+        helpText: "실행할 날짜와 시간(UTC)입니다. 예: 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "가져오기",
+        helpText: "실행할 때마다 데이터를 가져올 가져오기 매핑입니다."
+      },
+      "pull.mapping": {
+        label: "가져오기 매핑",
+        helpText: "가져오기 매핑의 이름(snake_case)입니다. 커넥터나 데이터 소스에서 읽는 매핑이어야 합니다. 어느 객체에 어떻게 기록할지는 매핑이 정합니다."
+      },
+      timeoutMs: {
+        label: "시간 제한(ms)",
+        helpText: "한 번의 시도에 허용하는 최장 시간(밀리초)입니다. 비워 두면 작업이 제한을 두지 않습니다."
+      },
+      retryPolicy: {
+        label: "재시도",
+        helpText: "실패하거나 시간을 초과한 실행을 다시 시도합니다. 모두 비워 두면 한 번만 실행하고 재시도하지 않습니다."
+      },
+      "retryPolicy.maxRetries": {
+        label: "재시도 횟수",
+        helpText: "다시 시도할 횟수(1~10)입니다. 여기의 다른 항목을 설정하면 반드시 입력합니다."
+      },
+      "retryPolicy.backoffMs": {
+        label: "첫 대기 시간(ms)",
+        helpText: "첫 번째 재시도 전에 기다리는 시간(밀리초)입니다."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "대기 배수",
+        helpText: "다음 대기 시간은 바로 앞 대기 시간에 이 수를 곱한 값입니다. 1이면 매번 같습니다."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "최대 대기 시간(ms)",
+        helpText: "재시도 사이의 대기 시간은 이 값(밀리초)을 넘지 않습니다."
+      },
+      "retryPolicy.jitter": {
+        label: "대기 시간 분산",
+        helpText: "대기 시간을 무작위로 줄여, 함께 실패한 작업이 한꺼번에 재시도하지 않게 합니다."
+      },
+      body: {
+        label: "스크립트",
+        helpText: "가져오기 대신 작업이 실행하는 스크립트입니다."
+      },
+      "body.language": {
+        label: "언어",
+        helpText: "작업은 JavaScript만 실행합니다.",
+        options: {
+          js: "JavaScript(샌드박스)"
+        }
+      },
+      "body.source": {
+        label: "소스",
+        helpText: "스크립트 본문입니다. 다른 파일을 불러올 수 없습니다."
+      },
+      "body.capabilities": {
+        label: "기능",
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append."
+      },
+      "body.memoryMb": {
+        label: "메모리 상한(MB)",
+        helpText: "한 번의 실행에서 쓸 수 있는 최대 메모리(MB)이며 256까지입니다."
+      },
+      handler: {
+        label: "핸들러",
+        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다. 비우면 작업이 데이터 가져오기로 바뀝니다. 코드가 있는 작업은 여기서 저장할 수 없습니다."
       }
     }
   },
@@ -3502,42 +3625,136 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "문서",
     description: "패키지가 제공하거나 직접 작성하는 Markdown 도움말 페이지",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "페이지의 이름과 독자가 페이지를 찾는 방법입니다."
+      },
+      page: {
+        label: "페이지",
+        description: "페이지의 본문, 번역, 책 안에서의 위치입니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "독자에게 보이는 제목입니다. 비워 두면 페이지 이름을 씁니다."
       },
-      group: {
-        label: "그룹"
-      },
-      tags: {
-        label: "태그"
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자이며 페이지 주소로도 씁니다. 페이지를 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "페이지가 다루는 내용을 한 줄로 적습니다. 페이지 목록에 표시됩니다."
+      },
+      order: {
+        label: "순서",
+        helpText: "그룹 안에서의 위치입니다. 작은 숫자가 먼저 오고, 같으면 제목순입니다."
+      },
+      tags: {
+        label: "태그",
+        helpText: "책의 그룹은 태그로 페이지를 모을 수 있습니다. 그 태그가 있는 페이지가 모두 나열됩니다."
+      },
+      group: {
+        label: "그룹",
+        helpText: "이 페이지가 속한 책 그룹의 키입니다. 그룹이 이름이나 태그로 이미 이 페이지를 모으면 비워 둡니다."
+      },
+      content: {
+        label: "본문",
+        helpText: "페이지의 본문이며 Markdown으로 씁니다."
+      },
+      translations: {
+        label: "번역",
+        helpText: "다른 언어로 된 페이지입니다. 언어마다 하나씩 추가합니다. 예: zh-CN. 독자의 언어가 없으면 위의 본문이 보입니다."
+      },
+      "translations.label": {
+        label: "레이블",
+        helpText: "이 언어로 된 제목입니다."
+      },
+      "translations.description": {
+        label: "설명",
+        helpText: "이 언어로 된 한 줄 설명입니다."
+      },
+      "translations.content": {
+        label: "본문",
+        helpText: "이 언어로 된 페이지 본문이며 Markdown으로 씁니다."
       }
     }
   },
   book: {
     label: "문서 책",
     description: "도움말 페이지를 순서 있는 섹션으로 묶는 목차",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "책의 이름과 읽을 수 있는 사람입니다."
+      },
+      contents: {
+        label: "목차",
+        description: "독자에게 보이는 그룹입니다. 그룹마다 이름이나 태그로 페이지를 모으거나, 직접 지정한 목록을 씁니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "독자에게 보이는 제목입니다. 비워 두면 책 이름을 씁니다."
       },
-      audience: {
-        label: "대상"
-      },
-      groups: {
-        label: "그룹"
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 책을 만든 뒤에는 바꿀 수 없습니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "책이 다루는 내용입니다."
+      },
+      audience: {
+        label: "대상",
+        helpText: "책을 읽을 수 있는 사람입니다. 비워 두면 로그인한 모든 사람입니다. 권한 집합이나 기능 하나로 제한하려면 책의 소스에서 설정합니다.",
+        options: {
+          org: "로그인한 모든 사람",
+          public: "누구나(로그인 불필요)"
+        }
+      },
+      slug: {
+        label: "주소",
+        helpText: "책 웹 주소의 마지막 부분입니다. 비워 두면 이름으로 만듭니다."
+      },
+      icon: {
+        label: "아이콘",
+        helpText: "제목 옆에 표시됩니다."
+      },
+      order: {
+        label: "순서",
+        helpText: "책 목록에서의 위치입니다. 작은 숫자가 먼저 옵니다."
+      },
+      groups: {
+        label: "그룹",
+        helpText: "그룹마다 하나씩, 읽는 순서대로 추가합니다."
+      },
+      "groups.label": {
+        label: "레이블",
+        helpText: "그룹 제목입니다."
+      },
+      "groups.key": {
+        label: "키",
+        helpText: "snake_case로 쓰는 짧은 식별자이며 이 책 안에서 고유해야 합니다. 페이지에 이 키를 적으면 그룹에 들어갑니다."
+      },
+      "groups.include": {
+        label: "모을 페이지",
+        helpText: "모을 페이지의 이름입니다. *는 임의의 글자를 뜻합니다. 예: crm_guide_*는 이름이 crm_guide_로 시작하는 페이지를 모두 모읍니다. 태그로 모으려면 책의 소스에서 설정하세요."
+      },
+      "groups.pages": {
+        label: "이 순서로 표시할 페이지",
+        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다."
+      },
+      "groups.order": {
+        label: "순서",
+        helpText: "책 안에서의 위치입니다. 작은 숫자가 먼저 옵니다. 비워 두면 여기 나열된 순서를 따릅니다."
+      },
+      "groups.package": {
+        label: "패키지",
+        helpText: "페이지를 모을 패키지의 ID입니다. 비워 두면 책이 속한 패키지입니다."
       }
     }
   },
@@ -3728,8 +3945,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "에이전트가 사용할 수 있는 스킬과 지식 출처."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "다시 쓰기",
+        description: "실행이 답을 대상 레코드의 어디에 쓰는지 정합니다. 객체 하나와 그 필드를 최대 5개까지 지정합니다."
       },
       trigger: {
         label: "백그라운드 트리거",
@@ -3791,16 +4008,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "웹 검색",
+        helpText: "실행이 모델 공급자의 자체 검색 도구로 웹을 검색하도록 허용합니다. 기본값은 꺼짐입니다. 검색어는 실행이 읽은 내용(레코드와 스킬이 읽은 모든 내용)을 바탕으로 모델이 작성하고 공급자가 웹 검색으로 실행하므로, 해당 텍스트가 모델 호출 밖으로 나갑니다. 검색 결과는 공개 웹의 텍스트로, 실행에 들어가 답변을 바꿀 수 있습니다. 아직 적용되지 않습니다. 이 설정을 읽는 호스팅 런타임이 출시되기 전에는 실행이 검색하지도, 거부되지도 않습니다. 출시된 뒤에는 이 환경의 AI 설정이나 모델 공급자가 웹 검색을 허용하지 않으면 실행이 거부됩니다."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "다시 쓰기 대상",
+        helpText: "실행이 값을 하나씩 쓰는 객체와 그 필드(1~5개)입니다. 텍스트, 텍스트 영역, 마크다운, 숫자, 불리언 또는 단일 선택 필드를 쓸 수 있습니다. 존재하지 않는 객체나 필드, 다른 유형이거나 두 번 지정된 필드, 다중 선택 필드, 자체 옵션이 없는 선택 필드, 최솟값과 최댓값이 모두 있지 않은 숫자 필드는 게시할 때 거부됩니다."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "객체",
+        helpText: "실행이 레코드에 값을 쓰는 객체입니다."
       },
       "writeBack.fields": {
         label: "필드",
@@ -3815,8 +4032,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "선택 필드 전용: 실행이 쓸 수 있는 옵션 값(저장 값 기준)입니다. 비워 두면 모든 옵션을 허용합니다."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "필드(이전 단일 필드 형식)",
+        helpText: "이 에이전트는 다시 쓰기 필드 하나를 이전 방식으로 지정합니다. 이 방식도 계속 작동합니다. 더 많은 필드에 쓰려면 이 항목을 비우고 \"필드\"에 모든 필드를 나열하세요. 한 대상에 두 방식을 함께 쓸 수 없습니다."
       },
       trigger: {
         label: "트리거",
@@ -3833,7 +4050,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "조건",
-        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 비워 두면 해당 변경이 있을 때마다 실행합니다."
+        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 새 레코드에는 previous가 없으므로, previous의 필드를 읽는 조건은 새 레코드에 대해 실행을 시작하지 않습니다. 비워 두면 해당 변경이 있을 때마다 실행합니다."
       },
       guardrails: {
         label: "보호 장치",

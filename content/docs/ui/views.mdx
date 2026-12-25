@@ -311,6 +311,9 @@ rejection, ready for a re-run.
 A per-record run reports each record on its own: the result dialog lists every
 failed record with its refusal's `userMessage` when the handler threw one, else
 the error's message, and the error CSV keeps each failure's whole message.
+A bulk update, a bulk delete and an undo list a refused record the same way: a
+record locked by an approval reads as the server's sentence, without the
+`RECORD_LOCKED` code in front of it.
 
 **Pick the right form for the dispatch you mean.** Per-record is the action
 placed at `selection`, which is promoted with the action's own label, params
