@@ -18,7 +18,6 @@ import { useAdapter } from '@object-ui/react';
 // Declares the ObjectStackAdapter this page reads `getClient` off.
 import '../adapter-context-register';
 import { useAuthoredObjectReader } from './authoredObjectReader';
-import { useDesignerTranslation } from '../hooks/useDesignerTranslation';
 import { toast } from 'sonner';
 
 const DRAFT_STORAGE_KEY = 'objectui-app-wizard-draft';
@@ -34,7 +33,6 @@ export interface CreateAppPageProps {
 }
 
 export function CreateAppPage({ saveApp }: CreateAppPageProps = {}) {
-  const { t } = useDesignerTranslation();
   const navigate = useNavigate();
   const { appName } = useParams();
   const { objects, refresh } = useMetadata();
@@ -82,24 +80,23 @@ export function CreateAppPage({ saveApp }: CreateAppPageProps = {}) {
               await client.meta.saveItem('app', draft.name, appSchema, { createOnly: true });
             } catch (err) {
               if (!isCreateConflict(err)) throw err;
-              // objectstack#40125 — the taken-name refusal, naming the identifier once.
-              toast.error(t('appDesigner.nameTaken', { name: draft.name }));
+              toast.error(appTakenSentence(draft.name));
               return;
             }
           }
         }
         // Clear draft from localStorage on successful creation
         localStorage.removeItem(DRAFT_STORAGE_KEY);
-        toast.success(t('appDesigner.created', { title: draft.title }));
+        toast.success(`Application "${draft.title}" created successfully`);
         // Refresh metadata so the new app shows up
         await refresh?.();
         // Navigate to the new app
         navigate(`/apps/${draft.name}`);
       } catch (err: any) {
-        toast.error(err?.message || t('appDesigner.createFailed'));
+        toast.error(err?.message || 'Failed to create application');
       }
     },
-    [navigate, refresh, adapter, saveApp, t],
+    [navigate, refresh, adapter, saveApp],
   );
 
   const handleCancel = useCallback(() => {
@@ -113,11 +110,11 @@ export function CreateAppPage({ saveApp }: CreateAppPageProps = {}) {
   const handleSaveDraft = useCallback((draft: AppWizardDraft) => {
     try {
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-      toast.info(t('appDesigner.draftSaved'));
+      toast.info('Draft saved');
     } catch {
       // localStorage full — ignore
     }
-  }, [t]);
+  }, []);
 
   return (
     <div className="mx-auto max-w-4xl py-8 px-4" data-testid="create-app-page">
@@ -138,4 +135,9 @@ function isCreateConflict(err: unknown): boolean {
   // `status` on the console's metadata client, `httpStatus` on `@objectstack/client`.
   const e = err as { status?: unknown; statusCode?: unknown; httpStatus?: unknown } | null | undefined;
   return (e?.status ?? e?.statusCode ?? e?.httpStatus) === 409 && errorCodeIs(err, 'METADATA_CONFLICT');
+}
+
+/** objectstack#40125 — the taken-name refusal of this page's create, naming the identifier once. */
+function appTakenSentence(name: string): string {
+  return `An application with the identifier “${name}” already exists. Open it, or choose another identifier.`;
 }

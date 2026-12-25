@@ -18,7 +18,6 @@ import { useAdapter } from '@object-ui/react';
 // Declares the ObjectStackAdapter this page reads `getClient` off.
 import '../adapter-context-register';
 import { owningPackage, useAuthoredObjectReader } from './authoredObjectReader';
-import { useDesignerTranslation } from '../hooks/useDesignerTranslation';
 import { toast } from 'sonner';
 
 /**
@@ -50,7 +49,6 @@ function pickDeclared(record: unknown, declared: ReadonlySet<string>): Record<st
 }
 
 export function EditAppPage() {
-  const { t } = useDesignerTranslation();
   const navigate = useNavigate();
   const { appName, editAppName } = useParams();
   const [searchParams] = useSearchParams();
@@ -173,14 +171,14 @@ export function EditAppPage() {
             ? client.meta.saveItem('app', draft.name, merged, { packageId: servedPackageId })
             : client.meta.saveItem('app', draft.name, merged));
         }
-        toast.success(t('appDesigner.updated', { title: draft.title }));
+        toast.success(`Application "${draft.title}" updated successfully`);
         await refresh?.();
         navigate(`/apps/${returnSegment ?? draft.name}`);
       } catch (err: any) {
-        toast.error(err?.message || t('appDesigner.updateFailed'));
+        toast.error(err?.message || 'Failed to update application');
       }
     },
-    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment, t],
+    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment],
   );
 
   const handleCancel = useCallback(() => {
@@ -194,11 +192,11 @@ export function EditAppPage() {
   const handleSaveDraft = useCallback((draft: AppWizardDraft) => {
     try {
       localStorage.setItem(`objectui-edit-draft-${targetAppName}`, JSON.stringify(draft));
-      toast.info(t('appDesigner.draftSaved'));
+      toast.info('Draft saved');
     } catch {
       // localStorage full
     }
-  }, [targetAppName, t]);
+  }, [targetAppName]);
 
   if (servedApp && (!authored || authored.for !== servedKey)) {
     return <div className="mx-auto max-w-4xl py-8 px-4" data-testid="edit-app-loading" />;
@@ -208,9 +206,7 @@ export function EditAppPage() {
     return (
       <div className="mx-auto max-w-4xl py-8 px-4 text-center" data-testid="edit-app-load-failed">
         <p className="text-muted-foreground">
-          {authored?.error
-            ? t('appDesigner.unreadableReason', { name: targetAppName, reason: authored.error })
-            : t('appDesigner.unreadable', { name: targetAppName })}
+          Application &quot;{targetAppName}&quot; could not be read for editing{authored?.error ? `: ${authored.error}` : '.'}
         </p>
       </div>
     );
@@ -219,7 +215,7 @@ export function EditAppPage() {
   if (!appToEdit) {
     return (
       <div className="mx-auto max-w-4xl py-8 px-4 text-center" data-testid="edit-app-not-found">
-        <p className="text-muted-foreground">{t('appDesigner.notFound', { name: targetAppName })}</p>
+        <p className="text-muted-foreground">Application &quot;{targetAppName}&quot; not found.</p>
       </div>
     );
   }

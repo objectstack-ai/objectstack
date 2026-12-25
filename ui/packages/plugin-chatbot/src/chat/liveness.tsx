@@ -12,7 +12,6 @@
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
 import { Bot, Clock3, WifiOff } from 'lucide-react';
 import { Message, MessageContent } from '../elements/message';
 import type { TurnLiveness } from './types';
@@ -96,12 +95,9 @@ export function AssistantThinkingMessage({
 }
 
 export function ThinkingDots() {
-  const { t } = useObjectTranslation();
   return (
     <>
-      <span className="sr-only">
-        {t('chatbot.liveness.responding', { defaultValue: 'Assistant is responding' })}
-      </span>
+      <span className="sr-only">Assistant is responding</span>
       <span aria-hidden="true" className="inline-flex items-center gap-1">
         <span className="size-1.5 rounded-full bg-current animate-pulse" />
         <span className="size-1.5 rounded-full bg-current animate-pulse" />
@@ -240,7 +236,6 @@ function LivenessIndicator({
   offlineLabel?: string;
 }) {
   const { elapsedSeconds, quietSeconds, live } = useTurnLiveness(active, activityKey);
-  const { t } = useObjectTranslation();
   const offline = useIsOffline();
   const tier: 'offline' | 'stalled' | 'receiving' | 'waiting' = offline
     ? 'offline'
@@ -263,23 +258,13 @@ function LivenessIndicator({
       aria-live="polite"
       data-liveness-tier={tier}
       title={
-        tier === 'stalled'
-          ? t('chatbot.liveness.quiet', {
-              state: stalledLabel,
-              seconds: quietSeconds,
-              elapsed,
-              defaultValue: '{{state}} ({{seconds}}s with no response) · {{elapsed}} elapsed',
-            })
-          : t('chatbot.liveness.elapsed', {
-              state:
-                tier === 'offline'
-                  ? offlineLabel
-                  : tier === 'receiving'
-                    ? t('chatbot.liveness.receiving', { defaultValue: 'Receiving from server' })
-                    : waitingLabel,
-              elapsed,
-              defaultValue: '{{state}} · {{elapsed}} elapsed',
-            })
+        tier === 'offline'
+          ? `${offlineLabel} · ${elapsed} elapsed`
+          : tier === 'receiving'
+            ? `Receiving from server · ${elapsed} elapsed`
+            : tier === 'stalled'
+              ? `${stalledLabel} (${quietSeconds}s with no response) · ${elapsed} elapsed`
+              : `${waitingLabel} · ${elapsed} elapsed`
       }
     >
       {tier === 'offline' ? (

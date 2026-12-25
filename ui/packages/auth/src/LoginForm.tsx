@@ -67,7 +67,7 @@ export interface LoginFormLabels {
    * (defaults to "Enter your work email to sign in with SSO.").
    */
   ssoEmailRequiredText?: string;
-  /** Shown when the server finds no SSO provider for the address's domain and says nothing itself. */
+  /** Shown when no SSO provider serves the address's domain (the server's 404), or when it refuses without a reason. */
   ssoNoProviderText?: string;
   /**
    * Break-glass link shown under the federated button when SSO-only
@@ -637,7 +637,9 @@ export function LoginForm({
         window.location.href = data.url;
         return;
       }
-      setError(data.message || l.ssoNoProviderText);
+      // This route answers 404 for one reason, a domain no provider serves, and
+      // its sentence for it is English for every reader (objectstack#44828).
+      setError((res.status !== 404 && data.message) || l.ssoNoProviderText);
       setSsoSubmitting(false);
     } catch (err) {
       setError(timedOut ? SSO_SIGN_IN_TIMEOUT_TEXT : err instanceof Error ? err.message : String(err));

@@ -179,6 +179,19 @@
   "Exit fullscreen": 1,
   "Fullscreen": 1
  },
+ "packages/plugin-chatbot/src/chat/liveness.tsx": {
+  "${} (${}s with no response) · ${} elapsed": 1,
+  "Assistant is responding": 1,
+  "Receiving from server · ${} elapsed": 1
+ },
+ "packages/plugin-chatbot/src/chat/toolDetail.tsx": {
+  "Action approved and executed.": 1,
+  "Decision failed.": 1,
+  "Submitting decision...": 1
+ },
+ "packages/plugin-chatbot/src/chat/toolSummary.tsx": {
+  "Result": 1
+ },
  "packages/plugin-chatbot/src/elements/conversation.tsx": {
   "No messages yet": 1,
   "Start a conversation to see messages here": 1
@@ -225,8 +238,10 @@
   "Settings": 1
  },
  "packages/plugin-designer/src/AppCreationWizard.tsx": {
+  "App logo": 1,
   "Favicon": 2,
-  "Logo": 1
+  "Logo": 1,
+  "My Application": 1
  },
  "packages/plugin-designer/src/BrandingEditor.tsx": {
   "Favicon": 2,
@@ -324,6 +339,11 @@
   "Select an element to edit its properties": 1,
   "Yes": 1
  },
+ "packages/plugin-designer/src/pages/CreateAppPage.tsx": {
+  "Application \"${}\" created successfully": 1,
+  "Draft saved": 1,
+  "Failed to create application": 1
+ },
  "packages/plugin-designer/src/pages/DashboardDesignPage.tsx": {
   "&quot; not found": 1,
   "Dashboard &quot;": 1,
@@ -331,6 +351,14 @@
   "Dashboard schema exported": 1,
   "Dashboard schema imported": 1,
   "Edit Dashboard:": 1
+ },
+ "packages/plugin-designer/src/pages/EditAppPage.tsx": {
+  "&quot; could not be read for editing": 1,
+  "&quot; not found.": 1,
+  "Application \"${}\" updated successfully": 1,
+  "Application &quot;": 2,
+  "Draft saved": 1,
+  "Failed to update application": 1
  },
  "packages/plugin-detail/src/renderers/record-details.tsx": {
   "record:details — bind a record to preview": 1

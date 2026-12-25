@@ -2721,18 +2721,6 @@ const en = {
     appDescription: 'Description',
     appIcon: 'Icon',
     template: 'Template',
-    // objectstack#44828 — The create and edit app pages around the wizard: what a save, a draft and a missing app say.
-    titlePlaceholder: 'My Application',
-    logoAlt: 'App logo',
-    created: 'Application "{{title}}" created successfully',
-    createFailed: 'Failed to create application',
-    nameTaken: 'An application with the identifier “{{name}}” already exists. Open it, or choose another identifier.',
-    updated: 'Application "{{title}}" updated successfully',
-    updateFailed: 'Failed to update application',
-    draftSaved: 'Draft saved',
-    notFound: 'Application "{{name}}" not found.',
-    unreadable: 'Application "{{name}}" could not be read for editing.',
-    unreadableReason: 'Application "{{name}}" could not be read for editing: {{reason}}',
     searchObjects: 'Search objects…',
     selectAll: 'Select All',
     deselectAll: 'Deselect All',
@@ -6162,20 +6150,6 @@ const en = {
     },
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Send message',
-    liveness: {
-      responding: 'Assistant is responding',
-      receiving: 'Receiving from server',
-      elapsed: '{{state}} · {{elapsed}} elapsed',
-      quiet: '{{state}} ({{seconds}}s with no response) · {{elapsed}} elapsed',
-    },
-    decision: {
-      submitting: 'Submitting decision…',
-      executed: 'Action approved and executed.',
-      failed: 'Decision failed.',
-    },
-    sourcesUsed: 'Used {{count}} sources',
-    sourcesUsed_one: 'Used {{count}} source',
-    sourcesUsed_other: 'Used {{count}} sources',
     scrollToBottom: 'Scroll to the latest message',
     // objectstack#40182 — a live result table's read time, as its accessible name.
     tableReadAt: 'Rows read at {{time}}',
@@ -6411,7 +6385,6 @@ const en = {
       error: 'Error',
       denied: 'Denied',
       failed: 'Failed',
-      parameters: 'Parameters',
     },
     phase: {
       stepCount: '{{count}} steps',
