@@ -77,9 +77,11 @@ interface TransactionJoinableEngine {
  *
  * What a rollback to the savepoint undoes, and what it does not:
  *
- *  - Every statement the transaction ran since the savepoint opened, also one
- *    that other code ran beside `write`. So while it runs, the caller awaits
- *    this one write and starts nothing else in the transaction.
+ *  - Every statement `write` ran, and no other: the driver holds back what
+ *    other code runs in the transaction until the savepoint ends (`SqlDriver`,
+ *    `sql-driver-savepoint-turns.ts`). A `write` that itself waits for such a
+ *    statement goes on after a pause. If it then fails, a write let in that way
+ *    is undone with it, and the transaction is refused at its commit.
  *  - Not the work queued for the commit (`runAfterOpenUnitsCommit`, an `async`
  *    after-hook). The queue is the outer transaction's, so work queued in
  *    `write` before it threw still runs when that transaction commits.

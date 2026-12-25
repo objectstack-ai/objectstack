@@ -39,6 +39,7 @@
  */
 
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
+import { askResumeJudges } from './resume-judges.js';
 import { readSuspendedRunFlows, type SuspendedRunFlowRead } from './suspended-run-flows.js';
 import type { SuspendedRunDelegation } from './run-resume-delegation.js';
 import type {
@@ -132,7 +133,7 @@ export class SuspensionModule {
         resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
         releaseSuspension: ExtensionsModule['releaseSuspension'],
         private readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'],
-        private readonly executeNode: ExtensionsModule['executeNode'],
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'executeNode' | 'readNodeExecutors' | 'isNodeTypeVocabularySealed'>,
     ) {
         this.parked = new SuspendedRunsModule(
             store,
@@ -173,6 +174,7 @@ export class SuspensionModule {
             recordLog,
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
+            (runId) => this.admission.storedUnderWay(runId),
         );
     }
 
@@ -407,6 +409,12 @@ export class SuspensionModule {
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
             resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
             getRun: (...a) => this.getRun(...a),
+            askResumeJudges: (...a) => askResumeJudges.call({
+                nodeExecutors: this.readExtensions().readNodeExecutors(),
+                nodeTypeVocabularySealed: this.readExtensions().isNodeTypeVocabularySealed(),
+                loadSuspendedRun: (id) => this.parked.loadSuspendedRun(id),
+                logger: this.logger,
+            }, ...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
             resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
             resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),
@@ -417,7 +425,7 @@ export class SuspensionModule {
             keepUndelivered: (...a) => this.bubble.keepUndelivered(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.readExtensions().executeNode(...a),
             traverseNext: (...a) => this.traverseNext(...a),
             recordLog: (...a) => this.recordLog(...a),
             bubbleToParent: (...a) => this.bubble.bubbleToParent(...a),
@@ -446,9 +454,13 @@ export class SuspensionModule {
         return this.parked.rekeyFlow(from, to);
     }
 
-    /** `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract. */
+    /**
+     * `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract.
+     * The run that waits for this one is marked first while it is under way here.
+     */
     persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return this.parked.persistSuspendedRun(run);
+        const marked = this.admission.markParentUnderWay(run);
+        return marked ? marked.then(() => this.parked.persistSuspendedRun(run)) : this.parked.persistSuspendedRun(run);
     }
 
     /**

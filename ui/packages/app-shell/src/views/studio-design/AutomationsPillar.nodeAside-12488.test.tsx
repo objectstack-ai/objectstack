@@ -17,6 +17,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias): the
+// source under test loads these lazily.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
@@ -189,5 +194,23 @@ describe('a decision routed on its out-edges shows them as branch cards (objectu
     await waitFor(() => expect(within(header()).getByText(en('engine.inspector.flowEdge.kind'))).toBeInTheDocument());
     // Each end by its node's name (objectui#13143).
     expect(within(header()).getByText('Hot lead? → Hot')).toBeInTheDocument();
+  });
+});
+
+describe('the flow’s own Run as setting in the aside (objectstack#45022)', () => {
+  it('is there with nothing selected, above the node prompt', async () => {
+    await renderOpenFlow();
+    const el = aside();
+    const runAs = within(el).getByRole('combobox', { name: en('engine.flowPreview.pill.runAs') });
+    expect(runAs).toHaveTextContent(en('engine.inspector.flow.runAs.user'));
+    const prompt = within(el).getByText(new RegExp(en('engine.studio.auto.emptyLine1')));
+    expect(runAs.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('gives way to a selected node and is back when the selection is closed', async () => {
+    const el = await selectDecision();
+    expect(within(el).queryByTestId('flow-run-as')).toBeNull();
+    fireEvent.click(within(el).getByRole('button', { name: en('engine.studio.deselect') }));
+    expect(await within(aside()).findByTestId('flow-run-as')).toBeInTheDocument();
   });
 });

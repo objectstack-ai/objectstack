@@ -579,7 +579,7 @@ describe('SecurityPlugin', () => {
       await harness.run(opCtx); // must not throw — owner_id is not an own property
     });
 
-    it('[#3023] an engine referential FK clear (__referentialFieldClear) is exempt — owner_id:null cascade is allowed for a plain member', async () => {
+    it('[#3023] an engine referential FK clear (`referentialClear` on the operation) is exempt — owner_id:null cascade is allowed for a plain member', async () => {
       // cascadeDeleteRelations nulls owner_id on dependents when the referenced
       // sys_user is deleted; that integrity write must not be blocked by the
       // disown guard. The same payload WITHOUT the marker is denied (covered
@@ -588,6 +588,7 @@ describe('SecurityPlugin', () => {
       const opCtx: any = {
         object: 'task', operation: 'update', data: { id: 't1', owner_id: null },
         context: memberCtx({ __referentialFieldClear: true }),
+        referentialClear: { kind: 'clear', id: 't1', field: 'owner_id', value: null },
       };
       await harness.run(opCtx); // must not throw — engine-internal referential clear
     });

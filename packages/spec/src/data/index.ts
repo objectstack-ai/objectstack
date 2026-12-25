@@ -512,6 +512,10 @@ export * from './private-object-owner';
 // it) so `@objectstack/lint` — spec-only by contract — can warn at author time.
 export * from './injected-system-column-provenance';
 
+// The child field a roll-up that names no `relationshipField` reads through
+// (#44748): one answer for the engine, the publish check and the Console.
+export * from './summary-relation';
+
 // controlled_by_parent master predicate (ADR-0055 §1, #23272) — the single
 // source for "does this object satisfy the exactly-one-master rule" and "does
 // this field count as its master". Read by `ObjectSchema`'s refinement, the

@@ -100,7 +100,7 @@ const kernel = new ObjectKernel();
 **Platform Objects Library** — The canonical set of `sys_*` objects shipped with every ObjectStack runtime (users, sessions, organizations, teams, jobs, notifications, email, settings, secrets, …).
 
 - **Purpose**: Standard system tables and their metadata, so apps don't redefine identity, jobs, or settings
-- **Not here**: per ADR-0029 each domain plugin owns its own objects — `sys_audit_log` / `sys_activity` / `sys_comment` in `plugin-audit`, `sys_record_share` in `plugin-sharing`, `sys_approval_request` / `sys_approval_action` in `plugin-approvals`, the RBAC objects in `plugin-security`, `sys_presence` in `service-realtime`, and `sys_metadata*` in `@objectstack/metadata-core`
+- **Not here**: each domain plugin owns its own objects — `sys_audit_log` / `sys_activity` / `sys_comment` in `plugin-audit`, `sys_record_share` in `plugin-sharing`, `sys_approval_request` / `sys_approval_action` in `plugin-approvals`, the RBAC objects in `plugin-security`, `sys_presence` in `service-realtime`, and `sys_metadata*` in `@objectstack/metadata-core`
 - **When to use**: Always — bundled into the runtime
 
 ---
@@ -238,7 +238,7 @@ All services implement contracts from `@objectstack/spec/contracts` and are kern
 
 ### @objectstack/service-messaging
 
-**Messaging Service** — Outbound notification dispatch (ADR-0012).
+**Messaging Service** — Outbound notification dispatch.
 
 - **Features**: `MessagingChannel` registry, `emit()` fan-out, always-on inbox channel; the email, sms and push channels mount while their transport service is registered; the push device registry (`sys_user_device`, `/api/v1/notifications/devices`); webhook/IM channels plug in
 - **When to use**: Notifying users across channels from flows, hooks, and plugins
@@ -343,10 +343,10 @@ All services implement contracts from `@objectstack/spec/contracts` and are kern
 
 ### @objectstack/organizations
 
-**Organization Scoping** — Multi-org (a.k.a. "soft" multi-tenant) row-level scoping. Ships from this repo as the **open-core, Apache-2.0 package** `packages/plugins/organizations`, published on npm — ADR-0132 brought it back to open core, so it is no longer closed-source or absent from this repository. ⛔ Only a **host app** may declare it: ADR-0132's entitlement boundary forbids any framework package taking `@objectstack/organizations` as a dependency, because the commercial repository ships a licence-gated subclass under the same package name and a framework-level dependency would put the ungated class inside the tree a commercial app links against (`packages/plugins/organizations/src/no-framework-dependents.pin.test.ts` is the mechanical half). It composes with the Layer 0 tenant wall in `plugin-security` (`tenant-layer.ts`).
+**Organization Scoping** — Multi-org (a.k.a. "soft" multi-tenant) row-level scoping. Ships from this repo as the **open-core, Apache-2.0 package** `packages/plugins/organizations`, published on npm — it is back in open core, so it is no longer closed-source or absent from this repository. ⛔ Only a **host app** may declare it: the entitlement boundary forbids any framework package taking `@objectstack/organizations` as a dependency, because the commercial repository ships a licence-gated subclass under the same package name and a framework-level dependency would put the ungated class inside the tree a commercial app links against. It composes with the Layer 0 tenant wall in `plugin-security` (`tenant-layer.ts`).
 
 - **Features**: `organization_id` auto-stamp on insert; every query is AND-composed against the tenant wall, so no row outside the caller's organization scope is ever returned
-- **When to use**: Multi-organization SaaS where every row is scoped to an organization. Enable by setting `OS_TENANCY_POSTURE=isolated` (the hard per-organization wall) and installing `@objectstack/organizations`; if it is requested but the package is missing, the platform refuses to boot (override with `OS_ALLOW_DEGRADED_TENANCY=1`). The legacy `OS_MULTI_ORG_ENABLED` boolean is still honoured, but only as a fallback **input** when `OS_TENANCY_POSTURE` is unset, and it can only ever select `isolated` — never gate application code on it (ADR-0105 D1). See [Tenancy Postures & Membership](/docs/deployment/tenancy-modes) for how the posture resolves
+- **When to use**: Multi-organization SaaS where every row is scoped to an organization. Enable by setting `OS_TENANCY_POSTURE=isolated` (the hard per-organization wall) and installing `@objectstack/organizations`; if it is requested but the package is missing, the platform refuses to boot (override with `OS_ALLOW_DEGRADED_TENANCY=1`). The legacy `OS_MULTI_ORG_ENABLED` boolean is still honoured, but only as a fallback **input** when `OS_TENANCY_POSTURE` is unset, and it can only ever select `isolated` — never gate application code on it. See [Tenancy Postures & Membership](/docs/deployment/tenancy-modes) for how the posture resolves
 
 ### @objectstack/plugin-audit
 
@@ -377,7 +377,7 @@ All services implement contracts from `@objectstack/spec/contracts` and are kern
 
 **Development Assembly Plugin** — one plugin that wires the real platform stack for zero-config local development.
 
-- **Features**: Auto-assembles ObjectQL + in-memory driver + auth + security + Hono server + REST + dispatcher + app metadata, plus optional real services when installed (storage, realtime, i18n); registers no stubs — a slot no plugin fills stays empty, as in production (ADR-0115); refuses to boot with `NODE_ENV=production` (`OS_ALLOW_DEV_PLUGIN` escape hatch, which brands the override in the boot log and on the ready banner instead of overriding silently)
+- **Features**: Auto-assembles ObjectQL + in-memory driver + auth + security + Hono server + REST + dispatcher + app metadata, plus optional real services when installed (storage, realtime, i18n); registers no stubs — a slot no plugin fills stays empty, as in production; refuses to boot with `NODE_ENV=production` (`OS_ALLOW_DEV_PLUGIN` escape hatch, which brands the override in the boot log and on the ready banner instead of overriding silently)
 - **When to use**: Zero-config local development and playgrounds
 - **Malformed metadata**: Dev boot **tolerates and reports** — it never refuses, and it never stays quiet
 - **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/plugins/plugin-dev/README.md)
@@ -412,7 +412,7 @@ metadata it names.
   exact complements — each is invisible to the other, so a clean boot past one is no
   evidence about the other. An app payload with no `manifest.id` / `manifest.name` is
   refused as the app metadata is constructed. A `packages[]` entry that is not a
-  package entry (ADR-0130 D4) walks past that construction untouched and is refused
+  package entry walks past that construction untouched and is refused
   one step later, when the app's own `init()` hands the stack to the kernel's
   `manifest` service and its package list is parsed; it reports as
   `INVALID_ARTIFACT_PACKAGE_ENTRY` (422) on the `error` line naming the app plugin.
@@ -430,7 +430,7 @@ metadata it names.
 
 ### @objectstack/plugin-approvals
 
-**Approvals Plugin** — Contributes the `approval` flow node (ADR-0019): an approval runs on the one automation engine as a durable-pause node, backed by `sys_approval_request` / `sys_approval_action`.
+**Approvals Plugin** — Contributes the `approval` flow node: an approval runs on the one automation engine as a durable-pause node, backed by `sys_approval_request` / `sys_approval_action`.
 
 - **Features**: Approver resolution (manager/position/department/team/field/expression/org_membership_level/user), `first_response` / `unanimous` / `quorum` / `per_group`, record lock, status mirror, per-node SLA escalation, audit trail
 - **When to use**: Any flow that needs human sign-off (expense, quote, contract, …) — add an `approval` node and branch on `approve` / `reject`

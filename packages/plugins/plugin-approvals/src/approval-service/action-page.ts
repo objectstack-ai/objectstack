@@ -16,9 +16,9 @@ import type { ApprovalDisplay } from './approval-display.js';
 export const ACTION_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 /**
- * The ADR-0043 action page's path: where {@link ApprovalService.actionLinkUrl}
- * points, and where the confirm page's form posts the token back. Relative on
- * purpose, as the self-hosted mount's form action is.
+ * The ADR-0043 action page's path: where a link carrying a raw token
+ * (`?token=`) points, and where the confirm page's form posts the token back.
+ * Relative on purpose, as the self-hosted mount's form action is.
  */
 export const ACTION_PAGE_PATH = '/api/v1/approvals/act';
 

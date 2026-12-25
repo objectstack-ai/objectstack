@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。你在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "你已退出该组织"
       }
     },
@@ -982,7 +982,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成员",
-        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。",
+        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。其在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "成员已移除"
       },
       transfer_ownership: {
@@ -1398,7 +1398,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
+        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
         label: "生效时间",
@@ -4050,6 +4050,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失败原因"
       },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "行结果（样本）",
         help: "供 UI 使用的按行结果样本（失败项优先，数量有上限）"
@@ -4981,6 +4985,37 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "写入时间",
         help: "种子加载器首次在本组织中记录该键的时间。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "保存回执",
+    pluralLabel: "保存回执",
+    description: "一次保存是否已存入，每次保存一行：用同一个键再次发送的保存由它作答，不会重复存入。键中的用户是写入授权所依据的用户：API 密钥的所有者，或智能体所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "组织、用户与保存键的哈希值。"
+      },
+      state: {
+        label: "状态",
+        help: "该次保存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "内容指纹",
+        help: "所发送内容的哈希值。同一个键配上不同内容会被拒绝。"
+      },
+      result: {
+        label: "结果",
+        help: "该次保存写入的记录，按对象、ID 和操作以 JSON 列出，不含字段值。"
+      },
+      created_at: {
+        label: "创建时间",
+        help: "该次保存开始的时间。"
       }
     }
   },

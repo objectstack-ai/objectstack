@@ -318,7 +318,7 @@
         {
           "name": "emptyState",
           "type": "object",
-          "description": "What the list draws when no record comes back, the spec's `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link's `label` each take a plain string or an inline per-locale map."
+          "description": "What the list draws when no record comes back, the spec's `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link's `label` each take a plain string or an inline per-locale map. Not drawn while the reader's own search or filter is applied: the list then says that nothing matches."
         },
         {
           "name": "hiddenFields",
@@ -1864,8 +1864,11 @@
         },
         {
           "name": "title",
-          "type": "string",
-          "description": "Heading of the panel. Defaults to \"Line Items\" in the active UI language. A plain string, drawn as authored."
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "Heading of the panel. Defaults to \"Line Items\" in the active UI language. Accepts either a plain string or an inline per-locale map (`{ en: \"Invoice lines\", \"zh-CN\": \"发票明细\" }`), and the panel resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry."
         },
         {
           "name": "readonly",

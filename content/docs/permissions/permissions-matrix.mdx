@@ -7,7 +7,7 @@ description: Visual reference for ObjectStack security — permission types, the
 This page provides a comprehensive visual reference for ObjectStack's security model — from object-level permissions to field-level security, sharing rules, and business-unit depth.
 
 <Callout type="info">
-**Security Model:** ObjectStack uses a layered security model inspired by Salesforce. Permissions are evaluated in order: Object Permission → Organization-Wide Defaults → Record Ownership / Scope Depth → Sharing (rules + manual shares) → Row-Level Security → Field-Level Security. Unlike Salesforce, there is no automatic hierarchy layer — the business-unit tree widens access only where a sharing rule's `unit_and_subordinates` recipient or a scope-depth grant explicitly invokes it (positions are flat, ADR-0090 D3).
+**Security Model:** ObjectStack uses a layered security model inspired by Salesforce. Permissions are evaluated in order: Object Permission → Organization-Wide Defaults → Record Ownership / Scope Depth → Sharing (rules + manual shares) → Row-Level Security → Field-Level Security. Unlike Salesforce, there is no automatic hierarchy layer — the business-unit tree widens access only where a sharing rule's `unit_and_subordinates` recipient or a scope-depth grant explicitly invokes it (positions are flat).
 </Callout>
 
 ---
@@ -46,7 +46,7 @@ but no `allowExport`, so an admin holding only those sets cannot export. Grant
 export through an app or environment permission set that names each object
 with `allowExport: true`.
 
-The bypass is **posture-gated for row-level security** (ADR-0066 D2 ①): RLS
+The bypass is **posture-gated for row-level security**: RLS
 policies are short-circuited only on objects whose posture permits it —
 `access: { default: 'private' }`, `tenancy.enabled: false`
 (deployment-level: no organization column), or better-auth-managed. On an ordinary tenant business
@@ -77,8 +77,7 @@ replaced. The Layer 0 tenant wall always ANDs on top. See
 [Sharing & OWD](/docs/permissions/sharing-rules#how-viewallrecords--modifyallrecords-interact-with-the-owd)
 and `plugin-security/src/security-plugin.ts` (`computeLayeredRlsFilter`).
 
-The bypass is **also gated by the deployment's tenancy posture** (ADR-0105
-D4), because a principal is short-circuited only if some set it holds carries
+The bypass is **also gated by the deployment's tenancy posture**, because a principal is short-circuited only if some set it holds carries
 the bits at all. Under the default wall-less `single` posture there is no
 organization wall to bound them, so the membership-driven auto-grant
 (`auto-org-admin-grant`) gives org owners and admins
@@ -95,14 +94,14 @@ deployment suppresses it. A deployment-wide data superuser needs
 </Callout>
 
 <Callout type="warn">
-**Lifecycle operations:** `allowTransfer` is enforced through the ordinary `insert` / `update` door — `owner_id` is system-managed, so planting a record under another user or reassigning / disowning one is denied unless the caller holds `allowTransfer` (or `modifyAllRecords`, which implies it) (#3004); a dedicated `transfer` ObjectQL operation does not exist yet (roadmap M2), and is pre-mapped to the same bit. The recycle bin's `restore` and `purge` operations exist (ADR-0148) and are gated by their own keys (#30237): `restore` asks `allowRestoreOwnDeleted` and restores only the entries the caller deleted, while `purge` — purging an entry, emptying an object's entries, and the permanent delete — asks `manageRecycleBin`, which also restores anyone's entry. Each key is bounded by `allowRead`; `modifyAllRecords` implies both; `allowDelete` implies neither. The former `allowRestore` / `allowPurge` flags stay **retired** (#12497, ADR-0049): they grant nothing, and the schema refuses them.
+**Lifecycle operations:** `allowTransfer` is enforced through the ordinary `insert` / `update` door — `owner_id` is system-managed, so planting a record under another user or reassigning / disowning one is denied unless the caller holds `allowTransfer` (or `modifyAllRecords`, which implies it); a dedicated `transfer` ObjectQL operation does not exist yet (roadmap M2), and is pre-mapped to the same bit. The recycle bin's `restore` and `purge` operations exist and are gated by their own keys: `restore` asks `allowRestoreOwnDeleted` and restores only the entries the caller deleted, while `purge` — purging an entry, emptying an object's entries, and the permanent delete — asks `manageRecycleBin`, which also restores anyone's entry. Each key is bounded by `allowRead`; `modifyAllRecords` implies both; `allowDelete` implies neither. The former `allowRestore` / `allowPurge` flags stay **retired**: they grant nothing, and the schema refuses them.
 </Callout>
 
 ---
 
 ## 2. Object × Permission-Set Matrix
 
-Permission sets are the only capability container (there is no Profile concept — ADR-0090 D2); a user's grants are the union of every set reached via positions, direct grants, the `everyone` anchor, and the additive baseline. This matrix shows which object permissions each set receives. Use it as a template for your own configuration.
+Permission sets are the only capability container (there is no Profile concept); a user's grants are the union of every set reached via positions, direct grants, the `everyone` anchor, and the additive baseline. This matrix shows which object permissions each set receives. Use it as a template for your own configuration.
 
 ### Example: CRM Application
 
@@ -163,7 +162,7 @@ Field-level security controls visibility and editability of individual fields pe
 | `opportunity.amount` | Visible, Editable | Visible, Editable | Visible, Editable | Visible | Visible |
 | `opportunity.margin` | Visible, Editable | Visible, Editable | Hidden | Hidden | Hidden |
 
-**View All / Modify All widen records, not fields.** Each column is one set held alone: `sales_manager_access` names none of these fields, so each follows its object grant. View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) reach every record of the object and cast no field vote (ADR-0066 D2 ⑧, v19), so a manager who also holds `sales_rep_access` does not read `contact.ssn` or `opportunity.margin` through them: the rep set's `readable: false` row is the only vote on those fields. A set that must read every field whatever other sets say carries `viewAllFields: true` on the object; it votes read, never edit. A high-sensitivity field is gated by `requiredPermissions` on the field itself ([Field-level security](/docs/permissions/field-level-security#choosing-by-sensitivity)).
+**View All / Modify All widen records, not fields.** Each column is one set held alone: `sales_manager_access` names none of these fields, so each follows its object grant. View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) reach every record of the object and cast no field vote (v19), so a manager who also holds `sales_rep_access` does not read `contact.ssn` or `opportunity.margin` through them: the rep set's `readable: false` row is the only vote on those fields. A set that must read every field whatever other sets say carries `viewAllFields: true` on the object; it votes read, never edit. A high-sensitivity field is gated by `requiredPermissions` on the field itself ([Field-level security](/docs/permissions/field-level-security#choosing-by-sensitivity)).
 
 ### FLS States
 
@@ -199,11 +198,11 @@ Sharing rules extend access beyond ownership and the depth axis. The declarative
 | **Criteria-Based** | `criteria` | Share records matching a CEL predicate over field values | All opportunities where `record.amount > 100000` are shared with "VP Sales" |
 
 <Callout type="warn">
-**Enforcement status:** every authorable rule type is enforced, and so is every recipient type — including the `field` recipient (#14103), expanded once per matched record by its executor (#15072). v17 reconciled the surface with the runtime (#1878): `owner`-type rules (`type: 'owner'`, `ownedBy`) and `group` / `guest` recipients — previously declared but skipped at seed time — **no longer parse**; `group` became the enforced `team` and `business_unit` joined the enum. That is a stronger statement than "declared but not enforced": a skipped rule is still authorable and is ignored, whereas a removed one is rejected by `SharingRuleSchema`, so a stale definition fails loudly at authoring time instead of silently doing nothing (ADR-0078). See [Sharing Rules](/docs/permissions/sharing-rules#recipient-types).
+**Enforcement status:** every authorable rule type is enforced, and so is every recipient type — including the `field` recipient, expanded once per matched record by its executor. v17 reconciled the surface with the runtime: `owner`-type rules (`type: 'owner'`, `ownedBy`) and `group` / `guest` recipients — previously declared but skipped at seed time — **no longer parse**; `group` became the enforced `team` and `business_unit` joined the enum. That is a stronger statement than "declared but not enforced": a skipped rule is still authorable and is ignored, whereas a removed one is rejected by `SharingRuleSchema`, so a stale definition fails loudly at authoring time instead of silently doing nothing. See [Sharing Rules](/docs/permissions/sharing-rules#recipient-types).
 </Callout>
 
 <Callout type="info">
-**Beyond declarative rules:** Two other sharing mechanisms exist but are **not** `SharingRule` types. **Manual sharing** is a runtime grant — `sys_record_share` rows created with `source: 'manual'` (see `packages/plugins/plugin-sharing/src/sharing-service.ts`). **Matrix / territory-shaped access** is served today by multi-position assignment anchored on business units, plus pre-resolved membership sets: a registered `rls-membership-resolver` (ADR-0105 D11) stages e.g. `territory_account_ids` into `ExecutionContext.rlsMembership`, and a policy references it as `account_id IN (current_user.territory_account_ids)`. The aspirational `TerritorySchema` was removed in ADR-0105 D11 — it had no runtime object, stack field or resolver; a generalized dimension-security module will arrive with its own ADR. Criteria rules are re-evaluated on record insert/update via internal sharing rule hooks, on every write to the rule itself, when the business-unit graph or the position or team membership behind a rule's recipient changes, and once per boot — so deactivating or deleting a rule withdraws the grants it materialized (see [Sharing Rules](/docs/permissions/sharing-rules#switching-a-rule-off-withdraws-the-access-it-granted)).
+**Beyond declarative rules:** Two other sharing mechanisms exist but are **not** `SharingRule` types. **Manual sharing** is a runtime grant — `sys_record_share` rows created with `source: 'manual'` (see `packages/plugins/plugin-sharing/src/sharing-service.ts`). **Matrix / territory-shaped access** is served today by multi-position assignment anchored on business units, plus pre-resolved membership sets: a registered `rls-membership-resolver` stages e.g. `territory_account_ids` into `ExecutionContext.rlsMembership`, and a policy references it as `account_id IN (current_user.territory_account_ids)`. The aspirational `TerritorySchema` was removed — it had no runtime object, stack field or resolver; a generalized dimension-security module will arrive with its own ADR. Criteria rules are re-evaluated on record insert/update via internal sharing rule hooks, on every write to the rule itself, when the business-unit graph or the position or team membership behind a rule's recipient changes, and once per boot — so deactivating or deleting a rule withdraws the grants it materialized (see [Sharing Rules](/docs/permissions/sharing-rules#switching-a-rule-off-withdraws-the-access-it-granted)).
 </Callout>
 
 ### Configuration Example
@@ -261,13 +260,13 @@ OWD sets the baseline access level for each object across the entire organizatio
 | **Controlled by Parent** | `controlled_by_parent` | Derived from the master record; a row with no (optional) master: its owner + View All | Derived from the master record (edit on the master; read on it with `sharing.controlledByParent.writeRequiresMasterRead: true`, the detail's own permissions then deciding); a row with no (optional) master: its owner + Modify All | Master-detail children (e.g., order lines; a contact whose account is optional) |
 
 <Callout type="warn">
-These are the **only four canonical values** (ADR-0090 D4). The legacy spellings
+These are the **only four canonical values**. The legacy spellings
 `read` / `read_write` / `full` were **removed**. The conversion pipeline mechanically
 rewrites `read` → `public_read` and `read_write` → `public_read_write` on upgrade;
 `full` has no lossless target (it implied access wider than any canonical value), so it
 is surfaced as a manual migration to `public_read_write` or explicit sharing rules. An
 unknown value resolves to `private` (fail-closed). A custom object that omits `sharingModel`
-resolves to `private` at runtime (D1), and `os validate`'s security-posture check
+resolves to `private` at runtime, and `os validate`'s security-posture check
 requires every custom object to declare it explicitly. These models are enforced
 by `plugin-sharing` + `plugin-security` and dogfood-proven over the real HTTP stack.
 </Callout>
@@ -296,7 +295,7 @@ defineStack({
 ## 6. Business-Unit Hierarchy & Positions
 
 Positions (岗位) are **flat** distribution groups — they have no parent links
-and form no tree (ADR-0090 D3). The one hierarchy is the **business-unit
+and form no tree. The one hierarchy is the **business-unit
 tree**, and it grants **nothing automatically**: sitting above another unit
 does not by itself expose its records. Upward visibility is always an
 explicit, per-grant opt-in.
@@ -327,14 +326,14 @@ graph TD
 - **Scope depth** — grant a permission set `readScope: 'unit'` /
   `'unit_and_below'`; the owner-match widens to the caller's unit (or its
   subtree). A position assignment's `business_unit_id` anchor decides *which*
-  unit that means for multi-unit users (ADR-0090 Addendum). Enterprise edition
+  unit that means for multi-unit users. Enterprise edition
   only: on the Community edition these scopes behave as owner-only.
 - **Sharing-rule recipients** — share with
   `{ type: 'unit_and_subordinates', value: 'east' }` to reach everyone in the
   East subtree, or `{ type: 'position', value: 'sales_manager' }` to reach a
   job function across units.
 - **Delegated administration** — an `adminScope` bounds a subsidiary admin to
-  a BU subtree (ADR-0090 D12).
+  a BU subtree.
 
 A Sales Rep sees only their own records (plus shares) under a `private` OWD —
 that part needs no configuration.
@@ -391,7 +390,7 @@ flowchart TD
 | 7 | **Field-Level Security** | Which fields is the user allowed to see/edit? |
 
 <Callout type="tip">
-**Performance:** For reads, steps 2–6 are compiled into a query filter (owner-match ∪ materialized shares, AND-ed with RLS) at query time, not evaluated record-by-record. By-id writes are verified with a pre-image check: the target row is re-read through the write-scope filter before the mutation, and a row the caller cannot read answers exactly what a missing id answers (`404 RECORD_NOT_FOUND`). A predicate (`multi: true`) update or delete matches only the rows the caller can read: a row the read door would not return is not written, not counted and not refused, and above 10 000 such rows the write is refused (`400 INVALID_FILTER`) rather than narrowed by a cut-off list. Under record sharing it is bounded further, by the rows the caller may write (owner depth and queue, plus edit shares for an update; a share never grants delete, ADR-0111 D3): a row the caller can only read through a read share is not written by a predicate write, even when an app `update` widener admits it, and the write answers no error; address that row by id alone to write it. A caller whose read of the object is refused writes none of its records: its by-id and predicate updates and deletes are refused, whatever rows they address. This keeps security checks efficient even on tables with millions of rows.
+**Performance:** For reads, steps 2–6 are compiled into a query filter (owner-match ∪ materialized shares, AND-ed with RLS) at query time, not evaluated record-by-record. By-id writes are verified with a pre-image check: the target row is re-read through the write-scope filter before the mutation, and a row the caller cannot read answers exactly what a missing id answers (`404 RECORD_NOT_FOUND`). A predicate (`multi: true`) update or delete matches only the rows the caller can read: a row the read door would not return is not written, not counted and not refused, and above 10 000 such rows the write is refused (`400 INVALID_FILTER`) rather than narrowed by a cut-off list. Under record sharing it is bounded further, by the rows the caller may write (owner depth and queue, plus edit shares for an update; a share never grants delete): a row the caller can only read through a read share is not written by a predicate write, even when an app `update` widener admits it, and the write answers no error; address that row by id alone to write it. A caller whose read of the object is refused writes none of its records: its by-id and predicate updates and deletes are refused, whatever rows they address. This keeps security checks efficient even on tables with millions of rows.
 </Callout>
 
 ## See also

@@ -38,7 +38,7 @@ as the record blocks show, and no records are queried.
 or `"both"`). The spec row declares `enabled` default `true` and `position`
 default `"bottom"`, but the renderer does not apply those defaults: it draws the
 button only for an explicit `enabled: true`, and places an absent `position` at
-the top. objectui#13099 owns that gap; until it lands, write both keys. A click opens the
+the top. Until that gap is closed, write both keys. A click opens the
 create form the object list's New opens: the record-form overlay, or the
 full-page create for an object whose `editMode` is `page`. The button is not
 drawn for a viewer who may not create, or under a host that serves no create.
@@ -69,8 +69,7 @@ dragged draw no pointer and no hover lift. The click still reaches
 changes. It is a host prop, not a schema key: list metadata cannot set it. The
 console passes `false` for a view authored `navigation: { mode: 'none' }` or
 `navigation.preventNavigation: true` (whatever its mode) and for an object whose
-data API serves no single-record read (objectstack#33317, objectstack#33548,
-objectstack#33549).
+data API serves no single-record read.
 
 ## The object's Export switch
 

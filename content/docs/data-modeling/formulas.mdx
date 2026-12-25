@@ -53,7 +53,7 @@ ObjectStack ships **three** registered expression dialects:
 | `cron`     | recurring schedules (jobs, scheduled flows, exports, connector sync, backups) | `` cron`...` `` |
 | `template` | text interpolation (`{{path}}`) — notif/prompt/title | `` tmpl`...` `` |
 
-The `js` **expression** dialect was retired in v16 (#3278, ADR-0058 addendum) —
+The `js` **expression** dialect was retired in v16 —
 it was a stub with no engine. Procedural JavaScript is unaffected: it remains the
 **L2** authoring surface as a sandboxed `ScriptBody { language: 'js' }` in
 hook/action bodies (a separate enum), not an expression dialect.
@@ -64,7 +64,7 @@ to relearn the syntax across surfaces.
 
 <Callout type="warn">
 **Predicates are bare CEL — never wrap field references in `{…}` braces.** The
-most common mistake (and the root cause of issue #1491) is a condition like
+most common mistake is a condition like
 `{record.rating} >= 4`: in CEL, `{…}` is a **map literal**, so it is a parse
 error. Write bare CEL: `record.rating >= 4`. Braces belong only in `{{ … }}`
 text templates. A malformed expression does not silently do nothing — it fails
@@ -104,7 +104,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 export const Invoice = ObjectSchema.create({
   name: 'invoice',
   sharingModel: 'private',
-  nameField: 'display_title', // ADR-0079 — the record title is a designated field; a composite title migrates off the deprecated `titleFormat` to a text formula for display only, or to a stored computed field (a non-formula field with an `expression`, written on write) when import, sort or search must match it; a stored title that reads another record (`record.customer.name`) keeps that record's value of the last write, and the build warns on it
+  nameField: 'display_title', // the record title is a designated field; a composite title migrates off the deprecated `titleFormat` to a text formula for display only, or to a stored computed field (a non-formula field with an `expression`, written on write) when import, sort or search must match it; a stored title that reads another record (`record.customer.name`) keeps that record's value of the last write, and the build warns on it
   fields: {
     // Composite record title as a text formula, surfaced via `nameField` above.
     display_title: Field.formula({
@@ -229,9 +229,9 @@ Keep them pure, dependency-free, and AI-readable.
 | Binding | Source | Available in |
 |:---|:---|:---|
 | `record` | the row being evaluated | formulas, validation, sharing, visibility |
-| `previous` | the row before the update — on a `multi: true` write, that row's own pre-write state, in `before*` and `after*` hooks alike and in record-change triggers: since ADR-0058 Addendum II both phases dispatch once per matched row. `null` on insert, so `previous == null` judges an insert; a column read off it there (`previous.status`) has no value and faults | validation, hook conditions and flows — `null` on insert |
+| `previous` | the row before the update — on a `multi: true` write, that row's own pre-write state, in `before*` and `after*` hooks alike and in record-change triggers: both phases dispatch once per matched row. `null` on insert, so `previous == null` judges an insert; a column read off it there (`previous.status`) has no value and faults | validation, hook conditions and flows — `null` on insert |
 | `input` | hook payload | hooks |
-| `current_user` | the authenticated subject — the canonical binding (ADR-0068). `user`, `ctx.user` and `os.user` are aliases of the **same** object | predicates with identity |
+| `current_user` | the authenticated subject — the canonical binding. `user`, `ctx.user` and `os.user` are aliases of the **same** object | predicates with identity |
 | `os.user` | alias of `current_user` | seed, predicates with identity |
 | `os.org` | active organization | seed, predicates |
 | `os.env` | install env (`prod`, `dev`, `test`) | seed, predicates |
@@ -253,7 +253,7 @@ come at two severities: **errors** fail the build; **warnings** are advisory
 | **Field must exist** — a typo'd `record.<field>` is flagged with a did-you-mean. | `record.amont` → `record.amount` | error |
 | **Unknown function** — a misspelled or nonexistent stdlib call. | `isBlnk(record.x)` | error |
 | **Type soundness** — a text or boolean field used with an arithmetic (`+ - * / %`) or ordering (`< > <= >=`) operator against a number faults at runtime unless the text is numeric. In a formula it evaluates to `null`. Where a fault does something else it is an error, worded for what happens: a validation rule, a field `requiredWhen` / `readonlyWhen`, an option `visibleWhen` or a hook `condition` refuses the write; a record-triggered flow's start, edge or `decision` branch condition fails the run (the write that fired it still lands), whether it reads the field bare or as `record.<field>`, and so does a time-relative flow's that sweeps the same object, where no write fires the run and only the run for that row fails; a bare name that a declared flow variable or a `screen` field holds reads that value, so it is not judged as the field, and a bare name after a node that can bind any name (`script`, `connector_action`, `wait`, `subflow`, `map`, a screen with no fields) gets the warning instead, while its `record.<field>` read is still refused; an advisory (`severity: 'warning'` / `'info'`) validation rule is skipped, so it never gives its advisory. Store it as a number field, compare text with text, or convert explicitly (`size(record.name)` for the length; `double(record.name)`, which itself faults on text that is not a number). | `record.title * 2`; `record.name > 5` in a validation rule → `size(record.name) > 5` | warning in a formula or a display predicate, and in a condition of any other flow, where the warning says the run fails if the condition faults (what such a flow binds under the name depends on how it is started); error at the sites named |
-| **Date arithmetic** — a `date` / `datetime` field used with `+` / `-` against a number (a `YYYY-MM-DD` value is a string at runtime, so this always faulted to `null`). Use the date helpers instead. | `record.end_date - record.start_date + 1` → `daysBetween(record.start_date, record.end_date) + 1`; `today() + 30` → `daysFromNow(30)`; `record.date + n` → `addDays(record.date, n)` | error (#3306) |
+| **Date arithmetic** — a `date` / `datetime` field used with `+` / `-` against a number (a `YYYY-MM-DD` value is a string at runtime, so this always faulted to `null`). Use the date helpers instead. | `record.end_date - record.start_date + 1` → `daysBetween(record.start_date, record.end_date) + 1`; `today() + 30` → `daysFromNow(30)`; `record.date + n` → `addDays(record.date, n)` | error |
 | **Date subtraction** — the runtime holds a `date` / `datetime` field as its text (`YYYY-MM-DD`, or an ISO-8601 instant), so subtracting two of them faults and the formula reads `null`; a timestamp minus one computes a duration, which a field reads as `{}`. Use `daysBetween`; for hours or minutes, wrap each side in `datetime(…)` and read the Duration. A condition may still compare a duration (`today() - record.start_date > duration("72h")`). | `record.end_date - record.start_date` → `daysBetween(record.start_date, record.end_date)`; `today() - record.start_date` → `daysBetween(record.start_date, today())`; `record.end_at - record.start_at` in hours → `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0` | error |
 | **Date text into `timestamp()`** — `timestamp(s)` parses only a full ISO-8601 instant, and the runtime holds a `date` field as its `YYYY-MM-DD` text, so `timestamp(record.<date field>)` faults on every row, alone or inside `+ duration(…)` arithmetic: a formula reads `null`, and a flow condition fails the run. A `datetime` field's text is an instant, so `timestamp()` over it is fine. Parse a date with `date(…)`; to shift it by whole days and keep it a date, write `isoDate(addDays(record.<date field>, N))`. | `isoDate(timestamp(record.borrow_date) + duration('168h'))` → `isoDate(addDays(record.borrow_date, 7))` | error |
 
@@ -561,18 +561,18 @@ easiest way to ship a formula whose sign is inverted on every row.
 </Callout>
 
 <Callout type="info">
-**`dateField == today()` now matches (#3183, #7168).** A `date` field reads back
+**`dateField == today()` now matches.** A `date` field reads back
 as a `YYYY-MM-DD` string, and CEL treats a string and a timestamp as unequal — so
 the natural "is it due today" predicate used to silently return `false`. The
 engine now rewrites temporal `==` / `!=` comparisons (coercing the field operand
 with `date(...)`), so `record.due_date == today()` matches on the calendar day.
 The counterpart may be any **call that returns a timestamp** (`today()`, `now()`,
 `daysFromNow()`, `daysAgo()`, `addDays()`, `addMonths()`, `date()`, `datetime()`,
-`timestamp()`, `addWorkingDays()`, `addWorkingHours()`; #38135) or a **binding
+`timestamp()`, `addWorkingDays()`, `addWorkingHours()`) or a **binding
 that holds a `Date`** — which covers the
 mixed-provenance comparison `record.due == previous.due`, where `previous`
 arrives from the driver as a `Date` while `record` arrives from a JSON payload as
-a `YYYY-MM-DD` string (#7168). This applies to formulas, defaults, validation
+a `YYYY-MM-DD` string. This applies to formulas, defaults, validation
 rules, and hook/flow conditions. Ordering (`< > <= >=`) against any of those
 calls converts the field the same way, so `record.due_date < addDays(today(), 30)`
 answers what `record.due_date < daysFromNow(30)` answers; string equality
@@ -587,7 +587,7 @@ works; `+`/`-` arithmetic is rejected.
 ### Working days
 
 `addWorkingDays`, `workingDaysBetween` and `addWorkingHours` count with the
-organization's **working calendar** (ADR-0157): its weekly working hours, its
+organization's **working calendar**: its weekly working hours, its
 holidays, and its make-up working days, such as a Saturday worked in exchange for
 a holiday week. A due date "three working days later" steps over a weekend, a
 National Day week, and onto a make-up Saturday.
@@ -793,8 +793,7 @@ add a new dialect or stdlib helper, ensure it preserves determinism.
 
 ## Migration from the legacy formula DSL
 
-The previous custom recursive-descent engine
-(`packages/objectql/src/formula.ts`, deleted in M9.5) had a Salesforce-style
+The previous custom recursive-descent engine had a Salesforce-style
 function set. Mechanical translation:
 
 | Legacy | CEL equivalent |
@@ -833,7 +832,7 @@ const result = ExpressionEngine.evaluate(
 ```
 
 The low-level engine never throws — `evaluate()` returns `{ ok: false, error }`.
-But **call sites must not silently swallow that** (ADR-0032): `os build`
+But **call sites must not silently swallow that**: `os build`
 **fails** on an invalid expression (with a located, schema-aware message), and at
 runtime the flow/rule engines **throw** a loud, attributed error instead of
 treating a bad expression as `false`/`null`. The same `validateExpression`

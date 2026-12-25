@@ -251,6 +251,7 @@ export const ERROR_CODE_LEDGER = {
     'FORM_NOT_FOUND',
     'FORM_RESOLVE_FAILED',
     'IMPORT_JOB_CREATE_FAILED',
+    'IMPORT_JOB_INTERRUPTED',        // the `code` of an async import job whose worker went away in mid-run; a job's reason, never a response status
     'IMPORT_ROW_FAILED',
     'INTERNAL',
     'INVALID_REQUEST',
@@ -1037,6 +1038,13 @@ export const ERROR_CODE_LEDGER = {
     // `unitConfig.unitDimension` the field declares (Open item 9, point 5).
     // Fixed by writing a code of that dimension.
     'ERR_UNIT_DIMENSION_MISMATCH',
+    // [ADR-0158 U7 R2] A quantity declaring `unitConfig.baseQuantity` has no
+    // factor into its base unit: the app wrote none and no ratio connects the
+    // two units (`UnitFactorMissingError`, `base-quantity-projection.ts`). 400,
+    // and the driver is never asked to write the row: no factor of 1 and no
+    // empty base quantity is stored in its place. Fixed by writing the factor
+    // into `baseQuantity.factorField`, or by using a unit with a ratio.
+    'ERR_UNIT_FACTOR_MISSING',
     // [ADR-0158 Open item 11; #35488's carried requirement] A delete of a
     // `sys_unit` row, refused in every context — user, system and automation —
     // before any middleware or hook runs (`delete()`, `engine-delete-and-aggregate.ts`).
@@ -2060,6 +2068,20 @@ export const ERROR_CODE_LEDGER = {
     'ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED',
   ],
   '@objectstack/driver-turso': [
+    // [#44542] What a short transaction on a remote database answers when it
+    // did not go through (ADR-0119 D4; `RemoteUnitError`, `remote-unit.ts`).
+    // The first three are 409 and nothing was stored, so the same save can be
+    // sent again (a call that comes after the commit is refused as ended too,
+    // and says so); the last is 500, and the save may be stored. Never 404, 405
+    // or 501: a client reads those as "no transactions here" and saves the
+    // records one by one.
+    'ERR_TRANSACTION_BUSY',
+    'ERR_TRANSACTION_TIME_LIMIT',
+    'ERR_TRANSACTION_ENDED',
+    'ERR_TRANSACTION_OUTCOME_UNKNOWN',
+    // [#44543] 422: another save, with other content, is stored under the key
+    // the caller sent. Nothing of this one was stored.
+    'ERR_IDEMPOTENCY_KEY_REUSED',
     // [#14287] Provenance for the Turso REMOTE transport's unsafe-identifier
     // refusal. Identifiers are INLINED into that transport's SQL (SQLite
     // cannot bind one), so `object`, `field`, the `groupBy` output key, DDL

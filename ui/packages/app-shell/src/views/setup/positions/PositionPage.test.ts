@@ -17,12 +17,16 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 
-import { joinSentences, restoreConfirmBody } from './PositionPage.js';
+import { joinSentences, restoreConfirmBody as confirmBodyOf } from './PositionPage.js';
 import { accessOverviewCopy } from '../accessOverview/accessOverviewCopy.js';
 import { permissionSetsCopy } from '../permission-sets/permissionSetsCopy.js';
 import { upgradeNoticesCopy } from '../upgradeNotices/upgradeNoticesCopy.js';
 import { membersCopy } from './members/membersCopy.js';
 import { fill, positionsCopy } from './positionsCopy.js';
+import { twoLanguageSay } from './setupAccessWords.js';
+
+const restoreConfirmBody = (locale: string, counts: Parameters<typeof confirmBodyOf>[1]) =>
+  confirmBodyOf({ locale, c: twoLanguageSay('positions', locale) }, counts);
 
 describe('restore-to-app-default confirm body (#42353)', () => {
   it('separates the English sentences with a space', () => {
@@ -80,7 +84,7 @@ describe('a count of 1 in the English copy (#42386)', () => {
       expect(body.startsWith('{who}'), key).toBe(false);
       expect(t[key][0], key).toBe(t[key][0].toLowerCase());
     }
-    expect(fill(t['remove.body'], { who: fill(t['remove.whoCount'], { n: 1 }) })).toBe(
+    expect(fill(t['remove.body'], { who: twoLanguageSay('positions', 'en')('remove.whoCount', { count: 1 }) })).toBe(
       'What this permission set grants ends at once for 1 person, unless they also get it from another position.',
     );
     expect(fill(t['delete.body'], { who: t['delete.whoUnknown'] })).toBe(
@@ -89,9 +93,12 @@ describe('a count of 1 in the English copy (#42386)', () => {
   });
 
   it('no English text puts a plural noun straight after a count, and no Chinese text has a singular form', () => {
-    const ONE = { n: 1, people: 1, positions: 1, holders: 1, total: 1, unchanged: 1, shown: 1 };
+    const ONE = { n: 1, count: 1, people: 1, positions: 1, holders: 1, total: 1, unchanged: 1, shown: 1 };
     for (const copy of [positionsCopy, permissionSetsCopy, membersCopy, accessOverviewCopy, upgradeNoticesCopy] as Array<(locale: string) => Record<string, string>>) {
-      const ones = Object.entries(copy('en')).map(([key, text]) => [key, fill(text, ONE)]);
+      // A plural family is read by its slots: 1 takes `_one`, never the base key or `_other`.
+      const table = copy('en');
+      const read = Object.entries(table).filter(([key]) => !(`${key}_one` in table) && !key.endsWith('_other'));
+      const ones = read.map(([key, text]) => [key, fill(text, ONE)]);
       expect(ones.filter(([, text]) => /\b1 (\w+ )?(people|members|positions|sets|suggestions|cells|fields|days|objects|notices|adjustments)\b|\(s\)/.test(text))).toEqual([]);
       expect(Object.values(copy('zh-CN')).filter((text) => text.includes('|'))).toEqual([]);
     }

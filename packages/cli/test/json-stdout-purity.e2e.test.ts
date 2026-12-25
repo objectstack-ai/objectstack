@@ -187,6 +187,8 @@ const FAMILY: Record<string, string[]> = {
   // the default, and the face driven here is the same "No app objects are
   // loaded" refusal after the read-only boot.
   'migrate recompute-home-amounts': ['--object', 'jp_ticket'],
+  // [ADR-0158] The same shape: `--object` is required, and its refusal face is the one driven here.
+  'migrate recompute-base-quantities': ['--object', 'jp_ticket'],
   // Read-only, its only form (`deferSchemaDdl` + `readOnlyProbe`). `--dev`
   // resolves the auth secret, so the security plugin is composed and the face
   // driven here is its empty list: no table exists in the fixture.

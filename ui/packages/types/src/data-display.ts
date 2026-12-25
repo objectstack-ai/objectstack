@@ -682,9 +682,9 @@ export interface TableColumn {
    * Reads the column's value off a row, for a column whose value does not
    * stand on the row under {@link TableColumn.accessorKey}: a field of the
    * related record, which the row carries inside its lookup. `data-table` then
-   * hands this value to `cell` and reads it for the copied text, the tooltip,
-   * the client search, the CSV export and the width estimate. Absent, every
-   * one of them reads `row[accessorKey]`.
+   * hands this value to `cell` and reads it for the copied text, the client
+   * search, the CSV export and the width estimate. Absent, every one of them
+   * reads `row[accessorKey]`.
    *
    * It reads only. A column with it should set `editable: false`: an edit is
    * still staged and saved under `accessorKey`.
@@ -873,9 +873,8 @@ export interface TableColumn {
    * The column's raw value is a FOREIGN KEY: the id of a referenced record
    * (a `lookup`, `master_detail`, `tree` or `user` field), while its `cell`
    * renderer draws that record's name (for a lookup the viewer cannot read,
-   * "Restricted record"). The cell carries no `title` tooltip, which would show
-   * the raw id the drawn cell withholds. Absent or `false`, the tooltip is as
-   * before.
+   * "Restricted record"). The cell carries no `title` tooltip. Absent or
+   * `false`, the tooltip is the text the cell draws.
    *
    * Unlike {@link TableColumn.masked}, it withholds nothing else: copy, CSV
    * export, inline edit, search and sort are unchanged.
@@ -1609,6 +1608,16 @@ export interface DataTableSchema extends BaseSchema {
    * `ObjectGrid` (`@object-ui/plugin-grid`) from its `onColumnHide` prop.
    */
   onColumnHide?: (columnKey: string) => void;
+  /**
+   * "Filter by this column" in the column menu (objectstack#43834): the action
+   * for a column, by its `accessorKey`, or `undefined` for one the host offers
+   * no filter on, whose menu then has no such entry.
+   *
+   * RUNTIME SLOT, as {@link onColumnHide} is: the zod twin refuses the key by
+   * name. Called by `renderers/complex/data-table.tsx`; supplied by
+   * `ObjectGrid` (`@object-ui/plugin-grid`) from its `onColumnFilter` prop.
+   */
+  onColumnFilter?: (columnKey: string) => (() => void) | undefined;
   /**
    * Enable inline cell editing
    * When true, a selected cell opens its editor on double-click, Enter, F2 or

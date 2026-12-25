@@ -18,6 +18,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { resolveEffectiveApiMethods, isApiOperationAllowed, resolveCrudAffordances } from '@objectstack/spec/data';
+import { celEngine } from '@objectstack/formula';
 import { SysApprovalDelegation } from './sys-approval-delegation.object';
 
 /**
@@ -42,18 +43,25 @@ describe('#3355 — sys_approval_delegation moves to `system-data` with its affo
    */
   const asV16 = { managedBy: 'engine-owned', userActions: { create: true, edit: true, delete: true } };
 
-  it('declares the new bucket and no longer carries a redundant `userActions` block', () => {
+  /** The object-level verdicts, without the per-record Edit predicate judged in the last block. */
+  const verdictsOf = (schema: unknown) => {
+    const { editPredicates: _editPredicates, ...verdicts } = resolveCrudAffordances(schema as never);
+    return verdicts;
+  };
+
+  it('declares the new bucket, and `userActions` re-opens nothing: it only narrows Edit per record', () => {
     expect(SysApprovalDelegation.managedBy).toBe('system-data');
-    expect(SysApprovalDelegation.userActions).toBeUndefined();
+    expect(Object.keys(SysApprovalDelegation.userActions ?? {})).toEqual(['edit']);
+    expect(Object.keys(SysApprovalDelegation.userActions?.edit as object)).toEqual(['visibleWhen']);
   });
 
   it('resolves create / edit / delete / exportCsv — but NOT import — from the bucket default alone', () => {
-    expect(resolveCrudAffordances(SysApprovalDelegation as never)).toEqual(V17_EXPECTED);
+    expect(verdictsOf(SysApprovalDelegation)).toEqual(V17_EXPECTED);
   });
 
   it('is affordance-equivalent to its v16 self on EVERY verb, import included (#4671)', () => {
-    const v16 = resolveCrudAffordances(asV16 as never);
-    const v17 = resolveCrudAffordances(SysApprovalDelegation as never);
+    const v16 = verdictsOf(asV16);
+    const v17 = verdictsOf(SysApprovalDelegation);
     expect(v16).toEqual(V16_EXPECTED);
     for (const verb of ['create', 'import', 'edit', 'delete', 'exportCsv'] as const) {
       expect(v17[verb], `sys_approval_delegation.${verb} must not move`).toBe(v16[verb]);
@@ -90,5 +98,54 @@ describe('sys_approval_delegation — batch exposure (#3026 / #3391 P1 companion
     // For a `managedBy` object, deleting the whitelist would silently disable
     // managed-write stripping — it is not an equivalent refactor.
     expect(Array.isArray(SysApprovalDelegation.enable?.apiMethods)).toBe(true);
+  });
+});
+
+/**
+ * What the console offers on a delegation: Edit on the caller's own, End
+ * Delegation on anyone else's that has not ended. The predicates are EVALUATED
+ * by the engine the console delegates to, on the parsed object.
+ */
+describe('a delegation offers Edit to its delegator, and End Delegation to anyone else', () => {
+  const ME = { id: 'u_me', email: 'me@example.com', positions: [] };
+  const PAST = '2020-01-01T00:00:00.000Z';
+  const FUTURE = '2999-01-01T00:00:00.000Z';
+  const action = SysApprovalDelegation.actions?.find((a) => a.name === 'end_delegation');
+
+  /** The verdict, or the fault spelled out so a faulting predicate fails loudly. */
+  const verdictOf = (predicate: unknown, record: Record<string, unknown>): unknown => {
+    const source = (predicate as { source?: string } | undefined)?.source;
+    if (typeof source !== 'string') throw new Error('no CEL source');
+    const r = celEngine.evaluate({ dialect: 'cel', source }, { record, extra: { current_user: ME, user: ME, ctx: { user: ME } } });
+    return r.ok ? r.value : `FAULT ${r.error.message}`;
+  };
+  const edit = (record: Record<string, unknown>) =>
+    verdictOf(resolveCrudAffordances(SysApprovalDelegation as never).editPredicates?.visibleWhen, record);
+  const end = (record: Record<string, unknown>) => verdictOf(action?.visible, record);
+
+  it('on the caller\'s own delegation: Edit, and no End Delegation', () => {
+    for (const window of [{ valid_until: FUTURE }, { valid_until: null }, {}]) {
+      const own = { delegator_id: ME.id, ...window };
+      expect([edit(own), end(own)], JSON.stringify(own)).toEqual([true, false]);
+    }
+  });
+
+  it('on anyone else\'s: no Edit, and End Delegation until it has ended', () => {
+    for (const window of [{ valid_until: FUTURE }, { valid_until: null }, {}]) {
+      const other = { delegator_id: 'u_other', ...window };
+      expect([edit(other), end(other)], JSON.stringify(other)).toEqual([false, true]);
+    }
+    const ended = { delegator_id: 'u_other', valid_until: PAST };
+    expect([edit(ended), end(ended)]).toEqual([false, false]);
+  });
+
+  it('a record that does not say whose it is offers neither', () => {
+    expect([edit({}), end({})]).toEqual([false, false]);
+  });
+
+  it('End Delegation asks for the new end alone, and sends nothing beside it', () => {
+    expect(action).toMatchObject({ type: 'api', method: 'PATCH', target: '/api/v1/data/sys_approval_delegation/{id}' });
+    expect(action?.params?.map((p) => [p.field, p.required])).toEqual([['valid_until', true]]);
+    expect(action?.bodyExtra).toBeUndefined();
   });
 });
