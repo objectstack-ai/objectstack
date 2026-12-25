@@ -12,11 +12,12 @@
  * draws it. The save leaves such a field out, so the copy would show a price and
  * an amount the line does not get.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LineItemsField, preloadGridField, type LineFieldAccess } from './GridField';
 
-beforeAll(async () => { await preloadGridField(); });
+// At module level, not in a hook: on a busy machine the first load outlasts the hook timeout.
+await preloadGridField();
 afterEach(cleanup);
 
 const LINE = { id: 'l1', item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 };
