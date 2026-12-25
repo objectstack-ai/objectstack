@@ -1,0 +1,214 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What a run is promised about the memory it is given (ADR-0102 D2/D3): it may
+ * have served an earlier run of the same runner, and nothing of that run is in
+ * it, reaches it later, or runs in it at the same time.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { QuickJSScriptRunner } from './quickjs-runner.js';
+import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
+
+type Memory = { readonly buffer: ArrayBuffer; grow(pages: number): number };
+type Built = { memory: Memory; image: Uint8Array; engine: Record<string, (...a: number[]) => number>; context: () => number };
+
+// A pass-through spy on module construction: every module a runner builds, its
+// memory, a copy of that memory as it was before the run touched it, the
+// engine's own functions, and the address of the run's context.
+const built = vi.hoisted(() => [] as Built[]);
+vi.mock('quickjs-emscripten', async (importOriginal) => {
+  const real = await importOriginal<typeof import('quickjs-emscripten')>();
+  return {
+    ...real,
+    newQuickJSWASMModule: async (...args: Parameters<typeof real.newQuickJSWASMModule>) => {
+      const mod = await real.newQuickJSWASMModule(...args);
+      const memory = mod.getWasmMemory() as unknown as Memory;
+      const engine = (mod as unknown as { module: Built['engine'] }).module;
+      let address = 0;
+      const newContext = mod.newContext.bind(mod);
+      mod.newContext = (...options) => {
+        const context = newContext(...options);
+        address = (context as unknown as { ctx: { value: number } }).ctx.value;
+        return context;
+      };
+      built.push({ memory, image: new Uint8Array(memory.buffer).slice(), engine, context: () => address });
+      return mod;
+    },
+  };
+});
+
+const hook: ScriptRunOptions = { origin: { kind: 'hook', name: 'mem' } };
+const js = (source: string, capabilities: string[] = []) => ({ language: 'js' as const, source, capabilities: capabilities as never[] });
+const run = (r: QuickJSScriptRunner, source: string, over: Partial<ScriptContext> = {}, caps: string[] = []) =>
+  r.runScript(js(source, caps), { input: {}, ...over } as ScriptContext, hook);
+const runner = (over = {}) => {
+  built.length = 0;
+  return new QuickJSScriptRunner({ hookTimeoutMs: 10_000, ...over });
+};
+const holds = (memory: Memory, text: string) => Buffer.from(memory.buffer).includes(Buffer.from(text));
+/** Compared as buffers: `toEqual` on 16 MB arrays takes seconds. */
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
+afterEach(() => vi.useRealTimers());
+
+describe('the memory of a sandboxed run', () => {
+  it('serves the next run, which finds exactly what a run in a new memory finds', async () => {
+    const r = runner();
+    await run(r, 'const a = []; for (let i = 0; i < 5000; i++) a.push({ i, s: "row " + i }); return a.length;');
+    await run(r, 'return 1;');
+    const fresh = built[0].image;
+    const reused = built[1];
+
+    expect(reused.memory).toBe(built[0].memory);
+    expect(fresh.some((byte) => byte !== 0)).toBe(true);
+    expect(same(reused.image, fresh)).toBe(true);
+  });
+
+  it('holds nothing of the run before it', async () => {
+    const r = runner();
+    const secret = 'secret-of-the-first-run-5f1c';
+    let seenWhileRunning = false;
+    const api = { object: () => ({ count: async () => { seenWhileRunning = holds(built[0].memory, secret); return 1; } }) };
+    await run(r, "globalThis.kept = ctx.input.note + '!'; await ctx.api.object('x').count({}); return 1;", { input: { note: secret }, api }, ['api.read']);
+
+    expect(seenWhileRunning).toBe(true);
+    expect(new Uint8Array(built[0].memory.buffer).every((byte) => byte === 0)).toBe(true);
+    const next = await run(r, 'return typeof globalThis.kept;');
+    expect(built[1].memory).toBe(built[0].memory);
+    expect(next.value).toBe('undefined');
+  });
+
+  it('is used again after a body that threw: the engine itself ended in order', async () => {
+    const r = runner();
+    await expect(run(r, "throw new Error('no');")).rejects.toThrow('no');
+    await run(r, 'return 1;');
+    expect(built[1].memory).toBe(built[0].memory);
+  });
+
+  it('is dropped when the run made it grow', async () => {
+    const r = runner({ memoryMb: 64 });
+    await run(r, "const a = []; for (let i = 0; i < 24; i++) a.push(new Uint8Array(1024 * 1024)); return a.length;");
+    expect(built[0].memory.buffer.byteLength).toBeGreaterThan(16 * 1024 * 1024);
+    await run(r, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+    expect(same(built[1].image, built[0].image)).toBe(true);
+  });
+
+  it('is dropped when the engine trapped, even if the run answered', async () => {
+    const r = runner();
+    const api = {
+      object: () => ({
+        count: async () => {
+          // An address outside the memory: a real trap, raised by the engine's own code.
+          expect(() => built[0].engine._free(0x7fff_fff0)).toThrow(/out of bounds/);
+          return 1;
+        },
+      }),
+    };
+    await run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read']);
+    await run(r, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
+  it('is dropped when the engine aborted while the run was torn down', async () => {
+    const r = runner();
+    const api = {
+      object: () => ({
+        count: async () => {
+          // An object nobody frees: freeing the runtime then fails the engine's own assertion.
+          built[0].engine._QTS_NewObject(built[0].context());
+          return 1;
+        },
+      }),
+    };
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read'])).rejects.toThrow(/Aborted\(Assertion failed/);
+    said.mockRestore();
+
+    await run(r, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
+  it('is out of reach of the run that ended: a late host answer changes no byte of the next run', async () => {
+    const r = runner({ hookTimeoutMs: 50, wallCeilingMs: 60 });
+    let answerLate!: (n: number) => void;
+    const slow = { object: () => ({ count: () => new Promise<number>((resolve) => { answerLate = resolve; }) }) };
+    await expect(run(r, "return await ctx.api.object('x').count({});", { api: slow }, ['api.read'])).rejects.toThrow(/wall-clock ceiling/);
+
+    let changed: boolean | undefined;
+    const api = {
+      object: () => ({
+        count: async () => {
+          // Out of this run's own engine call first; then microtasks only, since
+          // its pump goes round on an immediate and would write its own stack.
+          await new Promise((resolve) => setImmediate(resolve));
+          const before = new Uint8Array(built[1].memory.buffer).slice();
+          answerLate(4242);
+          for (let i = 0; i < 100; i++) await Promise.resolve();
+          changed = !same(new Uint8Array(built[1].memory.buffer), before);
+          return 7;
+        },
+      }),
+    };
+    const next = await run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read']);
+
+    expect(built[1].memory).toBe(built[0].memory);
+    expect(changed).toBe(false);
+    expect(next.value).toBe(7);
+  });
+
+  it('refuses the ended run\'s engine, and detaches what it wrote through', async () => {
+    const r = runner();
+    let view!: Uint8Array;
+    const api = { object: () => ({ count: async () => { view = (built[0].engine as unknown as { HEAPU8: Uint8Array }).HEAPU8; return 1; } }) };
+    await run(r, "return await ctx.api.object('x').count({});", { api }, ['api.read']);
+
+    expect(() => built[0].engine._malloc(8)).toThrow(/a run that has ended/);
+    expect(view.byteLength).toBe(0);
+  });
+
+  it('is never shared by a run and the run nested in it, nor by runs side by side', async () => {
+    const r = runner();
+    const nested = { object: () => ({ count: async () => (await run(r, 'return 5;')).value }) };
+    await run(r, "return await ctx.api.object('x').count({});", { api: nested }, ['api.read']);
+    expect(built[1].memory).not.toBe(built[0].memory);
+
+    built.length = 0;
+    await Promise.all(Array.from({ length: 6 }, () => run(r, 'return 1;')));
+    expect(new Set(built.map((b) => b.memory)).size).toBe(6);
+  });
+
+  it('is kept for later runs up to four at a time', async () => {
+    const r = runner();
+    const burst = () => Promise.all(Array.from({ length: 7 }, () => run(r, 'return 1;')));
+    await burst();
+    const first = new Set(built.map((b) => b.memory));
+    built.length = 0;
+    await burst();
+    expect(first.size).toBe(7);
+    expect(built.filter((b) => first.has(b.memory))).toHaveLength(4);
+  });
+
+  it('never passes from one runner to another', async () => {
+    const one = runner();
+    const other = new QuickJSScriptRunner({ hookTimeoutMs: 10_000 });
+    await run(one, 'return 1;');
+    await run(other, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
+  it('is given up when the runner has been idle', async () => {
+    const r = runner();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await run(r, 'return 1;');
+    vi.advanceTimersByTime(9_000);
+    await run(r, 'return 1;');
+    vi.advanceTimersByTime(9_000);
+    await run(r, 'return 1;');
+    expect(built[2].memory).toBe(built[0].memory);
+    vi.advanceTimersByTime(10_000);
+    await run(r, 'return 1;');
+    expect(built[3].memory).not.toBe(built[0].memory);
+  });
+});
