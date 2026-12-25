@@ -282,7 +282,7 @@ describe('DelegatedAdminGate — a scope anchor never crosses an organization', 
 
     // A context that names no organization holds nothing (ADR-0123 D2).
     const report = await gate.describeDelegableScope(DELEGATE_SETS, noOrganization);
-    expect(report).toEqual({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
+    expect(report).toEqual({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [] });
     for (const [unit, user] of [[a.salesEast, a.user], [b.salesEast, b.user]]) {
       const refusal: any = await gate.assert({
         object: 'sys_user_position',

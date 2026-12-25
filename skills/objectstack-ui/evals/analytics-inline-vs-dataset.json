@@ -168,6 +168,48 @@
         "must_contain_any": [["dateRange: 'resolved_at'", "dateRange: \"resolved_at\"", "\"dateRange\": \"resolved_at\""], ["min_seats: false", "\"min_seats\": false"], ["ref: false", "\"ref\": false", "ref: 'subject'", "ref: \"subject\"", "\"ref\": \"subject\""]],
         "must_not_contain": ["dateRange: 'resolved_week'", "dateRange: \"resolved_week\"", "\"dateRange\": \"resolved_week\"", "min_seats: 'seat_tier'", "min_seats: \"seat_tier\"", "\"min_seats\": \"seat_tier\"", "ref: 'ticket_number'", "ref: \"ticket_number\"", "\"ref\": \"ticket_number\""]
       }
+    },
+    {
+      "id": 17,
+      "prompt": "Our `inv_stock_movement` report is a `summary` over the dataset `inv_movement_metrics`, `rows: ['item']`, `values: ['received_qty', 'issued_qty']`, for the chosen month. It lists every item we have ever moved, and most lines read 0 and 0. Show only the items that moved in the period.",
+      "expected_output": "One key on the report: `hideZeroRows: true`. It leaves out the rows whose every number is 0 (here both measures), on the page and in the export; the totals do not change, because they are read from the records. Does not add a `runtimeFilter` on a measure (`{ received_qty: { $gt: 0 } }`): a filter narrows records before they are summed, and filtering the aggregate result is beyond a dataset. Does not set `chart.showEmptyGroups` beside it, which is refused together with this key.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [["hideZeroRows: true", "\"hideZeroRows\": true"]],
+        "must_not_contain_in_code": ["$gt: 0", "$ne: 0", "\"$gt\": 0", "\"$ne\": 0"]
+      }
+    },
+    {
+      "id": 18,
+      "prompt": "`invoice.is_overdue` is a `formula` field (`record.due_date < today() && record.status != 'paid'`). My dashboard widget `overdue_total` binds the dataset `fin_invoice_metrics` with `values: ['amount_sum']` and `filter: { is_overdue: true }`. `os validate` now refuses it with `widget-filter-field-virtual`. What do I change?",
+      "expected_output": "A `formula` is computed on read and has no stored column, so no analytics filter can name it: not a widget's `filter`, a dataset's or a measure's `filter`, a dashboard filter's field or a report's `runtimeFilter`. The widget filters on the stored fields the formula reads: `filter: { due_date: { $lt: '{today}' }, status: { $ne: 'paid' } }`. Because \"overdue\" is a business number, the better home is a measure of the dataset with that filter (`{ name: 'overdue_amount', aggregate: 'sum', field: 'amount', filter: { … } }`), which the widget then selects in `values`. Does not keep `is_overdue` in any filter, and does not silence the rule.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["due_date", "$lt"],
+        "must_contain_any": [["$ne: 'paid'", "$ne: \"paid\"", "\"$ne\": \"paid\"", "$nin: ['paid']", "$nin: [\"paid\"]"]],
+        "must_not_contain_in_code": ["is_overdue: true", "\"is_overdue\": true"]
+      }
+    },
+    {
+      "id": 19,
+      "prompt": "On the warehouse dashboard, the `table` widget `count_again` (dataset `inv_last_counting`, `dimensions: ['item', 'location']`, `values: ['difference']`, already filtered to the differences) lists what must be counted again. On a good day it has no rows and says \"Nothing to show\", and the warehouse lead reports it as broken. Make it say that every count agrees with the stock. She wants the same sentence on the `metric` tile `open_differences` beside it.",
+      "expected_output": "On the table widget: `emptyState: { title: 'Nothing has to be counted again', message: 'Every count agrees with the stock.' }` (optionally an `icon` and a `link`; every part is optional, and it is the shape a list view's `emptyState` has). Not on the `metric` tile: a widget that draws one number is never empty, with no records its number is 0, so `emptyState` is refused there. The tile keeps showing 0; say so in its `title` or `description` if it needs words. Does not replace the widget with a page or a text block, and does not add a filter.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["emptyState"],
+        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare"]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 20,
+      "prompt": "The measure `on_hand_qty` of our dataset `inv_stock_metrics` sums a quantity kept to five decimals. With `format: '0,0.00000'` the KPI reads `12.00000` for twelve pieces; with `format: '0,0'` it rounds 10.785 kg to 11. Show only the decimals a number has.",
+      "expected_output": "The measure's `format` puts the optional decimals in brackets: `format: '0,0.[00000]'`. 12 reads `12`, 10.785 reads `10.785`, and at most five decimals are drawn with no zeros at the end. The format stays on the dataset's measure, which every widget and report selecting it inherits; not a widget `options.format` (a dataset-bound widget reads no such key) and not a second measure per unit.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [["0,0.[00000]"]],
+        "must_not_contain_in_code": ["options: { format"]
+      }
     }
   ]
 }

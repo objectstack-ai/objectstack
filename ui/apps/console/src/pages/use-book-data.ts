@@ -8,6 +8,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useAdapter } from '@object-ui/app-shell';
+import { useDataInvalidation } from '@object-ui/react';
 import { buildPortalBooks, type Book, type ResolverDoc } from './book-nav';
 
 /**
@@ -91,14 +92,32 @@ interface RawState {
   booksFailure?: BooksFailure;
 }
 
+/** Read the authored books; a failed read is reported, never thrown. */
+async function readBooks(client: any): Promise<{ authoredBooks: Book[]; booksFailure?: BooksFailure }> {
+  try {
+    const raw = await client.meta.getItems('book');
+    return { authoredBooks: unwrapList(raw).map(toBook).filter((b): b is Book => b !== null) };
+  } catch (err: any) {
+    // 404: this backend serves no `book` type, so there are none.
+    return { authoredBooks: [], booksFailure: err?.httpStatus === 404 ? undefined : { message: err?.message } };
+  }
+}
+
 /**
  * Fetch the book + doc metadata once. Used by {@link BookDataProvider} at the
  * `/docs` layout route so the whole docs section shares a single fetch, rather
  * than each page (index, book landing, reader) re-fetching independently.
+ *
+ * A read that failed is asked again when the connection notice's Retry reaches
+ * the server: Retry then says that all data changed, which every
+ * `useDataInvalidation` hears whatever it names. Only a failed read listens, so
+ * what was read stays as it is (objectstack#44398).
  */
 function useBookDataFetch(): BookData {
   const adapter = useAdapter();
   const [data, setData] = useState<RawState>({ authoredBooks: [], docs: [], state: 'loading' });
+  const again = useDataInvalidation(data.state === 'error' ? 'doc' : undefined);
+  const booksAgain = useDataInvalidation(data.booksFailure ? 'book' : undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,18 +133,10 @@ function useBookDataFetch(): BookData {
         // Docs are required; books are optional (the type may not be served
         // yet) — so tolerate a book fetch failure without failing the page.
         const docsRaw = await client.meta.getItems('doc');
-        let booksRaw: unknown = [];
-        let booksFailure: BooksFailure | undefined;
-        try {
-          booksRaw = await client.meta.getItems('book');
-        } catch (err: any) {
-          // 404: this backend serves no `book` type, so there are none.
-          if (err?.httpStatus !== 404) booksFailure = { message: err?.message };
-        }
+        const read = await readBooks(client);
         if (cancelled) return;
         const docs = unwrapList(docsRaw).map(toDoc).filter((d): d is ResolverDoc => d !== null);
-        const authoredBooks = unwrapList(booksRaw).map(toBook).filter((b): b is Book => b !== null);
-        setData({ authoredBooks, docs, state: 'ready', booksFailure });
+        setData({ ...read, docs, state: 'ready' });
       } catch (err: any) {
         if (cancelled) return;
         setData({ authoredBooks: [], docs: [], state: 'error', error: err?.message });
@@ -135,7 +146,19 @@ function useBookDataFetch(): BookData {
     return () => {
       cancelled = true;
     };
-  }, [adapter]);
+  }, [adapter, again]);
+
+  // The docs were read and only the books were not: read those alone, in place.
+  useEffect(() => {
+    if (!adapter || booksAgain === 0) return;
+    let cancelled = false;
+    void readBooks(adapter.getClient()).then((read) => {
+      if (!cancelled) setData((d) => (d.state === 'ready' ? { ...d, booksFailure: undefined, ...read } : d));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, booksAgain]);
 
   // Synthesize the portal's implicit per-package books on top of the authored
   // ones, so every package with docs is browsable as a book (ADR-0046 §6.4).

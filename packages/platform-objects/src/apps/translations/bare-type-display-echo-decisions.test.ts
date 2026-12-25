@@ -196,6 +196,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 
 import { enMetadataForms } from './en.metadata-forms.generated.js';
 import { zhCNMetadataForms } from './zh-CN.metadata-forms.generated.js';
@@ -802,8 +803,12 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     // No count pin: a type count moves with ordinary development, so it is
     // deleted rather than synced (AGENTS.md, "Volatile counts are deleted, not
     // synced"). The set equality below is the anchor.
+    // The catalog also holds a type that declares a form and no registry entry
+    // (`connector`): its form's words, and no display pair.
     expect(REGISTRY_TYPES.length).toBeGreaterThan(0);
-    expect([...REGISTRY_TYPES].sort()).toEqual(Object.keys(enMetadataForms as Record<string, any>).sort());
+    const formOnly = Object.keys(METADATA_FORM_REGISTRY).filter((type) => registryEntry(type) === undefined);
+    expect([...REGISTRY_TYPES, ...formOnly].sort()).toEqual(Object.keys(enMetadataForms as Record<string, any>).sort());
+    for (const type of formOnly) expect(Object.keys((enMetadataForms as Record<string, any>)[type])).toEqual(['sections', 'fields']);
   });
 
   it('the BARE predicate splits that population, and is read off the SHAPE not a name list', () => {

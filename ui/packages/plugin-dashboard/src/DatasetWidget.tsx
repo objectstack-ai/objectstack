@@ -1583,9 +1583,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const scope = sharedMeasureDrillScope(state, measures);
     if (!scope) return;
     const drillTitle = title || String(widget?.title ?? '');
-    // objectstack-ai/objectstack#36256 item 4 — the list shows the record's
-    // name, the fields this bucket is grouped by and the fields the measure
-    // aggregates; the reader adds the rest. A relationship path
+    // objectstack-ai/objectstack#36256 item 4 — the fields this bucket is
+    // grouped by and the fields the measure aggregates: the list shows them
+    // beside its own columns (`DrillRecordList`). A relationship path
     // (`crm_account.industry`) shows its lookup field (`crm_account`): the
     // list draws no dotted column.
     const columns = Array.from(new Set([
