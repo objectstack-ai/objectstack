@@ -39,23 +39,19 @@
  * happened — failed, left alone because it had moved on, or not failed because
  * the store could not be read or claimed (with the remedy).
  *
- * ## An ancestor whose pause is not stored yet
+ * ## The runs that wait on it
  *
- * A run that waits on this one as a `subflow` / `map` stores its own pause
- * only after this one answered it `paused`, and its store write can still be
- * in flight — or not started — when a short late branch settles. A read then
- * finds no parent, and a plain walk would stop there and leave the parent
- * parked for good on a child that failed. So each hop of the ancestor walk
- * first leaves a {@link PendingAncestorFailure} under the parent's id, THEN
- * reads it: a parent the read finds is failed by the walk; one it does not is
- * failed by its own store step, which reads the entry right after its pause is
- * durable (the same {@link watchLateBranches} call). Whichever side takes the
- * entry first acts; the other stands down. A parent whose save landed before
- * the entry was left is one the read finds.
+ * They are failed by the walk every nested failure takes
+ * (`SubflowBubbleModule#failAncestors`), so the same rules hold here: an
+ * ancestor whose own pause is not stored yet is waited for, in any process,
+ * and each one the walk fails stays marked until the run above it has failed
+ * too, so a resume of that run is refused meanwhile instead of completing it
+ * without a result. The mark of the watched run itself is let go once the walk
+ * is over.
  *
  * ## Process memory
  *
- * The watch, its feed and the pending ancestor failures live in this process.
+ * The watch and its feed live in this process.
  * An engine restarted between the store write and the late settle keeps the
  * old behaviour: the run stays parked and resumable, and the late branch's
  * work is lost without a word.
@@ -65,7 +61,6 @@ import type { SuspendedRun } from './engine.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ResumeAdmissionModule } from './engine-resume-admission.js';
-import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { SubflowBubbleModule } from './engine-subflow-bubble.js';
 import { waitOfPausedRun } from './engine-resume.js';
 import { nestedChildRunId } from './engine-run-log.js';
@@ -169,29 +164,15 @@ async function enterResumeGate(gate: ResumeGate, runId: string): Promise<void> {
     gate.holdUndecided(runId);
 }
 
-/** A failed descendant handed to an ancestor whose pause was not readable as stored when the walk reached it. */
-export interface PendingAncestorFailure {
-    /** The run this ancestor waits on (its pause's `subflow:` / `map:` correlation names it). */
-    readonly childRunId: string;
-    /** The failure, as the ancestor walk words it after `subflow descendant failed: `. */
-    readonly error: string;
-}
-
-/** How many pending ancestor failures one engine keeps; the oldest goes first. */
-const MAX_PENDING_ANCESTOR_FAILURES = 1000;
-
 /** What {@link watchLateBranches} reads and writes. */
 export interface LateBranchHost extends CancelHost {
     readonly resuming: ResumeGate;
-    readonly pendingAncestorFailures: Map<string, PendingAncestorFailure>;
     readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
-    readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
     readonly claimMarkedAdvance: ResumeAdmissionModule['claimMarkedAdvance'];
     readonly releaseAdvance: ResumeAdmissionModule['releaseAdvance'];
     readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'];
     readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
-    readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
-    readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
+    readonly failAncestors: SubflowBubbleModule['failAncestors'];
     readonly recordLog: RunModule['recordLog'];
 }
 
@@ -199,9 +180,8 @@ export interface LateBranchHost extends CancelHost {
  * The body of `SuspensionModule#watchLateBranches`, armed by every place that
  * stores a pause right after it stored it (see the module docblock).
  *
- * Two things are judged here, both against the pause `signal` just stored:
- * a failed descendant left for this run by an ancestor walk that could not
- * read its pause yet, and the branches the pause left running.
+ * Judged here, against the pause `signal` just stored: the branches the pause
+ * left running.
  *
  * #4632 verdict: a caller answered `paused` whose run is now `failed` holds a
  * stale answer: said once at `error`, naming the run and the refusal. Never
@@ -232,12 +212,8 @@ export function watchLateBranches(this: LateBranchHost, runId: string, signal: F
 }
 
 function judgeLateBranches(host: LateBranchHost, runId: string, signal: FlowSuspendSignal): Promise<void> {
-    const work: Array<Promise<void>> = [];
-    const descendant = takePendingAncestorFailure(host, runId, signal);
-    if (descendant !== undefined) work.push(failForDescendant(host, runId, signal, descendant));
     const entries = lateBranchesOf(signal);
-    if (entries.length > 0) work.push(watchEntries(host, runId, signal, entries));
-    return Promise.all(work).then(() => undefined);
+    return entries.length > 0 ? watchEntries(host, runId, signal, entries) : Promise.resolve();
 }
 
 /**
@@ -284,7 +260,7 @@ async function actOnLate(
     late: unknown,
     message: string,
 ): Promise<void> {
-    const outcome = await failParkedRun(host, runId, signal, message, message);
+    const outcome = await failParkedRun(host, runId, signal, message);
     if (outcome === 'failed') {
         await cancelParkedChild(host, signal, `on a branch of the run '${runId}'`, failedRunReason(message));
     }
@@ -312,25 +288,6 @@ async function actOnLate(
     // 'not-failed': `failParkedRun` already said why at `error`, with the remedy.
 }
 
-/** A failed descendant left for `runId`, when its pause waits on exactly that descendant. Taken either way. */
-function takePendingAncestorFailure(host: LateBranchHost, runId: string, signal: FlowSuspendSignal): PendingAncestorFailure | undefined {
-    const pending = host.pendingAncestorFailures.get(runId);
-    if (pending === undefined) return undefined;
-    host.pendingAncestorFailures.delete(runId);
-    return nestedChildRunId(signal.correlation) === pending.childRunId ? pending : undefined;
-}
-
-async function failForDescendant(host: LateBranchHost, runId: string, signal: FlowSuspendSignal, pending: PendingAncestorFailure): Promise<void> {
-    const error = `subflow descendant failed: ${pending.error}`;
-    const outcome = await failParkedRun(host, runId, signal, error, pending.error);
-    if (outcome !== 'failed') return;
-    host.logger.error(
-        `[automation] run '${runId}' was answered 'paused' at node '${signal.nodeId}', waiting on the child run ` +
-            `'${pending.childRunId}', which had already been failed because a branch beside its own pause could not carry ` +
-            `its own, so the run is now FAILED: ${error}`,
-    );
-}
-
 type ParkedRunOutcome = 'failed' | 'moved-on' | 'not-failed';
 
 /** The run is still parked where `watched` parked it: same node, same correlation. */
@@ -348,7 +305,6 @@ async function failParkedRun(
     runId: string,
     watched: ParkedChildSuspension,
     error: string,
-    ancestorError: string,
 ): Promise<ParkedRunOutcome> {
     await enterResumeGate(host.resuming, runId);
     let failedRun: SuspendedRun;
@@ -408,7 +364,7 @@ async function failParkedRun(
         host.resuming.delete(runId);
     }
     try {
-        await failAncestorsAfterLateFailure(host, failedRun, ancestorError);
+        await host.failAncestors(failedRun.context, error, runId);
     } catch (err) {
         // The run itself is failed: its caller still cancels the child runs
         // the suspensions parked and says so, whatever an ancestor's write did.
@@ -457,42 +413,5 @@ function recordFailedWhereItWaited(host: LateBranchHost, run: SuspendedRun, erro
             undefined,
             describeThrownForLog(bookkeeping),
         );
-    }
-}
-
-/**
- * Fail the ancestors of a run the watch failed, as `failAncestors` does — the
- * degrading read, the same error at every hop — with the hand-over of the
- * module docblock for an ancestor whose pause the read cannot find yet.
- */
-async function failAncestorsAfterLateFailure(host: LateBranchHost, run: SuspendedRun, error: string): Promise<void> {
-    let below = run.runId;
-    let context = run.context as Record<string, unknown> | undefined;
-    for (let hops = 0; hops < 32; hops++) {
-        const parentId = context?.$parentRunId;
-        if (typeof parentId !== 'string' || !parentId) return;
-        const pending: PendingAncestorFailure = { childRunId: below, error };
-        host.pendingAncestorFailures.set(parentId, pending);
-        while (host.pendingAncestorFailures.size > MAX_PENDING_ANCESTOR_FAILURES) {
-            const oldest = host.pendingAncestorFailures.keys().next().value;
-            if (oldest === undefined) break;
-            host.pendingAncestorFailures.delete(oldest);
-        }
-        const parent = await host.loadSuspendedRun(parentId);
-        // Its own store step took the hand-over while this read was out: it
-        // fails itself and walks on from there.
-        if (host.pendingAncestorFailures.get(parentId) !== pending) return;
-        // Not stored yet: left for its store step.
-        if (!parent) return;
-        host.pendingAncestorFailures.delete(parentId);
-        await host.failSuspendedRun(
-            parent,
-            `subflow descendant failed: ${error}`,
-            // [#15222] As `failAncestors`: only a descendant this process holds
-            // a snapshot for makes the ancestor's own snapshot restorable.
-            hops > 0 && host.consumedSuspensions.has(below) ? below : undefined,
-        );
-        below = parent.runId;
-        context = parent.context as Record<string, unknown> | undefined;
     }
 }
