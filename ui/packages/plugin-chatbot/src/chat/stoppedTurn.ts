@@ -48,20 +48,23 @@ export interface StoppedTurn {
    * pressing Continue.
    */
   resumedAnswerIn?: (messages: readonly StoredMessage[]) => boolean;
+  /**
+   * Set on a Retry or Regenerate of a turn that Continue carried on, which has
+   * more than one answer. The server gives the last one alone, as text, so when
+   * the request has ended, in whatever way, the store holds the turn and the
+   * screen does not: a host draws the conversation as it reads it.
+   */
+  carriedOn?: true;
 }
 
 /** A message of the conversation as read from the store, in the chat runtime's parts. */
-export interface StoredMessage {
+interface StoredMessage {
   turnId?: string | null;
   parts: ReadonlyArray<{ type: string; text?: unknown; data?: unknown }>;
 }
 
 /** Text to compare: the live stream and the store space and split one answer differently. */
 const wordsOf = (text: unknown): string => String(text ?? '').replace(/\s+/g, '');
-
-/** The words of the messages' text parts, one after the other. */
-export const answerWords = (messages: readonly StoredMessage[]): string =>
-  messages.flatMap((message) => message.parts.map((part) => (part.type === 'text' ? wordsOf(part.text) : ''))).join('');
 
 /** The answer a request carries on, or `undefined` for one that is no resume. */
 export function resumedAnswerOf(
@@ -130,35 +133,39 @@ interface StoppableChat {
 
 export interface StoppedTurnWiring {
   /** Call with each request as it is sent (`prepareSendMessagesRequest`). */
-  recordSent: (sent: SentTurn) => void;
+  recordSent: (sent: SentTurn, carriedOn: boolean) => void;
   /** The turn of the last request sent. */
   sentTurnRef: { readonly current: StoppedTurn };
   /** Pass as `useChat({ onFinish })`. */
-  onFinish: (event: { isAbort: boolean }) => void;
+  onFinish: (event: { isAbort: boolean; isError?: boolean }) => void;
   /** The person's Stop: hand out in place of the SDK's own `stop`. */
   stop: () => void;
-  /** Bumped when a Stop is waiting to be reported; read by `useReportStoppedTurn`. */
+  /** Bumped when a report is waiting; read by `useReportStoppedTurn`. */
   pending: number;
-  /** Reports the waiting Stop, if any (refs only, so its identity never matters). */
+  /** Makes the waiting report, if any (refs only, so its identity never matters). */
   reportRef: { readonly current: () => void };
 }
 
 export function useStoppedTurn(
   chatRef: { readonly current: StoppableChat | null },
   onStopped: ((stopped: StoppedTurn) => void) | undefined,
+  onRerunEnd?: (turn: StoppedTurn) => void,
 ): StoppedTurnWiring {
   const sentTurnRef = useRef<StoppedTurn>({ turnId: null });
   const stopRequestedRef = useRef(false);
-  const waitingRef = useRef<StoppedTurn | null>(null);
+  const waitingRef = useRef<{ turn: StoppedTurn; stopped: boolean } | null>(null);
   const [pending, setPending] = useState(0);
   const onStoppedRef = useRef(onStopped);
   onStoppedRef.current = onStopped;
+  const onRerunEndRef = useRef(onRerunEnd);
+  onRerunEndRef.current = onRerunEnd;
 
-  const recordSent = useCallback((sent: SentTurn) => {
+  const recordSent = useCallback((sent: SentTurn, carriedOn: boolean) => {
     const resume = resumeSentOf(sent);
     sentTurnRef.current = {
       turnId: sent.turnId,
       ...(resume ? { resumedAnswerIn: (messages) => holdsResumedAnswer(messages, resume) } : {}),
+      ...(carriedOn ? { carriedOn } : {}),
     };
     // A new request: a Stop pressed before an earlier one left (which never
     // reaches `onFinish`) is not this request's, and a Stop still waiting to
@@ -167,18 +174,20 @@ export function useStoppedTurn(
     waitingRef.current = null;
   }, []);
 
-  const onFinish = useCallback(({ isAbort }: { isAbort: boolean }) => {
+  const onFinish = useCallback(({ isAbort, isError }: { isAbort: boolean; isError?: boolean }) => {
     const requested = stopRequestedRef.current;
     stopRequestedRef.current = false;
-    if (!isAbort || !requested) return;
-    waitingRef.current = sentTurnRef.current;
+    const turn = sentTurnRef.current;
+    // An error is reported by `onError`, which names the turn too.
+    if (isAbort ? !requested : isError || !turn.carriedOn) return;
+    waitingRef.current = { turn, stopped: isAbort };
     setPending((n) => n + 1);
   }, []);
 
   const reportRef = useRef(() => {
     const waiting = waitingRef.current;
     waitingRef.current = null;
-    if (waiting) onStoppedRef.current?.(waiting);
+    if (waiting) (waiting.stopped ? onStoppedRef : onRerunEndRef).current?.(waiting.turn);
   });
 
   const stop = useCallback(() => {
@@ -192,7 +201,7 @@ export function useStoppedTurn(
 }
 
 /**
- * Report a waiting Stop from the first render that shows the chat idle (see
+ * Make a waiting report from the first render that shows the chat idle (see
  * the module note). Call after `isLoading` is known.
  */
 export function useReportStoppedTurn(wiring: Pick<StoppedTurnWiring, 'pending' | 'reportRef'>, isLoading: boolean): void {

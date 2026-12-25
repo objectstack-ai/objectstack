@@ -434,6 +434,8 @@ export function ChatPane({
     model: effectiveModelId,
     onError: handleChatError,
     onStopped: handleChatStop,
+    // objectstack#44342 — a Retry of a turn that Continue carried on: drawn as stored.
+    onRerunEnd: handleChatStop,
     body: {
       context: {
         // objectstack#30043 — the app the user has selected, never a constant:

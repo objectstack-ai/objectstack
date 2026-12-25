@@ -54,7 +54,9 @@ export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_
  * objectstack#44342 — after a Continue, both take only the answer that Continue
  * gave (`StoppedTurn.resumedAnswerIn`): the store still holds the turn's
  * earlier answer, and showing it would take the text streamed since off the
- * screen.
+ * screen. A Retry or Regenerate of such a turn (`StoppedTurn.carriedOn`) is
+ * given its last answer alone, so once it has ended, in whatever way, the
+ * thread is drawn as the store holds it, with that answer or without it yet.
  */
 export interface ReconcileOnError {
   /** True when the last stream error was reconciled away (turn had completed). */
@@ -69,6 +71,7 @@ export interface ReconcileOnError {
   /**
    * Wire as `useObjectChat({ onStopped })`: after the person's Stop, show the
    * stopped turn's answer once the server has stored it (objectstack#40046).
+   * And as `onRerunEnd`: the same looks draw a carried-on turn (objectstack#44342).
    */
   handleChatStop: (stopped: StoppedTurn) => void;
   /**
@@ -82,6 +85,10 @@ export interface ReconcileOnError {
    */
   resetSuppression: () => void;
 }
+
+/** Whether a read is drawn as it is, answer or none: the request that ended was of a turn Continue carried on. */
+const drawnAsStored = (ui: readonly { turnId?: string | null }[], turn: StoppedTurn | undefined): boolean =>
+  turn?.carriedOn === true && ui[ui.length - 1]?.turnId === turn.turnId;
 
 export function useReconcileOnError(opts: {
   /** The agent chat endpoint, e.g. `${apiBase}/agents/:name/chat`. */
@@ -123,10 +130,13 @@ export function useReconcileOnError(opts: {
         try {
           const ui = toUIMessages((await fetchConversation(aiBase, conversation))?.messages);
           if (run !== lookRunRef.current || busyRef.current) return;
-          if (isStoredAnswerOfTurn(ui, turn.turnId, turn.resumedAnswerIn) && setMessagesRef.current) {
+          const answered = isStoredAnswerOfTurn(ui, turn.turnId, turn.resumedAnswerIn);
+          if ((answered || drawnAsStored(ui, turn)) && setMessagesRef.current) {
             setMessagesRef.current(ui);
-            onShown?.();
-            return;
+            if (answered) {
+              onShown?.();
+              return;
+            }
           }
         } catch {
           /* not there yet as far as we can tell: look again */
@@ -150,7 +160,10 @@ export function useReconcileOnError(opts: {
       // Without this guard, a 429 after a few turns looked like a completed turn
       // (the thread still ends with the PREVIOUS assistant reply) and got
       // silently reconciled away — the reported "message vanished, no error".
-      if ((_err as { notSent?: boolean })?.notSent) {
+      // A refused Retry of a carried-on turn has taken its answers off the
+      // screen: they are drawn again, and the error stays.
+      const refused = (_err as { notSent?: boolean })?.notSent === true;
+      if (refused && !turn?.carriedOn) {
         setErrorSuppressed(false);
         return;
       }
@@ -165,27 +178,31 @@ export function useReconcileOnError(opts: {
       try {
         const conv = await fetchConversation(aiBase, conversationId);
         const ui = toUIMessages(conv?.messages);
-        // A resume that broke off, or a Retry of one, names its turn; a first run is asked as ever.
-        const resumed = turn?.resumedAnswerIn ? turn : undefined;
-        const completed = resumed
-          ? isStoredAnswerOfTurn(ui, resumed.turnId, resumed.resumedAnswerIn)
+        // A resume that broke off, or a Retry of a carried-on turn, names its turn; a first run is asked as ever.
+        const named = turn?.resumedAnswerIn || turn?.carriedOn ? turn : undefined;
+        // Another request runs since: this read is not drawn into it.
+        if (named && (run !== lookRunRef.current || busyRef.current)) return;
+        const completed = named
+          ? isStoredAnswerOfTurn(ui, named.turnId, named.resumedAnswerIn)
           : isReconcilableCompletedTurn(ui);
-        if (completed && setMessagesRef.current) {
+        if ((completed || drawnAsStored(ui, named)) && setMessagesRef.current) {
           // No assertion here: `toUIMessages` returns `HydratedUIMessage[]`, which
           // widens to the sink's `unknown[]` on its own. Asserting would erase the
           // diagnostic on this exact seam if either side is ever tightened
           // (objectui#8379; the class of objectui#4424 / #8342).
           setMessagesRef.current(ui);
-          setErrorSuppressed(true);
-          return;
+          if (completed) {
+            setErrorSuppressed(!refused);
+            return;
+          }
         }
-        unanswered = resumed ?? { turnId: ui[ui.length - 1]?.turnId ?? null };
+        unanswered = named ?? { turnId: ui[ui.length - 1]?.turnId ?? null };
       } catch {
         /* fall through to the normal error banner */
       }
       // The turn has no answer yet: the server may still be finishing it.
       if (unanswered?.turnId && run === lookRunRef.current) {
-        lookForAnswer(aiBase, conversationId, unanswered, 1, () => setErrorSuppressed(true));
+        lookForAnswer(aiBase, conversationId, unanswered, 1, () => setErrorSuppressed(!refused));
       }
       setErrorSuppressed(false);
     },
