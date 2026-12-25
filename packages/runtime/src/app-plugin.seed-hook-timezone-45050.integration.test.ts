@@ -29,6 +29,8 @@ import { InMemoryCryptoProvider, SettingsServicePlugin, type SettingsService } f
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
+// The app plugin imports it while it starts; loaded here, outside any case's clock.
+import '@objectstack/metadata';
 
 const NOW = '2026-06-15T10:30:00Z';
 const UTC_DAY = '2026-06-15';

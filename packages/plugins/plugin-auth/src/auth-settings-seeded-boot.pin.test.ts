@@ -73,6 +73,8 @@ import {
   SettingsServicePlugin,
 } from '@objectstack/service-settings';
 import { AuthPlugin } from './auth-plugin.js';
+// The auth plugin imports it on first use; loaded here, outside any case's clock.
+import '@objectstack/core/egress';
 
 vi.mock('./membership-backfill-ledger.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./membership-backfill-ledger.js')>();
