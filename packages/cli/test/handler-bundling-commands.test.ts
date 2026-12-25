@@ -197,6 +197,20 @@ describe('a hook over 8 KB', () => {
     expect(build.code).toBe(0);
   }, RUN_TIMEOUT);
 
+  it('beside a warning leaves that warning to fail `--strict`, alone', async () => {
+    const { config: file } = app('mixed', "handler: large, capabilities: [] }), defineHook({ name: 'bnd_older', "
+      + "object: 'bnd_note', events: ['beforeInsert'], handler: mark");
+    const lint = await run(Lint, [file, '--strict', '--json']);
+    expect(JSON.parse(lint.stdout)).toMatchObject({ failing: 1, warnings: 1, suggestions: 1 });
+    expect(lint.code).toBe(1);
+    const text = await run(Validate, [file, '--strict']);
+    expect(text.stdout).toMatch(new RegExp(`ℹ ${REMARK.source}`));
+    expect(text.stdout).toMatch(/⚠ hook "bnd_older"/);
+    expect(text.stdout).toContain('Strict mode');
+    expect(text.code).toBe(1);
+    expect((await run(Validate, [file, '--strict', '--json'])).code).toBe(1);
+  }, RUN_TIMEOUT);
+
   it('is refused over 32 KB, as before', async () => {
     const { config: file } = app('huge', 'handler: huge, capabilities: []');
     for (const command of [Lint, Validate]) {
