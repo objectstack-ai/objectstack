@@ -382,7 +382,8 @@ API caller or an action creates it. The first of these that gives an answer wins
 5. nothing: the field stays empty.
 
 A top unit that has companies below it stands for the whole group and is never
-the answer. A create that names it, or a unit that is not a company, is refused.
+the answer. A create that names it, or a unit that is not a company, is refused,
+and so is a seed, a flow or a plugin that stores one, on create or on update.
 Only the companies of the organization the write is made in are asked: a record
 created for another organization gets no company, and naming one there is refused.
 Where the write has no organization at all, only units that have none are asked.
