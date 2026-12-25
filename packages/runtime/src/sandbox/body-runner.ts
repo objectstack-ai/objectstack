@@ -549,6 +549,15 @@ function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
 }
 
 /**
+ * [#45011] Whether a body's organization language is read before it runs: it may
+ * open a transaction, and the settings read is not one that a hook above this
+ * body may be holding up ({@link withoutZoneWait}).
+ */
+function readsLanguageFirst(body: Parameters<typeof mayOpenTransaction>[0]): boolean {
+  return mayOpenTransaction(body) && !NO_ZONE_WAIT.getStore();
+}
+
+/**
  * [#26153] The one log line for a sandboxed hook's or action's throw, written
  * by both catches below before they rethrow.
  *
@@ -652,10 +661,9 @@ export function hookBodyRunnerFactory(
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
-      // [#45011] Not where the settings read may be waiting for this very hook (see `withoutZoneWait`).
-      const readLanguageFirst = mayOpenTransaction(body) && !firesOnPlatformRead(engineCtx) && !NO_ZONE_WAIT.getStore();
       const text = buildHookTextSurface(hook, engineCtx, {
-        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst,
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
+        readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
       });
       const sandboxCtx = buildSandboxContext(
         engineCtx,
@@ -799,7 +807,7 @@ export function actionBodyRunnerFactory(
       // language — the hook body's `ctx.text`, built by the same core — for
       // the door caller's organization, so every action door answers alike.
       const text = buildActionTextSurface(action, doorCaller.organizationId, {
-        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: mayOpenTransaction(body),
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: readsLanguageFirst(body),
       });
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,

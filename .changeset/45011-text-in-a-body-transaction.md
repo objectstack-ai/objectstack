@@ -2,7 +2,7 @@
 "@objectstack/runtime": patch
 ---
 
-`ctx.text` inside `ctx.api.transaction` no longer waits for a second database connection.
+fix(runtime): `ctx.text` inside `ctx.api.transaction` no longer waits for a second database connection
 
 Clause-②: no
 
