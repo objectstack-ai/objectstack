@@ -190,7 +190,7 @@ registerAppComponent({
   label: 'All Metadata Types',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata types" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataDirectoryPage {...props} />
     </Suspense>
   ),
@@ -201,7 +201,7 @@ registerAppComponent({
   label: 'Metadata Resource',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata resource" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataResourceRouter {...props} />
     </Suspense>
   ),

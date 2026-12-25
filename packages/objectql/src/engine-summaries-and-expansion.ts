@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
+import { isUniqueDeclared, REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -46,12 +46,13 @@ import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
-import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
+import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
-import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 
@@ -193,6 +194,81 @@ const ruleReadsByIndex = new WeakMap<object, RuleReads>();
 function rollUpReadByARule(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, descriptors: readonly SummaryDescriptor[]): boolean {
   const { read } = ruleReadsOf(host);
   return descriptors.some((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
+}
+
+/**
+ * [#44313] How many parents one recompute writes at the same time. Each write
+ * is several requests to a remote database, and a recompute after a batch
+ * waited for them parent by parent. Eight leaves a pool of ten connections, the
+ * default, room for other requests.
+ */
+const PARENTS_AT_ONCE = 8;
+
+/**
+ * [#44313] May the parents of one recompute, all of `objects`, be written at
+ * the same time and end as they would one after the other? Not when the write of
+ * one can reach what the write of another reads or writes:
+ *
+ * - a roll-up above a parent object: two parents can share one parent of theirs,
+ *   and two recomputes of it at once can store the older total;
+ * - an app's own logic on the update, a hook from metadata or one registered for
+ *   the object by name (a record-triggered flow is one): it can write a row that
+ *   several parents share. The platform's hooks on every object (audit, search)
+ *   concern the one row written, as they do for two requests at the same time.
+ *   A middleware registered for the object by name is such logic too;
+ * - a hook that asks for its write's transaction (`requireTransaction`): each
+ *   parent would hold a connection of its own, and the locks its hooks take;
+ * - a unique value the write stores ({@link storesUniqueTotal}): one parent can
+ *   take the value another gives up, and is refused when it arrives first;
+ * - a rule that reads a roll-up of `descriptors`, where the references of one of
+ *   `objects` lead to one of them, in any number of steps: the rule of one
+ *   parent can read the total of another, through a formula of an object between.
+ */
+function parentsAreIndependent(
+  host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex'>,
+  objects: ReadonlySet<string>,
+  descriptors: readonly SummaryDescriptor[],
+): boolean {
+  const { hooks } = hooksAndFunctionsHost.of(host.facade);
+  const updateHooks = ['beforeUpdate', 'afterUpdate'].flatMap((event) => hooks.get(event) ?? []);
+  for (const object of objects) {
+    if (host.getSummaryDescriptors(object).length > 0 || host.facade.hasObjectMiddleware(object) || storesUniqueTotal(host._registry.getObject(object))) return false;
+    if (updateHooks.some((entry) => hookNamesObject(entry, object) || ((entry.meta !== undefined || entry.requireTransaction) && hookMatchesObject(entry, object)))) return false;
+  }
+  return !rollUpReadByARule(host, descriptors) || !referencesLeadBack(host, objects);
+}
+
+/**
+ * [#44313] Does a write of a roll-up on `schema` store a value that must be
+ * unique: a summary, a stored field computed on the write, or an amount the
+ * write converts? Which of them the roll-up moves is not asked: one too many
+ * costs only time.
+ */
+function storesUniqueTotal(schema: ServiceObject | undefined): boolean {
+  const fields = (schema?.fields ?? {}) as Record<string, { type?: unknown; unique?: unknown; expression?: unknown } | undefined>;
+  const unique = new Set(Object.keys(fields).filter((name) => isUniqueDeclared(fields[name]?.unique)));
+  for (const index of (schema?.indexes ?? []) as Array<{ unique?: unknown; fields?: readonly string[] }>) {
+    if (isUniqueDeclared(index.unique)) for (const name of index.fields ?? []) unique.add(name);
+  }
+  if (unique.size === 0) return false;
+  const converted = new Set([...convertedFields(fields).values()].flat());
+  return [...unique].some((name) => fields[name]?.type === 'summary' || fields[name]?.expression !== undefined || converted.has(name));
+}
+
+/** [#44313] Do the references of one of `objects` lead to one of them (itself included), in any number of steps? */
+function referencesLeadBack(host: Pick<SummariesAndExpansionHost, '_registry'>, objects: ReadonlySet<string>): boolean {
+  const reached = new Set<string>();
+  const next = [...objects];
+  for (let object = next.pop(); object !== undefined; object = next.pop()) {
+    for (const field of Object.values(host._registry.getObject(object)?.fields ?? {})) {
+      const target = referenceTargetOf(field as never);
+      if (target === undefined || reached.has(target)) continue;
+      if (objects.has(target)) return true;
+      reached.add(target);
+      next.push(target);
+    }
+  }
+  return false;
 }
 
 /** [#44307] What every key of one row in {@link SummaryBatchScope.converted} starts with, whoever wrote it. */
@@ -925,20 +1001,30 @@ export class SummariesAndExpansionFacet {
         for (const parentId of parentIds) recordFailure(desc, parentId, err);
       }
     }
-    for (const { parentObject, parentId, descs } of writes.values()) {
+    // [#44313] Each parent's failures are kept apart until all have run, so the
+    // caller reads them in the order of the parents whichever ended first.
+    const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));
+    const writeOne = async ({ parentObject, parentId, descs, failed }: (typeof queue)[number]): Promise<void> => {
       const fields: Record<string, unknown> = {};
       const computed = descs.filter((desc) => values.has(desc));
-      if (computed.length === 0) continue;
+      if (computed.length === 0) return;
       for (const desc of computed) fields[desc.summaryField] = values.get(desc)!.get(parentId);
       try {
         await writeParent(parentObject, parentId, fields);
       } catch (err) {
-        if (await parentIsAbsent(parentObject, parentId, err)) continue;
+        if (await parentIsAbsent(parentObject, parentId, err)) return;
         // The one write carried every field below, so each is as stale as
         // the write left it: one failure per field, as before.
-        for (const desc of computed) recordFailure(desc, parentId, err);
+        for (const desc of computed) failed.push([desc, err]);
       }
-    }
+    };
+    const turns = queue.values();
+    const inTurn = async (): Promise<void> => { for (const write of turns) await writeOne(write); };
+    const objects = new Set(queue.map((write) => write.parentObject));
+    const atOnce = queue.length > 1 && writeTransactionOf(this, execCtx) === undefined && parentsAreIndependent(this, objects, descriptors)
+      ? Math.min(PARENTS_AT_ONCE, queue.length) : 1;
+    await Promise.all(Array.from({ length: atOnce }, inTurn));
+    for (const { parentId, failed } of queue) for (const [desc, err] of failed) recordFailure(desc, parentId, err);
     return failures;
   }
 

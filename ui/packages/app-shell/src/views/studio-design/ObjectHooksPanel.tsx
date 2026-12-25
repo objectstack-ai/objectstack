@@ -181,7 +181,7 @@ export function ObjectHooksPanel({
             </p>
             <details className="mt-1">
               <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">
+              <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">
                 {formatMetadataError(refusedHooks.get(selected))}
               </pre>
             </details>

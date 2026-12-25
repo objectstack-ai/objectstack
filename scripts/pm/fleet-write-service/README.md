@@ -26,7 +26,7 @@ A small Cloudflare Worker that receives the fleet's write requests from the flee
 
 ## What it keeps
 
-One row per delivery: delivery id, request id, dispatch time, receive time, sender login, target repository, op names, the validator's answer with a count of its reasons, the commit the service was built from, and how often the delivery arrived. ⛔ This table and the logs hold no payload text. Two kept values are words a sender chose, inside a closed shape: the request id, already public as the run's name, and the repository name in the target.
+One row per delivery of a relay request: delivery id, request id, dispatch time, receive time, sender login, target repository, op names, the validator's answer with a count of its reasons, the commit the service was built from, and how often the delivery arrived. ⛔ This table and the logs hold no payload text. Two kept values are words a sender chose, inside a closed shape: the request id, already public as the run's name, and the repository name in the target.
 
 **GitHub keeps the payload too.** While the App's webhook is active, GitHub stores each delivery's full payload for 3 days on the App's page (Advanced, Recent deliveries). Owners of the organization and managers of the App can read it there, and a payload can carry a security report. That is outside this service's control.
 
@@ -110,8 +110,8 @@ node scripts/pm/fleet-write-service/compare.mjs --records /tmp/records.json --fr
 
 ⛔ The records file names target repositories: it stays on the machine that read it.
 
-It prints a report to post on the card. Under 12 hours, or without an hour of 600 runs, the report is headed NOT ENOUGH and the exit code is 4. Differences exit 1. `compare.mjs`'s header defines each one.
+It covers the relay's strokes alone: one the service took has no run to compare with. It prints a report to post on the card. Under 12 hours, or without an hour of 600 runs, the report is headed NOT ENOUGH and the exit code is 4. Differences exit 1. `compare.mjs`'s header defines each one.
 
 ## Turn it off
 
-Untick **Active** on the App's webhook. In the mode `record` nothing else depends on the service; in the mode `write`, turn writing off first.
+Untick **Active** on the App's webhook. In the mode `record` nothing else depends on the service; in every other mode, turn writing off first.

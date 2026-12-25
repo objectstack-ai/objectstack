@@ -962,7 +962,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           <div
             role="alert"
             className={cn(
-              'mr-auto max-w-md rounded-md border px-2 py-1 text-xs',
+              'me-auto max-w-md rounded-md border px-2 py-1 text-xs',
               inline.error === notExecutedNotice
                 ? 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground'
                 : 'border-destructive/20 bg-destructive/10 text-destructive',
@@ -994,13 +994,13 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           <div
             role="status"
             data-inline-record-changed=""
-            className="mr-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
+            className="me-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
           >
             {t('detail.inlineEditRecordChanged')}
           </div>
         )}
         {uploadGate?.uploading && (
-          <div className="mr-auto">
+          <div className="me-auto">
             <UploadInFlightNotice gate={uploadGate} />
           </div>
         )}
