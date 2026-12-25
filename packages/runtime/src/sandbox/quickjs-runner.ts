@@ -1811,6 +1811,8 @@ function installApiMethod(
         deferred.resolve(h);
         h.dispose();
       } catch (err) {
+        // A write can be refused and stored all the same (`hook-result-stored.ts`).
+        if (isStoredWriteRefusal(err)) txState.stored = true;
         if (!vm.alive) return;
         // The load-bearing one: this is the `ctx.api.object(x).<op>()` rejection,
         // i.e. where a record `ValidationError` enters the VM.

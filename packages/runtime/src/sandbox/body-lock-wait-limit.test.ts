@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { lockWaitLimit } from '@objectstack/core';
 import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
 import type { ScriptOrigin } from './script-runner.js';
+import { markStoredWriteRefusal } from './stored-write-mark.js';
 
 /**
  * [#44798] A body that meets a record somebody else is changing is answered
@@ -91,10 +92,18 @@ describe('the sentence of an action that lost a lock', () => {
   });
 
   const JOINED = { beginTransaction: async () => ({ ctx: { object: makeApi().api.object }, handle: 'outer', owned: false }) };
+  /** An `insert` that is stored, and still answers with an error, as after a hook's change to its result was refused. */
+  const refusedButStored = () => {
+    const error = new Error('The insert of "stock" is stored: do not send it again.');
+    markStoredWriteRefusal(error, {});
+    throw error;
+  };
+  const STORED = { object: () => ({ ...makeApi().api.object(), insert: async () => refusedButStored() }) };
   it.each([
     ['a write outside a transaction', `${WRITE} ${LOSE}`, {}, {}],
     ['a committed transaction', `await ctx.api.transaction(async () => { ${WRITE} }); ${LOSE}`, {}, {}],
     ['a write in a transaction it only joined', `await ctx.api.transaction(async () => { ${WRITE} ${LOSE} });`, JOINED, {}],
+    ['a write that was refused and is stored', `try { ${WRITE} } catch {} ${LOSE}`, STORED, {}],
     ['an entry on a timeline', `await ctx.activity.append({}); ${LOSE}`, {}, { activity: { append: async () => ({}) } }],
   ])('does not say so after %s', async (_, source, over, seams) => {
     const error = await refusalOf(run(source, makeApi(over).api, { seams }));
