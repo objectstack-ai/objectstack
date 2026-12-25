@@ -909,6 +909,67 @@ describe('objectstack#42593 — a delegated administrator adds only inside their
   });
 });
 
+describe('a delegated administrator is offered Remove by what the report says may be taken away', () => {
+  /** u_1 in a listed unit, u_2 in one the scope reaches only as recorded (switched off), u_3 in none, u_5 beyond the scope. */
+  const seedUnits = () => {
+    rows = [
+      { id: 'd_1', user_id: 'u_1', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_east' },
+      { id: 'd_2', user_id: 'u_2', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_south' },
+      { id: 'd_3', user_id: 'u_3', position: 'sales_mgr', organization_id: 'org_1' },
+      { id: 'd_5', user_id: 'u_5', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_fin' },
+    ];
+  };
+  const report = (over: Partial<DelegableScope> = {}): DelegableScope => ({
+    isTenantAdmin: false,
+    scopes: [{ setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] }],
+    placeableBusinessUnitIds: ['bu_east'],
+    assignablePositions: ['sales_mgr'],
+    removableAssignments: [{ businessUnitIds: ['bu_east', 'bu_south'], positions: ['sales_mgr'] }],
+    ...over,
+  });
+  /** The row's actions once the report has arrived, without the rest of Move's words. */
+  const offered = async (user: string) => {
+    await waitFor(() => expect(within(rowOf('u_5')).queryAllByRole('button')).toEqual([]));
+    return actionsOf(user).map((label) => label?.split(' ')[0]);
+  };
+
+  it('a row in a switched-off unit offers Remove and nothing that gives; beyond the scope, or with no unit, nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report();
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(await offered('u_3')).toEqual([]);
+    expect(await offered('u_5')).toEqual([]);
+  });
+
+  it('a scope that gives nowhere: Remove, no Add, and no line saying the members cannot be removed', async () => {
+    seedUnits();
+    delegableRead = async () => report({ placeableBusinessUnitIds: [], assignablePositions: [] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(screen.queryByTestId('position-members-add')).toBeNull();
+    expect(screen.queryByTestId('position-members-read-only')).toBeNull();
+  });
+
+  it('a listed unit whose rows of this position may not be taken away: no Remove and no Move', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }, { businessUnitIds: ['bu_east'], positions: ['auditor'] }] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+  });
+
+  it('a server that does not serve the list: Remove stays where the other changes are', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: undefined });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual([]);
+  });
+});
+
 describe('a caller who may not change the members', () => {
   it('without the row grant: the same rows, no write control, one line saying so', async () => {
     grants.write = false;

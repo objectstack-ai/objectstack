@@ -15,12 +15,15 @@
  *
  *  - Add and Remove are offered only where the caller's grant on the row
  *    object admits them (`resolveAffordance`: `relatedNew`,
- *    `relatedRowDelete`), and neither where the caller's delegated-scope
+ *    `relatedRowDelete`), and Add not where the caller's delegated-scope
  *    report puts the position outside what they may assign
  *    (`outsideDelegatedPositionScope`). A delegated administrator anchors
- *    rows only at the departments their report lets them place people in, and
- *    is offered changes only on rows there; the report lists what they may
- *    give, so a removal the gate still admits elsewhere is not offered.
+ *    rows only at the business units their report lets them place people in, and
+ *    is offered Edit, Move and Add again only on rows there. Remove follows
+ *    what the report says they may take away, row by row (`reportedRemoval`):
+ *    a switched-off business unit too, where nothing is given. Move needs both,
+ *    since it takes the row away and gives another. A server that does not
+ *    serve that list leaves Remove where the other changes are.
  *    The server decides every write regardless, and its refusal is shown in
  *    its own words, never swallowed.
  *  - A caller offered neither sees the same tab with every write control
@@ -101,6 +104,7 @@ import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { addMembers, heldToOneRow, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
 import { KeptAssignments, MemberSettingsDialog, MoveMemberDialog, type KeptAssignment } from './MemberSettingsDialogs.js';
+import { reportedRemoval, reportedRemovalOf } from './delegatedRemoval.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
   MEMBER_FILTERS,
@@ -277,12 +281,14 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     perms,
   };
   const canAdd = !!adapter && !outsideScope && resolveAffordance('relatedNew', holdingSource).allowed;
-  const canRemove = !!adapter && !outsideScope && resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  const canDelete = !!adapter && resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  /** Is any row of the position one the caller may remove? Which rows: `removable` in `rowActions`. */
+  const canRemove = canDelete && (reportedRemovalOf(delegable, name) ?? !outsideScope);
   /** An edit is one update of the row, and only for a caller the gate admits one from (`editsInPlace`). */
   const canEdit =
     !!adapter && !outsideScope && editsInPlace(delegable) && resolveAffordance('relatedRowEdit', holdingSource).allowed;
   /** A move and a re-add remove a row and write one, in one batch. */
-  const canReplace = canAdd && canRemove;
+  const canReplace = canAdd && canDelete;
   /** A delegated administrator anchors only inside their own subtree. */
   const placeable = delegatePlaceableUnits(delegable);
 
@@ -498,8 +504,11 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const rowActions = (v: RowView): RowActionsProps => {
     const ended = statusOf(v.row, nowMs) === 'ended';
     const delegation = v.row.delegatedFrom !== null;
-    // A delegated administrator is offered changes only on a row in a department their report lists (`rowInDelegateScope`).
+    // A delegated administrator gives only on a row in a business unit their report lists (`rowInDelegateScope`),
+    // and takes away where the report says so, which reaches a switched-off one too.
     const mine = rowInDelegateScope(v.row, placeable);
+    const removable =
+      canDelete && (reportedRemoval(delegable, { position: name, businessUnitId: v.row.businessUnitId }) ?? (mine && !outsideScope));
     const open = (set: (view: RowView) => void) => () => {
       // The dialog's day arithmetic reads the clock as of opening it, never during a render.
       setNowMs(Date.now());
@@ -510,8 +519,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       c,
       onEdit: mine && !delegation && !ended && canEdit ? open(setEditing) : null,
       onReAdd: mine && !delegation && ended && canReplace ? open(setEditing) : null,
-      onMove: mine && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
-      onRemove: mine && !ended && canRemove ? open(setPendingRemove) : null,
+      onMove: mine && removable && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
+      onRemove: removable && !ended ? open(setPendingRemove) : null,
     };
   };
   /** The departments an edit or a move may anchor at, or `undefined` where the composition has none. */

@@ -44,3 +44,9 @@ export function reportedRemoval(report: DelegableScope | null | undefined, row: 
         (row.businessUnitId !== null && entry.businessUnitIds.includes(row.businessUnitId))),
   );
 }
+
+/** Does the report name any assignment of `position` the caller may remove? `null` as for {@link reportedRemoval}. */
+export function reportedRemovalOf(report: DelegableScope | null | undefined, position: string): boolean | null {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0 || !report.removableAssignments) return null;
+  return report.removableAssignments.some((entry) => entry.positions.includes(position));
+}
