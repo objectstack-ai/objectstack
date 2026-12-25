@@ -67,6 +67,13 @@ import { collectInternalReadFields } from './secret-fields.js';
 /** A backstop against a self-referential in-process value. */
 const INTERNAL_FIELD_WALK_DEPTH = 8;
 
+/**
+ * How many combinators deep the engine's walk finds a nested-relation condition
+ * (`walkCondition`, `number-comparand-declared-type-door.ts`). One beneath more
+ * is handed to the driver as written, so its names stay the queried object's.
+ */
+const RELATION_CONDITION_COMBINATOR_DEPTH = 32;
+
 /** The slice of an execution context the engine path reads. */
 interface InternalFieldEvaluationContext {
   isSystem?: unknown;
@@ -121,20 +128,21 @@ export function conditionsReadElsewhere(sites: readonly RelationConditionSite[])
  * Every column a filter READS: each condition key's head and every `{ $field }`
  * comparand's head, at any depth, combinators and operator bags descended.
  * The names in a condition `elsewhere` holds are another object's and are not
- * taken; the same value under any other key is still read.
+ * taken; the same value under any other key, or beneath more combinators than
+ * the engine looks under, is still read.
  */
 export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: ConditionsElsewhere): void {
   const seenAsCondition = new WeakSet<object>();
   const seenAsComparand = new WeakSet<object>();
-  const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];
+  const pending: Array<{ node: unknown; condition: boolean; depth: number }> = [{ node: root, condition: true, depth: 0 }];
   while (pending.length > 0) {
-    const { node, condition } = pending.pop() as { node: unknown; condition: boolean };
+    const { node, condition, depth } = pending.pop() as (typeof pending)[number];
     if (node === null || typeof node !== 'object') continue;
     const seen = condition ? seenAsCondition : seenAsComparand;
     if (seen.has(node)) continue;
     seen.add(node);
     if (Array.isArray(node)) {
-      for (const member of node) pending.push({ node: member, condition });
+      for (const member of node) pending.push({ node: member, condition, depth });
       continue;
     }
     const record = node as Record<string, unknown>;
@@ -142,9 +150,10 @@ export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: 
     for (const [key, value] of Object.entries(record)) {
       if (condition && !key.startsWith('$')) {
         out.add(headSegment(key));
-        if (!elsewhere?.get(key)?.has(value)) pending.push({ node: value, condition: false });
+        if (depth <= RELATION_CONDITION_COMBINATOR_DEPTH && elsewhere?.get(key)?.has(value)) continue;
+        pending.push({ node: value, condition: false, depth });
       } else {
-        pending.push({ node: value, condition });
+        pending.push({ node: value, condition, depth: depth + 1 });
       }
     }
   }

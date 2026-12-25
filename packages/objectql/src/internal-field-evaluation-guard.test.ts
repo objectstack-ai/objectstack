@@ -291,6 +291,122 @@ describe('internal: true — the public face (QueryEvaluationGate) binds every c
   });
 });
 
+/**
+ * Three objects in a row. `code` and `label_text` are ordinary fields of the related
+ * objects and `internal: true` on the queried one; `badge` and `seal` are the
+ * related objects' own flagged fields.
+ */
+const COMPARED = [
+  {
+    name: 'ifg_site', label: 'Site',
+    fields: {
+      name: { name: 'name', label: 'Name', type: 'text' as const },
+      code: { name: 'code', label: 'Code', type: 'text' as const },
+      seal: { name: 'seal', label: 'Seal', type: 'text' as const, internal: true },
+    },
+  },
+  {
+    name: 'ifg_person', label: 'Person',
+    fields: {
+      team: { name: 'team', label: 'Team', type: 'text' as const },
+      code: { name: 'code', label: 'Code', type: 'text' as const },
+      badge: { name: 'badge', label: 'Badge', type: 'text' as const, internal: true },
+      site: { name: 'site', label: 'Site', type: 'lookup' as const, reference: 'ifg_site' },
+    },
+  },
+  {
+    name: 'ifg_ticket', label: 'Ticket',
+    fields: {
+      title: { name: 'title', label: 'Title', type: 'text' as const },
+      code: { name: 'code', label: 'Code', type: 'text' as const, internal: true },
+      photo: { name: 'photo', label: 'Photo', type: 'image' as const },
+      person: { name: 'person', label: 'Person', type: 'lookup' as const, reference: 'ifg_person' },
+      people: { name: 'people', label: 'People', type: 'lookup' as const, reference: 'ifg_person', multiple: true },
+    },
+  },
+];
+
+describe('internal: true — a compared name is judged on the object it is read on', () => {
+  const same = (name: string) => ({ $eq: { $field: name } });
+  const related = { person: { team: same('code') } };
+  const nested = (levels: number, filter: unknown): unknown => (levels === 0 ? filter : { $and: [nested(levels - 1, filter)] });
+
+  let engine: ObjectQL;
+  let calls: string[];
+  beforeEach(async () => {
+    const recording = makeRecordingDriver();
+    recording.driver.supports = { readableIdsLeaf: true };
+    engine = new ObjectQL();
+    engine.registerDriver(recording.driver, true);
+    await engine.init();
+    for (const object of COMPARED) engine.registry.registerObject(object as any);
+    calls = recording.calls;
+  });
+
+  const served: Array<[string, unknown]> = [
+    ['two fields of the related object', related],
+    ['on a multi-valued relation', { people: { team: same('code') } }],
+    ['under $and', { $and: [{ title: 'x' }, related] }],
+    ['under $or', { $or: [{ title: 'x' }, related] }],
+    ['under $not', { $not: related }],
+    ['two relations deep', { person: { site: { name: same('code') } } }],
+    ['the array form', [['title', '=', 'x'], ['person', '=', related.person]]],
+    ['beneath as many combinators as the engine looks under', nested(32, related)],
+  ];
+  for (const [label, where] of served) {
+    it(`runs a comparison of the related object's own fields: ${label}`, async () => {
+      expect(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', { where } as never)).not.toThrow();
+      await expect(engine.find('ifg_ticket', { where: where as never, context: MEMBER })).resolves.toBeInstanceOf(Array);
+      expect(calls).toContain('find:ifg_ticket');
+    });
+  }
+
+  const refused: Array<[string, unknown, string, string, string]> = [
+    ['the related object\'s own flagged field', { person: { team: same('badge') } }, 'ifg_person', 'badge', 'filter.person'],
+    ['the same under $and', { $and: [{ person: { team: same('badge') } }] }, 'ifg_person', 'badge', 'filter.person'],
+    ['the same under $or', { $or: [{ title: 'x' }, { person: { team: same('badge') } }] }, 'ifg_person', 'badge', 'filter.person'],
+    ['the same under $not', { $not: { person: { team: same('badge') } } }, 'ifg_person', 'badge', 'filter.person'],
+    ['a flagged field two relations deep', { person: { site: { name: same('seal') } } }, 'ifg_site', 'seal', 'filter.person.site'],
+    ['the queried object\'s flagged field, on its own field', { title: same('code') }, 'ifg_ticket', 'code', 'filter'],
+    ['the same, beside a condition that runs', { ...related, title: same('code') }, 'ifg_ticket', 'code', 'filter'],
+    ['the array form', [['title', '=', { $field: 'code' }]], 'ifg_ticket', 'code', 'filter'],
+    ['a condition that mixes an operator with related fields', { person: { team: same('code'), $ne: 'x' } }, 'ifg_ticket', 'code', 'filter'],
+    ['a combinator inside the condition', { person: { $and: [{ team: same('code') }] } }, 'ifg_ticket', 'code', 'filter'],
+    ['beneath more combinators than the engine looks under', nested(33, related), 'ifg_ticket', 'code', 'filter'],
+  ];
+  for (const [label, where, object, field, param] of refused) {
+    it(`refuses ${label}, driver never asked`, async () => {
+      await expectRefused(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', { where } as never), object, field, param);
+      await expectRefused(() => engine.find('ifg_ticket', { where: where as never, context: MEMBER }), object, field, param);
+      expect(calls).toEqual([]);
+    });
+  }
+
+  it('one value under a relation and under a field of the queried object is read on both', async () => {
+    const shared = { team: same('code') };
+    await expectRefused(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', { where: { person: shared, photo: shared } }), 'ifg_ticket', 'code', 'filter');
+  });
+
+  it('judges an expand entry\'s own filter the same way, on the target', async () => {
+    const expand = (where: Record<string, unknown>) => ({ expand: { person: { object: 'ifg_person', where } } });
+    expect(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ site: { name: same('code') } }))).not.toThrow();
+    await expectRefused(
+      () => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ site: { name: same('seal') } })), 'ifg_site', 'seal', "expand['person'].filter.site",
+    );
+    await expectRefused(
+      () => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ team: same('badge') })), 'ifg_person', 'badge', "expand['person'].filter",
+    );
+  });
+
+  it('a per-aggregation filter: a flagged field is refused, and a condition on a related object is not served there at all', async () => {
+    const counted = (filter: Record<string, unknown>) => () => engine.aggregate('ifg_ticket', { aggregations: [{ ...COUNT, filter }] } as never, { context: MEMBER });
+    await expectRefused(counted({ person: { team: same('badge') } }), 'ifg_person', 'badge', 'aggregations[0].filter.person');
+    await expectRefused(counted({ title: same('code') }), 'ifg_ticket', 'code', 'aggregations[0].filter');
+    await expect(counted(related)()).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('internal: true — a kernel that registers no protocol service still refuses', () => {
   let kernel: ObjectKernel;
   beforeEach(() => {
