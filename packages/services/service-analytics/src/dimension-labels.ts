@@ -42,6 +42,7 @@
  * there stays exactly ONE copy of "translate a select option label".
  */
 
+import type { NotAnOption } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   referenceTargetOf,
@@ -49,11 +50,13 @@ import {
   STANDARD_UNIT_NAMES,
   type DisplayNameObjectMeta,
 } from '@objectstack/spec/data';
-import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
+import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
   type?: string;
+  /** Whether a `select` / `radio` stores a list of options. */
+  multiple?: boolean;
   /**
    * The referenced object's name, for a member of the reference class
    * (`lookup` / `master_detail` / `user` / `tree`). Optional even for one of
@@ -289,6 +292,42 @@ export function answerFilterOptionLabels(
     }));
   } catch (e) {
     logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
+ * [#45413] The caller's filter as sent, and the slot for the values in it that
+ * are none of their field's options (`filterValuesNotAnOption`,
+ * `@objectstack/core`), the options in `locale`. The slot stays unset where no
+ * query ran against the live source, or the options could not be read.
+ */
+export interface NotAnOptionRequest {
+  readonly filter: unknown;
+  readonly locale: string | undefined;
+  entries?: readonly NotAnOption[];
+}
+
+/**
+ * Answer `request`, once the query ran: a filter's field is admitted before the
+ * query runs (`field-read-admission.ts`), so a field reached here is one the
+ * caller may read. A field is read as {@link answerFilterOptionLabels} reads it.
+ * No record is read, and a fault is logged and leaves the answer as it was.
+ */
+export function answerNotAnOption(
+  request: NotAnOptionRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  logger?: { warn?(message: string): void },
+): void {
+  try {
+    request.entries = filterValuesNotAnOption([request.filter], (field) => {
+      const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      if (!Array.isArray(meta?.options)) return undefined;
+      return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
+    });
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
   }
 }
 

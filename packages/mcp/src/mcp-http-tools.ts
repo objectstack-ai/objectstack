@@ -69,6 +69,7 @@ import {
   optionLabelsOf,
   pageWithOptionValueLabels,
   VALUE_LABEL_SUFFIX,
+  withNotAnOption,
   withOptionValueLabels,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -4877,7 +4878,7 @@ export function registerObjectTools(
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
-          const answer = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
+          const sourced = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
             object: objectName,
             where,
             orderBy,
@@ -4886,6 +4887,8 @@ export function registerObjectTools(
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
           }, labelDef));
+          // [#45413] …and the filter's values that are none of their field's options.
+          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge));
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -5039,6 +5042,11 @@ export function registerObjectTools(
               aggregations,
               ...read,
             }, labelDef);
+            // [#45413] The answer with the values of its filters that are none
+            // of their field's options noted beside it.
+            const noted = (answer: unknown) => withNotAnOption(
+              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge),
+            );
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,
             // applied after the cap or the cut.
@@ -5088,12 +5096,12 @@ export function registerObjectTools(
               // they cover are not stated; the cut is, beside the caller's
               // own order (an order the tool supplied is not the caller's).
               const source = await sourceOf({ orderBy, limit: cap });
-              return textResult(withObjectQuerySource({
+              return textResult(await noted(withObjectQuerySource({
                 rows: await labelServed(cut ? groups.slice(0, cap) : groups, fields),
                 totalGroups: answer.totalGroups,
                 ...(cut ? { truncated: true } : {}),
                 ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-              }, source));
+              }, source)));
             }
             const rows = (await aggregateFn(objectName, {
               where,
@@ -5111,12 +5119,12 @@ export function registerObjectTools(
             // Every group came back, so a bare count summed over them is the
             // records the figures cover, the groups past the cap included.
             const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations) });
-            return textResult(withObjectQuerySource({
+            return textResult(await noted(withObjectQuerySource({
               rows: await labelServed(servedGroups, fields),
               totalGroups: rows.length,
               ...(truncated ? { truncated: true } : {}),
               ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-            }, source));
+            }, source)));
           } catch (err) {
             // [#35138] …with what the call named that the caller's schema does not show.
             return recordReadErrorResult(
@@ -5522,10 +5530,21 @@ export function registerObjectTools(
                 objectName,
                 deleteRecordsRefusalMessage(objectName, resolved),
               );
+              // [#45413] A label in `where` selects other records than the
+              // person means, so the preview says so. The confirmed call reads
+              // no definition and carries no note.
+              const preview = where === undefined
+                ? deleteRecordsPreview(objectName, resolved)
+                : await withNotAnOption(
+                  deleteRecordsPreview(objectName, resolved),
+                  [where],
+                  await localizedDefinitionOf(bridge, objectName, undefined),
+                  () => sentenceLocalesOf(bridge),
+                );
               return {
                 content: [{
                   type: 'text' as const,
-                  text: jsonText({ error: refusal, preview: stated(deleteRecordsPreview(objectName, resolved)) }),
+                  text: jsonText({ error: refusal, preview: stated(preview as Record<string, unknown>) }),
                 }],
                 isError: true as const,
               };
