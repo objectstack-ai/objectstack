@@ -1735,7 +1735,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
             : null;
           const fromText = cellTextReader(fieldDef, options);
-          const toText = cellTextWriter(fieldDef, options);
+          const toText = cellTextWriter(fieldDef, options, perms);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,

@@ -10,19 +10,25 @@
  * A list cell as clipboard text, in both directions (objectstack#45404): what
  * copying a cell writes, and what value pasted text stands for.
  *
- * Pasted text is read the way the file import reads a cell
- * (`./importCoercionContract`), so the same sheet gives the same values pasted
- * or imported: `2,300.50`, `$2,300.50` and `(500)` are figures, `2027/1/7` is a
- * day. What the import refuses is refused here, never guessed: `1.234,50`,
- * `1/6/2027`. The one difference is a percent: the import stores the number
- * the file holds, while a cell takes percentage points, as its editor does and
- * as the cell shows them (`25%` and `25` are both 25%, whichever way the field
- * stores it).
+ * Pasted text follows the rules the file import reads a cell with
+ * (`./importCoercionContract`): `2,300.50`, `$2,300.50` and `(500)` are figures,
+ * `2027/1/7` is a day, and text with two readings is refused, never guessed
+ * (`1.234,50`, `1/6/2027`). A cell differs from a file where the reader sees
+ * what the text should become:
+ *
+ * - a percent is in percentage points, as the cell shows it and its editor takes
+ *   it: `25%` and `25` are both 25%. The import stores the number the file holds;
+ * - a clock with no zone, and a day in a date and time cell, are on the page's
+ *   clock, and an instant's day is the one the page shows. The import reads a
+ *   bare day as midnight UTC;
+ * - `2027.1.7`, `2027年1月7日` and `9:00` are read too: each has one reading;
+ * - a whole number past 2^53 is refused, because the number read would not be the
+ *   one written, and so is a time of day with a zone.
  *
  * The two directions agree: text {@link cellTextWriter} writes is read back by
- * {@link cellTextReader} as the value it came from. A reference is the
- * exception. Its text is the name it shows, and a name can match several
- * records, so no text is read as one.
+ * {@link cellTextReader} as the value it came from. A reference and a structured
+ * value are the exceptions: a name can match several records, and neither is
+ * read from text.
  */
 
 import {
@@ -35,8 +41,8 @@ import {
   STRUCTURED_JSON_TYPES,
   isMultiValueField,
 } from '@objectstack/spec/browser-safe';
-import { fromDisplayWallClock, getRecordDisplayName, toDisplayWallClock } from '@object-ui/core';
-import { percentCellScale, storedFraction } from '@object-ui/fields';
+import { fromDisplayWallClock, toDisplayWallClock } from '@object-ui/core';
+import { percentCellScale, referenceCellText, storedFraction, type FieldReadPolicy } from '@object-ui/fields';
 import {
   BOOLEAN_FALSE_IMPORT_TOKENS,
   BOOLEAN_TRUE_IMPORT_TOKENS,
@@ -70,16 +76,26 @@ const optionLabel = (option: any): string => {
 };
 
 /**
- * The option a word names, by value or by label, ignoring case; `undefined`
- * when it names none. A field with no options takes any word, as the import does.
+ * The option a word names, in the import's order (`matchOption`): the exact
+ * value, then a label ignoring case, then a value ignoring case unless that
+ * names two. `undefined` when it names none. A field with no options takes any
+ * word, as the import does.
  */
 function optionOf(options: readonly unknown[], word: string): unknown {
-  const wanted = word.trim().toLowerCase();
-  if (wanted === '') return undefined;
-  if (options.length === 0) return word.trim();
-  const named = options.find((o) => String(optionValue(o)).toLowerCase() === wanted || optionLabel(o).trim().toLowerCase() === wanted);
-  return named === undefined ? undefined : optionValue(named);
+  const exact = word.trim();
+  if (exact === '') return undefined;
+  if (options.length === 0) return exact;
+  const wanted = exact.toLowerCase();
+  const named = options.find((o) => String(optionValue(o)) === exact)
+    ?? options.find((o) => optionLabel(o).trim().toLowerCase() === wanted);
+  if (named !== undefined) return optionValue(named);
+  const values = new Set(options.map(optionValue).filter((v) => String(v).toLowerCase() === wanted));
+  return values.size === 1 ? Array.from(values)[0] : undefined;
 }
+
+/** The options one field's words are looked up in: as the reader sees them, then as declared. */
+const choicesOf = (field: CellTextField | null | undefined, options: readonly unknown[] | null | undefined): unknown[] =>
+  [...(options ?? []), ...(Array.isArray(field?.options) ? field.options : [])];
 
 // ── days and times ─────────────────────────────────────────────────────────
 
@@ -125,7 +141,9 @@ function readMoment(text: string): ReadMoment | undefined {
   );
   if (wall === undefined) return undefined;
   if (zone === undefined) return { wall };
-  const offset = zone === 'Z' ? 0 : (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)));
+  const [zoneHours, zoneMinutes] = zone === 'Z' ? [0, 0] : [Number(zone.slice(1, 3)), Number(zone.slice(-2))];
+  if (zoneHours > 23 || zoneMinutes > 59) return undefined;
+  const offset = (zone[0] === '-' ? -1 : 1) * (zoneHours * 60 + zoneMinutes);
   return { wall, instant: wall - offset * 60_000 };
 }
 
@@ -139,9 +157,11 @@ const dayText = (wall: number): string => {
   const at = new Date(wall);
   return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
 };
+/** `HH:MM:SS` of a wall-clock reading, its milliseconds only where it has some. */
 const clockText = (wall: number): string => {
   const at = new Date(wall);
-  return `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:${pad(at.getUTCSeconds())}`;
+  const ms = at.getUTCMilliseconds();
+  return `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:${pad(at.getUTCSeconds())}${ms === 0 ? '' : `.${pad(ms, 3)}`}`;
 };
 
 function dateOf(text: string): string | undefined {
@@ -160,12 +180,19 @@ function dateTimeOf(text: string): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
 }
 
-/** `9:00`, `09:00`, `09:00:30`: the time of day, two digits a part. */
+/** `9:00`, `09:00`, `09:00:30`, `09:00:30.250`, or the clock of a day and time without a zone. */
 function timeOf(text: string): string | undefined {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || Number(m[3] ?? 0) > 59) return undefined;
-  return `${pad(Number(m[1]))}:${m[2]}${m[3] === undefined ? '' : `:${m[3]}`}`;
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?$/.exec(text);
+  if (!m) {
+    const read = /\d:\d/.test(text) ? readMoment(text) : undefined;
+    return read === undefined || read.instant !== undefined ? undefined : clockText(read.wall);
+  }
+  if (Number(m[1]) > 23 || Number(m[2]) > 59 || Number(m[3] ?? 0) > 59) return undefined;
+  return `${pad(Number(m[1]))}:${m[2]}${m[3] === undefined ? '' : `:${m[3]}`}${m[4] ?? ''}`;
 }
+
+/** What stands between two choices in one cell, as the import splits them. */
+const BETWEEN_CHOICES = /[,;、\n]/;
 
 // ── the two readings ───────────────────────────────────────────────────────
 
@@ -185,13 +212,13 @@ export function cellTextReader(
   const type = typeOf(field);
   if (isReferenceType(type) || STRUCTURED_JSON_TYPES.has(type) || FILE_REFERENCE_TYPES.has(type)) return () => undefined;
   if (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type)) {
-    const choices = [...(options ?? []), ...(Array.isArray(field?.options) ? field.options : [])];
+    const choices = choicesOf(field, options);
     if (!isMultiValue(field, type)) return (text) => optionOf(choices, text);
     return (text) => {
       // A label may hold a comma itself.
       const whole = choices.length > 0 ? optionOf(choices, text) : undefined;
       if (whole !== undefined) return [whole];
-      const words = text.split(/[,;、\n]/).map((w) => w.trim()).filter(Boolean);
+      const words = text.split(BETWEEN_CHOICES).map((w) => w.trim()).filter(Boolean);
       const values = words.map((w) => optionOf(choices, w));
       return words.length > 0 && values.every((v) => v !== undefined) ? Array.from(new Set(values)) : undefined;
     };
@@ -239,41 +266,66 @@ export function pastesFromText(fieldType: unknown): boolean {
     || fieldType === 'date' || fieldType === 'datetime' || fieldType === 'time';
 }
 
-/** The name a reference value shows: its record's, or the id where only that is in hand. */
-function referenceText(value: unknown): string {
-  return value !== null && typeof value === 'object' ? getRecordDisplayName(undefined, value, { fallback: '' }) : String(value);
+/**
+ * A choice, or several, as their labels. Where a label would be read back as
+ * another option (two share it, it is another option's value, it holds the comma
+ * that stands between two), the stored value is written instead.
+ */
+function choiceText(field: CellTextField | null | undefined, options: readonly unknown[] | null | undefined, value: unknown): string {
+  const choices = choicesOf(field, options);
+  const items = Array.isArray(value) ? value : [value];
+  const labels = items.map((item) => {
+    const option = choices.find((o) => String(optionValue(o)) === String(item));
+    return option === undefined ? String(item) : optionLabel(option);
+  });
+  const values = items.map(String);
+  const read = cellTextReader(field, options)!;
+  const readsBack = (words: string[]): boolean => {
+    const back = read(words.join(', '));
+    return back !== undefined && (Array.isArray(back) ? back : [back]).map(String).join('\n') === Array.from(new Set(values)).join('\n');
+  };
+  const written = [labels, labels.map((label, at) => (BETWEEN_CHOICES.test(label) ? values[at] : label)), values].find(readsBack);
+  return (written ?? labels).join(', ');
 }
+
+/** A fraction in percentage points, at the fewest digits that are read back as it: `0.07 * 100` is 7.000000000000001. */
+const pointsOf = (fraction: number): number => {
+  const points = [15, 16, 17].map((digits) => Number((fraction * 100).toPrecision(digits)));
+  return points.find((p) => storedFraction(p) === fraction) ?? points[0];
+};
 
 /**
  * What copying a cell of this field puts on the clipboard, as a spreadsheet
  * reads it: an option by its label, a percent with its sign, a date and time
- * on the page's clock, a reference by its name. `null` for a field whose value
- * is copied as it is. An empty value is no text at all.
+ * on the page's clock, a reference by the name its cell shows this reader.
+ * `null` for a field whose value is copied as it is. An empty value is no text
+ * at all.
  */
 export function cellTextWriter(
   field: CellTextField | null | undefined,
-  options?: readonly unknown[] | null,
+  options: readonly unknown[] | null | undefined,
+  policy: FieldReadPolicy,
 ): ((value: unknown) => string) | null {
   const type = typeOf(field);
   const eachOf = (one: (item: unknown) => string) => (value: unknown): string => {
     if (value === null || value === undefined) return '';
     return Array.isArray(value) ? value.map(one).filter(Boolean).join(', ') : one(value);
   };
-  if (isReferenceType(type)) return eachOf(referenceText);
+  if (isReferenceType(type)) return eachOf((item) => referenceCellText(item, field!, policy));
   if (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type)) {
-    const choices = options ?? (Array.isArray(field?.options) ? field.options : []);
-    return eachOf((item) => {
-      const option = choices.find((o) => String(optionValue(o)) === String(item));
-      return option === undefined ? String(item) : optionLabel(option);
-    });
+    return (value) => (value === null || value === undefined || (Array.isArray(value) && value.length === 0)
+      ? '' : choiceText(field, options, value));
   }
   if (type === 'percent') {
     const whole = percentCellScale(field as { type?: string; max?: unknown }) === 'whole';
-    // `0.07 * 100` is 7.000000000000001: a double carries 15 digits exactly.
-    return eachOf((item) => (typeof item !== 'number' ? String(item) : `${whole ? item : Number((item * 100).toPrecision(15))}%`));
+    return eachOf((item) => {
+      // A server may send a decimal as text; its cell draws the same figure.
+      const stored = typeof item === 'string' ? parseImportNumber(item) : item;
+      return typeof stored !== 'number' ? String(item) : `${whole ? stored : pointsOf(stored)}%`;
+    });
   }
   if (STRUCTURED_JSON_TYPES.has(type)) return eachOf((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item)));
-  if (type === 'date') return eachOf((item) => (typeof item === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(item) ? item.slice(0, 10) : String(item)));
+  if (type === 'date') return eachOf((item) => (typeof item === 'string' ? dateOf(item) : undefined) ?? String(item));
   if (type === 'datetime') {
     return eachOf((item) => {
       const at = new Date(item as string | number);
