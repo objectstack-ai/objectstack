@@ -3095,6 +3095,17 @@ const zhHant = {
       gridOnly: '如需一次更改多條記錄的負責人，請切換到表格檢視。',
     },
     objectView: {
+      installedItems: {
+        queue: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        queue_one: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        queue_other: '已安裝的應用有 {{count}} 個工作佇列正在生效，未列在此處。',
+        assignmentRule: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        assignmentRule_one: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        assignmentRule_other: '已安裝的應用有 {{count}} 條指派規則正在生效，未列在此處。',
+        sharingRule: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+        sharingRule_one: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+        sharingRule_other: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: '本系統由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',

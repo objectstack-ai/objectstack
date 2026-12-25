@@ -3010,6 +3010,20 @@ const es = {
       gridOnly: 'Para cambiar el propietario de varios registros a la vez, cambia a una vista de cuadrícula.',
     },
     objectView: {
+      installedItems: {
+        queue: 'Las aplicaciones instaladas tienen {{count}} colas de trabajo en vigor que no aparecen en esta lista.',
+        queue_one: 'Las aplicaciones instaladas tienen {{count}} cola de trabajo en vigor que no aparece en esta lista.',
+        queue_many: 'Las aplicaciones instaladas tienen {{count}} de colas de trabajo en vigor que no aparecen en esta lista.',
+        queue_other: 'Las aplicaciones instaladas tienen {{count}} colas de trabajo en vigor que no aparecen en esta lista.',
+        assignmentRule: 'Las aplicaciones instaladas tienen {{count}} reglas de asignación en vigor que no aparecen en esta lista.',
+        assignmentRule_one: 'Las aplicaciones instaladas tienen {{count}} regla de asignación en vigor que no aparece en esta lista.',
+        assignmentRule_many: 'Las aplicaciones instaladas tienen {{count}} de reglas de asignación en vigor que no aparecen en esta lista.',
+        assignmentRule_other: 'Las aplicaciones instaladas tienen {{count}} reglas de asignación en vigor que no aparecen en esta lista.',
+        sharingRule: 'Las aplicaciones instaladas tienen {{count}} reglas de compartición en vigor que no aparecen en esta lista.',
+        sharingRule_one: 'Las aplicaciones instaladas tienen {{count}} regla de compartición en vigor que no aparece en esta lista.',
+        sharingRule_many: 'Las aplicaciones instaladas tienen {{count}} de reglas de compartición en vigor que no aparecen en esta lista.',
+        sharingRule_other: 'Las aplicaciones instaladas tienen {{count}} reglas de compartición en vigor que no aparecen en esta lista.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Gestionado desde la nube: añada a las personas aquí, en esta página. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",

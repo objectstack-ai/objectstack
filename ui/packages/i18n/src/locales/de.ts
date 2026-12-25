@@ -2944,6 +2944,17 @@ const de = {
       gridOnly: 'Um den Besitzer mehrerer Datensätze auf einmal zu ändern, wechseln Sie zu einer Rasteransicht.',
     },
     objectView: {
+      installedItems: {
+        queue: 'Aus installierten Apps sind {{count}} Arbeitswarteschlangen in Kraft, die nicht in dieser Liste stehen.',
+        queue_one: 'Aus installierten Apps ist {{count}} Arbeitswarteschlange in Kraft, die nicht in dieser Liste steht.',
+        queue_other: 'Aus installierten Apps sind {{count}} Arbeitswarteschlangen in Kraft, die nicht in dieser Liste stehen.',
+        assignmentRule: 'Aus installierten Apps sind {{count}} Zuweisungsregeln in Kraft, die nicht in dieser Liste stehen.',
+        assignmentRule_one: 'Aus installierten Apps ist {{count}} Zuweisungsregel in Kraft, die nicht in dieser Liste steht.',
+        assignmentRule_other: 'Aus installierten Apps sind {{count}} Zuweisungsregeln in Kraft, die nicht in dieser Liste stehen.',
+        sharingRule: 'Aus installierten Apps sind {{count}} Freigaberegeln in Kraft, die nicht in dieser Liste stehen.',
+        sharingRule_one: 'Aus installierten Apps ist {{count}} Freigaberegel in Kraft, die nicht in dieser Liste steht.',
+        sharingRule_other: 'Aus installierten Apps sind {{count}} Freigaberegeln in Kraft, die nicht in dieser Liste stehen.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Aus der Cloud verwaltet: Fügen Sie Personen hier auf dieser Seite hinzu. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",

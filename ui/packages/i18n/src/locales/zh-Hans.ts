@@ -3095,6 +3095,17 @@ const zh = {
       gridOnly: '如需一次更改多条记录的负责人，请切换到表格视图。',
     },
     objectView: {
+      installedItems: {
+        queue: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        queue_one: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        queue_other: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        assignmentRule: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        assignmentRule_one: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        assignmentRule_other: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        sharingRule: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+        sharingRule_one: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+        sharingRule_other: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: '本系统由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',

@@ -3005,6 +3005,20 @@ const pt = {
       gridOnly: 'Para alterar o proprietário de vários registros de uma vez, mude para uma visualização em grade.',
     },
     objectView: {
+      installedItems: {
+        queue: 'Os aplicativos instalados têm {{count}} filas de trabalho em vigor que não aparecem nesta lista.',
+        queue_one: 'Os aplicativos instalados têm {{count}} fila de trabalho em vigor que não aparece nesta lista.',
+        queue_many: 'Os aplicativos instalados têm {{count}} de filas de trabalho em vigor que não aparecem nesta lista.',
+        queue_other: 'Os aplicativos instalados têm {{count}} filas de trabalho em vigor que não aparecem nesta lista.',
+        assignmentRule: 'Os aplicativos instalados têm {{count}} regras de atribuição em vigor que não aparecem nesta lista.',
+        assignmentRule_one: 'Os aplicativos instalados têm {{count}} regra de atribuição em vigor que não aparece nesta lista.',
+        assignmentRule_many: 'Os aplicativos instalados têm {{count}} de regras de atribuição em vigor que não aparecem nesta lista.',
+        assignmentRule_other: 'Os aplicativos instalados têm {{count}} regras de atribuição em vigor que não aparecem nesta lista.',
+        sharingRule: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
+        sharingRule_one: 'Os aplicativos instalados têm {{count}} regra de compartilhamento em vigor que não aparece nesta lista.',
+        sharingRule_many: 'Os aplicativos instalados têm {{count}} de regras de compartilhamento em vigor que não aparecem nesta lista.',
+        sharingRule_other: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Gerenciado pela nuvem: adicione pessoas aqui, nesta página. Usuários marcados como “Não autorizado” têm só acesso básico; atribua um conjunto de permissões ou um cargo.",

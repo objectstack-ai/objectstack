@@ -400,8 +400,8 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   subjects reach a separate SUBJECT differential that runs the
  *   reference-integrity suite with `subjectPass` set, which runs only its
  *   members declaring `subjects: ['flows']` (`validateReadonlyFlowWrites`).
- *   The host carries the WRITTEN package's live flows on an `object` write
- *   only.
+ *   The host carries the WRITTEN package's live flows on an `object` write,
+ *   and on a `permission` write (`validateDeciderWriteUngranted`).
  * - On a write of the subject's own type (a `flow` write), the gate drops the
  *   context copy, so the written flow stays the sole member of its collection
  *   and its findings keep the positional `flows[0]` spelling the flow-write
@@ -411,7 +411,10 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   charged to the object write; only the conflicts this write ADDS refuse it.
  *   Its objects are `subjectObjects` when the host states them (the publish
  *   batch's fold WITHOUT the written object's own draft, so the stored self is
- *   the live body), `objects` otherwise.
+ *   the live body), `objects` otherwise; its permission sets are
+ *   `subjectPermissions`, the same way, on a permission-set write. Such a write
+ *   over a stored set has two passes, not three: the stored universe takes the
+ *   baseline's place (`runRuntimeAuthoringRules` says why).
  *
  * [commit a227afa41] `positions` / `apps` are the measured limit of that sentence, and
  * the reason it now says RESOLVES rather than reads. `security-role-word`
@@ -488,8 +491,9 @@ export interface RuntimeStackContext {
   datasets?: readonly unknown[];
   /**
    * [#32666] The written package's live flow declarations (stack key `flows`),
-   * carried on an OBJECT write only, as judged subjects (see the interface's
-   * docblock).
+   * carried as judged subjects (see the interface's docblock) on an OBJECT
+   * write, and on a PERMISSION-SET write, where `validateDeciderWriteUngranted`
+   * reports an approval flow whose step the written set no longer allows.
    *
    * `validateReadonlyFlowWrites` judges each against the candidate's objects:
    * an object write that makes a field `readonly` while a carried `runAs:'user'`
@@ -1437,6 +1441,7 @@ function subjectContextFor(
   type: string,
   context: RuntimeStackContext | undefined,
   subjectObjects: readonly unknown[] | undefined,
+  subjectPermissions: readonly unknown[] | undefined,
 ): RuntimeStackContext | null {
   if (context === undefined) return null;
   const writtenKey = stackKeyForType(type);
@@ -1444,7 +1449,11 @@ function subjectContextFor(
     (k) => k !== writtenKey && (context[k]?.length ?? 0) > 0,
   );
   if (carried.length === 0) return null;
-  return subjectObjects !== undefined ? { ...context, objects: subjectObjects } : context;
+  return {
+    ...context,
+    ...(subjectObjects !== undefined ? { objects: subjectObjects } : {}),
+    ...(subjectPermissions !== undefined ? { permissions: subjectPermissions } : {}),
+  };
 }
 
 /**
@@ -1463,6 +1472,27 @@ function withServedApps(
     baseline: { ...snapshots.baseline, apps: servedApps },
     candidate: { ...snapshots.candidate, apps: servedApps },
     ...(snapshots.stored ? { stored: { ...snapshots.stored, apps: servedApps } } : {}),
+  };
+}
+
+/** The writes `servedPositions` rides: the two `validateDeciderWriteUngranted` judges. */
+const POSITION_READING_WRITE_TYPES: ReadonlySet<string> = new Set(['flow', 'permission']);
+
+/**
+ * The snapshot set with the host's positions carried as `positions`, on a write
+ * that reads them; unchanged otherwise. The same array in every pass, so it
+ * moves no baseline (see `servedPositions` on {@link runRuntimeAuthoringRules}).
+ */
+function withServedPositions(
+  snapshots: ReturnType<typeof buildRuntimeWriteSnapshotSet>,
+  type: string,
+  servedPositions: readonly unknown[] | undefined,
+): ReturnType<typeof buildRuntimeWriteSnapshotSet> {
+  if (!snapshots || !POSITION_READING_WRITE_TYPES.has(type) || servedPositions === undefined) return snapshots;
+  return {
+    baseline: { ...snapshots.baseline, positions: servedPositions },
+    candidate: { ...snapshots.candidate, positions: servedPositions },
+    ...(snapshots.stored ? { stored: { ...snapshots.stored, positions: servedPositions } } : {}),
   };
 }
 
@@ -1590,6 +1620,15 @@ export function runRuntimeAuthoringRules(args: {
    */
   subjectObjects?: readonly unknown[];
   /**
+   * On a `permission` write: the permission sets the SUBJECT differential
+   * judges the carried flows against, for the reason `subjectObjects` states on
+   * an object write: the publish batch's fold WITHOUT the written set's own
+   * draft, so the stored self is the live set and a right the draft takes away
+   * is charged to it. The ordinary differential keeps `context.permissions`.
+   * Omitted, the subject differential uses `context.permissions`.
+   */
+  subjectPermissions?: readonly unknown[];
+  /**
    * [#33494] On an `object_extension` write: the written entry's target's
    * OTHER packages' published extensions, as the host's registry holds them
    * (package, priority, fields), disabled packages left out. `context.objects`
@@ -1656,6 +1695,19 @@ export function runRuntimeAuthoringRules(args: {
    */
   servedApps?: readonly unknown[];
   /**
+   * On a `flow` or `permission` write: the positions the host serves, plus the
+   * batch's own position drafts. Carried into every snapshot of that write as
+   * `positions`, the same array in every pass, so it moves no baseline; with it
+   * `validateDeciderWriteUngranted` reads the permission sets an approver named
+   * by position holds. Omitted, such an approver is judged as one the metadata
+   * does not resolve.
+   *
+   * ⛔ Not a {@link RuntimeStackContext} row, for the `servedApps` reason: only
+   * this rule resolves into positions, so they ride only the writes it judges.
+   * Ignored on every other write type.
+   */
+  servedPositions?: readonly unknown[];
+  /**
    * [ADR-0109 M2 publish half] On a `tool` write: the packages' targets as the
    * host read them (registry and stored rows folded, the batch's own action
    * and flow drafts on top), with the written record's package named. Handed
@@ -1695,7 +1747,7 @@ export function runRuntimeAuthoringRules(args: {
   // withheld here, every rule of the door judges the snapshot it judged before
   // the collection was carried. The subjects are judged below, on their own.
   const ordinaryContext = withoutSubjectCollections(args.context);
-  const snapshots = withServedApps(
+  const snapshots = withServedPositions(withServedApps(
     buildRuntimeWriteSnapshotSet({
       type: args.type,
       item: args.item,
@@ -1704,7 +1756,7 @@ export function runRuntimeAuthoringRules(args: {
     }),
     args.type,
     args.servedApps,
-  );
+  ), args.type, args.servedPositions);
   if (!snapshots) return empty;
 
   // [#9313] `runtimeWriteType` tells a registry-of-registries entry (the
@@ -1823,23 +1875,31 @@ export function runRuntimeAuthoringRules(args: {
   // [#32666] The SUBJECT differential: the carried subjects, judged by only
   // the members declaring them (`ReferenceIntegrityRule.subjects`), against
   // `subjectObjects` when the host states them. Same three passes, so a
-  // conflict the stored universe already holds is not charged.
-  const subjectContext = subjectContextFor(args.type, args.context, args.subjectObjects);
+  // conflict the stored universe already holds is not charged; a permission-set
+  // write over a stored set has no baseline pass (below).
+  const subjectContext = subjectContextFor(args.type, args.context, args.subjectObjects, args.subjectPermissions);
   if (subjectContext) {
     const subjectRules = rules.filter((r) => SUBJECT_PASS_ENTRIES.has(r.name));
     const subjectSnapshots = subjectRules.length > 0
-      ? buildRuntimeWriteSnapshotSet({
+      ? withServedPositions(buildRuntimeWriteSnapshotSet({
           type: args.type,
           item: args.item,
           context: subjectContext,
           ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
-        })
+        }), args.type, args.servedPositions)
       : null;
     if (subjectSnapshots) {
       // `restoredCredentialPaths` is spelled against the ordinary candidate;
       // no subject member reads it, so it is not carried across.
       const { restoredCredentialPaths: _spelledForOrdinary, ...subjectCtx } = ctx;
-      added.push(...addedFindings(subjectRules, subjectSnapshots, { ...subjectCtx, subjectPass: true }, args.type, args.item));
+      // A permission-set write is compared with the stored universe alone. The
+      // stack WITHOUT the written set is no state that ever was: there the set
+      // grants nothing, so a flow the set used to allow already reads as
+      // broken, and the right this write takes away would be cancelled by it.
+      const compared = args.type === 'permission' && subjectSnapshots.stored
+        ? { ...subjectSnapshots, baseline: subjectSnapshots.stored }
+        : subjectSnapshots;
+      added.push(...addedFindings(subjectRules, compared, { ...subjectCtx, subjectPass: true }, args.type, args.item));
     }
   }
 
