@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.setSystemTime(START);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   await t?.close();
 });
