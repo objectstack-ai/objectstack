@@ -4136,8 +4136,8 @@ describe('RecordDetailView.recordEditState-35599', () => {
       fireEvent.change(products[products.length - 1], { target: { value: product } });
     }
     const until = (check: () => void) => waitFor(check, { timeout: 5000 });
-    const linesRead = (view: ReturnType<typeof renderPage>) =>
-      view.dataSource.find.mock.calls.filter(([o]) => o === 'showcase_line').length;
+    const readsOf = (view: ReturnType<typeof renderPage>, object: string) =>
+      view.dataSource.find.mock.calls.filter(([o]) => o === object).length;
 
     /** The adapter's real repeat, over a server that stores one save per key and answers while `online`. */
     function keyedServer() {
@@ -4189,11 +4189,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(cells(lines(view), 'Product').map((i) => i.value)).toContain('Drum');
 
       const { batchTransaction, findOne } = view.dataSource;
-      const before = { saves: batchTransaction.mock.calls.length, record: findOne.mock.calls.length, lines: linesRead(view) };
+      const before = { saves: batchTransaction.mock.calls.length, record: findOne.mock.calls.length, lines: readsOf(view, 'showcase_line') };
       await press('Open saved version');
       await until(() => expect(headerButton('Edit')).not.toBeNull());
       await until(() => expect(findOne.mock.calls.length).toBeGreaterThan(before.record));
-      await until(() => expect(linesRead(view)).toBeGreaterThan(before.lines));
+      await until(() => expect(readsOf(view, 'showcase_line')).toBeGreaterThan(before.lines));
       expect(batchTransaction.mock.calls.length).toBe(before.saves);
       expect(created()).toEqual(['Crate']);
     });
@@ -4216,6 +4216,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       const region = document.querySelector('[data-testid="save-confirming"]');
       expect(region!.getAttribute('role')).toBe('status');
       expect(region!.textContent).toBe('');
+      expect(region!.className).not.toMatch(/(^|[\s:])hidden(\s|$)/);
       await press('Save');
       expect(bar()!.textContent).toBe('Confirming whether it was saved');
       expect(region!.textContent).toBe('Confirming whether it was saved');
@@ -4261,7 +4262,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
     it.each([
       ['Cancel', 'Cancel', false],
       ['every edit taken back, then "Check again"', 'Check again', true],
-    ])('%s reads the record and its lines again and saves nothing; the next edit is another save', async (_what, button, takeBack) => {
+    ])('%s reads the record and its lists again and saves nothing; the next edit is another save', async (_what, button, takeBack) => {
       const view = renderPage(objectsWith());
       answers(view, inTurn(unanswered, accepted));
       const keys = keysOf(view);
@@ -4272,11 +4273,12 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await until(() => expect(headerButton('Check again')).not.toBeNull());
       if (takeBack) fireEvent.change(quantity(), { target: { value: '1' } });
       const reads = view.dataSource.findOne.mock.calls.length;
-      const readLines = linesRead(view);
+      // Not a table of the edit state: those read their lines whenever it closes.
+      const readNotes = readsOf(view, 'showcase_note');
       await press(button);
       await until(() => expect(headerButton('Edit')).not.toBeNull());
       await until(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads));
-      await until(() => expect(linesRead(view)).toBeGreaterThan(readLines));
+      await until(() => expect(readsOf(view, 'showcase_note')).toBeGreaterThan(readNotes));
       expect(keys).toHaveLength(1);
 
       await enterEditState(view);

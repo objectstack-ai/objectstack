@@ -14,9 +14,10 @@ import { useFormChromeTranslation } from './formChrome';
 /** Beside the Save button while a save whose answer was lost is asked about, or stays open after a refusal. */
 export const SaveConfirming: React.FC<{ step: SaveStep | null }> = ({ step }) => {
   const { t } = useFormChromeTranslation();
-  // The live region stays mounted: one that appears with its text is not read out.
+  // The live region stays mounted, and while empty it is `sr-only`, ⛔ never `hidden`:
+  // one that appears with its text is not read out, and `display: none` counts as absent.
   return (
-    <p role="status" className="me-auto basis-full text-sm text-muted-foreground empty:hidden sm:basis-auto" data-testid="save-confirming">
+    <p role="status" className="me-auto basis-full text-sm text-muted-foreground empty:sr-only sm:basis-auto" data-testid="save-confirming">
       {step?.is === 'confirming' && (
         <span className="flex items-center gap-2">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
