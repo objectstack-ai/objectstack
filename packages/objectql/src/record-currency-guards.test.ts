@@ -37,6 +37,7 @@ import {
 } from '@objectstack/spec/data';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { ObjectQL } from './engine.js';
+import { recomputeHomeAmounts } from './home-amount-recompute.js';
 import { aggregateSummaryValue } from './summary-aggregate.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, recordCurrencyPairs } from './validation/record-currency-code.js';
 
@@ -741,7 +742,7 @@ describe('a record a child row follows keeps its code field (ADR-0144 D2, amende
 });
 
 describe('a record whose exchange rate another took over keeps it while that one is in the recycle bin (`homeAmount.rateFrom`)', () => {
-  it('the lock holds until the reversal is purged, then lifts', async () => {
+  const bootBills = async () => {
     const { engine, storeFor } = await bootEngine();
     engine.registry.registerObject(BIN as any);
     engine.setHomeLocalizationResolver(async () => ({ currency: 'USD' }));
@@ -755,6 +756,11 @@ describe('a record whose exchange rate another took over keeps it while that one
       },
     } as any);
     const bill = { currency_code: 'USD', doc_date: '2026-03-15', amount: 10 };
+    return { engine, storeFor, bill };
+  };
+
+  it('the lock holds until the reversal is purged, then lifts', async () => {
+    const { engine, storeFor, bill } = await bootBills();
     await engine.insert('rl_bill', { id: 'b1', ...bill });
     await engine.insert('rl_bill', { id: 'r1', ...bill, amount: -10, reverses: 'b1' });
     await engine.delete('rl_bill', { where: { id: 'r1' } } as any);
@@ -764,6 +770,24 @@ describe('a record whose exchange rate another took over keeps it while that one
     await engine.purge(entry.id, { context: { isSystem: true } } as any);
     await engine.update('rl_bill', { id: 'b1', doc_date: '2026-03-16' });
     expect(storeFor('rl_bill').get('b1')?.doc_date).toBe('2026-03-16');
+  });
+
+  it('a reversal restored after its original was deleted returns as stored: a write that converts it is refused, a recompute skips it', async () => {
+    const { engine, storeFor, bill } = await bootBills();
+    await engine.insert('rl_bill', { id: 'b1', ...bill });
+    await engine.insert('rl_bill', { id: 'r1', ...bill, amount: -10, reverses: 'b1' });
+    await engine.delete('rl_bill', { where: { id: 'r1' } } as any);
+    const [entry] = [...storeFor(RECYCLE_BIN_OBJECT).values()];
+    await engine.delete('rl_bill', { where: { id: 'b1' } } as any);
+    await engine.restore(entry.id, { context: { isSystem: true } } as any);
+    const restored = { amount: -10, amount_home: -10, amount_rate: 1, reverses: 'b1' };
+    expect(storeFor('rl_bill').get('r1')).toMatchObject(restored);
+    const err = await refusalOf(engine.update('rl_bill', { id: 'r1', amount: -5 }));
+    expect((err as any)?.fields).toEqual([expect.objectContaining({ field: 'reverses', code: 'reference_not_found' })]);
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const report = await recomputeHomeAmounts(engine as never, quiet as never, { object: 'rl_bill', apply: true, since: '2099-01-01' });
+    expect(report).toMatchObject({ skipped: [{ recordId: 'r1', reason: 'rate_source_unusable' }], written: 0, outsideSince: 0 });
+    expect(storeFor('rl_bill').get('r1')).toMatchObject(restored);
   });
 });
 
