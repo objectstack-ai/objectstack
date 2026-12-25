@@ -33,6 +33,11 @@
  * `sql-driver-autonumber-issue-ahead.test.ts`, and the whole path over a real
  * SQLite database in runtime's `autonumber-stored-expression.integration.test.ts`.
  *
+ * #45037: what these passes LOG. The passes before the number exists fault on
+ * it, and that fault was reported although the stored value is right; it also
+ * used up the field's one report. The `what an insert logs` block pins that
+ * only a fault of the value the row stores is reported.
+ *
  * NOTE this file imports no driver package (hand-rolled drivers below), so it
  * adds no `driver-memory` consumer for `check:driver-memory-census`.
  */
@@ -265,6 +270,14 @@ async function boot(issuer: Issuer, opts: DriverOpts = {}) {
   return { engine, driver, storeFor };
 }
 
+/** The field and the evaluator's error of every formula fault reported from here on, in order. */
+function faultsOf(engine: ObjectQL) {
+  const warn = vi.spyOn((engine as any).logger, 'warn');
+  return () => warn.mock.calls
+    .filter((call) => String(call[0]).includes('could not be evaluated, so it reads null'))
+    .map((call: any[]) => `${call[1].field}: ${String(call[1].error).split('\n', 1)[0]}`);
+}
+
 const stored = (storeFor: (o: string) => Row[], object: string) => storeFor(object).map((r) => ({ ...r }));
 
 describe.each<Issuer>(['engine', 'driver'])('a stored expression reading the record number (#25073), %s-issued', (issuer) => {
@@ -343,6 +356,51 @@ describe.each<Issuer>(['engine', 'driver'])('a stored expression reading the rec
     expect(stored(storeFor, 'acase').find((r) => r.subject === 'collide')?.headline).toBe('CASE-00003 - collide (listened)');
   });
 
+  describe('what an insert logs (#45037)', () => {
+    let faults: () => string[];
+    beforeEach(() => { faults = faultsOf(engine); });
+
+    it('no fault for one row, a batch or a partial batch whose readers are stored with the number', async () => {
+      await engine.insert('acase', { subject: 'one', must: 'x' }, SYSTEM);
+      await engine.insert('acase', [{ subject: 'b1', must: 'x' }, { subject: 'b2', must: 'x' }], SYSTEM);
+      await engine.insertMany('acase', [{ subject: 'p1', must: 'x' }, { subject: 'dead' }], SYSTEM);
+      expect(stored(storeFor, 'acase').map((r) => r.display_title)).toEqual([
+        'CASE-00001 - one', 'CASE-00002 - b1', 'CASE-00003 - b2', 'CASE-00004 - p1',
+      ]);
+      expect(faults()).toEqual([]);
+    });
+
+    it('no fault when a collided number is issued again', async () => {
+      await engine.insert('acase', { subject: 'seed', must: 'x' }, SYSTEM);
+      storeFor('acase').push({ id: 'oob', subject: 'oob', must: 'x', case_number: 'CASE-00002' });
+      const collided: any = await engine.insert('acase', { subject: 'collide', must: 'x' }, SYSTEM);
+      expect(collided.display_title).toBe('CASE-00003 - collide');
+      expect(faults()).toEqual([]);
+    });
+
+    it('a reader that still faults once the number exists is reported, once, after inserts that were right', async () => {
+      await engine.insert('acase', { subject: 'one', must: 'x' }, SYSTEM);
+      await engine.insert('acase', { must: 'x' }, SYSTEM);
+      await engine.insert('acase', [{ must: 'x' }, { must: 'x' }], SYSTEM);
+      expect(stored(storeFor, 'acase').map((r) => r.display_title)).toEqual(['CASE-00001 - one', null, null, null]);
+      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+    });
+
+    it('a row that brings its own number is never computed again, so its fault is reported where it is found', async () => {
+      await engine.insert('acase', [{ must: 'x', case_number: 'CASE-00077' }, { subject: 'fine', must: 'x' }], SYSTEM);
+      expect(stored(storeFor, 'acase').map((r) => r.display_title)).toEqual([null, expect.stringMatching(/^CASE-\d{5} - fine$/)]);
+      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+    });
+
+    it('CONTROL: an expression that reads no record number is reported as before', async () => {
+      await engine.insert('acase', { must: 'x' }, SYSTEM);
+      await engine.insert('acase', { must: 'x' }, SYSTEM);
+      expect(faults().filter((line) => line.startsWith('plain_title'))).toEqual(['plain_title: No such key: subject']);
+      await engine.insert('anote', {}, SYSTEM);
+      expect(faults().at(-1)).toBe('summary: No such key: name');
+    });
+  });
+
   describe('controls', () => {
     it('an expression that reads no record number is computed as before', async () => {
       const one: any = await engine.insert('acase', { subject: 'one', must: 'x' }, SYSTEM);
@@ -401,11 +459,14 @@ describe('a driver that owns the counter (#25073)', () => {
   it('without the member, keeps the number inside create() and says so once per object', async () => {
     const { engine, storeFor } = await boot('driver', { withoutMember: true });
     const error = vi.spyOn((engine as any).logger, 'error');
+    const faults = faultsOf(engine);
     await engine.insert('acase', { subject: 'one', must: 'x' }, SYSTEM);
     await engine.insert('acase', { subject: 'two', must: 'x' }, SYSTEM);
     const said = error.mock.calls.filter((call) => String(call[0]).includes('read a record number'));
     expect(said).toHaveLength(1);
     expect(said[0][2]).toMatchObject({ object: 'acase', fields: ['display_title', 'headline'], driver: 'counter-fake' });
+    // [#45037] That line covers it: no second one calls the expression at fault.
+    expect(faults()).toEqual([]);
     // The documented degradation: the number lands, the reader is computed without it.
     expect(stored(storeFor, 'acase').map((r) => [r.case_number, r.display_title])).toEqual([
       ['CASE-00001', null],

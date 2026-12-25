@@ -36,7 +36,7 @@ import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { lineFieldAccess } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
@@ -975,14 +975,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
       const columns = servedColumns(hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }), served);
       return ({
-        // FLS gate, through the ONE render pass the record-form containers
-        // share: a column the caller may not read is omitted, and one they may
-        // read but not edit renders its cells locked — on the same page where
-        // the surrounding form already disables that field (objectui#10163).
+        // A column the caller may not read is left out above (`servedColumns`);
+        // a cell they may not write is locked by the grid (`fieldAccess`).
         // Adding and removing lines are the map rows above, on top of
         // `schema.readonly` below.
         //
-        // Before that pass, a column the author left untyped (`{ name }`, or
+        // A column the author left untyped (`{ name }`, or
         // `{ name, label }`) takes its `label`, `type` and `options` from the
         // child object's field, through the same `hydrateColumns` the
         // master-detail carriers call (objectui#12854). The child schema is
@@ -994,13 +992,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // written. Until the schema arrives the columns render as authored.
         //
         // Under the parent's hand lock (objectstack#38521) each hydrated
-        // column whose child field owns no hand lock is locked before that
-        // pass; an authored column no child schema has answered for carries
+        // column whose child field owns no hand lock is locked; an authored column no child schema has answered for carries
         // no mark yet and is locked too (the hand lock fails closed).
-        columns: applyColumnPermissions(
-          parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
-          { perms, objectName: schema.childObject },
-        ),
+        columns: parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
         // The grid's `totalField` is the CHILD column summed (this block's
         // `amountField`), shown whenever one is named, exactly as
         // `MasterDetailForm` maps it. This block's own `totalField` is only
@@ -1032,6 +1026,11 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       return servedColumns(offGridAmountColumns(gridField.columns, gridField.totalField, childSchema), served);
     },
     [gridField, childSchema, perms, schema.childObject],
+  );
+
+  const fieldAccess = useMemo(
+    () => lineFieldAccess(perms, schema.childObject, childSchema),
+    [perms, schema.childObject, childSchema],
   );
 
   // The config hint names the property to set as code, and the property name
@@ -1168,6 +1167,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               columnFields={lineCurrencyFields}
               columnHelp={lineColumnHelp}
               offGridColumns={offGridColumns}
+              fieldAccess={fieldAccess}
               readonly={schema.readonly}
               // No input while the save is in flight (objectui#10631): `save`
               // reloads the rows once the batch lands, so a line edited in the

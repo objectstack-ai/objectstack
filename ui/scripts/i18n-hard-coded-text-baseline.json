@@ -642,24 +642,6 @@
  "packages/plugin-map/src/ObjectMap.tsx": {
   "Map configuration required — declare": 1
  },
- "packages/plugin-report/src/DatasetReportRenderer.tsx": {
-  "&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.": 1,
-  "Chart type &ldquo;": 1,
-  "Loading chart…": 1,
-  "Running report…": 1,
-  "The dataset returned no rows for this report’s scope.": 1,
-  "This report binds the “": 1,
-  "” dataset — choose at least one measure (values) to render.": 1
- },
- "packages/plugin-report/src/LegacyReportRenderer.tsx": {
-  "Unknown component type:": 1
- },
- "packages/plugin-report/src/ReportViewer.tsx": {
-  "No report to display": 1,
-  "Print": 1,
-  "Print: ${}": 1,
-  "Refresh": 1
- },
  "packages/plugin-view/src/FilterUI.tsx": {
   "Apply": 1,
   "Clear": 1,

@@ -22,8 +22,8 @@
  * create / update / delete exactly as the edit form diffs it.
  *
  * The pieces are `MasterDetailForm`'s: the `LineItemsField` grid, the child
- * columns `deriveDetail` derives, the field-permission pass
- * (`applyColumnPermissions`) and the add / remove rows of the
+ * columns `deriveDetail` derives, the field rights of a line
+ * (`lineFieldAccess`) and the add / remove rows of the
  * affordance-to-grant map (`relatedNew` / `relatedRowDelete`), so the lines
  * edit here as they edit in the form.
  *
@@ -50,7 +50,7 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
@@ -302,6 +302,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         amountField,
         // objectstack#45096 — the total's column, worked out though the group leaves it out.
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {
       return null;
@@ -392,7 +393,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, objectName, 'create'),
-      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies, derived.fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
   }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
@@ -480,16 +481,14 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
           offGridColumns={derived.offGridColumns}
+          fieldAccess={derived.fieldAccess}
           newRowValues={newRowValues}
           // objectstack#35816 — a new line's empty required cell reads red
           // once a save was refused, not the moment the line appears; the
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: applyColumnPermissions(
-              parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
-              { perms, objectName, mode: 'edit' },
-            ),
+            columns: parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,
