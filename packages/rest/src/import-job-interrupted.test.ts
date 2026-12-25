@@ -25,6 +25,7 @@ import {
   IMPORT_JOB_HEARTBEAT_MS, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_LEASE_MS, IMPORT_JOB_LOST_MS, IMPORT_JOB_RETRY_MS, IMPORT_JOB_STALE_MS,
   ImportJobWatch, ImportJobWriter, settleImportJob,
 } from './import-job-lifetime.js';
+import { IMPORT_UNDO_ANSWER_MS, IMPORT_UNDO_PROGRESS_EVERY } from './import-undo-run.js';
 
 const TASK = {
   name: 'task', label: 'Task', systemFields: false,
@@ -112,7 +113,7 @@ async function serve(decorateDriver?: (driver: any) => void) {
 }
 
 /** Task writes stop answering from write number `from` on; `lands` lets that write commit first. */
-function goesSilent(op: 'bulkCreate' | 'update', from: number, lands = false) {
+function goesSilent(op: 'bulkCreate' | 'update' | 'delete', from: number, lands = false) {
   const state = { calls: 0, silent: false, release: () => {} };
   const gate = new Promise<void>((resolve) => { state.release = resolve; });
   return {
@@ -452,6 +453,150 @@ describe('an import another server is still running', () => {
     await tick(100);
     expect(await reads.tasks()).toHaveLength(0);
     expect(await reads.row(jobId)).toEqual(undone);
+  });
+});
+
+/** [#45260] The undo runs in the background, on the same file and under the same rules as the import. */
+describe('an undo that outlasts its request', () => {
+  const ROWS = 60;
+  /** A finished import of {@link ROWS} new tasks, whose undo stops answering at delete number `from`. */
+  async function imported(from: number, lands = false) {
+    const stop = goesSilent('delete', from, lands);
+    const first = await serve(stop.decorate);
+    const jobId = await first.start({ format: 'json', rows: newRows(ROWS) });
+    await until('the end of the import', async () => (await first.progress(jobId)).status === 'succeeded');
+    return { first, jobId, stop: stop.state };
+  }
+  const undoOf = async (server: any, jobId: string) => {
+    const log = (await server.row(jobId)).undo_log;
+    return typeof log === 'string' ? JSON.parse(log) : log;
+  };
+
+  it('is answered while it runs, shows how far it is, starts once, and tells how it ended', async () => {
+    const { first, jobId, stop } = await imported(41);
+    const [kept] = await first.tasks();
+    first.engine.registerHook('beforeDelete', async (ctx: any) => {
+      if (ctx.input?.id === kept.id) throw Object.assign(new Error('locked'), { code: 'RECORD_LOCKED' });
+    }, { object: 'task', packageId: 'test' } as any);
+
+    const started = Date.now();
+    const answer = (await first.undo(jobId))._json;
+    expect(Date.now() - started).toBeLessThan(IMPORT_UNDO_ANSWER_MS + 2000);
+    // The refused row never reached the driver, so 40 deletes answered.
+    expect(answer).toMatchObject({ success: false, running: true, deleted: 40, restored: 0, failed: 1 });
+    expect(UndoImportJobResponseSchema.strict().safeParse(answer).success).toBe(true);
+
+    const progress = await first.progress(jobId);
+    expect(progress).toMatchObject({ undoable: false, undo: { state: 'running', total: ROWS, processed: IMPORT_UNDO_PROGRESS_EVERY } });
+    expect(progress.undo.failures).toBeUndefined();
+    expect(ImportJobProgressSchema.strict().safeParse(progress).success).toBe(true);
+    const [listed] = await first.list();
+    expect(listed).toMatchObject({ undoable: false, undo: { state: 'running', total: ROWS } });
+    expect(ImportJobSummarySchema.strict().safeParse(listed).success).toBe(true);
+
+    // A second request, on this server or another, starts nothing.
+    const other = await serve();
+    expect((await other.undo(jobId))._json).toMatchObject({ success: false, running: true });
+    expect(await other.tasks()).toHaveLength(ROWS - 40);
+
+    stop.release();
+    await until('the end of the undo', async () => (await other.progress(jobId)).undo.state !== 'running');
+    const ended = await other.progress(jobId);
+    expect(ended).toMatchObject({
+      undoable: true,
+      undo: { state: 'finished', processed: ROWS, deleted: ROWS - 1, failed: 1, failures: [{ id: kept.id, action: 'delete' }] },
+    });
+    expect(ended.revertedAt).toBeUndefined();
+    expect(await other.tasks()).toHaveLength(1);
+    // What remains is undone as before.
+    expect((await other.undo(jobId))._json).toMatchObject({ success: true, deleted: 1, failed: 0 });
+    expect((await other.progress(jobId)).revertedAt).toBeTruthy();
+  });
+
+  it.each([
+    ['before', false, 40],
+    ['after', true, 41],
+  ])('⭐ cut off %s a delete was stored, can be run again and reverts every row with no false failure', async (_when, lands, gone) => {
+    const { first, jobId, stop } = await imported(41, lands);
+    void first.undo(jobId);
+    await until('the 41st delete', () => stop.silent);
+    await first.kill();
+
+    const second = await serve();
+    expect(await second.tasks()).toHaveLength(ROWS - gone);
+    // Its server may still be there, so nothing is started beside it yet.
+    expect((await second.undo(jobId))._json).toMatchObject({ success: false, running: true });
+    later(IMPORT_JOB_STALE_MS);
+    expect((await second.list())[0]).toMatchObject({ undoable: true, undo: { state: 'interrupted', processed: IMPORT_UNDO_PROGRESS_EVERY } });
+    expect(ImportJobProgressSchema.strict().safeParse(await second.progress(jobId)).success).toBe(true);
+
+    const again = (await second.undo(jobId))._json;
+    expect(again).toMatchObject({ success: true, deleted: ROWS - gone, failed: 0, failures: [] });
+    expect(again.running).toBeUndefined();
+    expect(await second.tasks()).toHaveLength(0);
+    // Only the rows not recorded as reverted were tried again.
+    expect(await second.progress(jobId)).toMatchObject({ undoable: false, undo: { state: 'finished', total: ROWS - IMPORT_UNDO_PROGRESS_EVERY } });
+    expect((await second.progress(jobId)).revertedAt).toBeTruthy();
+  });
+
+  it('a record somebody else deleted since the import is undone, not a failure', async () => {
+    const { first, jobId } = await imported(Infinity);
+    const [gone] = await first.tasks();
+    await first.protocol.deleteData({ object: 'task', id: gone.id });
+    expect((await first.undo(jobId))._json).toMatchObject({ success: true, deleted: ROWS - 1, failed: 0, failures: [] });
+    expect((await first.progress(jobId)).revertedAt).toBeTruthy();
+  });
+
+  it('cut off between its last row and its ending, reads as undone', async () => {
+    const { first, jobId } = await imported(Infinity);
+    const row = await first.row(jobId);
+    const undo = { runId: 'u', state: 'running', startedAt: row.created_at, total: ROWS, processed: ROWS, deleted: ROWS, restored: 0 };
+    await first.engine.update('sys_import_job', { undo_log: { created: [], updated: [], failures: [], undo } }, { where: { id: jobId }, context: { isSystem: true } } as any);
+    later(IMPORT_JOB_LOST_MS);
+    const ended = await first.progress(jobId);
+    expect(ended).toMatchObject({ undoable: false, undo: { state: 'finished' } });
+    expect(ended.revertedAt).toBeTruthy();
+  });
+
+  it('⭐ two requests at once start one undo', async () => {
+    const { first, jobId } = await imported(Infinity);
+    const other = await serve();
+    let deletes = 0;
+    for (const server of [first, other]) {
+      const deleteData = server.protocol.deleteData.bind(server.protocol);
+      server.protocol.deleteData = async (r: any) => { deletes++; await tick(1); return deleteData(r); };
+    }
+    const answers = (await Promise.all([first.undo(jobId), other.undo(jobId)])).map((res) => res._json);
+    expect(answers.map((a) => a.success).sort()).toEqual([false, true]);
+    expect(answers.find((a) => !a.success)).toMatchObject({ running: true, failures: [] });
+    expect(deletes).toBe(ROWS);
+  });
+
+  it('⭐ goes no further than what it could store, and an undo that lost its row leaves it to the next', async () => {
+    const { first, jobId } = await imported(Infinity);
+    const other = await serve();
+    let broken = false;
+    let refused = 0;
+    const updateData = first.protocol.updateData.bind(first.protocol);
+    first.protocol.updateData = async (request: any) => {
+      if (broken && request.object === 'sys_import_job') { refused++; throw new Error('connection reset'); }
+      const answer = await updateData(request);
+      broken = request.object === 'sys_import_job'; // the claim is stored, nothing after it
+      return answer;
+    };
+    void first.undo(jobId);
+    await until('a write that was refused', () => refused > 0);
+    await tick(100);
+    expect(await other.tasks()).toHaveLength(ROWS - IMPORT_UNDO_PROGRESS_EVERY);
+
+    later(IMPORT_JOB_LOST_MS);
+    expect(await other.progress(jobId)).toMatchObject({ undoable: true, undo: { state: 'interrupted', processed: 0 } });
+    expect((await other.undo(jobId))._json).toMatchObject({ success: true, deleted: ROWS - IMPORT_UNDO_PROGRESS_EVERY, failed: 0 });
+    const undone = await other.row(jobId);
+    broken = false;
+    await tick(2500); // past its next try
+    expect(await other.row(jobId)).toEqual(undone);
+    expect((await undoOf(other, jobId)).undo.state).toBe('finished');
   });
 });
 
