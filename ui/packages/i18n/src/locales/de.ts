@@ -111,6 +111,7 @@ const de = {
     reset: "Zurücksetzen",
     confirm: "Bestätigen",
     close: "Schließen",
+    dismissNamed: '{{title}} ausblenden',
     back: "Zurück",
     next: "Weiter",
     previous: "Zurück",
@@ -225,6 +226,21 @@ const de = {
     submitFailed: "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
     environmentStarting: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
     environmentStartingNoButton: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
+    saveOutcome: {
+      confirming: "Es wird geprüft, ob gespeichert wurde",
+      checkAgain: "Erneut prüfen",
+      openSaved: "Gespeicherte Version öffnen",
+      closeTitle: "Schließen, ohne zu wissen, ob gespeichert wurde?",
+      closeMessage: "Dies wurde möglicherweise bereits gespeichert. Sehen Sie in der Liste nach, bevor Sie es erneut eingeben.",
+      closeAnyway: "Trotzdem schließen",
+      unconfirmed: "Die Verbindung wurde unterbrochen, daher ist noch nicht bekannt, ob gespeichert wurde. Ihre Eingaben sind alle noch da. Klicken Sie auf „{{button}}“: Falls noch nicht gespeichert wurde, geschieht es jetzt. Es wird nicht doppelt gespeichert.",
+      unconfirmedList: "Die Verbindung wurde unterbrochen, daher ist nicht bekannt, ob gespeichert wurde. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+      alreadySaved: "Dies wurde bereits gespeichert, jedoch ohne Ihre letzten Änderungen. Notieren Sie diese, öffnen Sie dann die gespeicherte Version und geben Sie sie dort erneut ein.",
+      busy: "Andere speichern gerade, daher wurde dies nicht gespeichert. Bitte versuchen Sie es in Kürze erneut.",
+      interrupted: "Das Speichern wurde unterbrochen, daher wurde dies nicht gespeichert. Bitte versuchen Sie es erneut.",
+      tooLarge: "Zu umfangreich, um auf einmal gespeichert zu werden, daher wurde dies nicht gespeichert. Speichern Sie zuerst weniger Positionen und fügen Sie dann die übrigen hinzu.",
+      earlierAttempt: "Ein früherer Versuch wurde möglicherweise bereits gespeichert.",
+    },
     saveTooLarge: "Dieser Speichervorgang enthält {{changes}} Änderungen, auf einmal lassen sich höchstens {{max}} speichern. Es wurde nichts gespeichert, und alle Ihre Eingaben sind noch da. Machen Sie mindestens {{over}} der Änderungen rückgängig, speichern Sie und nehmen Sie sie dann erneut vor.",
     noPermissionToOpenRecord: "Sie haben keinen Zugriff auf diesen Datensatz.",
     recordNotFoundOrHidden: "Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.",
@@ -319,6 +335,23 @@ const de = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Pflichtfelder ausfüllen',
     requiredPromptDescription: 'Durch diese Änderung werden die folgenden Felder zu Pflichtfeldern. Füllen Sie sie aus, um die Änderung zu speichern.',
+    capabilitiesLoading: 'Fähigkeiten werden geladen…',
+    storedValue: { vector: '[Vektor]', grid: '[Tabelle]' },
+    geolocation: {
+      locating: 'Standort wird ermittelt…',
+      useCurrent: 'Aktuellen Standort verwenden',
+      viewOnMap: 'Auf der Karte anzeigen',
+      latitude: 'Breitengrad',
+      longitude: 'Längengrad',
+      accuracy: 'Genauigkeit: ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Löschen',
+      none: 'Keine Unterschrift',
+      hint: 'Oben unterschreiben',
+      alt: 'Unterschrift',
+      captured: 'Unterschrift erfasst',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} öffnen',
@@ -335,6 +368,10 @@ const de = {
       alt: 'QR-Code',
       tooLong: 'Dieser Wert ist zu lang für einen QR-Code.',
       failed: 'Der QR-Code konnte nicht gezeichnet werden. Blenden Sie ihn aus und wieder ein, um es erneut zu versuchen.',
+      placeholder: 'Text für den QR-Code eingeben',
+      length: 'Der QR-Code enthält {{count}} Zeichen',
+      length_one: 'Der QR-Code enthält {{count}} Zeichen',
+      length_other: 'Der QR-Code enthält {{count}} Zeichen',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -806,9 +843,18 @@ const de = {
     yes: "Ja",
     no: "Nein",
     systemFields: "System",
+    rowHeight: {
+      current: 'Zeilenhöhe: {{mode}}',
+      compact: 'Kompakt',
+      short: 'Niedrig',
+      medium: 'Mittel',
+      tall: 'Hoch',
+      extraTall: 'Sehr hoch',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Kein Zugriff",
+      fieldGone: "{{column}} (Feld existiert nicht mehr)",
       sortUnsupported: "Sortieren nach einem verknüpften Feld wird noch nicht unterstützt",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -955,6 +1001,7 @@ const de = {
     },
     refresh: "Aktualisieren",
     loading: "Datensätze werden geladen…",
+    notPermitted: 'Keine ausreichenden Berechtigungen zum Anzeigen der Liste.',
     recordCount: "{{count}} Datensätze",
     recordCount_one: "{{count}} Datensatz",
     recordCount_other: "{{count}} Datensätze",
@@ -975,6 +1022,13 @@ const de = {
     sittingInQueueHint: "Nur Datensätze anzeigen, die in einer Warteschlange auf Übernahme warten",
     userFilters: {
       allRecords: "Alle Datensätze",
+      noFields: 'Keine Filterfelder',
+      removeTab: 'Tab entfernen',
+      removeNamedTab: 'Tab {{label}} entfernen',
+      addFilterTab: 'Filter-Tab hinzufügen',
+      addTabHint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und besteht nur in dieser Sitzung.',
+      tabName: 'Name des Tabs',
+      addTab: 'Tab hinzufügen',
     },
     search: "Suche",
     filter: "Filtern",
@@ -1308,6 +1362,7 @@ const de = {
   },
   view: {
     editViewConfig: "Ansichtskonfiguration bearbeiten",
+    selectView: 'Ansicht auswählen',
     showViewConfig: "Ansichtskonfiguration anzeigen",
     rename: "Umbenennen",
     duplicateView: "Ansicht duplizieren",
@@ -1565,6 +1620,7 @@ const de = {
     preview: "Vorschau",
     submitComment: "Senden (Strg+Enter)",
     sendComment: "Senden",
+    sendReply: "Antwort senden",
     writeComment: "Kommentar schreiben…",
     subscribedTooltip: "Abonniert — Klicken zum Abbestellen",
     unsubscribedTooltip: "Benachrichtigungen abonnieren",
@@ -1789,6 +1845,15 @@ const de = {
     panelToggles: "Bereiche",
     history: "Verlauf",
     historyEmpty: "Noch kein Verlauf",
+    historyPopulated: '{{count}} Felder ausgefüllt',
+    historyPopulated_one: '{{count}} Feld ausgefüllt',
+    historyPopulated_other: '{{count}} Felder ausgefüllt',
+    notPermitted: {
+      details: 'Keine ausreichenden Berechtigungen zum Anzeigen der Details.',
+      highlights: 'Keine ausreichenden Berechtigungen zum Anzeigen der wichtigsten Felder.',
+      quickActions: 'Keine ausreichenden Berechtigungen zum Anzeigen der Schnellaktionen.',
+      relatedList: 'Keine ausreichenden Berechtigungen zum Anzeigen der zugehörigen Liste.',
+    },
     editRow: "Bearbeiten",
     deleteRow: "Löschen",
     deleteRowConfirmation: "Möchten Sie „{{name}}“ wirklich löschen?",
@@ -2297,7 +2362,7 @@ const de = {
     },
     objectData: {
       badge: "Daten",
-      description: "Über die URL definierter Datenausschnitt — nicht an eine gespeicherte Ansicht gebunden.",
+      description: "Zeigt nur die Datensätze, die den Filtern unten entsprechen.",
       filteredBy: "Gefiltert nach",
       removeFilter: "Filter {{field}} entfernen",
       saveAsView: "Als Ansicht speichern",
@@ -3360,6 +3425,7 @@ const de = {
       socialButton: "Weiter mit {provider}",
       orText: "oder mit E-Mail fortfahren",
       ssoButton: "Mit SSO anmelden",
+      ssoNoProviderText: 'Für diese E-Mail-Domain ist kein SSO-Anbieter eingerichtet.',
       ssoEmailRequiredText: "Geben Sie Ihre geschäftliche E-Mail-Adresse ein, um sich mit SSO anzumelden.",
       ssoOnlyDescription: "Melden Sie sich über das Single Sign-on Ihrer Organisation an",
       noSignInMethodText: "Es ist keine Anmeldemethode verfügbar. Wenden Sie sich an Ihren Administrator.",
@@ -3768,6 +3834,8 @@ const de = {
     unauthorized: "Sie sind nicht berechtigt, diese Aktion auszuführen.",
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
+    blockFailed: 'Komponente konnte nicht angezeigt werden',
+    namedBlockFailed: 'Komponente „{{type}}“ konnte nicht angezeigt werden',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4555,6 +4623,7 @@ const de = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Kontomenü',
+    unnamed: 'Benutzer',
     profile: "Profil",
     connectAiAssistant: "KI-Assistenten verbinden",
     setup: "Systemeinstellungen",
@@ -4796,6 +4865,7 @@ const de = {
   shareDialog: {
     title: '{{label}} teilen',
     thisRecord: 'diesen Datensatz',
+    thisConversation: 'diese Unterhaltung',
     description: 'Erzeugen Sie einen Link, mit dem jeder (oder ausgewählte Personen) diesen Datensatz öffnen kann. Links lassen sich jederzeit widerrufen.',
     whoCanAccess: 'Wer hat Zugriff',
     audienceLinkOnly: 'Jeder mit dem Link',
@@ -4847,6 +4917,7 @@ const de = {
     noMessages: 'Diese Unterhaltung enthält noch keine Nachrichten.',
     sharedObject: 'Geteilt: {{object}}',
     redactedFields: 'Einige Felder hat der Eigentümer ausgeblendet: {{fields}}',
+    readOnlyShared: 'Schreibgeschützt · Geteilt über ObjectStack',
     linkedRecord: 'Verknüpfter Datensatz',
     linkedUser: 'Verknüpfter Benutzer',
   },
@@ -6084,6 +6155,7 @@ const de = {
   flowRunner: {
     title: 'Eingabe',
     submitting: 'Wird gesendet…',
+    noDataSource: 'Dieser Schritt zeigt ein Objektformular, aber es ist keine Datenquelle verfügbar.',
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',

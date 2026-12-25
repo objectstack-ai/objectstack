@@ -69,6 +69,7 @@ export * from './public-origin.js';
 // the dataset tools (`@objectstack/service-analytics`) and the MCP record
 // tools (`@objectstack/mcp`), which cannot import each other.
 export * from './sentence-locale.js';
+export * from './filter-not-an-option.js'; // [#45413] the same two readers, the same reason
 // The keyword leg's sliding-window terms: one copy for the two knowledge
 // adapters and `@objectstack/service-segmenter`, which cannot import each other.
 export * from './keyword-terms.js';

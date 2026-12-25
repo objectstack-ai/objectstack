@@ -1,6 +1,6 @@
 # ObjectStack Architecture
 
-The architecture is documented on the docs site, which is kept current with the code:
+The architecture is documented on the docs site, which describes the latest release:
 **[Protocol architecture — the four layers](https://objectstack.ai/docs/concepts/architecture)**
 (source: [`content/docs/concepts/architecture.mdx`](content/docs/concepts/architecture.mdx)). The
 long-form overview that used to live in this file described the tree of early 2026 and was no

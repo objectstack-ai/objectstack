@@ -102,6 +102,7 @@ import { bareNamesHost } from './registry-facet-hosts.js';
 // (`bare-name-one-holder.ts`, "The cold boot").
 import { sealBareNameHoldersAtColdBoot } from './registry.js';
 import { backfillActivationLedgerAtBoot } from './activation-ledger-backfill.js';
+import { selectAuthoredHooks } from './authored-hook-selection.js';
 import { BARE_NAME_COLD_BOOT_MODE } from './bare-name-one-holder.js';
 import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride } from './package-upgrade-environment.js';
 // [ADR-0029 D3] The registry's own refusal of a second owner — read, never
@@ -4277,7 +4278,9 @@ export class ObjectQLPlugin implements Plugin {
    * entry for it (registered by `registerApp` / the artifact loader). Those
    * hooks are bound by AppPlugin under `app:<appId>` with an explicit
    * bodyRunner + functions map, so every OTHER bind path must skip them or
-   * they execute twice per event.
+   * they execute twice per event. [#45058] The name alone does not say WHOSE
+   * hook a saved one is: {@link selectAuthoredHooks} asks this first, then
+   * binds another package's own hook of the name beside the shipped one.
    *
    * Runtime-authored hooks — including ones published INTO a runtime-created
    * package (their sys_metadata row carries a `package_id`) — have no
@@ -4420,7 +4423,8 @@ export class ObjectQLPlugin implements Plugin {
    * Serialized: overlapping calls queue behind each other so the last
    * completed bind always reflects the newest read.
    *
-   * Sources, unioned by hook name (fresher DB row wins):
+   * Sources, unioned by `(package, name)` (fresher DB row wins; the rule is
+   * {@link selectAuthoredHooks}):
    *   1. `metadataService.loadMany('hook')` — the same view the boot bind in
    *      {@link loadMetadataFromService} consumed (covers FS-scanned hooks
    *      and, on platform kernels, the DatabaseLoader), re-read so the set
@@ -4466,16 +4470,8 @@ export class ObjectQLPlugin implements Plugin {
     const authoredHooks = await this.readAuthoredHookRows(ctx);
     if (serviceHooks === null && authoredHooks === null) return; // nothing readable — keep current bindings
 
-    const byName = new Map<string, any>();
-    for (const h of serviceHooks ?? []) {
-      if (h && typeof h.name === 'string') byName.set(h.name, h);
-    }
-    for (const h of authoredHooks ?? []) {
-      if (h && typeof h.name === 'string') byName.set(h.name, h);
-    }
-
-    const bindable = Array.from(byName.values()).filter(
-      (h) => !this.isArtifactShippedHook(h.name),
+    const { bindable, artifactSkipped } = selectAuthoredHooks(
+      ql, { service: serviceHooks, stored: authoredHooks }, (name) => this.isArtifactShippedHook(name),
     );
     if (bindable.length === 0) {
       // bindHooksToEngine early-returns on an empty list BEFORE its
@@ -4490,7 +4486,7 @@ export class ObjectQLPlugin implements Plugin {
     ctx.logger.info('[ObjectQLPlugin] re-synced runtime-authored hooks', {
       bound: bindable.length,
       authoredRows: authoredHooks?.length ?? 0,
-      artifactSkipped: byName.size - bindable.length,
+      artifactSkipped,
     });
   }
 

@@ -236,7 +236,7 @@ export function JsonSourceEditor({
             onChange={(e) => handleChange(e.target.value)}
             readOnly={readOnly}
             spellCheck={false}
-            aria-label="JSON source"
+            aria-label={t('engine.form.jsonSource', locale)}
             className="w-full h-full resize-none bg-background p-3 font-mono text-xs leading-relaxed outline-none"
           />
         ) : monacoStatus === 'loading' ? (

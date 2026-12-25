@@ -77,7 +77,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { BLOCK_CONFIG, type BlockPropField, type PlaceholderSpec } from '../block-config';
+import { BLOCK_CONFIG, CLEARED_OPTION_LABEL, type BlockPropField, type PlaceholderSpec } from '../block-config';
 import { t } from '../../i18n';
 import { uiRoot } from '../../../../../../../scripts/ui-root.mjs';
 // `engine.inspector.pageBlock.*` lives in `@object-ui/i18n`'s `studio`
@@ -158,7 +158,8 @@ function labelSites(): { sites: LabelSite[]; placeholders: PlaceholderSite[] } {
       for (const o of options) {
         sites.push({
           family: 'option',
-          derived: `${PREFIX}.option.${f.name}.${o.value}`,
+          // An option without a value is no word of this field: it has one shared wording.
+          derived: o.value === '' ? CLEARED_OPTION_LABEL : `${PREFIX}.option.${f.name}.${o.value}`,
           stored: o.label,
           where: `${blockType}.${dotted} option=${o.value}`,
         });

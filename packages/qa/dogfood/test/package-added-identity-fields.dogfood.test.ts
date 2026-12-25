@@ -465,7 +465,10 @@ describe('#44451: fields an administrator adds to Users and Organizations in the
   });
 
   it('a field taken out is refused at once, and no identity column ends in the suffix an added name needs', async () => {
-    expect(await put('object_extension', 'sys_user', { extend: 'sys_user', fields: { lock__c: text('Grade'), hide__c: text('Note') } })).toMatchObject({ status: 200 });
+    const without = { extend: 'sys_user', fields: { lock__c: text('Grade'), hide__c: text('Note') } };
+    // The save asks first; `force` is the administrator's yes.
+    expect(await put('object_extension', 'sys_user', without)).toMatchObject({ status: 409, code: 'DESTRUCTIVE_CHANGE' });
+    expect(await call('admin', 'PUT', `/meta/object_extension/sys_user?package=${ORG}&force=true`, without)).toMatchObject({ status: 200 });
     expect(await patchUser('admin', 'alice', { number__c: 'late' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });
     expect((await call('admin', 'DELETE', `/meta/object_extension/sys_organization?package=${ORG}`)).status).toBe(200);
     expect(await patchOrg('admin', { region__c: 'late' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });

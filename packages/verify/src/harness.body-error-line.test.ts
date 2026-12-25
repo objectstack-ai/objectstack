@@ -2,7 +2,9 @@
 
 /**
  * A body that fails on a booted stack: the log an app developer reads names the
- * line, and nothing a caller is answered or the platform stores does.
+ * line, and nothing a caller is answered or the platform stores does. A person
+ * who starts a flow is answered what a plain write answers: the masked sentence
+ * for a hook that crashed, the app's own sentence for a refusal (#44709).
  *
  * Real throughout: the runner, the binder, the job service and its worker, the
  * flow engine, the REST door and the kernel's logger, whose lines are read off
@@ -22,6 +24,27 @@ const BOOT_TIMEOUT = 120_000;
 const failing = (mark: string): string => `const qty = 2;\n\nconst total = qty * ${mark};\nreturn total;`;
 const body = (mark: string) => ({ language: 'js', source: failing(mark), capabilities: [] });
 
+const SENTENCE = 'The note is closed for this month.';
+const RULE = 'A note needs a name of three letters.';
+
+/** A screen flow that creates a record of `objectName`, at once or behind a screen. */
+const screenFlow = (name: string, objectName: string, ask = false) => ({
+  name, label: name, type: 'screen', errorMessage: objectName === 'bel_ruled' ? 'The note was not made.' : undefined,
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    ...(ask ? [{ id: 'ask', type: 'screen', label: 'Ask', config: { title: 'Ask', fields: [{ name: 'why', label: 'Why', type: 'text' }] } }] : []),
+    { id: 'make', type: 'create_record', label: 'Make', config: { objectName, fields: { name: 'n' } } },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: ask ? 'ask' : 'make' },
+    ...(ask ? [{ id: 'e2', source: 'ask', target: 'make' }] : []),
+    { id: 'e3', source: 'make', target: 'end' },
+  ],
+});
+/** Per object: how its plain write fails. */
+const OBJECTS = ['bel_note', 'bel_closed', 'bel_ruled'];
+
 const app = {
   requires: ['automation'],
   manifest: { id: 'com.example.body-error-line', name: 'Body Error Line', namespace: 'bel', version: '1.0.0', type: 'app' },
@@ -30,9 +53,24 @@ const app = {
       name: 'bel_note', label: 'Note', pluralLabel: 'Notes', sharingModel: 'public_read_write',
       fields: { name: { name: 'name', type: 'text', label: 'Name' } },
     },
+    {
+      name: 'bel_closed', label: 'Closed note', pluralLabel: 'Closed notes', sharingModel: 'public_read_write',
+      fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+    },
+    {
+      name: 'bel_ruled', label: 'Ruled note', pluralLabel: 'Ruled notes', sharingModel: 'public_read_write',
+      fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+      validations: [{ name: 'three_letters', type: 'script', message: RULE, condition: 'size(record.name) < 3' }],
+    },
   ],
-  hooks: [{ name: 'bel_guard', object: 'bel_note', events: ['beforeInsert'], body: body('hookprise') }],
-  actions: [{ name: 'bel_post', label: 'Post', objectName: 'bel_note', type: 'script', body: body('actionprise') }],
+  hooks: [
+    { name: 'bel_guard', object: 'bel_note', events: ['beforeInsert'], body: body('hookprise') },
+    { name: 'bel_close', object: 'bel_closed', events: ['beforeInsert'], body: { language: 'js', source: `throw new Error('${SENTENCE}');`, capabilities: [] } },
+  ],
+  actions: [
+    { name: 'bel_post', label: 'Post', objectName: 'bel_note', type: 'script', body: body('actionprise') },
+    ...OBJECTS.map((objectName) => ({ name: `${objectName}_make`, label: 'Make', objectName, type: 'flow', target: `${objectName}_at_once` })),
+  ],
   jobs: [{ name: 'bel_nightly', label: 'Nightly', schedule: { type: 'interval', intervalMs: 3_600_000 }, body: body('jobprise') }],
   flows: [
     {
@@ -44,6 +82,7 @@ const app = {
       ],
       edges: [{ id: 'e1', source: 'start', target: 'make' }, { id: 'e2', source: 'make', target: 'end' }],
     },
+    ...OBJECTS.flatMap((objectName) => [screenFlow(`${objectName}_at_once`, objectName), screenFlow(`${objectName}_asked`, objectName, true)]),
   ],
 };
 
@@ -124,5 +163,47 @@ describe('a failed body on a booted stack: the log names the line, answers and r
     });
     expect(JSON.stringify(runs)).toContain("'hookprise' is not defined");
     expect(JSON.stringify(runs)).not.toMatch(PLACE);
+  });
+});
+
+describe('a write that fails inside a flow a person started: every door answers what the plain write answers', () => {
+  const post = async (path: string, body: unknown = {}) => {
+    const res = await stack.apiAs(token, 'POST', path, body);
+    return { status: res.status, text: await res.text() };
+  };
+  const doors: Array<[string, (objectName: string) => Promise<{ status: number; text: string }>]> = [
+    ['trigger', (o) => post(`/automation/${o}_at_once/trigger`)],
+    ['action', (o) => post(`/actions/${o}/${o}_make`)],
+    ['resume', async (o) => {
+      const { data } = JSON.parse((await post(`/automation/${o}_asked/trigger`)).text);
+      return post(`/automation/${o}_asked/runs/${data.runId}/resume`, { inputs: { why: 'x' } });
+    }],
+  ];
+
+  it.each(doors)('%s: a hook that crashed', async (_door, via) => {
+    const plain = JSON.parse((await post('/data/bel_note', { name: 'n' })).text);
+    const { answer, printed } = await printedBy(() => via('bel_note'));
+    const { error } = JSON.parse(answer.text);
+    expect([answer.status, error.code]).toEqual([400, 'FLOW_FAILED']);
+    expect(error.message).toBe(plain.error);
+    expect(answer.text).not.toMatch(/bel_guard|hookprise|ReferenceError|failed:/);
+    // The log keeps all of it.
+    expect(printed).toContain(place('hook', 'bel_guard', 'hookprise'));
+  });
+
+  it.each(doors)('%s: a hook that refused in its own words', async (_door, via) => {
+    const plain = JSON.parse((await post('/data/bel_closed', { name: 'n' })).text);
+    const { error } = JSON.parse((await via('bel_closed')).text);
+    expect(plain).toMatchObject({ code: 'HOOK_ABORTED', error: SENTENCE });
+    expect(error.details.innerRefusal).toEqual({ code: plain.code, message: plain.error });
+    expect(error.message).toContain("Node 'make' failed:");
+  });
+
+  it.each(doors)('%s: a validation rule, under a flow with its own errorMessage', async (_door, via) => {
+    const { error } = JSON.parse((await via('bel_ruled')).text);
+    expect(error.details).toMatchObject({
+      errorMessage: 'The note was not made.',
+      innerRefusal: { code: 'VALIDATION_FAILED', message: RULE },
+    });
   });
 });

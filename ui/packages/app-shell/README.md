@@ -510,7 +510,10 @@ param renders through the shared form field-widget renderer from
 field type — `select`, `lookup`, `date`, `file`, `image`, `richtext`, `color`,
 … — gets its real widget instead of a text-input fallback (ADR-0059). The pure
 `paramToField()` adapter owns the param → field translation, and a drift test
-pins param support ⊇ form support. `required` validation and `visible` CEL
+pins param support ⊇ form support. A param that borrows a field keeps the
+field's limits and formatting (`min`, `max`, `scale`, `currencyConfig`, …), and
+a value outside `min` / `max` / `minLength` / `maxLength` is marked on Confirm
+with the record form's message. `required` validation and `visible` CEL
 gating are applied by the dialog; file/image uploads use the ambient
 `UploadProvider`, lookup/user pickers the surrounding `SchemaRendererContext`.
 

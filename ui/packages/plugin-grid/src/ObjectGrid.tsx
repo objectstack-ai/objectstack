@@ -1604,10 +1604,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#27365 — the inline cells ask the same `update` question about
   // the same rows, so an editable grid whose kebab offers no Edit still asks
   // it: one batched probe, read by both, never a second one.
+  // objectstack#45546 — so does a view's bulk field update, offered and run by
+  // the selected records' answers, on a grid that may wire no row Edit at all.
+  const offersBulkUpdate = rowEditVerdict.allowed
+    && Array.isArray(schema.bulkActionDefs)
+    && schema.bulkActionDefs.some((def: BulkActionDef) => def?.operation === 'update');
   const recordVerdict = useRecordCrudVerdicts({
     objectName,
     recordIds: pageRecordIds,
-    update: canEdit || inlineEditable,
+    update: canEdit || inlineEditable || offersBulkUpdate,
     delete: canDelete && !deletesThroughOwnDoor,
     // objectstack#35684 — select-first cells read `update` only when the
     // reader acts on one, so they ask when a cell is first selected
@@ -3206,9 +3211,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // selection the bar could see: "select all N matching" pulls in records
       // the button's own eligibility check never evaluated, and running the
       // action on those would defeat the gate the author wrote.
+      // objectstack#45546 — a field update leaves out the records the caller
+      // may not edit; an answer still on the wire is waited for, so a press
+      // that outruns it does not write to them.
+      if (def.operation === 'update') await recordVerdict.settling();
       const { eligible, skipped } = partitionBulkRows(def, expanded, {
         scope: predicateScope,
         fields: objectSchema?.fields,
+        recordVerdict: recordVerdict.current,
       });
       setActiveBulkDef(await resolveDialogParams(def));
       setActiveBulkRows(eligible);
@@ -3957,6 +3967,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           actions={effectiveBulkActions ?? []}
           actionDefs={bulkActionDefs}
           objectFields={objectSchema?.fields}
+          recordVerdicts={recordVerdict}
           allMatchingSelected={selectAllMatching}
           totalMatching={canOfferSelectAllMatching ? resolvedTotalMatching : undefined}
           onAction={dispatchBulkAction}
@@ -4043,6 +4054,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       actionDefs={bulkActionDefs}
       pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
+      recordVerdicts={recordVerdict}
       onAction={dispatchBulkAction}
       onActionDef={dispatchBulkActionDef}
       onClearSelection={resetSelection}
@@ -5317,6 +5329,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     schema.operations?.export !== false &&
     objectExportOffered;
   const hasToolbar = exportEnabled || showRowHeightToggle;
+  const rowHeightLabel = {
+    compact: t('grid.rowHeight.compact'),
+    short: t('grid.rowHeight.short'),
+    medium: t('grid.rowHeight.medium'),
+    tall: t('grid.rowHeight.tall'),
+    extra_tall: t('grid.rowHeight.extraTall'),
+  }[rowHeightMode];
   const gridToolbar = hasToolbar ? (
     <div className="flex items-center justify-end gap-1 px-2 py-1">
       {/* Row height toggle */}
@@ -5326,10 +5345,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           size="sm"
           className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
           onClick={cycleRowHeight}
-          title={`Row height: ${rowHeightMode}`}
+          title={t('grid.rowHeight.current', { mode: rowHeightLabel })}
         >
           <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
-          <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
+          <span className="hidden sm:inline">{rowHeightLabel}</span>
         </Button>
       )}
 
@@ -5451,14 +5470,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const held = groupRows.pages[group.key];
     if (held?.error) {
       return (
-        <p data-testid={`group-rows-error-${group.key}`} className="sticky left-0 w-max px-3 py-2 text-xs text-destructive">
+        <p data-testid={`group-rows-error-${group.key}`} className="sticky start-0 w-max px-3 py-2 text-xs text-destructive">
           {held.error.message}
         </p>
       );
     }
     if (!held || (held.loading && held.rows.length === 0)) {
       return (
-        <p data-testid={`group-rows-loading-${group.key}`} className="sticky left-0 w-max px-3 py-2 text-xs text-muted-foreground">
+        <p data-testid={`group-rows-loading-${group.key}`} className="sticky start-0 w-max px-3 py-2 text-xs text-muted-foreground">
           {t('grid.loading')}
         </p>
       );
@@ -5468,7 +5487,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const page = Math.min(held.page, pageCount);
     const goTo = (next: number) => groupRows.setPage(group.key, Math.min(pageCount, Math.max(1, next)));
     return (
-      <div data-testid={`group-pager-${group.key}`} className="sticky left-0 flex w-max items-center gap-4 px-3 py-1.5">
+      <div data-testid={`group-pager-${group.key}`} className="sticky start-0 flex w-max items-center gap-4 px-3 py-1.5">
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">{t('table.rowsPerPage')}:</span>
           <Select value={String(serverPageSize)} onValueChange={(size) => setServerPageSize(Number(size))}>
