@@ -371,3 +371,158 @@ describe('a nested run resumed by its own id that then fails, where something el
         expect(results).toEqual([]);
     });
 });
+
+/**
+ * The failure goes up one run at a time. While it does, every run it has
+ * already failed is gone from the store, and the run above that one still
+ * waits. Whatever takes the failure so long to get there, that run is not taken
+ * on as if the run it waits for had ended without a result.
+ */
+describe.each(['sqlite', 'postgres'] as const)('a failure on its way up through several runs, on %s', (dialect) => {
+    const run = dialect === 'postgres' && !PG_URL ? it.skip : it;
+    let a: Awaited<ReturnType<typeof boot>>;
+    let b: Awaited<ReturnType<typeof boot>>;
+
+    const start = async () => {
+        const connect = await database(dialect);
+        a = await boot(connect);
+        b = await boot(connect);
+    };
+    const rows = async (status: string) =>
+        (await b.ql.find(TABLE, { where: { status }, context: SYSTEM } as never)) as Array<{ id: string; flow_name: string }>;
+    const names = async (status: string) => (await rows(status)).map((row) => row.flow_name).sort();
+    const parked = async (flowName: string) => (await rows('paused')).find((row) => row.flow_name === flowName)!.id;
+
+    run('keeps a run two or more above the failed one waiting, in either process', async () => {
+        await start();
+        const { runId } = await a.engine.execute('above_top', {} as never);
+        const top = await parked('top');
+        const late = a.holdRead(runId!);
+        const resuming = answer(a.engine, await parked('caller'), 'bad');
+        await late.reached;
+        expect(await names('paused')).toEqual(['above_top']);
+        for (const { engine } of [a, b]) {
+            expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
+            // A resume of the failed run itself finds nothing, and changes nothing for the run above it.
+            expect((await engine.resume(top)).code).toBe('RUN_NOT_FOUND');
+            expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
+        }
+        late.release();
+        expect((await resuming).success).toBe(false);
+        await vi.waitFor(async () => { expect(await names('failed')).toEqual(['above_top', 'caller', 'one_item', 'top']); });
+        expect(await names('paused')).toEqual([]);
+        expect(await names('running')).toEqual([]);
+        expect(results).toEqual([]);
+        expect(said.filter(({ level }) => level === 'error')).toEqual([]);
+    });
+
+    run('keeps the run above one whose flow is gone waiting, in either process', async () => {
+        await start();
+        const { runId } = await a.engine.execute('top', {} as never);
+        a.engine.unregisterFlow('caller');
+        const late = a.holdRead(runId!);
+        const resuming = answer(a.engine, await parked('caller'), 'fine');
+        await late.reached;
+        for (const { engine } of [a, b]) expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
+        late.release();
+        expect((await resuming).code).toBe('RUN_NOT_FOUND');
+        await vi.waitFor(async () => { expect(await names('failed')).toEqual(['caller', 'top']); });
+        expect(await names('paused')).toEqual(['one_item']);
+        expect(await names('running')).toEqual([]);
+        expect(results).toEqual([]);
+    });
+});
+
+describe('a failure on its way up that does not get to the last run', () => {
+    let store: InMemorySuspendedRunStore;
+    let engine: AutomationEngine;
+    beforeEach(() => {
+        store = new InMemorySuspendedRunStore();
+        engine = engineOver(store);
+    });
+    const parked = async (flowName: string) => (await store.list()).find((run) => run.flowName === flowName)!.runId;
+    const parkedFlows = async () => (await store.list()).map((run) => run.flowName).sort();
+    /** `runId` still waits, cannot be taken on without the result, and a cancel ends it. */
+    const waitsUntilCancelled = async (runId: string) => {
+        expect(await parkedFlows()).toEqual([(await store.load(runId))!.flowName]);
+        for (let i = 0; i < 2; i++) expect((await engine.resume(runId)).code).toBe('RESUME_IN_PROGRESS');
+        expect(await engine.cancelRun(runId)).toBe(true);
+        expect(await parkedFlows()).toEqual([]);
+        expect(results).toEqual([]);
+    };
+
+    it('holds a run two above that did not store its pause within 10 seconds', async () => {
+        const save = store.save.bind(store);
+        let release!: () => void;
+        const late = new Promise<void>((resolve) => { release = resolve; });
+        store.save = async (run) => {
+            if (run.flowName === 'top') await late;
+            return save(run);
+        };
+        const started = engine.execute('top', {} as never);
+        await vi.waitFor(async () => { expect(await parkedFlows()).toEqual(['caller', 'one_item']); });
+
+        vi.useFakeTimers();
+        const answered = answer(engine, await parked('one_item'), 'bad');
+        await vi.advanceTimersByTimeAsync(11_000);
+        expect((await answered).error).toContain('boom');
+        vi.useRealTimers();
+        release();
+        const { runId } = await started;
+
+        expect(said).toEqual([{ level: 'error', message: expect.stringContaining(`cancelRun('${runId}')`) }]);
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('holds a run two above that could not be read', async () => {
+        const { runId } = await engine.execute('top', {} as never);
+        const item = await parked('one_item');
+        const load = store.load.bind(store);
+        store.load = async (id) => {
+            if (id !== runId) return load(id);
+            store.load = load;
+            throw new Error('no answer');
+        };
+        expect((await answer(engine, item, 'bad')).error).toContain('boom');
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('holds the run above one whose failure could not be recorded', async () => {
+        const { runId } = await engine.execute('above_top', {} as never);
+        failingLine = await parked('top');
+        expect((await answer(engine, await parked('one_item'), 'bad')).error).toContain('boom');
+        failingLine = undefined;
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('holds a run two above whose pause the store neither gave nor removed', async () => {
+        const { runId } = await engine.execute('top', {} as never);
+        const item = await parked('one_item');
+        const { claimSuspension, delete: remove } = store;
+        store.claimSuspension = async (id, at) => {
+            if (id === runId) throw new Error('no answer');
+            return claimSuspension.call(store, id, at);
+        };
+        store.delete = async (id) => {
+            if (id === runId) throw new Error('no answer');
+            return remove.call(store, id);
+        };
+        expect((await answer(engine, item, 'bad')).error).toContain('boom');
+        Object.assign(store, { claimSuspension, delete: remove });
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('leaves a run two above that was cancelled meanwhile as it was recorded', async () => {
+        const { runId } = await engine.execute('top', {} as never);
+        const item = await parked('one_item');
+        const claim = store.claimSuspension.bind(store);
+        store.claimSuspension = async (id, at) => {
+            if (id === runId) await engine.cancelRun(id, 'no longer needed');
+            return claim(id, at);
+        };
+        expect((await answer(engine, item, 'bad')).error).toContain('boom');
+        expect(await engine.getRun(runId!)).toMatchObject({ status: 'cancelled', error: 'no longer needed' });
+        expect(await parkedFlows()).toEqual([]);
+        expect(results).toEqual([]);
+    });
+});

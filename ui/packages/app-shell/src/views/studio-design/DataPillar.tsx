@@ -376,7 +376,10 @@ export function DataPillar({
   // objectstack#36505 (ADR-0146 D10) — an installed object's field layout is
   // arranged in its pair's extension: the 「字段布局」 tab is editable where
   // that extension is (not walled), and stays read-only where it is not.
-  const layoutWritable = extendsBase && extWritable;
+  // objectstack#44452 — of what a pair takes, the organization customization
+  // package takes the extension alone: no layout, action or translation.
+  const intoPair = extendsBase && customization.organization !== true;
+  const layoutWritable = intoPair && extWritable;
   const shownDraft = React.useMemo(
     () => (extOpen ? foldObjectExtension(objDraft, extOpen.body, extOpen.published) : objDraft),
     [objDraft, extOpen],
@@ -1659,7 +1662,7 @@ export function DataPillar({
   // language, staged as that language's translation in the pair and written
   // by the same Save, after the extension.
   const fieldTranslations = useFieldDisplayTranslationBuffer({
-    active: !!current && extendsBase && extWritable,
+    active: !!current && intoPair && extWritable,
     label: current ? current.label || current.name : '',
     order: 2,
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
@@ -1678,7 +1681,7 @@ export function DataPillar({
   // objectstack#30088 — a base object's new actions are items of the pair;
   // objectstack#36511 — read and buffered here, as the hooks are.
   const pairDoor: PairActionsDoor | null =
-    extendsBase && customization
+    intoPair && customization
       ? {
           pairId: railPairId,
           ensure: customization.ensure,
@@ -2124,7 +2127,7 @@ export function DataPillar({
             note={
               customization !== null && extOpen !== null && (extOpen.published.size > 0 || extHasDraft || extDirty) ? (
                 <SavedToCustomizationNote
-                  baseLabel={customization.baseLabel}
+                  baseLabel={customization.organization === true ? null : customization.baseLabel}
                   pairId={customization.pairId ?? pairIdOf(customization.base)}
                   testId="data-object-saved-to"
                 />
