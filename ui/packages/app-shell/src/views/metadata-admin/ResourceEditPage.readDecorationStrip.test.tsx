@@ -307,8 +307,17 @@ describe('MetadataResourceEditPage — a pending draft that shows another packag
     openEditor();
     const banner = await screen.findByTestId('metadata-validation-banner', undefined, { timeout: 4000 });
     expect(banner).toHaveTextContent(t('engine.studio.refusal.outsidePackage', 'en'));
-    expect(banner).not.toHaveTextContent('closure');
+    for (const line of screen.getAllByTestId('metadata-diagnostics-item')) expect(line).not.toHaveTextContent('closure');
     expect(banner).toContainElement(screen.getByTestId('studio-refusal-outside'));
+    expect(screen.getByTestId('metadata-diagnostics-detail')).toHaveTextContent(PROSE);
+  });
+
+  it('keeps the server\'s text under Details when no package is known', async () => {
+    window.history.replaceState(null, '', '/');
+    served('page-object-outside-closure');
+    openEditor();
+    await waitFor(() => expect(screen.getByTestId('metadata-diagnostics-detail')).toHaveTextContent(PROSE), { timeout: 4000 });
+    expect(screen.queryByTestId('studio-refusal-outside')).toBeNull();
   });
 
   it('another rule keeps the server\'s sentence and draws no such block', async () => {

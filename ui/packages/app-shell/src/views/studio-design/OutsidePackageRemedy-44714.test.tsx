@@ -31,10 +31,19 @@ const h = vi.hoisted(() => ({
     { name: 'crm_customer', label: 'Customer', _packageId: 'com.acme.crm' },
     { name: 'crm_deal', label: 'Deal', _packageId: 'com.acme.crm' },
     { name: 'hr_leave', _packageId: 'com.acme.hr' },
+    { name: 'rep_part', label: 'Part', _packageId: 'com.acme.repairs', _draft: true },
+    { name: 'crm_lead', label: 'Lead', _packageId: 'com.acme.crm', _draft: true },
+    { name: 'crm_offer', label: 'Offer', _packageId: 'com.acme.crm', _draft: true },
   ] as Array<Record<string, unknown>>,
+  // `crm_offer` is published and has a pending edit; the other two drafts were never published.
+  published: ['rep_ticket', 'crm_customer', 'crm_deal', 'hr_leave', 'crm_offer'],
 }));
 vi.mock('../metadata-admin/useMetadata', () => {
-  const client = { withPreviewDrafts: () => ({ list: async () => h.objects }) };
+  const client = {
+    withPreviewDrafts: (drafts: boolean) => ({
+      list: async () => (drafts ? h.objects : h.published.map((name) => ({ name }))),
+    }),
+  };
   return { useMetadataClient: () => client };
 });
 vi.mock('../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => h.canAuthor }));
@@ -134,6 +143,30 @@ describe('a refusal about another package\'s object shows the way out (objectsta
     expect(await screen.findByText(t(reason, 'en'))).toBeInTheDocument();
     expect(screen.getByText(says('“Customer”', 'Customers'))).toBeInTheDocument();
     expect(declareButton()).toBeNull();
+  });
+
+  const unpublished = (objects: string) =>
+    tFormat('engine.studio.refusal.outsidePackageUnpublished', 'en', { objects });
+  const declared = tFormat('engine.studio.refusal.outsidePackageDeclared', 'en', { package: 'Repairs', owner: 'Customers' });
+
+  it('an object that was never published is to be published, the package\'s own or a declared one\'s', async () => {
+    own.dependencies = { [CRM]: '^7.0.0' };
+    renderStrip(['rep_part', 'crm_lead']);
+    expect(await screen.findByText(unpublished('“Part”, “Lead”'))).toBeInTheDocument();
+    expect(screen.queryByText(declared)).toBeNull();
+    expect(declareButton()).toBeNull();
+  });
+
+  it('a published object with a pending edit is not called unpublished', async () => {
+    own.dependencies = { [CRM]: '^7.0.0' };
+    renderStrip(['crm_offer']);
+    expect(await screen.findByText(declared)).toBeInTheDocument();
+  });
+
+  it('an unpublished object of a package not declared yet asks for the dependency first', async () => {
+    renderStrip(['crm_lead']);
+    expect(await screen.findByText(says('“Lead”', 'Customers'))).toBeInTheDocument();
+    expect(declareButton()).toBeInTheDocument();
   });
 
   it('an object no installed package has draws no way out', async () => {

@@ -10,11 +10,16 @@
  * opens, objectstack#44767). A person who may not edit the package's
  * information reads who can, in place of a button the server would refuse.
  *
- * The verdict is the server's; nothing here judges it again. Two reads say what
- * the refusal does not carry: the object list (the label, the owning package)
- * and the package list (the names, the manifest the dialog edits). An object
- * they cannot place, one that exists nowhere included, draws nothing: the
- * strip's sentence and its Details stand alone.
+ * The verdict is the server's; nothing here judges it again. Three reads say
+ * what the refusal does not carry: the object list (the label, the owning
+ * package), the published names in it, and the package list (the names, the
+ * manifest the dialog edits). An object they cannot place, one that exists
+ * nowhere included, draws nothing: the host's sentence and its Details stand
+ * alone.
+ *
+ * The gate knows published objects only, so it refuses an object that exists
+ * only as a draft in the same words, the package's own one included. A
+ * dependency does not help there: this says to publish the object first.
  */
 
 import * as React from 'react';
@@ -30,6 +35,7 @@ import {
   type PackageLifecycleFacts,
 } from '../metadata-admin/packageActions.js';
 import { useObjectCatalog } from '../metadata-admin/inspectors/ObjectPicker.js';
+import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import type { OutsidePackageUse } from './metadataError.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from './packages-io.js';
 
@@ -69,6 +75,21 @@ function usePackageRead(packageId: string): PackageRead | null {
   return last?.packageId === packageId ? last : null;
 }
 
+/** The names of the published objects, drafts left out. */
+function usePublishedObjectNames() {
+  const client = useMetadataClient();
+  const clientRef = React.useRef(client);
+  React.useEffect(() => {
+    clientRef.current = client;
+  });
+  const load = React.useCallback(
+    async (): Promise<ReadonlySet<string>> =>
+      new Set((await clientRef.current.withPreviewDrafts(false).list<{ name: string }>('object')).map((o) => o.name)),
+    [],
+  );
+  return usePickerLoad(load);
+}
+
 function declares(pkg: ListedPackageManifest, id: string): boolean {
   const declared = pkg.manifest.dependencies;
   return !!declared && typeof declared === 'object' && Object.prototype.hasOwnProperty.call(declared, id);
@@ -82,6 +103,7 @@ export function OutsidePackageRemedy({
   locale: string;
 }): React.ReactElement {
   const catalog = useObjectCatalog();
+  const published = usePublishedObjectNames();
   const packages = usePackageRead(use.packageId);
   const canAuthor = useCanAuthorMetadata();
   const { packageName } = useObjectLabel();
@@ -102,14 +124,22 @@ export function OutsidePackageRemedy({
   const pkg = packages?.listed.get(use.packageId);
   const nameOf = (id: string) => packageName({ id, name: packages?.listed.get(id)?.name });
 
-  // The objects under the package each belongs to, in the refusal's order.
+  // The objects under the package each belongs to, in the refusal's order; one
+  // the package may already use is refused because it was never published.
   const byOwner = new Map<string, string[]>();
-  if (pkg && catalog.status === 'loaded') {
+  const unpublished: string[] = [];
+  if (pkg && catalog.status === 'loaded' && (published.status === 'loaded' || published.status === 'error')) {
     for (const object of use.objects) {
       const entry = catalog.data.find((e) => e.name === object);
       const owner = entry?.packageId;
-      if (!entry || !owner || owner === use.packageId || !packages?.listed.has(owner)) continue;
-      byOwner.set(owner, [...(byOwner.get(owner) ?? []), entry.label ?? entry.name]);
+      if (!entry || !owner) continue;
+      const label = entry.label ?? entry.name;
+      const own = owner === use.packageId;
+      if ((own || declares(pkg, owner)) && entry.draft && published.status === 'loaded' && !published.data.has(object)) {
+        unpublished.push(label);
+      } else if (!own && packages?.listed.has(owner)) {
+        byOwner.set(owner, [...(byOwner.get(owner) ?? []), label]);
+      }
     }
   }
 
@@ -160,6 +190,11 @@ export function OutsidePackageRemedy({
             </div>
           );
         })}
+      {unpublished.length > 0 && (
+        <p className="mt-1.5 text-foreground">
+          {tFormat('engine.studio.refusal.outsidePackageUnpublished', locale, { objects: quoted(unpublished) })}
+        </p>
+      )}
       {blocked && undeclared.length > 0 && <p className="mt-1 text-foreground">{t(blocked, locale)}</p>}
       {declaring !== null && pkg && packages && (
         <PackageFormDialog

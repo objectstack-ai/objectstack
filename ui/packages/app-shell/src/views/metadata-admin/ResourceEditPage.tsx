@@ -4165,12 +4165,12 @@ function MetadataResourceEditPageImpl({
                 const outside = (diag?.errors ?? []).some(
                   (e) => isOutsidePackageRule(e.code) && e.path === i.path && e.message === i.message,
                 );
+                const said = translateSchemaIssue(i, locale);
                 return {
                   path: i.path,
-                  outside,
-                  message: outside
-                    ? t('engine.studio.refusal.outsidePackage', locale)
-                    : translateSchemaIssue(i, locale),
+                  message: outside ? t('engine.studio.refusal.outsidePackage', locale) : said,
+                  // What the server said, for Details: the block below may have nothing to add.
+                  ...(outside ? { outside: said } : {}),
                 };
               });
               const liveValid = hasClientValidator(type, draftMode)
@@ -4206,8 +4206,9 @@ function MetadataResourceEditPageImpl({
                   // The refused publish above says it already, way out included.
                   !(e.outside && publishRefused?.outside),
               );
+              const outsideErrs = errs.filter((e) => e.outside);
               const outsideUse = outsidePackageUse(
-                errs.filter((e) => e.outside).map((e) => e.path),
+                outsideErrs.map((e) => e.path),
                 name,
                 refusalProbeBody(draft),
                 readActivePackageBinding(),
@@ -4256,6 +4257,16 @@ function MetadataResourceEditPageImpl({
                         )}
                       </ul>
                       {kind === 'error' && outsideUse && <OutsidePackageRemedy use={outsideUse} locale={locale} />}
+                      {kind === 'error' && outsideErrs.length > 0 && (
+                        <details data-testid="metadata-diagnostics-detail" className="mt-1">
+                          <summary className="cursor-pointer select-none opacity-80">
+                            {t('engine.studio.refusal.details', locale)}
+                          </summary>
+                          <p className="mt-1 whitespace-pre-line break-words font-mono text-[11px]">
+                            {outsideErrs.map((e) => `${e.path}: ${e.outside}`).join('\n')}
+                          </p>
+                        </details>
+                      )}
                     </div>
                   </div>
                 );
