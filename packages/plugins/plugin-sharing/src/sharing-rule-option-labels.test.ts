@@ -51,7 +51,9 @@ describe('sys_record_share select options', () => {
     (SysRecordShare.fields[field] as { options: Option[] }).options;
 
   it('keeps the stored values', () => {
-    expect(optionsOf('recipient_type').map((o) => o.value)).toEqual(['user', 'group', 'position', 'unit_and_subordinates']);
+    expect(optionsOf('recipient_type').map((o) => o.value)).toEqual(
+      ['user', 'group', 'position', 'unit_and_subordinates', 'business_unit'],
+    );
     expect(optionsOf('access_level').map((o) => o.value)).toEqual(['read', 'edit']);
   });
 

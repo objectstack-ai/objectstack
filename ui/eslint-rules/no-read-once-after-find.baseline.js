@@ -61,7 +61,7 @@ export default {
   "packages/app-shell/src/console/auth/__tests__/invitationPreview-26473.test.tsx": ["b4b2417fcf","bedb7a2204"],
   "packages/app-shell/src/console/auth/__tests__/passwordDoorRefusal-34171.test.tsx": ["b57b23f160","cbe9eda2eb"],
   "packages/app-shell/src/console/auth/__tests__/registerSignedInVisitor-11714.test.tsx": ["b746234db8"],
-  "packages/app-shell/src/console/blocks/__tests__/productBlocks-12197.test.tsx": ["b1e7710108","c75b1a6ea1","ce1e56a451","d5b58fe232","eac6820c9f"],
+  "packages/app-shell/src/console/blocks/__tests__/productBlocks-12197.test.tsx": ["b1e7710108","ce1e56a451","d5b58fe232","eac6820c9f"],
   "packages/app-shell/src/console/blocks/__tests__/rowTable-31856.test.tsx": ["9bc75ca32f"],
   "packages/app-shell/src/console/blocks/__tests__/rowTableObjectAction-41401.test.tsx": ["c14d6328f5"],
   "packages/app-shell/src/console/connect/ConnectAgentWidget.connected-30898.test.tsx": ["3281d8a428","5ae5d0dc58","82618c39f1"],

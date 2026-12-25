@@ -583,6 +583,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'held-read.ts#holdRecords :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'refuses to hold records of a remote table, which no transaction covers; it reads and names no injected column',
+  },
   'predicate-write-rows.ts#reachOf :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'leaves the condition of a write alone on a remote table; it reads and names no injected column',
@@ -590,6 +594,22 @@ const READERS: Record<string, Row> = {
   'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#readBeforeDelete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table before a delete looks for dependants; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#namedReferences :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'holds nothing for a write to a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#holdOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table that a link names; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#missingReferences :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'names the target in the refusal of a link whose record is gone; it reads no row',
   },
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',

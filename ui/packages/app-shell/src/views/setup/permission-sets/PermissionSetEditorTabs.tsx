@@ -64,6 +64,8 @@ import {
   systemPermissionsOf,
   usingOf,
   withAppVisibility,
+  fieldConditionOf,
+  withConditionalFieldAccess,
   withFieldAccess,
   withObject,
   withObjectFlag,
@@ -90,6 +92,8 @@ import {
 } from './permissionSetAdjustment.js';
 import { MarkedCell, RowMarkLine, type AdjustView } from './permissionSetAdjustmentUi.js';
 import { useHierarchyScopesEnforced } from './useHierarchyScopesEnforced.js';
+import type { ObjectTabTools } from './objectTabTools.js';
+import { isStudioHiddenSystemField } from '../../studio-design/studioHiddenSystemField.js';
 
 export interface EditorTabProps {
   definition: SetDefinition;
@@ -113,15 +117,19 @@ const NARROW_OBJECTS_TABLE =
   '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
 
 /** The fields of one object, by name, from the object registry. */
-function useObjectFields(object: string): Array<{ name: string; label: string }> {
+function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
   const { items } = useMetadataType('object');
   return React.useMemo(() => {
     const item = (Array.isArray(items) ? items : []).find((o) => o && o.name === object);
     const raw = item?.fields;
-    const out: Array<{ name: string; label: string }> = [];
+    const out: Array<{ name: string; label: string; hiddenSystem: boolean }> = [];
     const push = (name: unknown, def: any) => {
       if (typeof name !== 'string' || !name) return;
-      out.push({ name, label: typeof def?.label === 'string' && def.label ? def.label : name });
+      out.push({
+        name,
+        label: typeof def?.label === 'string' && def.label ? def.label : name,
+        hiddenSystem: isStudioHiddenSystemField(def),
+      });
     };
     if (Array.isArray(raw)) for (const f of raw) push(f?.name, f);
     else if (raw && typeof raw === 'object') for (const [name, f] of Object.entries(raw)) push(name, f);
@@ -184,11 +192,13 @@ function FieldRows({
   object,
   onChange,
   adjust,
+  tools,
 }: {
   definition: SetDefinition;
   object: string;
   onChange?: (next: SetDefinition) => void;
   adjust?: AdjustView;
+  tools?: ObjectTabTools;
 }) {
   const { c } = usePermissionSetsCopy();
   const fields = useObjectFields(object);
@@ -196,19 +206,33 @@ function FieldRows({
   const labelOf = (f: string) => fields.find((x) => x.name === f)?.label ?? f;
   const unrestricted = fields.filter((f) => !rows.has(f.name));
   const [picking, setPicking] = React.useState(false);
+  const [openCondition, setOpenCondition] = React.useState<string | null>(null);
   const app = adjust?.editing ? adjust.app : null;
   const edit = (field: string, access: 'edit' | 'read' | 'none') =>
     onChange?.(app ? withFieldCells(definition, app, object, field, access) : withFieldAccess(definition, object, field, access));
+  /** One of a row's two boxes. */
+  const tick = (field: string, access: 'edit' | 'read' | 'none') =>
+    tools ? onChange?.(withConditionalFieldAccess(definition, object, field, access)) : edit(field, access);
   const restore = (field: string, cell: 'readable' | 'editable') =>
     app && onChange?.(withCellRestored(definition, app, 'field', `${object}.${field}`, cell));
   return (
     <div className="space-y-2 py-1 ps-4" data-testid="permission-set-field-rows">
-      <table className="w-full max-w-lg text-xs">
+      {tools && onChange && (
+        <tools.FieldShortcuts
+          definition={definition}
+          object={object}
+          // A column the platform keeps for itself is not the author's to set; one the set already names is.
+          fields={fields.filter((f) => !f.hiddenSystem || rows.has(f.name)).map((f) => f.name)}
+          onChange={onChange}
+        />
+      )}
+      <table className={cn('w-full text-xs', tools ? 'max-w-3xl' : 'max-w-lg')}>
         <thead>
           <tr className="text-muted-foreground">
             <th className="py-1 text-start font-normal">{c('obj.field')}</th>
             <th className="py-1 font-normal">{c('obj.fieldReadable')}</th>
             <th className="py-1 font-normal">{c('obj.fieldEditable')}</th>
+            {tools && <tools.ConditionHead />}
             {onChange && <th />}
           </tr>
         </thead>
@@ -222,52 +246,74 @@ function FieldRows({
               <td className="text-center">
                 <Checkbox checked disabled aria-label={c('obj.fieldEditable')} />
               </td>
+              {tools && <td />}
               {onChange && <td />}
             </tr>
           ) : (
             [...rows.entries()].map(([field, row]) => (
-              <tr key={field} data-field={field}>
-                <td className="py-1">
-                  {labelOf(field)}
-                  {adjust && (
-                    <RowMarkLine
-                      mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
-                      editing={!!app && !!onChange}
-                      onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
-                    />
-                  )}
-                </td>
-                <td className="text-center">
-                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
-                    <Checkbox
-                      checked={row.readable}
-                      disabled={!onChange}
-                      aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
-                      onCheckedChange={(v) => edit(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
-                    />
-                  </MarkedCell>
-                </td>
-                <td className="text-center">
-                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
-                    <Checkbox
-                      checked={row.editable}
-                      disabled={!onChange}
-                      aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
-                      onCheckedChange={(v) => edit(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
-                    />
-                  </MarkedCell>
-                </td>
-                {onChange && (
-                  <td className="text-end">
-                    {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
-                    {!(app && appCarriesField(app, object, field)) && (
-                      <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
-                        {c('obj.fieldRemove')}
-                      </Button>
+              <React.Fragment key={field}>
+                <tr data-field={field}>
+                  <td className="py-1">
+                    {labelOf(field)}
+                    {adjust && (
+                      <RowMarkLine
+                        mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
+                        editing={!!app && !!onChange}
+                        onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
+                      />
                     )}
                   </td>
+                  <td className="text-center">
+                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
+                      <Checkbox
+                        checked={row.readable}
+                        disabled={!onChange}
+                        aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
+                        onCheckedChange={(v) => tick(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
+                      />
+                    </MarkedCell>
+                  </td>
+                  <td className="text-center">
+                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
+                      <Checkbox
+                        checked={row.editable}
+                        disabled={!onChange}
+                        aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
+                        onCheckedChange={(v) => tick(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
+                      />
+                    </MarkedCell>
+                  </td>
+                  {tools && (
+                    <td className="px-2 py-1">
+                      <tools.ConditionCell
+                        condition={fieldConditionOf(definition, object, field)}
+                        readable={row.readable}
+                        fieldLabel={labelOf(field)}
+                        open={row.readable && openCondition === field}
+                        canEdit={!!onChange}
+                        onToggle={() => setOpenCondition(openCondition === field ? null : field)}
+                      />
+                    </td>
+                  )}
+                  {onChange && (
+                    <td className="text-end">
+                      {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
+                      {!(app && appCarriesField(app, object, field)) && (
+                        <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
+                          {c('obj.fieldRemove')}
+                        </Button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+                {tools && row.readable && openCondition === field && (
+                  <tr>
+                    <td colSpan={onChange ? 5 : 4} className="py-2">
+                      {tools.conditionEditor({ object, field })}
+                    </td>
+                  </tr>
                 )}
-              </tr>
+              </React.Fragment>
             ))
           )}
         </tbody>
@@ -352,6 +398,7 @@ export function ObjectPermissionsTab({
   groupObject,
   adjust,
   enforcedScopesOnly = false,
+  tools,
 }: EditorTabProps &
   Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint' | 'groupObject'> & {
     /**
@@ -361,11 +408,18 @@ export function ObjectPermissionsTab({
      * it saves a draft, which the server only warns on.
      */
     enforcedScopesOnly?: boolean;
+    /** What the host adds to the table: a filter, shortcuts and the fields' row conditions. Absent: none of them. */
+    tools?: ObjectTabTools;
   }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
+  const [filter, setFilter] = React.useState('');
   const rows = objectGrantsOf(definition);
+  const needle = filter.trim().toLowerCase();
+  const shownRows = needle
+    ? rows.filter(([name]) => name.toLowerCase().includes(needle) || label(name).toLowerCase().includes(needle))
+    : rows;
   const ro = !onChange;
   const app = adjust?.editing ? adjust.app : null;
   // ADR-0168 R12: the hierarchy depths are offered only once the server says they are enforced.
@@ -400,8 +454,11 @@ export function ObjectPermissionsTab({
 
   return (
     <div className="space-y-2" data-testid="permission-set-objects">
+      {tools && rows.length > 0 && <tools.Filter value={filter} onChange={setFilter} />}
       {rows.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{c('obj.empty')}</p>
+      ) : tools && shownRows.length === 0 ? (
+        <tools.NoMatches />
       ) : (
         <div className="@container overflow-x-auto rounded-md border">
           <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
@@ -428,7 +485,7 @@ export function ObjectPermissionsTab({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(([object, grant]) => {
+              {shownRows.map(([object, grant]) => {
                 const restricted = restrictedFieldCount(definition, object);
                 const expanded = open === object;
                 const cell = (f: ObjectFlag) => (
@@ -449,6 +506,9 @@ export function ObjectPermissionsTab({
                     <TableRow data-object={object} data-testid="permission-set-object-row">
                       <TableCell className="font-medium">
                         {label(object)}
+                        {tools && onChange && (
+                          <tools.RowMenu definition={definition} object={object} label={label(object)} onChange={onChange} />
+                        )}
                         {adjust && (
                           <RowMarkLine
                             mark={rowMarkOf(adjust.marks, 'object', object)}
@@ -495,7 +555,13 @@ export function ObjectPermissionsTab({
                     {expanded && (
                       <TableRow>
                         <TableCell colSpan={columns.length + OBJECT_EXTRA_COLUMNS.length + 4}>
-                          <FieldRows definition={definition} object={object} onChange={onChange} adjust={adjust} />
+                          <FieldRows
+                            definition={definition}
+                            object={object}
+                            onChange={onChange}
+                            adjust={adjust}
+                            tools={tools}
+                          />
                         </TableCell>
                       </TableRow>
                     )}
@@ -514,7 +580,11 @@ export function ObjectPermissionsTab({
             searchPlaceholder={c('adj.addSearch')}
             emptyText={c('adj.addNone')}
             value=""
-            onCommit={(name) => onChange(withObject(definition, name))}
+            onCommit={(name) => {
+              // The row just added shows, whatever the filter held.
+              setFilter('');
+              onChange(withObject(definition, name));
+            }}
             options={groupedCandidates(candidates, groupOf).flatMap(({ group, members }) =>
               members.map((o) => ({ value: o.name, label: o.label, group: group.label })),
             )}
@@ -742,7 +812,15 @@ function RuleDialog({
   );
 }
 
-export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps): React.ReactElement {
+export function RecordRulesTab({
+  definition,
+  onChange,
+  adjust,
+  handWrittenHint,
+}: EditorTabProps & {
+  /** Said beside a rule the simple form does not model, where the host has an editor for it. */
+  handWrittenHint?: string;
+}): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label } = useObjectLabels();
   const rules = recordRulesOf(definition);
@@ -783,7 +861,7 @@ export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps)
                     <TableCell className="sm:whitespace-nowrap">{kindLabel(r)}</TableCell>
                     <TableCell>
                       <span dir={simple ? undefined : 'ltr'} className={cn(!simple && 'font-mono text-xs')}>{ruleText(r, c, fieldLabel)}</span>
-                      {!simple && onChange && <div className="text-xs text-muted-foreground">{c('rules.notSimple')}</div>}
+                      {!simple && onChange && <div className="text-xs text-muted-foreground">{handWrittenHint ?? c('rules.notSimple')}</div>}
                     </TableCell>
                     {onChange && (
                       <TableCell className="whitespace-nowrap text-end">

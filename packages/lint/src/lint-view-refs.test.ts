@@ -530,6 +530,93 @@ describe('#14108 acceptance — a nav viewName miss gates `validate` AND `build`
   }
 });
 
+/**
+ * [#45158] A stack with `packages[]` resolves a view or form name against every
+ * package of its artifact. `run(...)` is the stack the CLI's per-package run
+ * hands this rule: one body, with the artifact's list beside it.
+ */
+describe('lintViewRefs — a name a sibling package holds (#45158)', () => {
+  const list = (label: string) => navListView('pp_order', label, 'name');
+  const ORDERS = {
+    id: 'com.example.pp.orders',
+    objects: [{ name: 'pp_order', listViews: { open: list('Open') } }],
+    views: [{ object: 'pp_order', listViews: { mine: list('Mine') } }],
+    forms: [{ name: 'pp_order.quick', object: 'pp_order', label: 'Quick', sections: [] }],
+  };
+  const desk = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    id: 'com.example.pp.desk',
+    views: [{ object: 'pp_order', listViews: { extra: list('Extra') } }],
+    ...extra,
+  });
+  const run = (body: Record<string, unknown>, siblings: unknown[] = [ORDERS]) =>
+    lintViewRefs({ ...body, manifest: body, packages: [body, ...siblings].map((manifest) => ({ manifest })) });
+  const opens = (viewName: string) =>
+    desk({ apps: [{ name: 'pp_desk', navigation: [{ id: 'nav', type: 'object', objectName: 'pp_order', viewName, label: 'N' }] }] });
+  const targets = (target: string) => desk({ actions: [{ name: 'go', type: 'form', target }] });
+
+  it('CONTROL: with no sibling to read, the entry is refused with the package\'s own list', () => {
+    const [miss, ...rest] = run(opens('mine'), []);
+    expect(rest).toEqual([]);
+    expect(miss).toMatchObject({ rule: VIEW_REF_NAV_VIEW_MISSING, severity: 'error' });
+    expect(miss!.message).toMatch(/List views: extra$/);
+  });
+
+  it('resolves a list of a sibling\'s container and of a sibling\'s object', () => {
+    for (const viewName of ['mine', 'pp_order.mine', 'open', 'extra']) {
+      expect(run(opens(viewName)), viewName).toEqual([]);
+    }
+  });
+
+  it('a name no package holds is refused, naming the lists of every package', () => {
+    const [miss, ...rest] = run(opens('mnie'));
+    expect(rest).toEqual([]);
+    expect(miss).toMatchObject({ rule: VIEW_REF_NAV_VIEW_MISSING, severity: 'error' });
+    expect(miss!.message).toMatch(/List views: extra, mine, open$/);
+  });
+
+  it('is judged where only a sibling gives the object a list, and stays silent where nobody does', () => {
+    const bare = { ...opens('mnie'), views: [] };
+    expect(run(bare).map((f) => f.rule)).toEqual([VIEW_REF_NAV_VIEW_MISSING]);
+    expect(run(bare, [])).toEqual([]);
+  });
+
+  it('a form target resolves to a sibling\'s form, and a sibling\'s form is still no list', () => {
+    expect(run(targets('pp_order.quick'))).toEqual([]);
+    expect(run(targets('pp_order.quick'), []).map((f) => f.rule)).toEqual([VIEW_REF_FORM_TARGET_MISSING]);
+    const [miss] = run(opens('quick'));
+    expect(miss!.message).toContain('resolves to a FORM');
+  });
+
+  it('a form target no package holds, or that names a sibling\'s list, is still reported', () => {
+    expect(run(targets('pp_order.quikc')).map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_MISSING, 'warning']]);
+    expect(run(targets('pp_order.mine')).map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_KIND, 'error']]);
+  });
+
+  it('judges nothing a sibling declares: its collision, its entry and its target are its own run\'s', () => {
+    const faulty = {
+      id: 'com.example.pp.faulty',
+      views: [{ object: 'pp_order', list: list('Default'), listViews: { default: list('Other') } }],
+      apps: opens('nope').apps,
+      actions: targets('pp_order.nope').actions,
+    };
+    expect(run(desk({}), [ORDERS, faulty])).toEqual([]);
+    // Its own run reports all three.
+    expect(run(faulty, [ORDERS]).map((f) => f.rule).sort()).toEqual(
+      [VIEW_KEY_COLLISION, VIEW_REF_FORM_TARGET_MISSING, VIEW_REF_NAV_VIEW_MISSING].sort(),
+    );
+  });
+
+  it('reads the package bodies in the run over the whole stack too, where the top level has `views` of its own', () => {
+    const stack = (viewName: string) => ({
+      views: [{ object: 'pp_order', listViews: { top: list('Top') } }],
+      apps: opens(viewName).apps,
+      packages: [{ manifest: ORDERS }],
+    });
+    expect(lintViewRefs(stack('mine'))).toEqual([]);
+    expect(lintViewRefs(stack('mnie')).map((f) => f.rule)).toEqual([VIEW_REF_NAV_VIEW_MISSING]);
+  });
+});
+
 describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-collision', () => {
   const CONVERTED = [VIEW_REF_NAV_VIEW_MISSING, VIEW_KEY_COLLISION];
 

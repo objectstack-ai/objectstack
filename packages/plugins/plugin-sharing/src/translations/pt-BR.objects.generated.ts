@@ -38,7 +38,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           user: "Usuário",
           group: "Grupo",
           position: "Cargo",
-          unit_and_subordinates: "Unidade de negócios e subordinadas"
+          unit_and_subordinates: "Unidade de negócios e subordinadas",
+          business_unit: "Unidade de negócios"
         }
       },
       recipient_id: {
