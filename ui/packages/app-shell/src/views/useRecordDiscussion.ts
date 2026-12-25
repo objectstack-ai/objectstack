@@ -760,6 +760,13 @@ export function useRecordDiscussion({
    * by the read, and by each create and delete as it answers.
    */
   const ownReactionRowsRef = useRef(new Map<string, Map<string, string>>());
+  /**
+   * The comments the newest answered read of each record held, and that read's
+   * number: one a later read no longer holds was removed on the server
+   * (objectstack#45464). One this page posted and no read has held yet stays.
+   */
+  const readCommentIdsRef = useRef(new Map<string, { run: number; ids: ReadonlySet<string> }>());
+  const commentsRunRef = useRef(0);
 
   /**
    * Read this record's comments into its slice: from `served` (the page
@@ -773,6 +780,7 @@ export function useRecordDiscussion({
   const readComments = (served: Promise<RecordPageComments> | null): Promise<void> | null => {
     if (!dataSource || !objectName || !pureRecordId) return null;
     const threadId = `${objectName}:${pureRecordId}`;
+    const run = ++commentsRunRef.current;
     // An answered read clears a refusal or a failure, so a grant the member
     // receives, or a server that recovered, shows on the next read. Returning
     // `prev` for an unchanged verdict keeps the map's identity when nothing
@@ -818,6 +826,18 @@ export function useRecordDiscussion({
     return commentsRead
       .then(async (res: any) => {
         recordVerdict('answered');
+        const last = readCommentIdsRef.current.get(threadId);
+        if (!last || last.run < run) {
+          const ids = new Set<string>((res?.data ?? []).map((c: { id: unknown }) => String(c.id)));
+          readCommentIdsRef.current.set(threadId, { run, ids });
+          const removed = new Set(Array.from(last?.ids ?? []).filter((id) => !ids.has(id)));
+          if (removed.size > 0) {
+            setFeedItemsByRecord(prev => ({
+              ...prev,
+              [threadId]: (prev[threadId] ?? EMPTY_FEED).filter((item) => item.type !== 'comment' || !removed.has(String(item.id))),
+            }));
+          }
+        }
         if (!res?.data?.length) return;
         // The `records` store (objectui#12078): ONE batched read of the
         // comments' reaction rows (split past REACTION_READ_COMMENT_IDS ids,

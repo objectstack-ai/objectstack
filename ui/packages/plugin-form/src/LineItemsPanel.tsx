@@ -126,6 +126,10 @@ function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   return op === 'save' ? { message, failedSave: e } : { message };
 }
 
+/** The banner of a load that failed, not of a save. */
+const isFailedLoad = (error: PanelError | null): boolean =>
+  !!error && ('op' in error ? error.op === 'load' : 'message' in error && !('failedSave' in error));
+
 export interface LineItemsPanelSchema {
   type?: 'record:line_items';
   childObject: string;
@@ -806,13 +810,16 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // (the assistant's). The lines are the panel's own question (the page's one
   // request holds no line grid), so it sends its query again; the page tells it
   // to load on the bus when a line differs. Lines being edited are left alone:
-  // the page asks nothing while an edit is open.
+  // the page asks nothing while an edit is open. Lines that failed to load are
+  // asked for too: any answer is news to them (objectstack#45464).
   useRelatedReader({
     windows: () => [],
     readAgain: async () => {
       const query = sentQueryRef.current;
-      if (!dataSource || !query || !linesRead || dirty || loading || refreshing) return [];
+      const failed = linesRead ? isFailedLoad(error) : failedRead?.parentId === parentId;
+      if (!dataSource || !query || !(linesRead || failed) || dirty || loading || refreshing) return [];
       const res = await dataSource.find(schema.childObject, query);
+      if (failed) return [schema.childObject];
       const read = (res?.data ?? []) as Record<string, any>[];
       const rowsRead = rowCap ? read.slice(0, rowCap.shown) : read;
       return sameRelatedRows({ rows: original, total: rowCap?.total }, { rows: rowsRead, total: res?.total }) ? [] : [schema.childObject];
