@@ -43,6 +43,11 @@ const relax: ManagedDriftEntry = {
   kind: 'nullability_mismatch', severity: 'warning', table: 'hst_deal', column: 'title', category: 'safe',
   op: { type: 'relax_not_null', table: 'hst_deal', column: 'title' }, message: 'hst_deal.title: relax',
 } as unknown as ManagedDriftEntry;
+const narrow: ManagedDriftEntry = {
+  kind: 'type_mismatch', severity: 'error', table: 'hst_deal', column: 'stage', category: 'destructive',
+  op: { type: 'narrow_varchar', table: 'hst_deal', column: 'stage', to: 20, from: 40 },
+  message: 'hst_deal.stage: narrowing may truncate. "os migrate apply --allow-destructive".',
+} as unknown as ManagedDriftEntry;
 const relaxApps: ManagedDriftEntry = { ...relax, column: 'inst_score', op: { type: 'relax_not_null', table: 'hst_deal', column: 'inst_score' } } as ManagedDriftEntry;
 
 describe('the served drift report and the pinned gate, by the door (#45343)', () => {
@@ -184,6 +189,42 @@ describe('the served drift report and the pinned gate, by the door (#45343)', ()
     resyncs = false;
     await boot(ORDERS[0]![1]);
     expect(events).toContain('reported old_stage');
+  });
+
+  it('another destructive change with an app not loaded: refused, the app first and the command after it', async () => {
+    install();
+    drift = [relax, narrow, drop('old_stage')];
+    const { refused } = await boot(ORDERS[0]![1], false);
+    // What is not destructive was applied at the first moment, before the door.
+    expect(applied).toEqual(['title']);
+    expect(events.slice(0, 3)).toEqual(['synced, held', 'gate read the drift', 'rehydrated']);
+    const text = refused!.replace(/\u001b\[[0-9;]*m/g, '');
+    expect(text).toContain('1 destructive schema change(s) required');
+    expect(text).toContain('• hst_deal.stage — hst_deal.stage: narrowing may truncate.\n');
+    expect(text).toContain([
+      `     This start did not load the installed app ${INST}@1.4.0.`,
+      '     Settle that first: install a version of it that this release loads, or',
+      '     uninstall it. To do so, start this runtime on the artifact it ran before.',
+      '     An install record that cannot be read is repaired, or removed.',
+      '',
+      '     Only then, with a backup taken first:',
+      '       os migrate plan                          # review',
+      '       os migrate apply --allow-destructive     # apply',
+      '     Run both with the OS_HOME of this deployment: its installed apps are read there.',
+    ].join('\n'));
+    // The one place that names the command is behind the app.
+    expect(text.split('--allow-destructive')).toHaveLength(2);
+  });
+
+  it('another destructive change and an orphan with every app loaded: one refusal over both', async () => {
+    install();
+    drift = [narrow, drop('inst_score'), drop('old_stage')];
+    const { refused } = await boot(ORDERS[0]![1]);
+    expect(refused).toContain('2 destructive schema change(s) required');
+    expect(refused).toContain('hst_deal.stage');
+    expect(refused).toContain('hst_deal.old_stage');
+    expect(refused).toContain('Resolve deliberately, with a backup taken first:');
+    expect(refused).not.toContain('did not load');
   });
 
   it('the gate applies the artifact\'s own change, and leaves one on a column the app declares', async () => {

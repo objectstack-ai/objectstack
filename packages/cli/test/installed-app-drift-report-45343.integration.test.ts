@@ -252,8 +252,17 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
       const pinned = await boot(url, { packages: [host({ titleNotNull: true })], ledger, pinned: true });
       expect(pinned.output).toContain('Refusing to boot — 1 destructive schema change(s) required.');
       expect(pinned.output).toContain('• hst_deal.title — ');
-      expect(pinned.output).toContain('Run both with the OS_HOME of this deployment.');
+      expect(pinned.output).toContain('Run both with the OS_HOME of this deployment');
       expect(pinned.code).toBe(1);
+      const refusal = pinned.output.slice(pinned.output.indexOf('Refusing to boot'));
+      if (ledger === 'loads') {
+        expect(refusal).not.toContain('did not load');
+        continue;
+      }
+      // Every mention of the command stands behind the app that has to be settled first.
+      expect(refusal).toContain(`This start did not load the installed app ${INST}@1.4.0.\n     Settle that first: install a version`);
+      expect(refusal.indexOf('Settle that first')).toBeLessThan(refusal.indexOf(DROP_ADVICE));
+      expect(refusal).toContain(`This start did not load the installed app ${INST}@1.4.0: settle that first, as described above.`);
     }
   }, CASE_TIMEOUT_MS);
 
@@ -265,7 +274,7 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
     }
     for (const line of pinned.drift) expect(line).toContain(DROP_ADVICE);
     expect(pinned.output).toContain('Refusing to boot — 6 destructive schema change(s) required.');
-    expect(pinned.output).not.toContain('Run both with the OS_HOME of this deployment.');
+    expect(pinned.output).not.toContain('Run both with the OS_HOME of this deployment');
     expect(pinned.code).toBe(1);
   }, CASE_TIMEOUT_MS);
 

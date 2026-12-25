@@ -11,7 +11,7 @@ On a deployment with installed apps, what no metadata explains is now reported, 
 
 - the columns and indexes an installed app declares are not reported and never stop a boot;
 - a column or index nothing declares is still reported once, and still stops a pinned boot;
-- while an installed app cannot be loaded, or its install record cannot be parsed, each such line says to keep the column or index and names the app. A pinned boot warns and starts. Any other destructive change still stops it;
+- while an installed app cannot be loaded, or its install record cannot be parsed, each such line says to keep the column or index and names the app. A pinned boot warns and starts. Any other destructive change still stops it, and the message then says to settle that app before the command that applies the change;
 - what an uninstalled app left behind is reported as before.
 
 No start drops, adds or changes a column because of this. Nothing changes on a deployment with no installed app.
