@@ -79,6 +79,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
   accessOverview: flatGroup('accessOverview'),
+  permissionSets: flatGroup('permissionSets'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -95,8 +96,8 @@ export function twoLanguageSay<G extends SetupAccessGroup>(group: G, locale: str
   };
 }
 
-/** The sentence whose text is stored as a name, so nothing invisible may enter it. */
-const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
+/** The sentences whose text is stored as a name, so nothing invisible may enter it. */
+const STORED_AS_A_NAME = new Set<string>(['positions.single.label', 'permissionSets.new.nameSuffix']);
 
 /**
  * Each text value inside Unicode's own isolate marks. On a right-to-left page a

@@ -5,6 +5,7 @@ import { cn } from '@object-ui/components';
 import type { MetadataSelection } from '../metadata-admin/preview-registry.js';
 import { t } from '../metadata-admin/i18n.js';
 import type { StudioRefusal } from './metadataError.js';
+import { OutsidePackageRemedy } from './OutsidePackageRemedy.js';
 
 /**
  * objectui#11785 — the strip a pillar shows for a failed save or load. It
@@ -19,6 +20,10 @@ import type { StudioRefusal } from './metadataError.js';
  * where a polite live region inserted already filled may not be. "Show me" and
  * Details stay outside it, so the announcement is the sentence verbatim and
  * opening Details does not announce it again.
+ *
+ * objectstack#44714 — a refusal about another package's object is followed by
+ * its way out ({@link OutsidePackageRemedy}): whose the object is, and the
+ * button that declares the dependency.
  *
  * objectstack#29148 — its own module, so a host outside this file (the
  * metadata admin's ResourceEditPage) draws the same strip. `index.ts` does not
@@ -41,7 +46,7 @@ export function StudioRefusalStrip({
   /** Spacing and type size, which differ by pillar. */
   className?: string;
 }): React.ReactElement {
-  const { message, target, input, detail } = refusal;
+  const { message, target, input, detail, outside } = refusal;
   return (
     <div
       data-testid="studio-refusal"
@@ -61,6 +66,7 @@ export function StudioRefusalStrip({
           </button>
         )}
       </div>
+      {outside && <OutsidePackageRemedy use={outside} locale={locale} />}
       {detail && (
         <details data-testid="studio-refusal-detail" className="mt-1">
           <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
