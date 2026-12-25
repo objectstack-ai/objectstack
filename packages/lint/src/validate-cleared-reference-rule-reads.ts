@@ -30,12 +30,14 @@
  * as they do in the engine; a branch keeps its own `active`.
  *
  * Its predicates are followed as the engine follows them on that update
- * ({@link outcomesOf}): the cleared reference is `null`, a plain read through a
- * reference faults, `has()` of one is `false` (the id has no such key), and a
- * `when` picks the branches it can reach. A rule none of whose reachable
+ * ({@link outcomesOf}): the cleared reference is `null`, every other declared
+ * field equals its `previous` value, a plain read through a reference faults,
+ * `has()` of one is `false` (the id has no such key), and a `when` picks the
+ * branches it can reach. A rule none of whose reachable
  * predicates can fault is not reported. That is what leaves alone the guard the
  * refusal prescribes, and any other test that keeps the rule from the read once
- * the reference is empty. Each verdict was measured on the engine.
+ * the reference is empty. Each verdict was measured on the engine. A
+ * `beforeUpdate` hook that changes another field during the clean-up is not read.
  *
  * Left to the checks that own them: a predicate that reads one reference both
  * through and as a value, or more than one hop deep, is refused on every write
@@ -48,6 +50,7 @@
 
 import { analyzeRelationshipTraversals, findTraversalConflicts, parseCelToAst } from '@objectstack/formula';
 import { isMultiValueField, REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
 import { injectedColumnDefsFor } from './system-fields.js';
 import { MAX_RULE_NESTING_DEPTH } from './validate-rule-compilability.js';
@@ -68,6 +71,8 @@ export interface ClearedReferenceRuleReadsFinding {
 type AnyRec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
+/** The columns the platform writes on every update, a clean-up included. */
+const STAMPED: ReadonlySet<string> = new Set([SystemFieldName.UPDATED_AT, SystemFieldName.UPDATED_BY]);
 const nameOf = (v: AnyRec): string => (typeof v.name === 'string' && v.name ? v.name : '?');
 
 /** What an expression can come to on the clean-up update; a value that is not a boolean counts as either. */
@@ -89,6 +94,10 @@ const negated = (o: Outcomes): Outcomes => ({ ...o, canBeTrue: o.canBeFalse, can
 /** The object's side of the question, for one cleared reference. */
 interface CleanUp {
   isReference: (field: string) => boolean;
+  /** The one field the update writes. */
+  cleared: string;
+  /** Does this field keep its stored value? The update writes no other one; the platform stamps two. */
+  isKept: (field: string) => boolean;
   /** The cleared reference, when it is `null` afterwards. A multi-value one keeps its other members. */
   emptied: string | undefined;
 }
@@ -110,7 +119,28 @@ function memberOf(node: unknown): { receiver: unknown; name: string; optional: b
   return typeof name === 'string' ? { receiver, name, optional } : undefined;
 }
 
-const isRecord = (node: unknown): boolean => isNode(node) && node.op === 'id' && node.args === 'record';
+const isRoot = (node: unknown, root: 'record' | 'previous'): boolean =>
+  isNode(node) && node.op === 'id' && node.args === root;
+const isNull = (node: unknown): boolean => isNode(node) && node.op === 'value' && node.args === null;
+
+/** The field a plain `record.F` or `previous.F` reads. */
+function columnOf(node: unknown, root: 'record' | 'previous'): string | undefined {
+  const read = memberOf(node);
+  return read && !read.optional && isRoot(read.receiver, root) ? read.name : undefined;
+}
+
+/**
+ * Whether `a` and `b` are equal on the clean-up update, for the two tests of a
+ * change that answer the same for every row: a field against its own previous
+ * value, and `previous` against `null` (an update has a previous row).
+ */
+function equalOnCleanUp(a: unknown, b: unknown, at: CleanUp): boolean | undefined {
+  if (isRoot(a, 'previous') && isNull(b)) return false;
+  const field = columnOf(a, 'record');
+  if (field === undefined || columnOf(b, 'previous') !== field) return undefined;
+  if (field === at.cleared) return false;
+  return at.isKept(field) ? true : undefined;
+}
 
 /**
  * What `node` can come to on the clean-up update. `&&` and `||` absorb a fault
@@ -120,15 +150,12 @@ function outcomesOf(node: unknown, at: CleanUp): Outcomes {
   if (Array.isArray(node)) return { ...ANY, canFault: node.some((n) => outcomesOf(n, at).canFault) };
   if (!isNode(node)) return ANY;
   const args = Array.isArray(node.args) ? (node.args as unknown[]) : [];
-  const isEmptied = (n: unknown) => {
-    const read = memberOf(n);
-    return read !== undefined && !read.optional && isRecord(read.receiver) && read.name === at.emptied;
-  };
+  const isEmptied = (n: unknown) => at.emptied !== undefined && columnOf(n, 'record') === at.emptied;
   /** The read `n` is, when it is one hop through a reference. */
   const hopOf = (n: unknown) => {
     const outer = memberOf(n);
     const inner = outer && memberOf(outer.receiver);
-    return inner && isRecord(inner.receiver) && at.isReference(inner.name) ? outer : undefined;
+    return inner && isRoot(inner.receiver, 'record') && at.isReference(inner.name) ? outer : undefined;
   };
 
   switch (node.op) {
@@ -159,6 +186,8 @@ function outcomesOf(node: unknown, at: CleanUp): Outcomes {
     case '!=': {
       const other = isEmptied(args[0]) ? args[1] : isEmptied(args[1]) ? args[0] : undefined;
       if (isNode(other) && other.op === 'value') return only((other.args === null) === (node.op === '=='));
+      const equal = equalOnCleanUp(args[0], args[1], at) ?? equalOnCleanUp(args[1], args[0], at);
+      if (equal !== undefined) return only(equal === (node.op === '=='));
       break;
     }
     case 'in': {
@@ -231,14 +260,27 @@ function targetOf(field: unknown): string | undefined {
   }
 }
 
-/** The object whose record's delete clears `field`, or `undefined` when none does. */
-function clearedWith(field: AnyRec): string | undefined {
+/**
+ * Does an organization's delete leave `field` as it is? It never clears the
+ * tenant column (the delete is refused while rows name the organization), nor a
+ * reference on a row that outlives it. Which column is the tenant one is
+ * `resolveTenantFieldName`'s answer, and this package does not depend on
+ * `@objectstack/core`; ⛔ it is not re-derived here. Both names it can have are
+ * left out, so of an object that has both, the other one is a missed warning.
+ */
+function keptByOrganizationDelete(obj: AnyRec, field: AnyRec): boolean {
+  const tenancy = isRec(obj.tenancy) ? obj.tenancy : undefined;
+  return field.name === SystemFieldName.ORGANIZATION_ID || field.name === tenancy?.tenantField ||
+    obj.managedBy === 'append-only' || obj.managedBy === 'engine-owned';
+}
+
+/** The object whose record's delete clears `field` of `obj`, or `undefined` when none does. */
+function clearedWith(obj: AnyRec, field: AnyRec): string | undefined {
   const behavior = field.deleteBehavior ?? (field.type === 'user' ? undefined : 'set_null');
   if (behavior !== 'set_null' || (field.type !== 'lookup' && field.type !== 'tree' && field.type !== 'user')) return undefined;
   if (field.required === true && !isMulti(field)) return undefined;
   const target = targetOf(field);
-  // An organization's delete is refused while rows name it, and never clears the column that scopes them.
-  return target === 'sys_organization' ? undefined : target;
+  return target === 'sys_organization' && keptByOrganizationDelete(obj, field) ? undefined : target;
 }
 
 const isMulti = (field: AnyRec): boolean =>
@@ -273,13 +315,18 @@ export function validateClearedReferenceRuleReads(stack: AnyRec): ClearedReferen
     }
 
     for (const field of fields) {
-      const target = clearedWith(field);
+      const target = clearedWith(obj, field);
       const name = nameOf(field);
       // Two packages tie on the field: which definition is served is not in the stack.
       if (target === undefined || tied.get(objectName)?.has(name)) continue;
       const multi = isMulti(field);
       const faulting: FaultingRule[] = [];
-      const at: CleanUp = { isReference: (f) => references.has(f), emptied: multi ? undefined : name };
+      const at: CleanUp = {
+        isReference: (f) => references.has(f),
+        cleared: name,
+        isKept: (f) => declared.has(f) && !STAMPED.has(f),
+        emptied: multi ? undefined : name,
+      };
       for (const rule of rules) collectFaulting(rule, at, faulting);
       if (faulting.length === 0) continue;
 

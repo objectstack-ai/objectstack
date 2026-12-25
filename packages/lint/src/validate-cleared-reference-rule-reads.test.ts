@@ -90,6 +90,11 @@ describe('cleared-reference-rule-reads', () => {
     ['a test of the read itself', script(`record.region.kind != null && ${R}`)],
     ['a side of `&&` that other rows reach', script(`record.amount > 1000 && ${R}`)],
     ['a warning branch of an error rule', when('record.amount > 1', script(R, { severity: 'warning' }))],
+    ['a guard on the change of the cleared reference', when('record.account != previous.account', script(R))],
+    ['the same test inline, the other way round', script(`previous.account != record.account && ${R}`)],
+    ['a guard on another field that did not change', script(`record.amount == previous.amount && ${R}`)],
+    ['a guard on there being a previous row', script(`previous != null && ${R}`)],
+    ['a change test of a column the platform stamps', script(`record.updated_at != previous.updated_at && ${R}`)],
     ['an insert branch of a rule that runs on update', when('record.amount > 1', script(R, { events: ['insert'] }))],
   ])('reports %s', (_label, rule) => {
     expect(judge([rule])).toHaveLength(1);
@@ -106,6 +111,11 @@ describe('cleared-reference-rule-reads', () => {
     ['an `isBlank` guard', when('!isBlank(record.account)', script(R))],
     ['a comparison to an id', script(`record.account == 'acc_1' && ${R}`)],
     ['a membership test', script(`record.account in ['acc_1'] && ${R}`)],
+    ['a guard on the change of another field', script(`record.amount != previous.amount && ${R}`)],
+    ['a guard on the change of the reference it reads through', when('record.region != previous.region', script(R))],
+    ['a guard on the cleared reference being unchanged', script(`record.account == previous.account && ${R}`)],
+    ['a guard on an insert', script(`previous == null && ${R}`)],
+    ['an insert or the change of another field', script(`(null == previous || record.amount != previous.amount) && ${R}`)],
     ['`has()` of the read', script(`has(record.region.kind) && ${R}`)],
     ['an optional read', script("record.region.?kind.orValue('') == 'secret'")],
     ['no read through a reference', script('record.amount > 1')],
@@ -139,6 +149,21 @@ describe('cleared-reference-rule-reads', () => {
 
   it('a guard on a list-valued reference does not silence it: a delete leaves the other members', () => {
     expect(judge([when('record.account != null', script(R))], { multiple: true })).toHaveLength(1);
+  });
+
+  // The engine keeps the tenant column and what a ledger row says; it clears every other reference to an organization.
+  it.each<[string, AnyRec, string[], string[]]>([
+    ['the author\'s own reference', {}, ['partner_org'], ['partner_org']],
+    ['`organization_id`', {}, ['organization_id'], []],
+    ['the declared tenant column', { tenancy: { enabled: true, tenantField: 'workspace' } }, ['workspace', 'partner_org'], ['partner_org']],
+    ['a row that outlives the organization', { managedBy: 'append-only' }, ['partner_org'], []],
+  ])('a reference to an organization: %s', (_label, over, references, reported) => {
+    const base = deal([script(R)], { deleteBehavior: 'restrict' });
+    const added = Object.fromEntries(references.map((name) => [name, { type: 'lookup', reference: 'sys_organization' }]));
+    const findings = validateClearedReferenceRuleReads({
+      objects: [{ ...base, ...over, fields: { ...(base.fields as AnyRec), ...added } }],
+    });
+    expect(findings.map((f) => f.path)).toEqual(reported.map((name) => `objects.crm_deal.fields.${name}`));
   });
 
   it('reads through a platform column the object does not declare, and does not report that column', () => {

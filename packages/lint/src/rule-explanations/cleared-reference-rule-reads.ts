@@ -24,7 +24,10 @@ export const CLEARED_REFERENCE_RULE_READS_EXPLANATION: RuleExplanation = {
       'object count. There is one finding for each cleared reference, and it names the rules.',
     'Not reported: a rule guarded on the cleared reference being set, as the `then` of a `conditional` rule ' +
       'whose `when` is `record.opportunity != null`, or by any other test that keeps it from the read once the ' +
-      'reference is empty; a read behind `has()` of the same path, or an optional read of the ' +
+      'reference is empty; a rule guarded on the change of another field (`record.stage != previous.stage`) or on ' +
+      'an insert (`previous == null`), because the clear changes the one reference on a record that exists. A ' +
+      'guard on the change of the cleared reference itself holds nothing back, so that rule is reported. Not ' +
+      'reported either: a read behind `has()` of the same path, or an optional read of the ' +
       'column (`record.contract.?status`), because neither ' +
       'faults on that update, where the rule is judged as if the value were missing; a reference with ' +
       '`deleteBehavior: \'cascade\'` or `\'restrict\'`; a required single reference, which already refuses the ' +
@@ -40,6 +43,11 @@ export const CLEARED_REFERENCE_RULE_READS_EXPLANATION: RuleExplanation = {
     'A guard on a list-valued reference does not help, because a delete removes one member and leaves the ' +
       'others. A platform column the object does not declare, such as `owner_id`, is cleared the same way when ' +
       'its user is deleted; it is not reported, because there is no `deleteBehavior` in your metadata to change. ' +
+      'A reference to `sys_organization` counts like any other, except the column that scopes the record to its ' +
+      'organization, which no delete clears. This rule cannot ask the engine which column that is, so it leaves ' +
+      'out both names it can have, `organization_id` and the object\'s `tenancy.tenantField`; of an object that ' +
+      'has both, it misses the other one. An `append-only` or `engine-owned` object keeps its references to an ' +
+      'organization that is deleted, so those are not reported. ' +
       'A field\'s `requiredWhen` or `readonlyWhen` that reads through a reference is an error of its own.',
     'A warning, never an error: every other write works, and an app may never delete the referenced records. ' +
       'It runs on `os validate`, `os build` and `os lint`, and not when an object is saved in Studio.',
