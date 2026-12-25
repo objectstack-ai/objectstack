@@ -3213,7 +3213,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基础信息",
-        description: "流程标识与启动方式"
+        description: "流程的名称和用途"
       },
       canvas: {
         label: "画布",

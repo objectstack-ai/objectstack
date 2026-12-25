@@ -3213,7 +3213,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "기본 정보",
-        description: "플로우 ID와 시작 방식."
+        description: "플로우의 이름과 용도."
       },
       canvas: {
         label: "캔버스",
