@@ -1166,7 +1166,7 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
     state: z.enum(['proven', 'complete', 'repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_failed', 'not_tried']).describe(
       '`proven`: the second page held new records. `complete`: the source says, or an empty second page shows, that the first page is everything. '
       + '`repeated`: the second page held nothing new, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more. '
-      + '`marker_missing`: the first answer holds nothing at `nextPath`; a sync would read that as the end, and mark what it did not read as deleted. '
+      + '`marker_missing`: the first answer holds nothing at `nextPath`; a sync would read no further than this page. '
       + '`marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1. '
       + '`second_page_failed`: the source did not answer the second page with a list. `not_tried`: there was nothing to page, or the request asked for no second page.',
     ),
