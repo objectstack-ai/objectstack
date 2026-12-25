@@ -349,7 +349,7 @@ describe('what the sweep reads follows the rules, not the grants', () => {
     const few = await costOf(25);
     expect(await costOf(400)).toEqual(few);
     // The three rules' ids, a group per rule the grants name, one per organization of the declared one.
-    expect(few).toEqual({ statements: 8, rows: 9 });
+    expect(few).toEqual({ statements: 7, rows: 9 });
   });
 });
 
