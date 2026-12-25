@@ -573,6 +573,16 @@ through the `@object-ui/i18n/namespaces/chart-notes` subpath:
 `useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
 frame. A chart that draws everything never asks for them.
 
+## The `block-words` namespace — the assistant, the app pages, the embeddable form
+
+`chatWords.*`, `appPages.*` and `embeddableForm.*` hold what three blocks that
+are never on the console's first screen say. They live in
+[`src/namespaces/block-words/`](./src/namespaces/block-words/index.ts), reached
+through the `@object-ui/i18n/namespaces/block-words` subpath:
+`useBlockWordsNamespace()`, with one frame per package in
+`@object-ui/plugin-chatbot`, `@object-ui/plugin-designer` and
+`@object-ui/plugin-form`.
+
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in

@@ -246,7 +246,6 @@ const BACKLOG: Declared[] = (
     ['packages/layout/src/AppSchemaRenderer.tsx', ['Mobile navigation', 'Search navigation']],
     ['packages/layout/src/PageHeader.tsx', ['Back to list']],
     ['packages/plugin-chatbot/src/FloatingChatbotPanel.tsx', ['Close chat']],
-    ['packages/plugin-designer/src/AppCreationWizard.tsx', ['Move up', 'Move down', 'Remove']],
     ['packages/plugin-designer/src/DashboardEditor.tsx', ['Move up', 'Move down', 'Remove widget', 'Close']],
     [
       'packages/plugin-designer/src/DataModelDesigner.tsx',
