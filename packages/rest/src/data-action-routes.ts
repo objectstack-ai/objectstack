@@ -911,11 +911,13 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // handling and persists terminal state to the job row.
                 const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
-                        // A status that is written again meets the row as it is now: a cancel
-                        // another server stored since the first try stands.
-                        if (again && data.status !== undefined) {
-                            const row = await loadImportJob(p, jobId, environmentId, context);
-                            if (!row) return false;
+                        // The first `running`, and a status that is written again, meet the row
+                        // as it is now: a cancel another server stored in the meantime stands. Read
+                        // as the system: the caller may lack the right to read the job.
+                        const row = data.status === 'running' || (again && data.status !== undefined)
+                            ? await loadImportJob(p, jobId, environmentId, { ...(context as any), isSystem: true }) : undefined;
+                        if (again && data.status !== undefined && !row) return false;
+                        if (row) {
                             // The first try was stored after all, and an undo has run since: the row is its own.
                             if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);

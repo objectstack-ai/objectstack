@@ -4077,7 +4077,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Documents et lignes",
-        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Les compteurs ci-dessus sont des lignes du fichier"
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Une importation interrompue peut le laisser vide. Les compteurs ci-dessus sont des lignes du fichier"
       },
       write_mode: {
         label: "Mode d’écriture",

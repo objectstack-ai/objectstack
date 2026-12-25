@@ -4077,7 +4077,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "单据与明细",
-        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。上面的各项计数是文件的行数"
+        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。中途中断的导入可能不填。上面的各项计数是文件的行数"
       },
       write_mode: {
         label: "写入模式",

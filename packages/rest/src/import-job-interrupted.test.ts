@@ -336,9 +336,10 @@ describe('an import cut off by a restart', () => {
 
 describe('an import another server is still running', () => {
   it.each([
-    ['its first', 'running', { created: 200, processed: 200 }],
-    ['its last', 'succeeded', { created: 400, processed: 400 }],
-  ])('⭐ keeps a cancel that another server stored while the worker was repeating %s write', async (_which, status, counts) => {
+    ['about to do its first', 'running', { created: 200, processed: 200 }, false],
+    ['repeating its first', 'running', { created: 200, processed: 200 }, true],
+    ['repeating its last', 'succeeded', { created: 400, processed: 400 }, true],
+  ])('⭐ keeps a cancel that another server stored while the worker was %s write', async (_which, status, counts, fails) => {
     const runs = await serve();
     const other = await serve();
     let cancelled: Promise<any> | undefined;
@@ -347,7 +348,7 @@ describe('an import another server is still running', () => {
       if (request.object === 'sys_import_job' && request.data.status === status && !cancelled) {
         cancelled = other.cancel(request.id);
         await cancelled;
-        throw new Error('connection reset');
+        if (fails) throw new Error('connection reset');
       }
       return updateData(request);
     };
@@ -356,6 +357,20 @@ describe('an import another server is still running', () => {
     expect((await cancelled)._json).toMatchObject({ success: true });
     expect(await other.progress(jobId)).toMatchObject({ status: 'cancelled', undoable: true, ...counts });
     expect(await runs.tasks()).toHaveLength(counts.created);
+  });
+
+  it('runs the job of a caller who may not read jobs', async () => {
+    const runs = await serve();
+    const findData = runs.protocol.findData.bind(runs.protocol);
+    runs.protocol.findData = async (request: any) => {
+      if (request.object === 'sys_import_job' && !request.context?.isSystem) {
+        throw Object.assign(new Error('no access'), { code: 'PERMISSION_DENIED', status: 403 });
+      }
+      return findData(request);
+    };
+    const jobId = await runs.start({ format: 'json', rows: newRows(3) });
+    await until('the end of the job', async () => !!(await runs.row(jobId)).completed_at);
+    expect(await runs.row(jobId)).toMatchObject({ status: 'succeeded', processed_rows: 3 });
   });
 
   it('⭐ leaves the job to an undo that ran while the worker was repeating a last write that had been stored', async () => {

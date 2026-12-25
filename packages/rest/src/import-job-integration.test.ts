@@ -20,7 +20,7 @@
  * this one) a statement about persisted state rather than about shared memory.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -339,9 +339,11 @@ describe('async import job — real engine + protocol integration', () => {
     // The counts stay truthful (rows were written), but the user's cancel wins
     // the status — before the fix this flipped back to 'succeeded'.
     expect(done.status).toBe('cancelled');
-    // Give the worker's final patch time to land, then re-check it did not
-    // overwrite the status.
-    await new Promise((r) => setTimeout(r, 50));
+    // Wait for the worker's final patch, the write that sets `completedAt`, then
+    // re-check it did not overwrite the status.
+    await vi.waitFor(async () => {
+      expect((await callJob(slowCtx.progress, jobId))._json.completedAt).toBeTruthy();
+    }, { timeout: 4_000 });
     const after = await callJob(slowCtx.progress, jobId);
     expect(after._json.status).toBe('cancelled');
     expect(after._json.processed).toBe(3);

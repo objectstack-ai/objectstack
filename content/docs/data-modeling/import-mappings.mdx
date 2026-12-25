@@ -555,7 +555,8 @@ documents and of their lines:
 
 A row's `id` is the id of its document. `documents` and `lines` are there only for a mapping with
 `children`. A job has them once its import ran to its end, or was cancelled while it ran. One that
-broke off with an error, or was cancelled before it began, has neither.
+broke off with an error, or was cancelled before it began, has neither. A job that its server ended
+itself, because it could no longer store the job's progress, still has them.
 
 A dry run writes nothing, so it cannot see everything. It judges the document as any import does,
 and each line cell by cell. Totals, the validation and state rules of a line, whether the lines of a
