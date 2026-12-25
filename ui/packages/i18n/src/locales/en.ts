@@ -3641,6 +3641,19 @@ const en = {
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
     objectView: {
+      // objectstack#44746 — Setup → Work Queues, Assignment Rules, Sharing Rules: the installed apps' own.
+      installedItems: {
+        queue: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        queue_one: 'Installed apps have {{count}} work queue in force that is not in this list.',
+        queue_other: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        assignmentRule: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        assignmentRule_one: 'Installed apps have {{count}} assignment rule in force that is not in this list.',
+        assignmentRule_other: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        sharingRule: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+        sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
+        sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+        viewInStudio: 'View in Studio',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',

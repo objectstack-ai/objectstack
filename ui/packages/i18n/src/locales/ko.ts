@@ -2944,6 +2944,18 @@ const ko = {
       gridOnly: '여러 레코드의 소유자를 한 번에 변경하려면 그리드 보기로 전환하세요.',
     },
     objectView: {
+      installedItems: {
+        queue: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_one: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_other: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_one: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_other: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_one: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_other: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        viewInStudio: 'Studio에서 보기',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "클라우드에서 관리됩니다. 이 페이지에서 멤버를 추가하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",

@@ -1,0 +1,244 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#44746 — Setup's Work Queues, Assignment Rules and Sharing Rules
+ * lists hold the organization's own records. When installed apps have items of
+ * that kind in force, one line above the list says how many and opens Studio's
+ * list of the type.
+ *
+ * Read through the real `ObjectView` → `ListView` → `ObjectGrid` chain, with
+ * the two reads the count is made from: the type's metadata list and the
+ * activation ledger's rows.
+ */
+
+import * as React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, act, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { createI18n, I18nProvider } from '@object-ui/i18n';
+// The ObjectView chain reaches a dynamic `import('@objectstack/lint')`; pay its
+// first load during collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
+
+const { perms, metadata } = vi.hoisted(() => ({
+  // ONE stable object: `ListView` names `perms` in its fetch dependency list.
+  perms: {
+    check: () => ({ allowed: true }),
+    checkField: () => true as boolean,
+    getFieldPermissions: () => [],
+    getRowFilter: () => undefined,
+    getObjectApiOperations: () => undefined,
+    roles: [],
+    isLoaded: true,
+    systemPermissions: ['studio.access'] as string[] | undefined,
+    hasCapabilities: () => true,
+    can: () => true,
+    cannot: () => false,
+  },
+  metadata: { list: vi.fn(), get: vi.fn(async () => null), save: vi.fn(async () => ({})) },
+}));
+
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  const fieldPerms = { canRead: () => true, canWrite: () => true, permissions: [] };
+  return { ...actual, usePermissions: () => perms, useFieldPermissions: () => fieldPerms };
+});
+
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'u1', name: 'Ada' }, activeOrganization: null }),
+  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
+  createAuthenticatedFetch: () => vi.fn(),
+}));
+
+vi.mock('@object-ui/collaboration', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRealtimeSubscription: () => ({ lastMessage: null }),
+  useConflictResolution: () => ({ hasConflicts: false, resolveAllConflicts: () => {} }),
+}));
+
+vi.mock('./MetadataInspector', () => ({
+  MetadataPanel: () => null,
+  useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
+}));
+vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
+vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => metadata,
+}));
+
+import { ObjectView } from './ObjectView';
+// The grid registers `object-grid` on import.
+import '@object-ui/plugin-grid';
+import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { countInstalledItemsInForce, installedItemTypeOf } from './installedItemsNote';
+
+const FIELDS = { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } };
+const list = (name: string, label: string) => ({
+  name, label, fields: FIELDS, listViews: { all: { label: 'All', type: 'grid', columns: ['name'] } },
+});
+const OBJECTS = [
+  list('sys_queue', 'Work Queue'),
+  list('sys_assignment_rule', 'Assignment Rule'),
+  list('sys_sharing_rule', 'Sharing Rule'),
+  list('sys_queue_member', 'Queue Member'),
+];
+
+const LEDGER = 'sys_metadata_activation';
+const ROWS = [{ id: '1', name: 'own_item' }];
+const packaged = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, _packageId: 'com.example.crm', ...extra });
+const off = (type: string, name: string, active: unknown = false) => ({ metadata_type: type, name, active });
+
+/** What the two reads answer: the type's metadata list, and the ledger's rows. */
+let served: Record<string, unknown[]> = {};
+let ledger: () => Promise<unknown> = async () => ({ data: [], total: 0 });
+
+beforeEach(() => {
+  served = {};
+  ledger = async () => ({ data: [], total: 0 });
+  perms.isLoaded = true;
+  perms.systemPermissions = ['studio.access'];
+  metadata.list.mockReset().mockImplementation(async (type: string) => served[type] ?? []);
+  vi.stubGlobal('fetch', vi.fn(async () =>
+    new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function mount(objectName: string, language = 'en') {
+  const find = vi.fn(async (resource: string) => (resource === LEDGER ? ledger() : { data: ROWS, total: ROWS.length }));
+  const dataSource = { find, findOne: vi.fn(async () => null), create: vi.fn(), update: vi.fn(), delete: vi.fn() };
+  const i18n = createI18n({ defaultLanguage: language, detectBrowserLanguage: false });
+  render(
+    <I18nProvider instance={i18n}>
+      <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
+        <MemoryRouter initialEntries={[`/apps/setup/${objectName}`]}>
+          <Routes>
+            <Route
+              path="/apps/:appName/:objectName"
+              element={<ObjectView dataSource={dataSource as never} objects={OBJECTS as any} onEdit={() => {}} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </ExpressionProvider>
+    </I18nProvider>,
+  );
+  await screen.findByText('own_item', {}, { timeout: 8000 });
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+  return { find };
+}
+
+const note = () => screen.queryByTestId('installed-items-note');
+const link = () => screen.queryByTestId('installed-items-note-link');
+
+describe('the line above Setup’s queue and rule lists (objectstack#44746)', () => {
+  it.each([
+    ['sys_queue', 'queue', 'Installed apps have 1 work queue in force that is not in this list.', 'Installed apps have 2 work queues in force that are not in this list.'],
+    ['sys_assignment_rule', 'assignment_rule', 'Installed apps have 1 assignment rule in force that is not in this list.', 'Installed apps have 2 assignment rules in force that are not in this list.'],
+    ['sys_sharing_rule', 'sharing_rule', 'Installed apps have 1 sharing rule in force that is not in this list.', 'Installed apps have 2 sharing rules in force that are not in this list.'],
+  ])('%s: says how many %s items installed apps have in force, and opens their Studio list', async (object, type, one, two) => {
+    served[type] = [packaged('a')];
+    await mount(object);
+    expect(note()?.textContent).toBe(`${one} View in Studio`);
+    expect(link()?.getAttribute('href')).toBe(`/studio/~all/metadata/${type}`);
+    cleanup();
+
+    served[type] = [packaged('a'), packaged('b')];
+    await mount(object);
+    expect(note()?.textContent).toBe(`${two} View in Studio`);
+  });
+
+  it.each(['sys_queue', 'sys_assignment_rule', 'sys_sharing_rule'])('%s: draws nothing when no installed app has one', async (object) => {
+    await mount(object);
+    expect(note()).toBeNull();
+  });
+
+  it('counts no item the ledger switches off, and draws nothing when that leaves none', async () => {
+    served.queue = [packaged('a'), packaged('b')];
+    ledger = async () => ({ data: [off('queue', 'a')], total: 1 });
+    await mount('sys_queue');
+    expect(note()?.textContent).toContain('1 work queue');
+    cleanup();
+
+    ledger = async () => ({ data: [off('queue', 'a'), off('queue', 'b', 0)], total: 2 });
+    await mount('sys_queue');
+    expect(note()).toBeNull();
+  });
+
+  it('draws nothing while the count is being read, and when either read fails', async () => {
+    served.queue = [packaged('a')];
+    let answer: (value: unknown) => void = () => {};
+    ledger = () => new Promise((resolve) => { answer = resolve; });
+    await mount('sys_queue');
+    expect(note()).toBeNull();
+    act(() => answer({ data: [], total: 0 }));
+    await waitFor(() => expect(note()).not.toBeNull());
+    cleanup();
+
+    ledger = async () => { throw new Error('403'); };
+    await mount('sys_queue');
+    expect(note()).toBeNull();
+    cleanup();
+
+    ledger = async () => ({ data: [], total: 0 });
+    metadata.list.mockRejectedValue(new Error('503'));
+    await mount('sys_queue');
+    expect(note()).toBeNull();
+  });
+
+  it.each([
+    ['does not hold studio.access', true, ['setup.access', 'manage_platform_settings']],
+    ['has no reported capabilities', true, undefined],
+    ['is still loading', false, ['studio.access']],
+  ])('a reader whose permission answer %s gets the count and no link', async (_name, isLoaded, systemPermissions) => {
+    served.queue = [packaged('a')];
+    perms.isLoaded = isLoaded;
+    perms.systemPermissions = systemPermissions;
+    await mount('sys_queue');
+    expect(note()?.textContent).toBe('Installed apps have 1 work queue in force that is not in this list.');
+    expect(link()).toBeNull();
+  });
+
+  it('speaks the reader’s language', async () => {
+    served.queue = [packaged('a')];
+    await mount('sys_queue', 'zh-Hans');
+    expect(note()?.textContent).toBe('已安装的应用有 1 个工作队列正在生效，未列在此处。 在 Studio 中查看');
+  });
+
+  it('any other list draws no line and asks neither read', async () => {
+    served.queue = [packaged('a')];
+    const { find } = await mount('sys_queue_member');
+    expect(note()).toBeNull();
+    expect(metadata.list).not.toHaveBeenCalledWith('queue');
+    expect(find.mock.calls.filter(([resource]) => resource === LEDGER)).toEqual([]);
+  });
+});
+
+describe('countInstalledItemsInForce', () => {
+  const count = (items: unknown[], answer: unknown) =>
+    countInstalledItemsInForce('queue', { list: async () => items }, { find: async () => answer });
+
+  it('leaves out an item no package declares and one declared inactive', async () => {
+    const items = [packaged('a'), packaged('b', { active: false }), { name: 'c' }, { name: 'd', _packageId: 'sys_metadata' }];
+    await expect(count(items, { data: [], total: 0 })).resolves.toBe(1);
+  });
+
+  it('reads only its own type’s rows, and a row that is on switches nothing off', async () => {
+    const rows = [off('assignment_rule', 'a'), off('queue', 'b', true)];
+    await expect(count([packaged('a'), packaged('b')], { data: rows, total: 2 })).resolves.toBe(2);
+  });
+
+  it('refuses a ledger answer that may not hold every row', async () => {
+    await expect(count([packaged('a')], { data: [], total: 3 })).rejects.toThrow(/partial page/);
+    await expect(count([packaged('a')], { data: [], hasMore: true })).rejects.toThrow(/partial page/);
+    await expect(count([packaged('a')], {})).rejects.toThrow(/no rows/);
+  });
+
+  it('knows the three objects and no inherited name', () => {
+    expect(installedItemTypeOf('sys_queue')).toBe('queue');
+    expect(installedItemTypeOf('sys_queue_member')).toBeUndefined();
+    expect(installedItemTypeOf('constructor')).toBeUndefined();
+  });
+});

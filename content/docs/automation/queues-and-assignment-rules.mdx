@@ -107,6 +107,10 @@ The record is validated on save, one `VALIDATION_FAILED` naming every field at f
 
 `load` is a **pushdown** predicate: it is lowered to a query filter, so it may use only what the CEL → filter compiler can lower (comparisons, `&&`, `||`, `in` over the object's own columns). A `load` the compiler cannot lower is an authoring-time error, never a rule that silently counts everything. `criteria`, by contrast, is read against the in-memory row and may use any CEL.
 
+### 4. Where an administrator sees them
+
+Setup → Work Queues and Setup → Assignment Rules list the organization's own records only. When installed apps have queues or rules in force, a line above the list says how many, and an administrator who can open Studio follows its link to Studio's list of that type across every package. A disabled app's items, and an item that is switched off, are not counted.
+
 ## What a parked record is, and who sees it
 
 A record **sits in** queue Q when its `owner_id` is empty and its `queue` column names Q. Every `ownership: 'user'` object carries that `queue` column — a system-managed text column the platform injects beside `owner_id` (an object that declares its own field named `queue` is refused at registration). Once a record has an owner, `queue` only names its **home queue**: where a release returns it, and a reporting dimension. It grants nothing.

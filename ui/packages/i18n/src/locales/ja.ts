@@ -2946,6 +2946,18 @@ const ja = {
       gridOnly: '複数のレコードの所有者をまとめて変更するには、グリッドビューに切り替えてください。',
     },
     objectView: {
+      installedItems: {
+        queue: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_one: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        queue_other: 'インストール済みアプリの作業キューが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_one: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        assignmentRule_other: 'インストール済みアプリの割り当てルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_one: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        sharingRule_other: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
+        viewInStudio: 'Studio で表示',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
