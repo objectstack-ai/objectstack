@@ -52,6 +52,7 @@ import {
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
+import { beginUnit } from './begin-unit.js';
 import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 import { provisionedNoOperatorObjectColumn } from './no-operator-object-door.js';
@@ -107,7 +108,7 @@ export async function onFreshRow<T>(
   // default datasource only. Published for the engine's inner reads
   // (`runOpenedUnit`): on a single-connection pool a read outside the
   // transaction would wait for the connection the transaction holds.
-  const transaction = await driver.beginTransaction();
+  const transaction = await beginUnit(driver);
   let settled: T;
   try {
     settled = await w.engine['runOpenedUnit'](transaction, driver, async () => (

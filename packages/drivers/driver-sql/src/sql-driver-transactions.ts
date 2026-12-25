@@ -10,7 +10,8 @@
  * method of the same name as it stood, re-indented one level and otherwise
  * unedited: the same open-transaction count, the same release on every close,
  * the same guard. Two bodies have changed since the move: `commit` reads the
- * database's answer (see {@link commit}), and `beginTransaction` watches for a
+ * database's answer (see {@link commit}), and `beginTransaction` opens at the
+ * isolation level it is asked for (see {@link knexLevelFor}), watches for a
  * statement that costs the whole transaction (see {@link watchTransaction})
  * and keeps its savepoints apart (`sql-driver-savepoint-turns.ts`).
  *
@@ -50,6 +51,7 @@
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import type { Knex } from 'knex';
 import { TRANSACTION_LOST, lockConflictRefusal, lostTransactionConflict } from './sql-driver-lock-conflict.js';
 import { keepSavepointsApart, lostBesideSavepoint } from './sql-driver-savepoint-turns.js';
@@ -74,9 +76,71 @@ export interface TransactionHost {
   rollback: SqlDriver['rollback'];
 }
 
-/** The body of `SqlDriver#beginTransaction`; the method's docblock there is its contract. */
-export async function beginTransaction(this: Pick<TransactionHost, 'activeTransactions' | 'knex' | 'openTransactions'>): Promise<Knex.Transaction> {
-  const trx = await this.knex.transaction();
+/** Each level of the contract in knex's spelling. */
+const KNEX_LEVELS: Readonly<Record<IsolationLevel, Knex.IsolationLevels>> = {
+  read_uncommitted: 'read uncommitted',
+  read_committed: 'read committed',
+  repeatable_read: 'repeatable read',
+  serializable: 'serializable',
+  snapshot: 'snapshot',
+};
+const ALL_LEVELS = Object.keys(KNEX_LEVELS) as IsolationLevel[];
+const STANDARD_LEVELS = ALL_LEVELS.filter((level) => level !== 'snapshot');
+
+/**
+ * [#44872] The levels each knex dialect gives, and whether knex is told.
+ *
+ * Told: PostgreSQL gets the level in its `BEGIN`, MySQL in one statement before
+ * it, SQL Server in the request that opens the transaction.
+ *
+ * Not told, because knex would only log a warning for every transaction:
+ *
+ *  - SQLite has one behaviour, serializable, which is at least as strict as
+ *    every level.
+ *  - On Oracle knex cannot set a level. A transaction there runs at read
+ *    committed, so what is stricter than that is refused.
+ */
+const DIALECT_LEVELS: Readonly<Record<string, { gives: readonly IsolationLevel[]; told: boolean }>> = {
+  sqlite3: { gives: ALL_LEVELS, told: false },
+  oracle: { gives: ['read_uncommitted', 'read_committed'], told: false },
+  mssql: { gives: ALL_LEVELS, told: true },
+};
+const OTHER_DIALECTS = { gives: STANDARD_LEVELS, told: true } as const;
+
+/**
+ * The level knex is asked for; `undefined` leaves the database's default.
+ *
+ * A level this database cannot give is refused before anything is opened: a
+ * transaction that quietly ran at another one is what #44872 was.
+ */
+function knexLevelFor(dialect: string, asked: string | null | undefined): Knex.IsolationLevels | undefined {
+  if (asked === undefined || asked === null) return undefined;
+  const { gives, told } = DIALECT_LEVELS[dialect] ?? OTHER_DIALECTS;
+  const level = gives.find((each) => each === asked);
+  if (level === undefined) {
+    throw notImplemented(
+      `This database cannot run a transaction at the isolation level "${asked}". It gives: ${gives.join(', ')}. ` +
+        'Nothing was opened. Ask for one of those, or for none to run at the default of the database.',
+    );
+  }
+  return told ? KNEX_LEVELS[level] : undefined;
+}
+
+/** The answer to a request the contract declares and this database cannot meet. */
+function notImplemented(message: string): Error {
+  const err = new Error(message) as Error & { code?: string; status?: number };
+  err.code = StandardErrorCode.enum.NOT_IMPLEMENTED;
+  err.status = 501;
+  return err;
+}
+
+/** The body of `SqlDriver#beginTransaction`; the contract's docblock (`IDataDriver.beginTransaction`) says what it owes. */
+export async function beginTransaction(
+  this: Pick<TransactionHost, 'activeTransactions' | 'knex' | 'openTransactions'>,
+  options?: { isolationLevel?: IsolationLevel },
+): Promise<Knex.Transaction> {
+  const isolationLevel = knexLevelFor(this.knex.client.dialect, options?.isolationLevel);
+  const trx = await this.knex.transaction(isolationLevel && { isolationLevel });
   this.openTransactions.add(trx as unknown as object);
   this.activeTransactions++;
   await watchTransaction(trx);
