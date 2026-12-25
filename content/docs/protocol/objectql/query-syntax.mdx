@@ -577,8 +577,7 @@ and the tenant column the cross-field rules check, compiles it — and the drive
 compiles single-table statements, with no join in scope. So
 `completed_on <= due_on + duty.grace_days` is refused with `INVALID_FILTER` even when `duty`
 is in the dataset's `include` — at save time now, and by the driver for a dataset that
-never met the save door; measured and pinned in
-`packages/services/service-analytics/src/__tests__/include-relation-cross-field-boundary.test.ts`.
+never met the save door.
 The spelling that answers on both paths is the same-table one — every column the
 reference names, offset included, is a column of the object the filter runs over.
 
