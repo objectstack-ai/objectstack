@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { findExisting, inexactKeyFields, inexactKeyRefusal, keySetOf, rowsSharingKey } from './match-key.js';
+import { findExisting, inexactKeyFields, inexactKeyRefusal, rowsSharingKey } from './match-key.js';
 
 const KEY = [['erp_ref']];
 
@@ -133,13 +133,15 @@ describe('[#44912] blankKeyFields: a key field a row may leave blank', () => {
 
   it('a filled field is matched by its value, listed or not; 0 and false are values', async () => {
     expect((await lookup({ item: 'A', customer: 'c1' }, ['customer'])).where).toEqual({ item: 'A', customer: 'c1' });
-    expect(keySetOf([['a', 'b']], { a: 0, b: false })).toEqual(['a', 'b']);
+    expect((await lookup({ item: 0, customer: false }, ['customer'])).where).toEqual({ item: 0, customer: false });
   });
 
-  it('a blank tenant column in the key is the caller\'s organization, never "no organization"', async () => {
+  it('where the lookup is scoped, a blank tenant column in the key is the caller\'s organization', async () => {
     const scope = { field: 'organization_id', organization: 'org1' };
     expect((await lookup({ item: 'A' }, ['organization_id'], scope, [['item', 'organization_id']])).where)
       .toEqual({ item: 'A', organization_id: 'org1' });
+    expect((await lookup({ item: 'A' }, ['organization_id'], null, [['item', 'organization_id']])).where)
+      .toEqual({ item: 'A', organization_id: { $empty: true } });
   });
 
   it('rowsSharingKey: a blank is one value of the key, and none without the list', () => {

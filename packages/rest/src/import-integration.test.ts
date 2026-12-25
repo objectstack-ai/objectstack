@@ -1821,7 +1821,9 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
   });
 
   it('a key set the request names keeps the list, and drops the names it does not carry', async () => {
-    saveMapping({ blankKeyFields: ['customer', 'valid_from'] });
+    // "channel", which the object fills and the file does not have, would refuse the import if it stayed on the list.
+    saveMapping({ upsertKey: ['item', 'customer', 'channel'], blankKeyFields: ['customer', 'channel'] });
+    expect((await importPrices(['A,,,2026-01-01,10']))._status).toBe(400);
     for (const [amount, counts] of [[10, { created: 1 }], [12, { updated: 1 }]] as const) {
       expect((await importPrices([`A,,,2026-01-01,${amount}`], { matchFields: ['item', 'customer'] }))._json).toMatchObject({ errors: 0, ...counts });
     }
@@ -1860,11 +1862,11 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
       const filled = await importPrices(['A,web,10'], { dryRun }, 'Item,Channel,Amount');
       expect(filled._status).toBe(400);
       expect(filled._json).toMatchObject({ code: 'INVALID_REQUEST' });
-      expect(filled._json.error).toContain('the object fills "channel" when a record is created without it');
+      expect(filled._json.error).toContain('the object fills "channel" (by its default) when a record is created without it');
       saveMapping();
       const absent = await importPrices(['A,张三,2026-01-01,10'], { dryRun }, 'Item,Client,From,Amount');
       expect(absent._status).toBe(400);
-      expect(absent._json.error).toContain('no row has a column for "customer"');
+      expect(absent._json.error).toContain('no row has a column for "customer" (read from "Customer")');
     }
     expect(await stored()).toEqual([]);
     // The template's mark on a required column, and a JSON null, are the column.
@@ -1872,5 +1874,47 @@ describe('import route — a key field a row may leave blank (blankKeyFields)', 
     saveMapping({ sourceFormat: 'json' });
     const json = { format: 'json', csv: undefined, rows: [{ Item: 'A', Customer: null, From: '2026-01-01', Amount: 11 }] };
     expect((await importPrices([], json))._json).toMatchObject({ updated: 1, errors: 0 });
+  });
+
+  it('refuses exactly the fields the engine fills on a create', async () => {
+    const lines = (fn: string) => ({ type: 'summary', summaryOperations: { object: 'tier_line', function: fn, ...(fn === 'count' ? {} : { field: 'qty' }) } });
+    const options = [{ label: 'Low', value: 'low' }, { label: 'High', value: 'high', default: true }];
+    engine.registry.registerObject({
+      name: 'tier', label: 'Tier', systemFields: false,
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true }, code: { type: 'text' },
+        preset: { type: 'text', defaultValue: 'x' }, marked: { type: 'select', options }, no: { type: 'autonumber', autonumberFormat: 'T-{0000}' },
+        line_count: lines('count'), line_sum: lines('sum'),
+        // CONTROL: these are blank on the record a create makes.
+        line_min: lines('min'), empty_text: { type: 'text', defaultValue: '' }, plain: { type: 'text' },
+        unmarked: { type: 'select', options: [{ label: 'Low', value: 'low' }] },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'tier_line', label: 'Tier Line', systemFields: false,
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true }, qty: { type: 'number' },
+        tier: { type: 'master_detail', reference: 'tier' },
+      },
+    } as any);
+    await engine.syncSchemas();
+    await engine.insert('tier', { id: 't1', code: 'A' });
+    const created = await engine.findOne('tier', { where: { id: 't1' } });
+    const fields = ['preset', 'marked', 'no', 'line_count', 'line_sum', 'line_min', 'empty_text', 'plain', 'unmarked'];
+    const refused: string[] = [];
+    for (const field of fields) {
+      engine.registry.registerItem('mapping', {
+        name: 'tiers', targetObject: 'tier', sourceFormat: 'csv', mode: 'upsert', upsertKey: ['code', field], blankKeyFields: [field],
+        fieldMapping: [{ source: 'Code', target: 'code' }, { source: 'Field', target: field }],
+      } as any, 'name');
+      const res = makeRes();
+      await route.handler({ params: { object: 'tier' }, body: { format: 'csv', csv: 'Code,Field\nB,', mappingName: 'tiers', dryRun: true } } as any, res);
+      if (res._status === 400) {
+        expect(res._json.error).toContain(`the object fills "${field}" (`);
+        refused.push(field);
+      }
+    }
+    expect(refused).toEqual(['preset', 'marked', 'no', 'line_count', 'line_sum']);
+    expect(refused).toEqual(fields.filter((field) => (created[field] ?? '') !== ''));
   });
 });

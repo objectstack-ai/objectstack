@@ -135,3 +135,22 @@ describe('an import builder builds each row from its own columns', () => {
         expect(row.name).toBe('Acme');
     });
 });
+
+describe('prepareImportRequest — a blank key field the object fills (#44912)', () => {
+  it('is refused in both shapes `fields` takes', async () => {
+    const mapping = {
+      name: 'tasks', targetObject: 'task', mode: 'upsert', upsertKey: ['title', 'status'], blankKeyFields: ['status'],
+      fieldMapping: [{ source: 'title', target: 'title' }, { source: 'status', target: 'status' }],
+    };
+    const status = { name: 'status', type: 'select', options: [{ label: 'Backlog', value: 'backlog', default: true }] };
+    const title = { name: 'title', type: 'text' };
+    for (const fields of [{ title, status }, [title, status]]) {
+      const served = async ({ type }: { type: string }) => ({ type, item: type === 'mapping' ? mapping : { name: 'task', fields } });
+      const prep = await prepareImportRequest(
+        { format: 'json', rows: [{ title: 'a', status: null }], mappingName: 'tasks' },
+        { p: { getMetaItem: served }, objectName: 'task', maxRows: 10 } as any,
+      );
+      expect(prep).toMatchObject({ ok: false, status: 400, code: 'INVALID_REQUEST', error: expect.stringContaining('"status" (by its default)') });
+    }
+  });
+});

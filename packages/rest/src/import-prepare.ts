@@ -16,6 +16,7 @@ import {
 import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
+import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
 import { assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
@@ -49,12 +50,29 @@ function partMatchKeyRefusal(
 }
 
 /**
+ * How a create fills this field when the row leaves it blank, or `undefined`
+ * when the record it makes is blank there: a declared default
+ * ({@link templateInsertDefault}, held to the engine by its own test), an
+ * `autonumber`, or the 0 a `count` or `sum` roll-up starts at (the engine's
+ * `summaryEmptySetValue`; `min`, `max` and `avg` start blank). A default of `''`
+ * leaves the field blank.
+ */
+function createFillsBlank(def: TemplateFieldDef | undefined): string | undefined {
+    if (!def) return undefined;
+    if (def.type === 'autonumber') return 'an autonumber';
+    const fn = (def as { summaryOperations?: { function?: unknown } }).summaryOperations?.function;
+    if (def.type === 'summary' && (fn === 'count' || fn === 'sum')) return `a ${fn} roll-up, which starts at 0`;
+    const value = templateInsertDefault(def);
+    return value === undefined || value === '' ? undefined : 'by its default';
+}
+
+/**
  * [#44912] The refusal of an import whose mapping lets a key field be blank
  * where a blank cannot be the key, or `undefined` when it can.
  *
- * - The object fills the field itself when a record is created without it (a
- *   `defaultValue`, an `autonumber`). No record is then ever empty there, and
- *   each import would create the row once more.
+ * - The object fills the field itself when a record is created without it
+ *   ({@link createFillsBlank}). A record the import creates is then never blank
+ *   there, and each upsert would create the row once more.
  * - No row has the column. Every row would read as the general one, so a
  *   misspelt heading would write one customer's price over the price for
  *   everybody. A JSON row states a blank with `null`.
@@ -63,25 +81,28 @@ function blankKeyFieldsRefusal(
     blankKeyFields: readonly string[],
     artifact: MappingArtifactLike,
     rows: ReadonlyArray<Record<string, unknown>>,
-    objectSchema: any,
+    objectSchema: unknown,
 ): ImportRefusal | undefined {
     if (blankKeyFields.length === 0) return undefined;
     const refuse = (why: string): ImportRefusal => ({
         ok: false, status: 400, code: 'INVALID_REQUEST',
         error: `Mapping "${artifact.name}" lets a row leave a key field blank (blankKeyFields), but ${why}`,
     });
-    const named = (fields: readonly string[]): string => fields.map((f) => `"${f}"`).join(', ');
-    const filled = blankKeyFields.filter((f) => {
-        const field = objectSchema?.fields?.[f];
-        return (field?.defaultValue !== undefined && field.defaultValue !== null) || field?.type === 'autonumber';
+    const defs = templateFieldDefs(objectSchema);
+    const filled = blankKeyFields.flatMap((f) => {
+        const how = createFillsBlank(defs.get(f));
+        return how ? [`"${f}" (${how})`] : [];
     });
     if (filled.length > 0) {
-        return refuse(`the object fills ${named(filled)} when a record is created without it, so no record is ever blank there `
-            + 'and each import would create the row again. Remove the field from blankKeyFields, or its default from the object.');
+        return refuse(`the object fills ${filled.join(', ')} when a record is created without it, so a record the import creates `
+            + 'is never blank there, and each upsert would create the row again. Remove the field from blankKeyFields.');
     }
     const absent = rows.length > 0 ? fieldsWithoutSourceColumn(rows, artifact, blankKeyFields) : [];
     if (absent.length > 0) {
-        return refuse(`no row has a column for ${named(absent)}, so every row would match the records that are blank there. `
+        const named = absent.map(({ field, sources }) => `"${field}" (${sources.length > 0
+            ? `read from ${sources.map((source) => `"${source}"`).join(', ')}`
+            : 'the mapping writes no column to it'})`);
+        return refuse(`no row has a column for ${named.join(', ')}, so every row would match the records that are blank there. `
             + 'Add the column, with empty cells where the field is blank (null in a JSON row).');
     }
     return undefined;

@@ -315,20 +315,22 @@ function sourceColumnReader(
 /**
  * [#44912] Those of `fields` that no raw row carries a source column for: the
  * file does not have the column, which is not the same as a cell left blank.
- * A field a `constant` entry writes needs no column.
+ * Each comes with the headers the mapping reads it from, none when no entry
+ * writes it. A field a `constant` entry writes needs no column.
  */
 export function fieldsWithoutSourceColumn(
     rows: ReadonlyArray<Record<string, unknown>>,
     artifact: MappingArtifactLike,
     fields: readonly string[],
-): string[] {
+): Array<{ field: string; sources: string[] }> {
     const columnOf = sourceColumnReader(artifact);
-    return fields.filter((field) => {
+    return fields.flatMap((field) => {
         const entries = artifact.fieldMapping.filter((entry) =>
             importMappingEntryTargets(entry).some(({ target }) => target === field));
-        if (entries.some((entry) => entry.transform === 'constant')) return false;
+        if (entries.some((entry) => entry.transform === 'constant')) return [];
         const sources = entries.flatMap(importMappingEntrySources);
-        return !rows.some((row) => sources.some((source) => columnOf(row, source) !== undefined));
+        const present = rows.some((row) => sources.some((source) => columnOf(row, source) !== undefined));
+        return present ? [] : [{ field, sources }];
     });
 }
 

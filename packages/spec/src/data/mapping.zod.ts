@@ -450,8 +450,8 @@ export function sourcedMappingShapeRefusals(
     out.push({
       path: ['blankKeyFields'],
       message: `A mapping with a \`${sources[0]}\` takes no \`blankKeyFields\`: a pull knows each row again by the values of `
-        + 'all its key fields, and one left blank names no record of the source. Remove the key, and match on fields the '
-        + 'source always fills.',
+        + 'all its key fields, and one left blank names no record of the source. Remove `blankKeyFields`, and match on '
+        + 'fields the source always fills.',
     });
   }
   return out;
@@ -493,6 +493,8 @@ export const MappingSchema = lazySchema(() => strictObject({
     // `mode: 'upsert'` needs `upsertKey`; an author reaching for a
     // dedup/matching knob under another name is describing that pair.
     dedupe: 'deduplication is `mode: \'upsert\'` plus `upsertKey: [<field>]` — there is no separate dedupe switch',
+    skipBlankMatchKey: '`skipBlankMatchKey` is an option of the import request, not of a mapping: it skips the rows that have no '
+      + 'key. To match a row that leaves a key field blank, name the field in `blankKeyFields`',
     ...MAPPING_RETIRED_KEY_GUIDANCE,
   },
 }, {

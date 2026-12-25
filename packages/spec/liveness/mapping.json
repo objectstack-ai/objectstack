@@ -48,7 +48,7 @@
       "status": "live",
       "verifiedAt": "2026-12-24",
       "evidence": "packages/rest/src/import-prepare.ts#prepareImportRequest (keeps the names the import's one key set carries and hands them to the runner) and packages/core/src/utils/match-key.ts#findExisting (a blank one is asked with `$empty`)",
-      "note": "#44912: a row that leaves a named key field blank is matched to a record where the field is empty, instead of having no key. Not read with ordered key sets in the request's `matchFields`. Refused at parse for a name outside `upsertKey` and beside a source block; refused by the import door for a field the object fills itself and for a file without the column."
+      "note": "#44912: a row that leaves a named key field blank is matched to a record where the field is empty, instead of having no key. Not read with ordered key sets in the request's `matchFields`. Refused at parse for a name outside `upsertKey` and beside a source block; refused by the import door for a field the object fills itself on a create (a default, a marked option, an autonumber, a count or sum roll-up) and for a file without the column."
     },
     "connectorSource": {
       "status": "live",

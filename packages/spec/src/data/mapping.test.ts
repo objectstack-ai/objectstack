@@ -343,9 +343,17 @@ describe('MappingSchema', () => {
       ['blankKeyFields.1', expect.stringContaining("names 'region', which is not in `upsertKey`")],
     ]);
     expect(issues({ upsertKey: undefined })).toEqual([['blankKeyFields.0', expect.any(String)]]);
-    expect(issues({ connectorSource: { connector: 'crm', action: 'request' } })).toEqual([
-      ['blankKeyFields', expect.stringContaining('A mapping with a `connectorSource` takes no `blankKeyFields`')],
-    ]);
+    for (const [key, source] of [
+      ['connectorSource', { connector: 'crm', action: 'request' }],
+      ['datasourceSource', { object: 'erp_price', watermark: { field: 'changed_at', start: '2026-01-01' }, full: true }],
+    ] as const) {
+      expect(issues({ [key]: source })).toEqual([
+        ['blankKeyFields', expect.stringContaining(`A mapping with a \`${key}\` takes no \`blankKeyFields\``)],
+      ]);
+    }
+    for (const key of ['blankFields', 'optionalKeyFields', 'nullableKeyFields', 'skipBlankMatchKey']) {
+      expect(issues({ [key]: ['customer'] })).toEqual([['', expect.stringMatching(new RegExp(`${key}.*blankKeyFields`, 's'))]]);
+    }
   });
 
   // ── Retired in 17.0.0 (#4509, ADR-0049) ───────────────────────────────────

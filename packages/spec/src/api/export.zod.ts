@@ -306,7 +306,9 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       '\'registration_no\']]`) for a sheet whose rows are identified in different ways: each row ' +
       'is matched by the first set whose fields are all non-blank on that row, and only by that ' +
       'set. A row blank on every set fails with `BLANK_MATCH_KEY` instead of being created or ' +
-      'skipped, so `skipBlankMatchKey` cannot be combined with key sets. A set that matches more ' +
+      'skipped, so `skipBlankMatchKey` cannot be combined with key sets. With one key set, a row may leave ' +
+      'blank the fields of it that a named mapping\'s `blankKeyFields` lists; they are not read with ordered ' +
+      'key sets. A set that matches more ' +
       'than one record fails the row with `AMBIGUOUS_MATCH`, as one key set does. Rows of one ' +
       'import that carry the same key (the key set each row is matched by, with its cell values ' +
       'as coerced, so an option label and its value are one key) all fail with ' +
@@ -363,7 +365,7 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'to a shared picklist that did not resolve is still refused.',
     ),
   skipBlankMatchKey: z.boolean().default(false)
-    .describe('Skip rows whose matchFields are blank (default: upsert creates them, update skips them). One key set only: with ordered key sets a row blank on every set is a row error.'),
+    .describe('Skip rows whose matchFields are blank (default: upsert creates them, update skips them). A row blank only in fields that a named mapping\'s `blankKeyFields` lists has a key and is not skipped. One key set only: with ordered key sets a row blank on every set is a row error.'),
 }).refine((body) => !(body.mappingName && body.mapping), {
   // Same exclusion the route enforces (400 CONFLICTING_MAPPING in
   // `packages/rest/src/import-prepare.ts`) — surfaced at authoring time for
