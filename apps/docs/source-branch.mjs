@@ -10,15 +10,16 @@ export const sourceBranch = (channel, release) =>
   channel === 'released' ? `docs-release/${release.split('.')[0]}` : 'main';
 
 /**
- * The same text, one link or a whole page, with its links to the reference
- * pages this repository publishes on GitHub moved to `branch`.
+ * The same text, one link or a whole page, with its links into the parts of
+ * `packages/spec` that the docs cite on GitHub moved to `branch`: the reference
+ * pages, the schemas and the liveness ledgers.
  *
  * The pages and `reference-redirects.mjs` spell those links with `main`. Read
- * from a release, `main` is a later version of the same table, and nothing on
- * GitHub says so.
+ * from a release, `main` is a later version of the same file, and nothing on
+ * GitHub says so. A release branch holds the release's whole `packages/spec`.
  */
 export const onSourceBranch = (text, branch) =>
   text.replace(
-    /(https:\/\/github\.com\/objectstack-ai\/objectstack\/(?:blob|tree)\/)main(?=\/packages\/spec\/docs\/references)/g,
+    /(https:\/\/github\.com\/objectstack-ai\/objectstack\/(?:blob|tree)\/)main(?=\/packages\/spec\/(?:docs\/references|src|liveness)(?![\w-]))/g,
     `$1${branch}`,
   );

@@ -11,7 +11,12 @@ test('the released docs link to the reference pages of their release, the next d
   assert.equal(onSourceBranch(page, sourceBranch('next', '19.0.1')), page);
 });
 
-test('any other link to the repository stays as it is written', () => {
-  const link = 'https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0087-x.md';
-  assert.equal(onSourceBranch(link, 'docs-release/19'), link);
+test('links to the schemas and the ledgers of packages/spec follow, any other link to the repository stays', () => {
+  const root = 'https://github.com/objectstack-ai/objectstack';
+  for (const path of ['packages/spec/src/shared/protection.zod.ts', 'packages/spec/liveness/action.json', 'packages/spec/src']) {
+    assert.equal(onSourceBranch(`${root}/blob/main/${path}`, 'docs-release/19'), `${root}/blob/docs-release/19/${path}`);
+  }
+  for (const path of ['docs/adr/0087-x.md', 'packages/spec', 'packages/spec/src-x/a.ts', 'packages/core/src/index.ts']) {
+    assert.equal(onSourceBranch(`${root}/blob/main/${path}`, 'docs-release/19'), `${root}/blob/main/${path}`);
+  }
 });
