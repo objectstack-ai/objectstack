@@ -170,6 +170,7 @@ import {
     buildRolledBackBatchResponse,
     buildUpdateManyResponse,
     createManyData,
+    databaseMakesKey,
     deleteManyData,
     insertManyData,
     locateBatchCause,
@@ -6041,6 +6042,13 @@ export class ObjectStackProtocolImplementation implements
             get engine() { return readEngine(); },
         };
         return insertManyData.call(host, request);
+    }
+
+    /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
+    databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
+        return databaseMakesKey.call(host, request);
     }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
