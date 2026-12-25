@@ -23,7 +23,7 @@ import type { ActionRecord } from '@object-ui/types';
 
 /** `undefined`: no surface here draws a record, and none is stated. */
 const PressedRecordContext = React.createContext<ActionRecord | null | undefined>(undefined);
-const ActionRecordContext = React.createContext<ActionRecord | null>(null);
+const OpenedFromRecordContext = React.createContext<ActionRecord | null>(null);
 
 /**
  * What stands under it draws `record`, `null` for none: an action pressed there
@@ -55,9 +55,9 @@ export const ActionRecordProvider: React.FC<{ record: ActionRecord | null; child
   record,
   children,
 }) => (
-  <ActionRecordContext.Provider value={record}>
+  <OpenedFromRecordContext.Provider value={record}>
     <PressedRecordProvider record={record}>{children}</PressedRecordProvider>
-  </ActionRecordContext.Provider>
+  </OpenedFromRecordContext.Provider>
 );
 
 /**
@@ -65,5 +65,5 @@ export const ActionRecordProvider: React.FC<{ record: ActionRecord | null; child
  * action (navigation, its address), or by one pressed on no record.
  */
 export function useActionRecord(): ActionRecord | null {
-  return React.useContext(ActionRecordContext);
+  return React.useContext(OpenedFromRecordContext);
 }
