@@ -27,7 +27,8 @@
  *  4. A driver's NOT NULL refusal answers {@link driverNotNullRefusalAnswer}'s
  *     arm, the one `/data` answers.
  *  5. An unexpected fault (a non-`Error` name, no sandbox mark, no code, no
- *     fields, not a validation failure) is the sanitised `500`.
+ *     fields, not a validation failure) is the sanitised `500`. The refusal
+ *     of a write that is stored keeps its `userMessage`, which says so.
  *  6. [#31317] A status-less throw whose `.code` is not a closed ADR-0112 code
  *     (a driver's `SQLITE_BUSY`, `ECONNREFUSED`) answers the `/data` door's
  *     fault when that door reads it as one ({@link mapDataError}).
@@ -50,7 +51,7 @@
  */
 
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
-import { driverNotNullRefusalAnswer, isEngineDuplicateRecordEnvelope, mapDataError, structuredCodeAnswer } from './data-error-classification.js';
+import { boundedDeclaredUserMessage, driverNotNullRefusalAnswer, isEngineDuplicateRecordEnvelope, mapDataError, structuredCodeAnswer } from './data-error-classification.js';
 import { INTERNAL_ERROR_MESSAGE, looksLikeInternalErrorLeak } from './error-leak.js';
 import { isNativeErrorName } from './native-error-name.js';
 import { isServerFault } from './server-fault-log.js';
@@ -316,7 +317,12 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
     // The words are not lost: the operator line above keeps the full
     // text — the same "the client does not read it, the log keeps it"
     // split #5437 draws in `rest`.
-    return faultAnswer(operatorLines);
+    //
+    // One fault keeps its `userMessage`: a write the action made is stored,
+    // and its answer was refused. The platform wrote that sentence, and a
+    // caller who does not read it sends the action again.
+    const stored = isStoredWriteRefusal(err) ? boundedDeclaredUserMessage(err) : undefined;
+    return { ...faultAnswer(operatorLines), ...(stored !== undefined ? { userMessage: stored } : {}) };
   }
 
   // Arm 6: a driver's own string code.
@@ -375,6 +381,16 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
   // `details`, the exact shape @objectstack/client normalizes to
   // `err.code` / `err.fields` (#3927).
   return thrownAnswer(err, 400, operatorLines);
+}
+
+/**
+ * Is `err` the refusal of a write that is stored? The sandbox marks the error
+ * object itself (`stored-write-mark.ts`, `@objectstack/runtime`, the same
+ * registered symbol), so nothing an action body throws can be taken for one.
+ */
+function isStoredWriteRefusal(err: unknown): boolean {
+  return typeof err === 'object' && err !== null
+    && (err as Record<symbol, unknown>)[Symbol.for('objectstack.storedWriteRefusal')] !== undefined;
 }
 
 function faultAnswer(operatorLines: string[]): ActionsDoorAnswer {

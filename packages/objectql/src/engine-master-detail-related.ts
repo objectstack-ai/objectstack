@@ -468,21 +468,30 @@ export async function priorMasterIdsCallerReads(
  * column. The write is REJECTED rather than judged on a rule that produced no
  * verdict. ⛔ Never silently true, and never silently false.
  *
+ * ## The re-link of a recycle-bin restore (`callerReadsOnly`)
+ *
+ * A rule that reads a linked record is judged there with the rights of the
+ * person who restores: a related row counts only when the caller's own read
+ * serves it, with every column the rules name, exactly as stored
+ * ({@link relatedAsCallerReads}). Any other is `unresolved`.
+ *
  * The projection always names `id` alongside the fields the rules read:
  * the map below is keyed on `row.id`, and a projection that omitted it would
  * build an EMPTY map and leave every row unbound (#7537's shape, one seam
  * over).
  */
 export async function resolvePredicateRelated(
-  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated'>,
+  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated' | 'find' | 'logger'>,
   schema: any,
   rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
   context: unknown,
+  callerReadsOnly = false,
 ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
   const unbound = () => undefined;
   // ⛔ A referential FK clear resolves NOTHING. `cascadeDeleteRelations`
-  // stamps `__referentialFieldClear` on its cleanup UPDATE, and plugin-security
-  // exempts an update carrying it from its object-level CRUD check — so the
+  // stamps `__referentialFieldClear` on the context of its cleanup UPDATE, and
+  // plugin-security asks no right on the referencing object for that one write
+  // (it reads `OperationContext.referentialClear`, never this key) — so the
   // cleanup reaches this seam for a deleter holding no grant on the
   // referencing object, and a system read here would let a traversing rule's
   // verdict decide their delete: one bit of a related record they cannot
@@ -537,9 +546,12 @@ export async function resolvePredicateRelated(
     for (const name of missing) named.delete(name);
     if (named.size === 0) wanted.delete(fk);
   }
-  const lookup = wanted.size > 0
+  const elevated = wanted.size > 0
     ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'predicate')
     : unbound;
+  const lookup = callerReadsOnly
+    ? await relatedAsCallerReads.call(this, elevated, wanted, rows, context as ExecutionContext | undefined)
+    : elevated;
   if (undeclared.size === 0) return lookup;
   return (row) => {
     if (!row) return undefined;
@@ -551,6 +563,39 @@ export async function resolvePredicateRelated(
     }
     return binding;
   };
+}
+
+/**
+ * `lookup`, narrowed to what the caller's own read serves: a related row stays
+ * bound only when that read returns it with each column `wanted` names of it
+ * exactly as stored ({@link storedReferencesCallerReads}). A row the caller
+ * may not read and a column hidden or masked for it bind alike, `unresolved`,
+ * as a row that exists nowhere does. ⛔ Never the caller's view of the row: a
+ * withheld column would read as empty there and the rule would be judged on a
+ * value the row does not hold. A SYSTEM caller's binding is unchanged.
+ */
+async function relatedAsCallerReads(
+  this: Pick<MasterDetailRelatedHost, 'find' | 'logger'>,
+  lookup: (row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined,
+  wanted: ReadonlyMap<string, ReadonlySet<string>>,
+  rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
+  context: ExecutionContext | undefined,
+): Promise<(row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined> {
+  const narrowed = new Map<Record<string, unknown>, RelatedRecordBinding | undefined>();
+  for (const row of rows) {
+    if (!row) continue;
+    const binding: Record<string, RelatedFieldBinding> = { ...(lookup(row) ?? {}) };
+    for (const [fk, related] of Object.entries(binding)) {
+      if (!related.row) continue;
+      const named = [...new Set(['id', ...(wanted.get(fk) ?? [])])];
+      const [served] = await storedReferencesCallerReads.call(this, related.object, [related.row], named, context);
+      if (named.some((name) => !Object.prototype.hasOwnProperty.call(served, name))) {
+        binding[fk] = { object: related.object, unavailable: 'unresolved' };
+      }
+    }
+    narrowed.set(row, binding);
+  }
+  return (row) => (row ? narrowed.get(row) : undefined);
 }
 
 /**

@@ -1499,8 +1499,13 @@ const defaultOrganizationFlights = new WeakMap<object, DefaultOrganizationFlight
  *  - the registry does not hold `sys_organization`: "not registered" is a
  *    verdict the boot can still contradict, and registering the object writes
  *    no row the seam would see.
+ *
+ * Exported for the audit plugin, which asks it for every activity row that
+ * names no organization of its own. A caller inside a `sys_organization`
+ * write's own hooks runs BEFORE that write retires the answer (the middleware
+ * bumps after the write settles), so it must not ask there.
  */
-async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefined> {
+export async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefined> {
   if (!ql || typeof ql !== 'object' || !registryHoldsObject(ql, SystemObjectName.ORGANIZATION)) {
     return readDefaultOrganizationId(ql);
   }

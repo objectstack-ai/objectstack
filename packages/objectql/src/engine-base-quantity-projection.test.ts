@@ -260,6 +260,7 @@ describe('insert', () => {
   it.each([
     ['results of its own', { baseQuantity: { field: 'base_again', factorField: 'units_per_pack', factorUsedField: 'again_factor' } }],
     ['no `baseQuantity`', {}],
+    ['a unit that is not the record\'s', { unitMode: 'fixed', unit: 'H87', baseQuantity: { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' } }],
   ])('an extension that declares the object\'s own quantity again with %s is refused it, for nothing would write the object\'s result', async (_with, change) => {
     const { quantity, base_quantity, base_factor } = LINE.fields;
     const { baseQuantity: _own, ...unitConfig } = quantity.unitConfig;

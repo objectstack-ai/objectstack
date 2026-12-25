@@ -28,11 +28,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本訊息所投遞的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
+        help: "本訊息所傳送的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本訊息的投遞記錄。站內訊息不填寫此項。"
+        help: "本訊息的傳送記錄。站內訊息不填寫此項。"
       },
       actor_id: {
         label: "觸發人",
@@ -63,7 +63,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       keyed_text: {
         label: "文字鍵",
-        help: "投遞時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
+        help: "傳送時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
       }
     },
     _views: {
@@ -90,7 +90,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本回執所屬的投遞記錄。目前不填寫。"
+        help: "本回執所屬的傳送記錄。目前不填寫。"
       },
       user_id: {
         label: "收件使用者"
@@ -131,7 +131,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本投遞所發送的通知。"
+        help: "此傳送所送出的通知。"
       },
       recipient_id: {
         label: "收件者",
@@ -174,7 +174,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "認領節點",
-        help: "in_flight 期間的節點 ID"
+        help: "「傳送中」期間的節點 ID"
       },
       claimed_at: {
         label: "認領時間（毫秒）"

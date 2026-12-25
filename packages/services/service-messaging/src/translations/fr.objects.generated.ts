@@ -174,7 +174,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Réclamé par",
-        help: "Identifiant du nœud pendant in_flight"
+        help: "Identifiant du nœud pendant l’état « en cours d’envoi »"
       },
       claimed_at: {
         label: "Réclamé le (ms)"

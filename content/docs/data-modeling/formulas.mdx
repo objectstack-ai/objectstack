@@ -465,6 +465,8 @@ The matched rows are read once for the whole batch and reused for every per-row
 evaluation in both phases, so this costs one extra query per write, not one per
 row. With `after*` hooks and several matched rows, a database with row locks also
 locks the rows by id just before the write, in a short transaction when none is open.
+An update that stores a computed value reads the rows once more there
+([Two people save the same record at once](#two-people-save-the-same-record-at-once)).
 Above 10 000 matched rows a predicate write against an object carrying
 per-row hooks in **either** phase is **refused** rather than fanned out — one
 ceiling covers `before*` and `after*` together, and it is checked before the
@@ -760,8 +762,11 @@ is stored at that moment, so `difference` agrees with both fields.
   compares the fields the expression reads. If one of them changed in between,
   the update stores nothing and answers `CONCURRENT_UPDATE` (409): try it again.
   A field that holds a list, a JSON value or a file is not compared.
-- An update of many records by a condition (`multi: true`) computes from the
-  records as it first read them.
+- An update of many records by a condition (`multi: true`) does the same: it
+  reads its records again, all in one read, and writes only those that still
+  match. When another save left them with different results, the update is
+  refused and nothing is written, as it is whenever one update would compute
+  different values: update those records one by one, by `id`.
 
 ### Best practices
 
@@ -793,8 +798,7 @@ add a new dialect or stdlib helper, ensure it preserves determinism.
 
 ## Migration from the legacy formula DSL
 
-The previous custom recursive-descent engine
-(`packages/objectql/src/formula.ts`, deleted in M9.5) had a Salesforce-style
+The previous custom recursive-descent engine had a Salesforce-style
 function set. Mechanical translation:
 
 | Legacy | CEL equivalent |

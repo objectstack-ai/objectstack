@@ -6,6 +6,7 @@ import {
   type DriverCapabilities,
   type DriverInterface,
   type DriverOptions,
+  driverSupportsShortTransactions,
   driverSupportsTransactions,
 } from './driver.zod';
 import { FIXED_READ_LEAF_NAMES } from './fixed-read-leaf';
@@ -78,12 +79,17 @@ const RETIRED_BITS = [
  * the names of the fixed-read leaves the filter compiler evaluates. No method
  * says that either, and the engine's executor seam reads it to hand such a
  * leaf to the driver or refuse the operation before calling it.
+ *
+ * [#44542] `shortTransactions` is the latest: `beginShortTransaction` is there
+ * whether or not a database is switched on for it, so its presence cannot say.
+ * The engine's save doors read it through `driverSupportsShortTransactions`.
  */
 const LIVE_BITS = [
   'queryDateGranularity',
   'autonumber',
   'batchSchemaSync',
   'transactionsUnsupported',
+  'shortTransactions',
   'aggregationFilter',
   'lockRows',
   'atomicIncrement',
@@ -164,7 +170,7 @@ describe('DriverCapabilitiesSchema', () => {
     expect(DriverCapabilitiesSchema.safeParse({ fixedReadLeaves: ['objectstack.filter.sharedRecordIds'] }).success).toBe(false);
   });
 
-  it('declares exactly the audited shape: 9 live bits + 31 tombstones', () => {
+  it('declares exactly the audited shape: the live bits + 31 tombstones', () => {
     const shape = (DriverCapabilitiesSchema as unknown as { shape: Record<string, unknown> }).shape;
     const keys = Object.keys(shape).sort();
     expect(keys).toEqual([...RETIRED_BITS, ...LIVE_BITS].slice().sort());
@@ -265,7 +271,7 @@ describe('tsc channel: the retired bits are unwritable in DriverCapabilities', (
     const props = new Map(capsType.getProperties().map((p) => [p.getName(), p]));
 
     // Anti-vacuity: the walked shape is the audited key set — 31 tombstones
-    // plus the live bits (9 since `fixedReadLeaves`).
+    // plus the live bits (`LIVE_BITS`).
     expect([...props.keys()].sort()).toEqual([...RETIRED_BITS, ...LIVE_BITS].slice().sort());
 
     const decl = capsAlias!.declarations?.[0];
@@ -526,6 +532,18 @@ describe('driverSupportsTransactions — a driver that cannot honour transaction
 
   it('only the literal `true` denies — an absent or undefined bit is not a denial', () => {
     expect(driverSupportsTransactions({ ...withMethod, supports: { transactionsUnsupported: undefined } })).toBe(true);
+  });
+});
+
+describe('[#44542] driverSupportsShortTransactions', () => {
+  const driver = { beginShortTransaction: async () => ({}) };
+
+  it('needs both the method and the bit, and is no answer to driverSupportsTransactions', () => {
+    const on = { ...driver, supports: { shortTransactions: true, transactionsUnsupported: true } };
+    expect([driverSupportsShortTransactions(on), driverSupportsTransactions(on)]).toEqual([true, false]);
+    for (const off of [undefined, null, {}, driver, { ...driver, supports: { shortTransactions: false } }, { supports: { shortTransactions: true } }]) {
+      expect(driverSupportsShortTransactions(off)).toBe(false);
+    }
   });
 });
 

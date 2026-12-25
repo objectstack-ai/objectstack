@@ -100,6 +100,6 @@ export async function addMembers(
   }
   const lines: string[] = [];
   if (conflict) lines.push(c('write.conflict'));
-  if (failures.length > 0) lines.push(c('add.someFailed', { n: failures.length }), ...failures);
+  if (failures.length > 0) lines.push(c('add.someFailed', { count: failures.length }), ...failures);
   return { added, refusal: lines.length > 0 ? lines.join('\n') : null };
 }
