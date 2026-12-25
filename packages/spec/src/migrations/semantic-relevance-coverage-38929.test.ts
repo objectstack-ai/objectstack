@@ -237,6 +237,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-supplies-what-the-step-asks-for': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:seed-object-unknown-refused': { class: 'deployment', why: 'a seed saved through the metadata save door' },
   '19:self-registration-permission-set-reaches-invited-sign-ups': {
     class: 'deployment',
@@ -261,6 +265,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
+  },
+  '19:timed-wait-ends-at-its-time': {
+    class: 'deployment',
+    why: 'a resume that clients or host code send to a run waiting for its time',
   },
   '19:trust-proxy-range-floor': {
     class: 'code',
