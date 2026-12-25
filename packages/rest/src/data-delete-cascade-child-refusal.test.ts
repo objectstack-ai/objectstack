@@ -14,7 +14,8 @@
  *
  * ## What is pinned, on the by-id door and on `deleteMany`
  *
- * - the child is named by its label, in the caller's language;
+ * - the child is named by its label, in the caller's language, or in the
+ *   workspace's when the platform has no text in the caller's;
  * - a grandchild two levels down is the one named, not the child between;
  * - a caller who may not READ the child gets the sentence that names nothing;
  * - CONTROL: a delete refused on the record's own object keeps the sentence it
@@ -90,11 +91,12 @@ const NAMED = (label: string) =>
   `This record cannot be deleted because its related ${label} records would be deleted with it, and you do not have permission to delete them. Contact your administrator if you need access.`;
 const EN = BUILTIN_OPERATION_MESSAGES.en;
 
+interface Caller { set: string; locale?: string; workspaceLocale?: string }
 interface Answer { status: number; body: any }
 
 describe('[#45044] REST: a delete refused for a record its cascade removes names that record\'s object', () => {
   let engine: ObjectQL;
-  let door: (method: 'DELETE' | 'POST', path: string, as: { set: string; locale?: string }, req: Record<string, unknown>) => Promise<Answer>;
+  let door: (method: 'DELETE' | 'POST', path: string, as: Caller, req: Record<string, unknown>) => Promise<Answer>;
 
   beforeAll(async () => {
     engine = new ObjectQL();
@@ -156,7 +158,7 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
     (rest as any).resolveExecCtx = async () => caller;
     rest.registerRoutes();
     door = async (method, path, as, req) => {
-      caller = AS(as.set, as.locale);
+      caller = AS(as.set, as);
       const route = rest.getRoutes().find((r: any) => r.method === method && r.path === path);
       expect(route, `${method} ${path}`).toBeDefined();
       let status = 200;
@@ -175,9 +177,10 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
     try { await engine?.destroy(); } catch { /* noop */ }
   });
 
-  const AS = (permissionSet: string, locale?: string) => ({
+  const AS = (permissionSet: string, { locale, workspaceLocale }: Omit<Caller, 'set'> = {}) => ({
     userId: 'usr_dcc', positions: ['dcc_position'], permissions: [permissionSet], posture: 'MEMBER',
     tenantId: DEFAULT_ORGANIZATION_ID, org_user_ids: ['usr_dcc'], ...(locale ? { locale } : {}),
+    ...(workspaceLocale ? { workspaceLocale } : {}),
   });
 
   /** A lead with one campaign member, which has one badge scan. */
@@ -194,15 +197,20 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
     }
     return left;
   };
-  const remove = (id: string, permissionSet: string, locale?: string) =>
-    door('DELETE', '/api/v1/data/:object/:id', { set: permissionSet, locale }, { params: { object: LEAD, id } });
+  const remove = (id: string, as: Caller) =>
+    door('DELETE', '/api/v1/data/:object/:id', as, { params: { object: LEAD, id } });
 
-  const CASES = [
+  const CASES: Array<Caller & { name: string; error: string }> = [
     { name: 'the child is named by its label', set: MANAGER.name, error: NAMED('Campaign Member') },
     {
       name: 'the child is named by its translated label, in the caller\'s language', set: MANAGER.name, locale: 'zh-CN',
       error: '无法删除该记录：相关的活动成员记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
     },
+    {
+      name: 'the workspace\'s language when the platform has no text in the caller\'s', set: MANAGER.name, locale: 'fr', workspaceLocale: 'zh-CN',
+      error: '无法删除该记录：相关的活动成员记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
+    },
+    { name: 'English when the platform has no text in either', set: MANAGER.name, locale: 'fr', workspaceLocale: 'de', error: NAMED('Campaign Member') },
     { name: 'a grandchild two levels down is the one named', set: DEEP.name, error: NAMED('Badge Scan') },
     { name: 'a caller who may not read the child is told of no object', set: BLIND.name, error: EN.cascade_delete_denied_opaque },
     { name: 'CONTROL: refused on the record\'s own object, today\'s sentence', set: READER.name, error: EN.permission_denied },
@@ -213,7 +221,7 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
       const id = `one${i}`;
       await seed(id);
 
-      const got = await remove(id, c.set, c.locale);
+      const got = await remove(id, c);
 
       // The whole body: no key, position, permission set or child API name beside the sentence.
       expect(got).toEqual({ status: 403, body: { error: c.error, code: 'PERMISSION_DENIED', object: LEAD } });
@@ -224,7 +232,7 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
       const ids = [`many${i}a`, `many${i}b`];
       for (const id of ids) await seed(id);
 
-      const got = await door('POST', '/api/v1/data/:object/deleteMany', { set: c.set, locale: c.locale }, {
+      const got = await door('POST', '/api/v1/data/:object/deleteMany', c, {
         params: { object: LEAD }, body: { ids, options: { continueOnError: true } },
       });
 
@@ -242,7 +250,7 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
     await seed('hooked');
     await engine.insert(NOTE, { id: 'hooked_m_note', owner_id: 'usr_dcc' }, SYS);
 
-    const got = await remove('hooked', HOOKED.name);
+    const got = await remove('hooked', { set: HOOKED.name });
 
     expect(got).toEqual({ status: 403, body: { error: EN.permission_denied, code: 'PERMISSION_DENIED', object: LEAD } });
   });
@@ -250,7 +258,7 @@ describe('[#45044] REST: a delete refused for a record its cascade removes names
   it('CONTROL: a caller who may delete every record of the cascade deletes them', async () => {
     await seed('ok');
 
-    expect((await remove('ok', HOOKED.name)).status).toBe(200);
+    expect((await remove('ok', { set: HOOKED.name })).status).toBe(200);
     expect(await stored('ok')).toEqual([]);
   });
 });

@@ -81,9 +81,14 @@
 
 import type { ServiceObject } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { renderOperationMessage } from '@objectstack/spec/system';
+import {
+  BUILTIN_OPERATION_MESSAGES,
+  operationMessageTranslationKey,
+  renderOperationMessage,
+  resolveBundleLocale,
+} from '@objectstack/spec/system';
 import { messagesFor, objectLabelOf } from './closed-state-lock.js';
-import { resolveFieldLabel } from './validation/record-validator.js';
+import { resolveFieldLabel, type ValidationMessageContext } from './validation/record-validator.js';
 import {
   cascadeMemberKey,
   cascadeSetAdd,
@@ -755,6 +760,23 @@ async function objectIsDisclosable(host: Pick<DeleteCascadeHost, 'find' | 'logge
 }
 
 /**
+ * Does `messageKey` have text in the locale `messages` answers in: a
+ * deployment's `errors.<key>` override, or the built-in catalog?
+ */
+function hasTextFor(messageKey: string, messages: ValidationMessageContext | undefined): boolean {
+  const locale = messages?.locale;
+  if (!locale) return false;
+  const key = operationMessageTranslationKey(messageKey);
+  try {
+    const override = messages.translate?.(key, locale);
+    if (typeof override === 'string' && override.length > 0 && override !== key) return true;
+  } catch {
+    // A misbehaving i18n service must not turn a 403 into a 500.
+  }
+  return resolveBundleLocale(BUILTIN_OPERATION_MESSAGES, locale) !== undefined;
+}
+
+/**
  * [#45044] Reword the refusal of a cascaded child's delete so the person who
  * deleted the PARENT learns what stands in the way.
  *
@@ -769,6 +791,11 @@ async function objectIsDisclosable(host: Pick<DeleteCascadeHost, 'find' | 'logge
  * The child object is named only to a caller who may READ it: the walk asks the
  * read door under the caller's own context, and an object it refuses, like one
  * with no label, gets the sentence that names nothing.
+ *
+ * The language is the one the replaced sentence had: the first of the request's
+ * locale and the workspace default that the sentence has text in, else `en`
+ * (plugin-security's `denialLocaleOf`, ruling C on #32440). The label is read
+ * in that same language.
  *
  * Only `message` moves. `code`, status, `details` and `developerMessage` stay
  * as the gate raised them, so positions and permission sets reach nobody they
@@ -793,14 +820,19 @@ export async function nameRefusedCascadeChild(
   } | null | undefined;
   if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
   if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
-  const messages = messagesFor(host, childName, context);
-  const label = await objectIsDisclosable(host, childName, context) ? objectLabelOf(host, childName, messages) : undefined;
-  const sentence = renderOperationMessage(
-    label === undefined
-      ? { messageKey: 'cascade_delete_denied_opaque' }
-      : { messageKey: 'cascade_delete_denied', params: { dependentObject: label } },
-    { locale: messages?.locale, translate: messages?.translate },
-  );
+  const disclosable = await objectIsDisclosable(host, childName, context);
+  const wordedIn = (locale: string | undefined) => {
+    const messages = messagesFor(host, childName, { locale });
+    const label = disclosable ? objectLabelOf(host, childName, messages) : undefined;
+    return label === undefined
+      ? { messages, messageKey: 'cascade_delete_denied_opaque' }
+      : { messages, messageKey: 'cascade_delete_denied', params: { dependentObject: label } };
+  };
+  const worded = [context?.locale, context?.workspaceLocale]
+    .filter((locale) => typeof locale === 'string' && locale.length > 0)
+    .map(wordedIn)
+    .find(({ messages, messageKey }) => hasTextFor(messageKey, messages)) ?? wordedIn(context?.locale);
+  const sentence = renderOperationMessage(worded, { locale: worded.messages?.locale, translate: worded.messages?.translate });
   // plugin-sharing's `CODE: sentence` idiom (ADR-0111) keeps its prefix.
   const prefix = `${String(refusal.code)}: `;
   refusal.message = String(refusal.message).startsWith(prefix) ? `${prefix}${sentence}` : sentence;
