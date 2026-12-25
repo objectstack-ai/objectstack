@@ -30,6 +30,7 @@ const LABEL_ROWS = [
   'engine.packages.create.name',
   'engine.packages.idRule.derived',
   'engine.packages.idRule.notDerived',
+  'engine.datasource.label',
   'engine.studio.if.pageProps.label',
   'engine.studio.auto.newSimilar.label',
   'engine.studio.auto.newSimilar.bodyPair',
@@ -52,7 +53,7 @@ describe('the Studio zh pack names `label` 显示名 (objectstack#36749)', () =>
     expect(zh['engine.studio.data.addFieldApiNameNotDerived']).toMatch(/^显示名里没有/);
   });
 
-  it('the Datasources page, whose words left the Studio pack (objectstack#44832), says it too', () => {
+  it('the Datasources page, which reads the setup-access words (objectstack#44832), says it too', () => {
     expect(SETUP_ACCESS_ZH.setupAccess.datasources.label).toBe('显示名');
   });
 

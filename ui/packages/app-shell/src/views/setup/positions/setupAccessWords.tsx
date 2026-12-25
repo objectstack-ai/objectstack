@@ -112,10 +112,19 @@ const isolate = (value: string): string => `${value.includes('\u2068') ? '\u2067
  * The choices of a native list that begin with a name. The browser finds a
  * choice by comparing the typed letter with its first character, which an
  * isolate mark would be, so there the name is closed by a right-to-left mark
- * instead: the number after it stays with the page's own words.
+ * instead: the number after it stays with the page's own words. A left-to-right
+ * mark before it keeps the full stop or bracket a Latin name ends with. A name
+ * that is a phrase itself ("name (source)") gives up the marks around its first
+ * part. A name that begins with no letter keeps the isolate: its order needs it.
  */
 const CHOICES_THAT_BEGIN_WITH_A_NAME = new Set<string>(['accessOverview.positionOption']);
-const closed = (value: string): string => `${value}\u200F`;
+const closed = (value: string): string => {
+  // The overview's formatter stands a code point no text may hold at both ends until the sentence is read.
+  const name = value.replace(/^(\p{NChar}?)\u2068([^\u2069]*)\u2069/u, '$1$2');
+  const first = name.replace(/^\p{NChar}/u, '');
+  if (!/^\p{L}/u.test(first)) return isolate(value);
+  return /^[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(first) ? `${name}\u200F` : `${name}\u200E\u200F`;
+};
 
 /** Names in a row. On a right-to-left page, which its comma tells, each stands apart, so Latin names keep the list's order. */
 export function joinNames(names: readonly string[], separator: string): string {

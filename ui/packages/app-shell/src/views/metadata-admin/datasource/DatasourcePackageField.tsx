@@ -92,8 +92,9 @@ export function DatasourcePackageField({
       <div className="flex flex-col gap-2 sm:flex-row">
         {options.length > 0 && (
           <Select value={value} onValueChange={onChange}>
-            <SelectTrigger className="min-w-0 text-start sm:flex-1" data-testid="datasource-package">
-              <SelectValue placeholder={say('packageChoose')} />
+            <SelectTrigger className="min-w-0 text-left sm:flex-1 rtl:text-right" data-testid="datasource-package">
+              {/* A name that is cut off is cut at its own end, and stands at the side the page starts from. */}
+              <SelectValue dir="auto" placeholder={say('packageChoose')} />
             </SelectTrigger>
             <SelectContent>
               {options.map((p) => (

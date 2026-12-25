@@ -149,6 +149,7 @@ import { SetupPositionsPage } from './positions/SetupPositionsPage.js';
 import { SetupAccessFrame } from './positions/setupAccessWords.js';
 import { AccessImpactPanel } from './accessOverview/AccessImpactPanel.js';
 import { AccessOverviewPage } from './accessOverview/AccessOverviewPage.js';
+import { useAccessOverviewCopy } from './accessOverview/accessOverviewCopy.js';
 import { UpgradeNoticesPage } from './upgradeNotices/UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner } from './upgradeNotices/UpgradeNoticeBanner.js';
 import { sentenceGap, usePositionsCopy, type PositionsCopyKey } from './positions/positionsCopy.js';
@@ -209,6 +210,19 @@ describe('a Setup page speaks every console language', () => {
       READER,
       'upgradeNotices/upgradeNoticesCopy.ts',
     ]);
+  });
+
+  // The Datasources page of Setup lives with the metadata admin, outside `sources()`.
+  it('the Datasources page takes no word from the table of Studio', () => {
+    const page = sources(join(HERE, '../metadata-admin/datasource'));
+    expect(page).toContain('../metadata-admin/datasource/DatasourceResourcePage.tsx');
+    for (const path of page) {
+      const text = maskComments(readFileSync(join(HERE, path), 'utf8'));
+      // Its locale, for the prompt of an empty choice, is all it may ask of the designer.
+      const asked = [...text.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'[^']*\/i18n(?:\.js)?'/g)].map(([, names]) => names.trim());
+      expect(asked.filter((names) => names !== 'useMetadataLocale'), path).toEqual([]);
+      expect(text, path).not.toMatch(/['"`]engine\.|\b(?:isZhLocale|studioString|twoLanguageTable|twoLanguageSay)\(/);
+    }
   });
 });
 
@@ -359,7 +373,7 @@ describe('the access overview in a language that is neither Chinese nor English'
     await screen.findByTestId('access-overview-owd-restore');
     await waitFor(() => expect(screen.getByTestId('upgrade-notice-link')).toHaveTextContent(notices));
     // A native list is searched by its first letter, so no mark stands before the name.
-    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? 'P1\u200F' : 'P1'} · ${people}`);
+    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? 'P1\u200E\u200F' : 'P1'} · ${people}`);
     await user.click(screen.getByTestId('access-overview-system-toggle'));
     expect(latin(container).filter((word) => word !== 'sys')).toEqual([]);
 
@@ -513,6 +527,24 @@ function Say({ asks }: { asks: ReadonlyArray<readonly [PositionsCopyKey, Record<
 }
 const said = async () => (await screen.findAllByRole('listitem')).map((li) => li.textContent);
 const PEOPLE = [1, 2, 3, 5, 11].map((count) => ['page.people', { count }] as const);
+
+function Choice({ name }: { name: string }) {
+  const { c } = useAccessOverviewCopy();
+  return <ul><li>{c('positionOption', { position: name, count: 5 })}</li></ul>;
+}
+
+describe('a choice of a native list', () => {
+  // The marks: \u2068…\u2069 isolate, \u200E left to right, \u200F right to left.
+  it.each([
+    ['Sales Inc.', 'Sales Inc.\u200E\u200F'],
+    ['مبيعات', 'مبيعات\u200F'],
+    ['\u2068Sales\u2069 (\u2068App\u2069)', 'Sales (\u2068App\u2069)\u200E\u200F'],
+    ['24 Hour Support', '\u206824 Hour Support\u2069'],
+  ])('%j begins with its first letter on an Arabic page, if it has one there', async (name, drawn) => {
+    render(inLanguage('ar', <SetupAccessFrame><Choice name={name} /></SetupAccessFrame>));
+    expect(await said()).toEqual([`${drawn} · 5 أشخاص`]);
+  });
+});
 
 describe('a counted sentence takes the form its language needs', () => {
   it.each([

@@ -56,6 +56,7 @@ const FAMILY_FLOOR: Readonly<Record<string, number>> = Object.freeze({
   'engine.studio.data.': 45,
   'engine.studio.auto.': 40,
   'engine.studio.settings.': 35,
+  'engine.datasource.': 50,
   'engine.externalDatasource.': 45,
   'engine.datasourcePreview.': 10,
   'engine.fieldType.': 45,

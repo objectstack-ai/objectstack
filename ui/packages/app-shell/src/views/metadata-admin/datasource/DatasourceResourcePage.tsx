@@ -957,7 +957,7 @@ function DatasourcesPage(): React.ReactElement {
         <div key={key} className="space-y-1">
           <Label className="text-xs">{label}{required ? ' *' : ''}</Label>
           <Select value={value != null ? String(value) : ''} onValueChange={(v) => setConfigValue(key, v)}>
-            <SelectTrigger><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
+            <SelectTrigger className="text-start"><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
             <SelectContent>
               {prop.enum.map((opt) => <SelectItem key={String(opt)} value={String(opt)}>{humanizeKey(String(opt))}</SelectItem>)}
             </SelectContent>
@@ -1073,7 +1073,7 @@ function DatasourcesPage(): React.ReactElement {
       <Dialog open={editorOpen && !creatingPackage} onOpenChange={(o) => { if (!o && !creatingPackage) setEditorOpen(false); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader className="px-6 sm:ps-0">
-            <DialogTitle>
+            <DialogTitle className="leading-snug">
               {editing ? say('editTitle', { name: editing }) : say('new')}
             </DialogTitle>
             <DialogDescription>
@@ -1116,7 +1116,7 @@ function DatasourcesPage(): React.ReactElement {
               <div className="space-y-1">
                 <Label className="text-xs">{say('driver')} *</Label>
                 <Select value={form.driver} onValueChange={onDriverChange} disabled={!!editing}>
-                  <SelectTrigger><SelectValue placeholder={say('driverPlaceholder')} /></SelectTrigger>
+                  <SelectTrigger className="text-start"><SelectValue placeholder={say('driverPlaceholder')} /></SelectTrigger>
                   <SelectContent>
                     {drivers.map((d) => <SelectItem key={d.id} value={d.id}>{d.label}</SelectItem>)}
                   </SelectContent>
@@ -1130,7 +1130,7 @@ function DatasourcesPage(): React.ReactElement {
               <div className="space-y-1">
                 <Label className="text-xs">{say('schemaMode')}</Label>
                 <Select value={form.schemaMode} onValueChange={(v) => setForm((f) => (f ? { ...f, schemaMode: v } : f))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="text-start"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {schemaModesFor(selectedDriver).map((m) => <SelectItem key={m.value} value={m.value}>{say(m.labelKey)}</SelectItem>)}
                   </SelectContent>
@@ -1159,11 +1159,12 @@ function DatasourcesPage(): React.ReactElement {
             </div>
           )}
 
-          <DialogFooter className="gap-2 sm:justify-between">
+          {/* The three labels do not fit one row in every language; Cancel and Save move down together. */}
+          <DialogFooter className="gap-2 sm:flex-wrap sm:justify-between">
             <Button variant="ghost" size="sm" disabled={!form?.driver || testingDraft} onClick={() => void testDraft()}>
               {testingDraft ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {say('testConnection')}
             </Button>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 sm:ms-auto">
               <Button variant="ghost" size="sm" onClick={() => setEditorOpen(false)}>{say('cancel')}</Button>
               <Button size="sm" disabled={!canSave} onClick={() => void saveEditor()}>
                 {savingEditor && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
@@ -1183,7 +1184,7 @@ function DatasourcesPage(): React.ReactElement {
       <Dialog open={!!syncName} onOpenChange={(o) => { if (!o) closeSync(); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader className="px-6 sm:ps-0">
-            <DialogTitle>{say('syncTitle', { name: syncName ?? '' })}</DialogTitle>
+            <DialogTitle className="leading-snug">{say('syncTitle', { name: syncName ?? '' })}</DialogTitle>
             <DialogDescription>{say('syncDescription')}</DialogDescription>
           </DialogHeader>
           {syncResult ? (
