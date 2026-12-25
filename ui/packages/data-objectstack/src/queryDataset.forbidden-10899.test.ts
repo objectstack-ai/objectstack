@@ -58,6 +58,25 @@ describe('queryDataset — a read-admission refusal is typed (objectui#10899)', 
     expect(String(err.message)).not.toContain('Dataset query failed');
   });
 
+  // objectstack#42846 — a query over a field the person may not see is refused
+  // with the sentence that says what to do, already in their language.
+  it.each([
+    ['flat', { code: 'PERMISSION_DENIED', message: DENIED_MESSAGE, userMessage: '请去掉这个字段。' }],
+    ['wrapped', { success: false, error: { code: 'PERMISSION_DENIED', message: DENIED_MESSAGE, userMessage: '请去掉这个字段。' } }],
+  ])('carries the producer-marked userMessage of a %s body', async (_shape, body) => {
+    const err = await adapterAnswering(403, body).queryDataset('budget_by_owner', selection).catch((e) => e);
+    expect(err).toBeInstanceOf(AnalyticsForbiddenError);
+    expect(err.userMessage).toBe('请去掉这个字段。');
+    expect(String(err.message)).not.toContain('请去掉这个字段。');
+  });
+
+  it.each([[undefined], ['  '], [42]])('a refusal marked %j carries no userMessage', async (userMessage) => {
+    const body = { code: 'PERMISSION_DENIED', message: DENIED_MESSAGE, userMessage };
+    const err = await adapterAnswering(403, body).queryDataset('budget_by_owner', selection).catch((e) => e);
+    expect(err).toBeInstanceOf(AnalyticsForbiddenError);
+    expect(err.userMessage).toBeUndefined();
+  });
+
   it('CONTROL — a named non-permission failure keeps the generic, detailed error', async () => {
     const adapter = adapterAnswering(400, { code: 'DATASET_INVALID', message: 'relationship not declared in include' });
 

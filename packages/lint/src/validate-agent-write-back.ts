@@ -68,6 +68,7 @@ import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
+import { topLevelObjectsAsServed } from './top-level-context.js';
 import { isSystemObject } from './validate-security-posture.js';
 
 export type AgentWriteBackSeverity = 'error' | 'warning';
@@ -211,6 +212,9 @@ export function validateAgentWriteBack(
   for (const o of objectsAsServed({ ...stack, objects: [...own, ...shipped] }).objects) {
     if (str(o.name)) objects.set(str(o.name), o);
   }
+  // An object only the top level declares takes the top level's own extensions
+  // too, which no entry of `packages[]` carries. No package holds its name.
+  for (const o of topLevelObjectsAsServed(stack)) if (str(o.name)) objects.set(str(o.name), o);
   // An empty whole collection means the host supplied no universe (a failed
   // registry read): no object verdict is drawn from it.
   const noUniverse = whole && objects.size === 0;

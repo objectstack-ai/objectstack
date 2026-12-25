@@ -235,6 +235,8 @@ export async function incrementById(
 
   const formatted = this.applyWriteColumnMap(object, this.formatInput(object, change.set ?? {}));
   const idColumn = this.remoteColumn(object, 'id', 'id');
+  // [#44846] MySQL: uuid text against a `BINARY(16)` key binds as its bytes, as in `update`.
+  const idComparand = this.oracleUuidBinding(object, 'id', id, 'comparand') as any;
   const sums = Object.entries(change.increment).map(([field, { by, min, max }]) => {
     const column = this.remoteColumn(object, field, field);
     return { column, by, min, max, ...sumSql(dialect, column, by) };
@@ -245,7 +247,7 @@ export async function incrementById(
   let written: Record<string, any> | undefined;
   for (const target of this.rotationShardsOf(object) ?? [object]) {
     const address = (issueOptions?: DriverOptions): Knex.QueryBuilder => {
-      const builder = this.getBuilder(target, issueOptions).where(idColumn, id);
+      const builder = this.getBuilder(target, issueOptions).where(idColumn, idComparand);
       this.applyTenantScope(builder, object, issueOptions);
       return builder;
     };

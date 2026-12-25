@@ -34,7 +34,7 @@ import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 import { hasCellValue } from './emptiness';
 import { useDefaultRecordPage } from './defaultRecordPage';
-import { dropFieldPredicateHidden, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate } from './fieldPredicateVisibility';
 import { formulaReadsAsFieldType } from './formulaFieldType';
 
 export interface HeaderHighlightProps {
@@ -107,13 +107,11 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
 
   // A highlight whose field's own `visibleWhen` is false for this record is
   // not drawn, in either mode: the strip judges it as the form and the details
-  // body do (`../fieldPredicateVisibility`, fail-open), against the SAVED
-  // record, as the details body does, so a draft edit reveals a gated field
-  // after save, not while typing.
+  // body do (`../fieldPredicateVisibility`, fail-open): against the saved
+  // record, and while it is edited against the values being edited.
   const drawnFields = dropFieldPredicateHidden(fields, {
     objectFields: objectSchema?.fields,
-    record: lazyPredicateRecord(data, objectSchema?.fields),
-    scope: predicateScope,
+    gate: recordPredicateGate(data, objectSchema?.fields, predicateScope, draft),
     where: (n) => `field '${n}' of the highlights strip on object '${objectName ?? ''}'`,
   });
 

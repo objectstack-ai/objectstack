@@ -2941,11 +2941,12 @@ function roundFormulaValue(value: unknown, scale: number | undefined): unknown {
 
 /**
  * [#22019] Where {@link applyFormulaPlan} reports a formula it could not
- * evaluate: the field it was computing and the evaluator's own error. The
- * engine binds one per call to the object being read, so the report names the
- * (object, field) pair — see {@link ObjectQL.formulaFaultSink}.
+ * evaluate: the field it was computing, the evaluator's own error, and the
+ * record it was computed over. The engine binds one per call to the object
+ * being read, so the report names the (object, field) pair — see
+ * {@link ObjectQL.formulaFaultSink}.
  */
-type FormulaFaultSink = (field: string, error: EvalError) => void;
+type FormulaFaultSink = (field: string, error: EvalError, record: Readonly<Record<string, unknown>>) => void;
 
 /**
  * [#24197] What a formula read hands {@link applyFormulaPlan} for the hops its
@@ -3122,14 +3123,14 @@ function applyFormulaPlan(
       // it reads null and says why, in the lint's own words.
       if (fp.hopConflict) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict }, rec);
         continue;
       }
       // [#33100] A formula on a cycle of formulas has no order to be computed
       // in: it reads null and names the cycle, and nothing is evaluated.
       if (fp.cycle) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle }, rec);
         continue;
       }
       let scope: Record<string, unknown> = rec;
@@ -3138,7 +3139,7 @@ function applyFormulaPlan(
         const hop = formulaHopScope(rec, fp.hops, related);
         if (!hop.ok) {
           rec[fp.name] = null;
-          onFault?.(fp.name, { kind: 'runtime', message: hop.reason });
+          onFault?.(fp.name, { kind: 'runtime', message: hop.reason }, rec);
           continue;
         }
         scope = hop.record;
@@ -3170,7 +3171,7 @@ function applyFormulaPlan(
         message: `${empty.map((f) => `\`${f}\``).join(', ')} holds no single reference on this record (it is `
           + 'empty, or holds several), so the formula has no related record to read through it; to give the '
           + `formula a value while it is empty, write the optional read \`record.${empty[0]}.?<related field>.orValue('…')\`.\n${r.error.message}`,
-      });
+      }, rec);
     }
   }
 }

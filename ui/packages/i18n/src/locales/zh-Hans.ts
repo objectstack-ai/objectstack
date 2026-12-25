@@ -200,6 +200,7 @@ const zh = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失败',
     parallelFailed: '一个或多个并行操作失败',
+    serverFault: '服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。',
     recordStillLoading: '此记录仍在加载，请稍后重试。',
     serviceUnavailable: '此操作所需的服务在本系统未启用，请联系管理员。',
     printInBrowser: '此处未配置打印为文件，已为你打开打印页，请用浏览器打印此页面。',
@@ -213,6 +214,7 @@ const zh = {
   },
   validation: {
     required: '{{field}}不能为空',
+    requiredParts: '{{field}}必须填写{{parts}}',
     minLength: '{{field}}至少需要{{min}}个字符',
     maxLength: '{{field}}最多{{max}}个字符',
     min: '{{field}}不能小于{{min}}',
@@ -1199,6 +1201,7 @@ const zh = {
     itemTitle: '时间线条目',
   },
   gantt: {
+    loading: '甘特图加载中…',
     column: {
       taskName: '任务名称',
       start: '开始',
@@ -1892,6 +1895,10 @@ const zh = {
     totals: '汇总',
     subtotal: '小计',
     loading: '加载中…',
+    noMeasures: '这张报表还没有指标，请至少选择一个指标。',
+    chartTypeUnsupported: '无法绘制“{{type}}”类型的图表，数据请看报表里的表格。',
+    sourceUnsupported: '这个数据来源不支持报表。',
+    nothingToDisplay: '没有可显示的报表',
     forbiddenMessage: '你没有查看该报表数据的权限。',
     dateRange: {
       from: '开始',
@@ -1899,6 +1906,7 @@ const zh = {
       comparePrevious: '和上一期对比',
       datasetUnreadable: '该报表的时间范围未指定维度，且无法读取数据集“{{dataset}}”以确定其日期维度（{{reason}}）。',
       noSingleDateDimension: '该报表的时间范围未指定维度，而数据集“{{dataset}}”声明了 {{total}} 个日期维度（{{found}}），这里需要恰好一个。请在报表的 dateRange.dimension 中指定日期维度。',
+      dimensionWithoutField: '数据集“{{dataset}}”的日期维度“{{dimension}}”没有对应的字段，报表无法按这段时间筛选。',
     },
     aggregate: {
       count: '计数',
@@ -6117,6 +6125,7 @@ const zh = {
     saveAndContinue: '保存并继续',
     nextStep: '已保存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',

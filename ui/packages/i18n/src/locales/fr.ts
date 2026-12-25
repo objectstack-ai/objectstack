@@ -193,6 +193,7 @@ const fr = {
     completedNamed: 'Action effectuée : {{action}}',
     failed: "Échec de l'action",
     parallelFailed: 'Une ou plusieurs actions parallèles ont échoué',
+    serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
@@ -206,6 +207,7 @@ const fr = {
   },
   validation: {
     required: "{{field}} est obligatoire",
+    requiredParts: "{{field}} doit inclure {{parts}}",
     minLength: "{{field}} doit contenir au moins {{min}} caractères",
     maxLength: "{{field}} doit contenir au plus {{max}} caractères",
     min: "{{field}} doit être au moins {{min}}",
@@ -1200,6 +1202,7 @@ const fr = {
     itemTitle: "Élément de la chronologie",
   },
   gantt: {
+    loading: "Chargement du diagramme de Gantt…",
     viewMode: {
       day: "Jour",
       week: "Semaine",
@@ -4666,6 +4669,10 @@ const fr = {
     totals: "Totaux",
     subtotal: "Sous-total",
     loading: "Chargement…",
+    noMeasures: "Ce rapport n’a pas encore de mesure. Choisissez au moins une mesure pour l’afficher.",
+    chartTypeUnsupported: "Ce rapport ne peut pas dessiner le type de graphique « {{type}} ». Les chiffres sont dans son tableau.",
+    sourceUnsupported: "Cette source de données ne prend pas en charge les rapports.",
+    nothingToDisplay: "Aucun rapport à afficher",
     forbiddenMessage: "Vous n’avez pas l’autorisation de voir les données de ce rapport.",
     dateRange: {
       from: "Du",
@@ -4673,6 +4680,7 @@ const fr = {
       comparePrevious: "Comparer avec la période précédente",
       datasetUnreadable: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » n’a pas pu être lu pour trouver sa dimension de date ({{reason}}).",
       noSingleDateDimension: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » déclare {{total}} dimensions de date ({{found}}) alors qu’il en faut exactement une. Nommez la dimension de date dans dateRange.dimension du rapport.",
+      dimensionWithoutField: "Le jeu de données « {{dataset}} » n’indique aucun champ pour sa dimension de date « {{dimension}} », le rapport ne peut donc pas être limité à cette période.",
     },
     aggregate: {
       count: "Compter",
@@ -6236,6 +6244,7 @@ const fr = {
     saveAndContinue: 'Enregistrer et continuer',
     nextStep: 'Enregistré — étape suivante',
     completed: 'Flux « {{flow}} » terminé',
+    waiting: 'Le flux « {{flow}} » n’est pas encore terminé. Il est en attente et reprendra à la fin de l’attente.',
     alreadySubmitted: 'Votre envoi précédent a abouti. Le flux est passé à cette étape.',
     noLongerWaiting: 'Cette étape a peut-être déjà été traitée. Fermez cette boîte de dialogue et vérifiez l’enregistrement avant de réessayer.',
     savedRecordHidden: 'Votre enregistrement a été sauvegardé, mais vous n’y avez pas accès : le flux ne peut pas continuer. Contactez votre administrateur.',

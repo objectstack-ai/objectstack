@@ -622,13 +622,26 @@ export const PageComponentSchema = lazySchema(() => strictObject({
   // was the real reason record/home/app pages couldn't be created in Studio.
   properties: z.record(z.string(), z.unknown()).optional().default({}).describe('Component props passed to the widget. See component.zod.ts for schemas.'),
   
-  /** 
-   * Event Handlers 
-   * Map event names to Action expressions.
-   * "onClick": "set_variable('userId', $event.id)"
-   * "onRowSelect": "navigate_to('page_detail', { id: $event.id })"
-   */
-  events: z.record(z.string(), z.string()).optional().describe('Event handlers map'),
+  // `events` REMOVED (#44412, ADR-0049 enforce-or-remove): an open map of event
+  // names to action expressions (`{ onClick: "navigate_to(…)" }`) that no block
+  // the platform ships reads, whose expression functions no evaluator defines.
+  // A click belongs to the block that has one: a chart's `drillDown`, an
+  // object's action named in `record:quick_actions`, a link in `element:text`,
+  // an `element:button`'s inline `action`. The `events` input of a widget
+  // registered under a type of its own goes in `properties`, which reaches the
+  // widget. Stored rows and existing sources are stripped by the
+  // `page-component-events-removed` conversion (ADR-0087 D2).
+  events: retiredKey(
+    '`page.components[].events` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — no block '
+    + 'the platform ships reads it, so a handler written on one was saved and did nothing on the page. Delete the key and '
+    + 'write what the click should do on a block that has one: on a chart, `drillDown`; on a record page, an '
+    + 'action declared on the object and named in `actionNames` of a `record:quick_actions` block; to go to '
+    + 'another page, a link in an `element:text` (`[Orders](/apps/sales/page/orders)`) or an `element:button` '
+    + 'whose `action` is `{ type: \'url\', target: \'/apps/sales/page/orders\' }`. '
+    + 'On a widget registered by your project or a package under a type of its own, if it reads `events` as its own '
+    + 'input, move the value into `properties`: the widget receives it from there. '
+    + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+  ),
 
   /** Appearance */
   style: z.record(z.string(), z.string()).optional().describe('Inline styles or utility classes'),

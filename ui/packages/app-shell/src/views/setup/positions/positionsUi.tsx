@@ -20,6 +20,7 @@ import {
 import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import {
   adjustmentOf,
   appDefaultDifferences,
@@ -176,7 +177,7 @@ export function useSetSummary(): (set: ServedPermissionSet | undefined) => React
       if (typeof set.description === 'string' && set.description.trim()) return <span dir="auto">{set.description.trim()}</span>;
       const groups = objectGrantGroups(set).map(
         (g) =>
-          g.objects.map((o) => (o === '*' ? c('ops.allObjects') : labels.get(o) ?? o)).join(c('ops.objSep')) +
+          joinNames(g.objects.map((o) => (o === '*' ? c('ops.allObjects') : labels.get(o) ?? o)), c('ops.objSep')) +
           c('ops.colon') +
           g.ops.map((op) => c(OP_KEY[op])).join(c('ops.sep')),
       );

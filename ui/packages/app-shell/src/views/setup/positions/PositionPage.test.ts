@@ -105,14 +105,16 @@ describe('a count of 1 in the English copy (#42386)', () => {
   });
 
   it('the access impact list agrees with a count of 1, and with a larger one (#42386)', () => {
-    const t = accessOverviewCopy('en');
-    const say = (key: keyof typeof t, one: Record<string, number>, two: Record<string, number>) => [fill(t[key], one), fill(t[key], two)];
-    expect(say('impact.total', { total: 1, holders: 1 }, { total: 1, holders: 3 })).toEqual([
+    const c = twoLanguageSay('accessOverview', 'en');
+    const say = (key: Parameters<typeof c>[0], ...counts: Array<Record<string, string | number>>) => counts.map((vars) => c(key, vars));
+    const people = (count: number) => c('people', { count });
+    expect(say('impact.total', { total: 1, people: people(1) }, { total: 1, people: people(3) })).toEqual([
       'It reaches 1 person and affects 1:',
       'It reaches 3 people and affects 1:',
     ]);
-    expect(say('impact.unchanged', { n: 1 }, { n: 2 })).toEqual(['1 person has no change.', '2 people have no change.']);
-    expect(say('impact.changedStillAllowed', { n: 1, total: 1 }, { n: 2, total: 3 })).toEqual([
+    expect(say('impact.unchanged', { count: 1 }, { count: 2 })).toEqual(['1 person has no change.', '2 people have no change.']);
+    const changed = (count: number) => c('impact.changedPeople', { count });
+    expect(say('impact.changedStillAllowed', { count: 1, people: changed(1) }, { count: 2, people: changed(3) })).toEqual([
       'Of the 1 person who changes, 1 keeps some or all of what this takes away through another source.',
       'Of the 3 people who change, 2 keep some or all of what this takes away through another source.',
     ]);

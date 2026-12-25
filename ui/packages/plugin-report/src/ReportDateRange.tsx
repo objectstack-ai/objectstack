@@ -232,7 +232,14 @@ export function useReportDateDimension(
     // Without the field a one-ended period cannot be applied, and the report is
     // never drawn unfiltered under it.
     return needsField
-      ? { status: 'error', message: `Dataset "${dataset}" declares no field for the date dimension "${dimension}".` }
+      ? {
+          status: 'error',
+          message: t('report.dateRange.dimensionWithoutField', {
+            defaultValue: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
+            dataset,
+            dimension,
+          }),
+        }
       : { status: 'ready', dimension };
   }
   return {

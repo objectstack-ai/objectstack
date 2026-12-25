@@ -2,8 +2,9 @@
 
 /**
  * [ADR-0153 D4, D7] Who may act on an organization's synced data: remove one
- * mapping's rows (`./automation-sync-purge.ts`), or start a pull now
- * (`./automation-sync-run.ts`). One gate, so the two doors cannot disagree.
+ * mapping's rows (`./automation-sync-purge.ts`), start a pull now
+ * (`./automation-sync-run.ts`), or read a source to see what a pull would copy
+ * (`./automation-source-trial.ts`). One gate, so the doors cannot disagree.
  *
  * A person who holds `setup.write`, signed in, in their current organization.
  * Never a member's right, and never a caller acting for someone (an agent, an
@@ -18,7 +19,7 @@
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import type { HttpDispatcherResult, HttpProtocolContext } from '../http-dispatcher.js';
 
-/** The capability both acts need, judged in the caller's current organization. */
+/** The capability every act needs, judged in the caller's current organization. */
 const SYNC_ADMIN_CAPABILITY = 'setup.write';
 
 /** One door's own words in the four refusals. */
@@ -29,6 +30,8 @@ export interface SyncAdminAct {
     readonly act: string;
     /** The whole refusal of a request with no current organization. */
     readonly noOrganization: string;
+    /** A second capability the act needs beside `setup.write`. */
+    readonly alsoNeeds?: string;
 }
 
 /**
@@ -59,21 +62,22 @@ export function refuseUngrantedSyncAct(
             + 'Sign in and take this step yourself.',
         );
     }
-    if (!(ec?.systemPermissions ?? []).includes(SYNC_ADMIN_CAPABILITY)) {
-        return refuse(`${words.act} needs the \`${SYNC_ADMIN_CAPABILITY}\` capability in your current organization.`);
+    const held = ec?.systemPermissions ?? [];
+    for (const needed of [SYNC_ADMIN_CAPABILITY, ...(words.alsoNeeds ? [words.alsoNeeds] : [])]) {
+        if (!held.includes(needed)) return refuse(`${words.act} needs the \`${needed}\` capability in your current organization.`);
     }
     if (!ec?.tenantId) return refuse(words.noOrganization);
     return undefined;
 }
 
 /**
- * The refusals whose `details` are written for the caller, by `name`: two of
- * the classes are the automation service's, which this package does not import.
+ * The refusals whose `details` are written for the caller, by `name`: most
+ * of the classes are the automation service's, which this package does not import.
  */
-const SYNC_REFUSALS: ReadonlySet<unknown> = new Set(['PullJobStartError', 'ConnectorPullError', 'SyncPurgeError']);
+const SYNC_REFUSALS: ReadonlySet<unknown> = new Set(['PullJobStartError', 'ConnectorPullError', 'SyncPurgeError', 'SourceTrialError']);
 
 /**
- * The answer of a refused start of a pull or a purge. Its `reason`, the run in
+ * The answer of a refused start of a pull, a purge or a test read. Its `reason`, the run in
  * the way (`runId`) and what the refusal names itself (`details`: a purge's
  * `references`) go into `error.details`: a screen says them in its reader's
  * language and opens what they name, and reads no sentence for any of them.
