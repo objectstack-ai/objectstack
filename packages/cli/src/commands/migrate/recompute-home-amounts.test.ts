@@ -27,6 +27,22 @@ import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js
 import { isExitSignal } from '../../utils/format.js';
 import { recomputeHomeAmounts } from '@objectstack/objectql';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: vi.fn() }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
@@ -196,7 +212,7 @@ describe('os migrate recompute-home-amounts', () => {
   }, RUN_TIMEOUT);
 
   it('exits 1 while amounts of another object still store the rate these had before, and names that object', async () => {
-    const followers = [{ object: 'credit_note', fields: ['amount'], from: ['amount'], behind: 3 }];
+    const followers = [{ object: 'credit_note', fields: ['amount'], from: 'amount', behind: 3 }];
     vi.mocked(recomputeHomeAmounts).mockResolvedValue(report({ applied: true, written: 1, followers }) as any);
     const err = await MigrateRecomputeHomeAmounts.run(['--object', 'invoice', '--apply', '--yes'], { root: CLI_ROOT })
       .catch((e: unknown) => e);
