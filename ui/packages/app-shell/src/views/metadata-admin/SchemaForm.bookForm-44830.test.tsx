@@ -79,6 +79,13 @@ describe('the book form over stored values (objectstack#44830)', () => {
     expect(draft().groups[0]).toEqual({ key: 'start', label: 'Start', include: 'crm_guide_*' });
   });
 
+  it('a list of plain names that holds an object is shown whole, never as text', () => {
+    const schema = { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' } } } };
+    const tags = ['howto', { name: 'x' }];
+    render(<SchemaForm schema={schema as never} form={{ sections: [{ fields: [{ field: 'tags', widget: 'string-tags' }] }] } as never} value={{ tags }} onChange={() => {}} />);
+    expect(JSON.parse((screen.getByRole('textbox') as HTMLTextAreaElement).value)).toEqual(tags);
+  });
+
   it('an audience and an include stored as objects are kept', () => {
     const stored = { audience: { permissionSet: 'crm_admin' } };
     const draft = mount({ include: { tag: 'howto' } }, stored);
