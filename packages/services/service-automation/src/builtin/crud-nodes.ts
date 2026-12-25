@@ -41,6 +41,7 @@ import { resolveRunDataContext, stampSystemInsertOwner } from '../runtime-identi
 import { dryRunDataEngine } from '../dry-run.js';
 import { refusalCarriedBy } from '../inner-refusal.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow } from '@objectstack/types';
+import { createRecordList } from './create-record-list.js';
 
 /**
  * Resolve a node's `filter` to the one the query runs (#19939, Fork R17 → A;
@@ -331,6 +332,7 @@ async function resolveFieldValues(
     fields: Record<string, unknown> | undefined,
     variables: VariableMap,
     context: AutomationContext,
+    readLocale: () => Promise<string | undefined> = () => engine.organizationLocale(context),
 ): Promise<{ fields: Record<string, unknown> } | { error: string }> {
     const entries = Object.entries(fields ?? {});
     if (!entries.some(([, value]) => isFlowTextEnvelopeShaped(value))) {
@@ -345,10 +347,11 @@ async function resolveFieldValues(
     // filled (parameter 1, the #22507 rule through `renderFlowTextSlot`, the one
     // text renderer and the one `i18n` channel). No translation, or no language
     // to pick, writes the authored text and the run goes on (parameter 5).
-    // Read once per node, and only for a map that marks text.
+    // Read once per node, and only for a map that marks text: a `create_record`
+    // over a list calls this per item and hands in a `readLocale` that reads once.
     let locale: string | undefined;
     try {
-        locale = await engine.organizationLocale(context);
+        locale = await readLocale();
     } catch (err: unknown) {
         // The organization's language could not be READ — not "it has none".
         // Writing the authored text would store another language over a choice
@@ -760,8 +763,15 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                     type: 'object',
                     properties: {
                         objectName: { type: 'string', title: 'Object', xRef: { kind: 'object' } },
-                        fields: { type: 'object', additionalProperties: true, title: 'Field values', description: 'Field values to write on the new record.' },
-                        outputVariable: { type: 'string', title: 'Output variable' },
+                        // The slot a `map` iterates, declared the way `map` declares it:
+                        // the marker rides here, ⛔ not on the contract, so one channel
+                        // declares it.
+                        collection: { title: 'Create one per item of', description: 'Leave it out to create one record. With a list, one record is created per item, at most 10,000: a CEL value envelope evaluated to a list in the run\'s scope (e.g. { dialect: \'cel\', source: \'people\' }), or an inline array of the items.', xExpression: 'value' },
+                        // No `default` in the form: a name without a list is refused at save.
+                        iteratorVariable: { type: 'string', title: 'Item variable', description: 'With a list: variable holding the current item while the field values are computed (item when left out).' },
+                        indexVariable: { type: 'string', title: 'Index variable', description: 'With a list: optional variable holding the current zero-based index while the field values are computed.' },
+                        fields: { type: 'object', additionalProperties: true, title: 'Field values', description: 'Field values to write on the new record. With a list, computed once per item.' },
+                        outputVariable: { type: 'string', title: 'Output variable', description: 'Holds the created record, or with a list { total, created, refused, ids, refusals }.' },
                     },
                     required: ['objectName'],
                 },
@@ -776,6 +786,24 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 // anything is resolved or written, under either run identity.
                 const familyRefusal = storedMetadataWriteRefusal('create_record', objectName);
                 if (familyRefusal) return familyRefusal;
+
+                // One record per item of a list. Told by the key's presence, so
+                // every reader of a saved flow knows which result the node answers.
+                if (cfg.collection !== undefined) {
+                    let locale: Promise<string | undefined> | undefined;
+                    const readLocale = () => (locale ??= engine.organizationLocale(context));
+                    const data = getData();
+                    return createRecordList(node, { ...cfg, objectName }, variables, context, {
+                        engine,
+                        logger: ctx.logger,
+                        data,
+                        security: () => { try { return ctx.getService('security'); } catch { return undefined; } },
+                        dataContext: () => resolveRunDataContext(context),
+                        resolveFields: (scope) => resolveFieldValues(engine, node, 'create_record', cfg.fields, scope, context, readLocale),
+                        stamp: (fields, dataCtx) => stampSystemInsertOwner(fields, dataCtx, data, objectName),
+                        droppedFieldsWarning: (event) => droppedFieldsWarning('create_record', event),
+                    });
+                }
 
                 // #19938 / #11182 ruling D — a CEL value envelope in `fields.*` is
                 // evaluated; every other value is a literal (#19939 retired the
@@ -876,9 +904,7 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                     //
                     // Reading the classified `code` off the thrown value — never
                     // importing `@objectstack/objectql`'s `DuplicateRecordError`
-                    // CLASS — is deliberate, not a shortcut: `objectql` is this
-                    // package's devDependency (tests only; `check:undeclared-dep-imports`
-                    // refuses it as a runtime one), because this executor runs against
+                    // CLASS — is deliberate, not a shortcut: this executor runs against
                     // ANY `IDataEngine`, not a concrete engine. The class's own header
                     // prescribes exactly this shape anyway ("branch on `code ===
                     // 'DUPLICATE_RECORD'` … rather than a dialect's code or message, so

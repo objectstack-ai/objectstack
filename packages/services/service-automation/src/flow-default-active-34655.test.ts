@@ -51,7 +51,7 @@ function environmentFlow(name: string, extra: Record<string, unknown> = {}) {
 /** What a caller reads for a packaged flow switched off for the deployment. */
 const TURNED_OFF_SENTENCE =
     'This flow is turned off for this deployment. An administrator can turn it on again '
-    + "in its package's Automations in Studio, or copy it there under a new name.";
+    + 'under Automation > Flow in its package in Studio, or copy it there under a new name.';
 
 function recordingTrigger(type: string) {
     const bound = new Set<string>();

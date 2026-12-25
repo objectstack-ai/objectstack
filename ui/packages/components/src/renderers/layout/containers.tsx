@@ -2896,10 +2896,10 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     const useOverflow = overflowActions.length > 0 || leadingActions.length > 0 || !!refresh;
     // The trailing segment (objectstack#27241): the host's chrome after the
     // actions, a hairline between the two so the switches do not read as one
-    // more action. `ml-auto`: when the row wraps (a narrow header), the
+    // more action. `ms-auto`: when the row wraps (a narrow header), the
     // segment ends its own line at the right edge.
     const trailingSegment = hasTrailing ? (
-      <span className="ml-auto inline-flex shrink-0 items-center gap-2" data-page-header-trailing="">
+      <span className="ms-auto inline-flex shrink-0 items-center gap-2" data-page-header-trailing="">
         {(inlineActions.length > 0 || useOverflow) && (
           <span role="separator" aria-orientation="vertical" className="h-5 w-px bg-border" data-page-header-trailing-rule="" />
         )}

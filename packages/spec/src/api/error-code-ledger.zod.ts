@@ -788,6 +788,9 @@ export const ERROR_CODE_LEDGER = {
     'BATCH_ABORTED',              // sibling item in an all-or-nothing publish; it never ran
     'CLONE_DISABLED',
     'COMMIT_NOT_FOUND',
+    // The per-commit revert wrote nothing: an item of the commit was changed
+    // since, and the request made no choice for it (ADR-0067 D3, amended), 409.
+    'COMMIT_REVERT_CONFIRMATION_REQUIRED',
     'CONCURRENT_UPDATE',
     'DESTRUCTIVE_CHANGE',         // change would drop data; needs an explicit opt-in
     // [#23015] The save door's half of "one default record page per object per
