@@ -24,15 +24,16 @@ const TAG = '@objectstack/spec@1.0.0';
 // The shape GitHub answers `GET /repos/OWNER/REPO/rules/branches/main` with, read
 // on this repository: a list, `parameters` only on the types that have any.
 const source = { ruleset_source_type: 'Repository', ruleset_source: 'o/r', ruleset_id: 1 };
-const reviewed = (count) => ({
+const reviewed = (count, settings) => ({
   type: 'pull_request',
   parameters: {
     required_approving_review_count: count,
     dismiss_stale_reviews_on_push: true,
     required_reviewers: [],
     require_code_owner_review: false,
-    require_last_push_approval: false,
+    require_last_push_approval: true,
     allowed_merge_methods: ['merge', 'squash', 'rebase'],
+    ...settings,
   },
   ...source,
 });
@@ -89,6 +90,19 @@ test('a release branch without one of its rules is refused, and says which and w
   assert.match(problem(none), /Missing: a pull request with at least 1 approval \(pull_request\)\./);
   assert.match(problem([]), /pull_request.*creation.*deletion.*non_fast_forward/);
   for (const other of [undefined, null, {}, { message: 'Not Found' }]) assert.match(problem(other), /not a list of rules/);
+});
+
+test('an approval counts only when a later push voids it and the pushing account cannot give it', () => {
+  const problem = (...reviews) => rulesProblem({ branch: 'docs-release/19', rules: [...RULES.slice(0, 3), ...reviews] });
+  for (const setting of ['dismiss_stale_reviews_on_push', 'require_last_push_approval']) {
+    for (const value of [false, undefined]) {
+      const without = reviewed(1, { [setting]: value });
+      assert.match(problem(without), new RegExp(`Missing: [^(,]*\\(${setting}\\)\\. `));
+      // Beside the rule that has it, or a rule without approvals, nothing changes.
+      assert.equal(problem(without, reviewed(1)), undefined);
+      assert.match(problem(without, reviewed(0)), new RegExp(`\\(${setting}\\)`));
+    }
+  }
 });
 
 test('an unreadable or prerelease latest is refused, never guessed', () => {
@@ -267,6 +281,10 @@ EOF`);
     refused(/stays as it is: docs-release\/1 is not under the rules/);
     rulesAre(RULES.filter(({ type }) => type !== 'creation'));
     refused(/Missing: restricted creations \(creation\)\./);
+    rulesAre([...RULES.slice(0, 3), reviewed(1, { dismiss_stale_reviews_on_push: false })]);
+    refused(/Missing: stale approvals dismissed on a push \(dismiss_stale_reviews_on_push\)\./);
+    rulesAre([...RULES.slice(0, 3), reviewed(1, { require_last_push_approval: false })]);
+    refused(/Missing: approval of the most recent push \(require_last_push_approval\)\./);
     rulesAre({ message: 'Not Found' });
     refused(/not a list of rules/);
     ghAnswers('echo "<html>"');

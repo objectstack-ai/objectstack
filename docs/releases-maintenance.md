@@ -378,14 +378,16 @@ content arrives afterwards, as [a pull request](#cut-or-advance-the-branch). Unt
    Leave the bypass list empty.
 2. **Target branches → Add target → Include by pattern**: `docs-release/*`.
 3. Tick **Restrict creations**, **Restrict deletions**, **Block force pushes**, and **Require a pull
-   request before merging** with **Required approvals: 1** and **Dismiss stale pull request approvals
-   when new commits are pushed**. Leave the rest as it is.
+   request before merging** with **Required approvals: 1**, **Dismiss stale pull request approvals
+   when new commits are pushed** and **Require approval of the most recent reviewable push**. Leave
+   the rest as it is.
 4. **Create.**
 
-Do not tick **Require approval of the most recent reviewable push**: the fleet pushes with the
-maintainer's own GitHub account, so GitHub would refuse the maintainer's approval. Required status
-checks stay off too: the branch holds `main`'s code beside the release's `packages/spec`, and
-`main`'s checks expect the two to match.
+The last box means that the account that pushed cannot approve its own push. The fleet pushes with one
+account and the maintainer approves with another, an account of `GOVERNED_APPROVERS` in
+`scripts/pm/check-governed-queue-guard.mjs`: give the approval from that one. Required status checks
+stay off: the branch holds `main`'s code beside the release's `packages/spec`, and `main`'s checks
+expect the two to match.
 
 **For a later major** the rules are there already and stop the new branch: set the ruleset to
 **Disabled**, create the branch at the new tag, and set it back to **Active**.
@@ -430,11 +432,25 @@ node apps/docs/scripts/docs-channel.mjs other --channel released --other-file /t
 OS_DOCS_CHANNEL=released OS_DOCS_OTHER_CHANNEL_FILE=/tmp/other-channel.json \
   pnpm turbo run build --filter=@objectstack/docs --force
 pnpm docs:start        # /docs says "This is version V, the latest release."
+git diff --name-status "$TAG" HEAD -- content/docs packages/spec   # what differs from the release
 git push origin "$W"
 ```
 
 Then open the pull request from `$W` with base `$B`. It is on the site after the next run that follows
-its merge. From a shallow clone the pre-push hook refuses the push, because it cannot see that the
+its merge.
+
+**Red checks on that pull request are expected**, and they do not hold the merge. CI runs on it as on
+any other, and `main`'s checks expect the site code and `packages/spec` to be of the same day, which
+here they are not. The first cut also shows about 11,000 files, because all of `main`'s files come with
+the site code; they were reviewed on `main`. What stands in for the checks is three things, and the
+seat puts them into the pull request's body for the person who approves:
+
+1. the output of `docs-channel.mjs check`;
+2. the result of the build above;
+3. the list that the `git diff` above prints: the files under `content/docs` and `packages/spec` that
+   are not the release's own. For 19.0.0 it is one file, the first correction.
+
+From a shallow clone the pre-push hook refuses the push, because it cannot see that the
 release's commits are on `main` already: put `OS_ALLOW_CARD_TRAILER_PUSH=1` in front of it.
 
 The branch starts at the tag and takes `main`'s files, not the other way round: the spec build

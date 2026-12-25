@@ -92,9 +92,16 @@ export function rulesProblem({ branch, rules }) {
   if (!Array.isArray(rules)) return `GitHub's answer about the rules of ${branch} is not a list of rules.`;
   const has = (type) => rules.some((rule) => rule?.type === type);
   const missing = [];
-  if (!rules.some((rule) => rule?.type === 'pull_request' && rule.parameters?.required_approving_review_count >= 1)) {
-    missing.push('a pull request with at least 1 approval (pull_request)');
-  }
+  // The two settings count only beside the approval they are about, so all three
+  // are read from one rule: rulesets add up, and each one answers with its own.
+  const approvals = rules
+    .filter((rule) => rule?.type === 'pull_request' && rule.parameters?.required_approving_review_count >= 1)
+    .map(({ parameters }) => [
+      ...(parameters.dismiss_stale_reviews_on_push === true ? [] : ['stale approvals dismissed on a push (dismiss_stale_reviews_on_push)']),
+      ...(parameters.require_last_push_approval === true ? [] : ['approval of the most recent push (require_last_push_approval)']),
+    ]);
+  if (approvals.length === 0) missing.push('a pull request with at least 1 approval (pull_request)');
+  else if (approvals.every((lacks) => lacks.length > 0)) missing.push(...approvals[0]);
   if (!has('creation')) missing.push('restricted creations (creation)');
   if (!has('deletion')) missing.push('restricted deletions (deletion)');
   if (!has('non_fast_forward')) missing.push('blocked force pushes (non_fast_forward)');
