@@ -127,7 +127,16 @@ An `upsertKey` names fields that identify one record and that the mapping writes
 no field of the object, or that nothing fills, matches no record, so an upsert would create
 every row again at each import. The import is refused before any row (`400 INVALID_REQUEST`,
 naming the field), and `os validate` reports the mapping (`mapping-upsert-key-unmatchable`).
-The same holds for a request's own `matchFields`: the file needs a column for each field.
+The same holds for a request's own `matchFields`.
+
+Some blank keys are not refused, because the blank belongs to the row. In `upsert` mode each such
+row is created again at every import:
+
+- A row, or every row, whose key column is in the file but empty.
+- A JSON row that leaves out the field, or the source its saved mapping reads.
+
+With ordered key sets, a set that no column fills is passed over, and a row that is blank in every
+set is an error. With `skipBlankMatchKey: true` a row with a blank key is skipped.
 
 Each `fieldMapping` entry:
 
