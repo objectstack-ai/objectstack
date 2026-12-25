@@ -6776,6 +6776,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',

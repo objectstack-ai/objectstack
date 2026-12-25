@@ -5974,6 +5974,7 @@ const zhHant = {
   filterBuilder: {
     currency: '幣種',
     currencyNeedsAnd: '只有在「全部條件都滿足（AND）」時，幣種金額才按所選幣種比較。',
+    compareWithValue: '改為與具體的值比較',
     and: '且',
     or: '或',
     clearAll: '清除全部',

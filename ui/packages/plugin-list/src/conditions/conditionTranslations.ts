@@ -69,6 +69,7 @@ export const LIST_CONDITION_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'listConditions.operators.after': 'after',
   // The operators only the advanced panel writes, in the panel's own words:
   // one key per operator, so a chip and the panel row it came from never differ.
+  'filterBuilder.compareWithValue': 'Compare with a value',
   'filterBuilder.operators.not_equals': 'Does not equal',
   'filterBuilder.operators.greater_than': 'Greater than',
   'filterBuilder.operators.less_than': 'Less than',
