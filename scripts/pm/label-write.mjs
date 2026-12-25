@@ -425,7 +425,7 @@
  *      was written. A refusal stays 2 whatever the rows read (a due draft: `now H43 ✗`, the draft clause).
  *
  *  12  `--land` only: HELD BACK — runners are scarce and the pull is a draft that is not exempt
- *      (`fleet-write/ci-hold.mjs`). ⛔ ZERO writes, the comment included: send the same command again at the time named.
+ *      (`fleet-write/ci-hold.mjs`). ⛔ Nothing of the stroke is written, the comment included: send the same command again at the time named.
  *
  *   Under `--land`, 2 is also the dogfood battery gate's and the Tier H approval gate's judged refusal and 3 a gate
  *   read the platform or the tier tool did not answer (header: those gates), ⛔ ZERO writes on both.
@@ -2662,7 +2662,6 @@ async function foldStroke(c) {
   }
   if (sent.state === 'held') {
     record(heldText(sent.hold, 'label-write --comment-file', EXIT_CI_HELD));
-    nothing();
     return done(EXIT_CI_HELD, { stoppedAt: 3, relay: sent });
   }
   if (!sent.ok) {
@@ -4088,7 +4087,7 @@ export async function selfTest() {
     t('…a pull still draft after a success run: `④ pull ✗`, exit 4, never a second pr_ready', [notReady.exit, notReady.text.includes('④ pull ✗'), notReady.sent.length], [EXIT_READ_BACK_MISMATCH, true, 1]);
 
     const held = await fold(verdictArgv, pull, 'success', { send: async () => ({ state: 'held', ok: false, status: null, verdict: 'held', run: null, dispatchedAt: null, detail: 'busy', hold: { held: [{ op: 'pr_ready', pull: 7, until: Date.UTC(2026, 11, 25, 13, 23) }], why: 'a job waited 4.1 minutes' } }) });
-    t('⭐ a landing held back while runners are scarce: exit 12, the time to send it again, no read-back and nothing written, the comment included', [held.exit, held.text.includes('HELD BACK, zero writes') && held.text.includes('2026-12-25T13:23Z') && held.text.includes('NOTHING WAS WRITTEN'), writesOf(held), held.fake.calls.map((c) => c.op)], [EXIT_CI_HELD, true, [], ['card-read']]);
+    t('⭐ a landing held back while runners are scarce: exit 12, the time to send it again, no read-back and nothing written, the comment included', [held.exit, held.text.includes('HELD BACK') && held.text.includes('2026-12-25T13:23Z') && held.text.includes('Nothing of this stroke was written'), writesOf(held), held.fake.calls.map((c) => c.op)], [EXIT_CI_HELD, true, [], ['card-read']]);
 
     // The comment is judged on post-stamped's path, before anything is packed.
     const unsigned = await fold(claimArgv, queued, 'success', { files: { [CLAIM_FILE]: CLAIM.slice(SIG.length + 1) } });

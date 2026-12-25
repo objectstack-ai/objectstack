@@ -14,7 +14,7 @@
  * ready starts nothing, so both pass. `automerge_enable` on a green pull is never held.
  *
  * ⛔ A stroke is held WHOLE: a landing's comment, its `automerge_enable` and everything else in it wait with the
- * `pr_ready`, and zero writes are made. The seat keeps the stroke and sends the same command again.
+ * `pr_ready`, and nothing of it is written. The seat keeps the stroke and sends the same command again.
  *
  * Exempt: a pull that delivers a `priority:p0` or `priority:p1` card, or carries such a label itself; one that changes a
  * file under `CI_PATHS` (a repair of CI); the Version Packages pull; one that carries `GO_FIRST_LABEL`, which a seat adds
@@ -36,7 +36,7 @@
  *   - anything between changes nothing.
  *
  * ⛔ No reading in the newest `NO_READING_SLOTS` slots (30 minutes) lets everything go. A broken reading must not stop
- * the fleet, so an unread slot counts as no reading, and an unread pull request passes.
+ * the fleet, so an unread slot counts as no reading, and a pull passes when it, its card or its files cannot be read.
  *
  * ## Letting go in groups
  *
@@ -50,7 +50,7 @@
  * effort: written only while the always-on service takes it (a marker must not queue for a runner), and never part of
  * the answer.
  *
- * `OS_FLEET_CI_HOLD=off` turns the hold off for one seat.
+ * ⛔ No seat can turn the hold off for itself: `GO_FIRST_LABEL` is the one way past it, and everybody can see it.
  */
 
 import { RELAY_REPO } from './ops.mjs';
@@ -79,7 +79,9 @@ export const HELD_LABEL = 'ci:held';
 export const GO_FIRST_LABEL = 'ci:go-first';
 export const FIRST_LABELS = Object.freeze(['priority:p0', 'priority:p1']);
 export const CI_PATHS = Object.freeze(['.github/workflows/', '.github/actions/', 'scripts/ci/']);
-export const HOLD_ENV = 'OS_FLEET_CI_HOLD';
+/** GitHub lists at most 3,000 files of a pull. */
+const FILE_PAGE = 100;
+const FILE_PAGES = 30;
 
 const clock = (ms) => `${new Date(ms).toISOString().slice(0, 16)}Z`;
 const labelsOf = (item) => (item?.labels ?? []).map((label) => label?.name ?? label);
@@ -169,7 +171,10 @@ export const startsTests = (op, pull) => (op === 'pr_ready' ? pull?.draft === tr
 
 const firstLabel = (item) => labelsOf(item).find((name) => FIRST_LABELS.includes(name));
 
-/** Why this pull is never held, or `null`. It reads cards and files, so it is asked only for a pull that would be held. */
+/**
+ * Why this pull is never held, or `null`. It reads cards and files, so it is asked only for a pull that would be held. One
+ * that cannot be read is a reason too: a broken read must not hold the very pull that is exempt.
+ */
 async function exemption(pull, get) {
   if (labelsOf(pull).includes(GO_FIRST_LABEL)) return `it carries \`${GO_FIRST_LABEL}\``;
   if (pull.head?.ref === VERSION_PR_HEAD_REF && pull.head?.repo?.full_name === RELAY_REPO) return 'it is the Version Packages pull';
@@ -177,21 +182,28 @@ async function exemption(pull, get) {
   // Loaded here: that module's imports lead back to `dispatch.mjs`, and the service's bundle has no use for it.
   const { deliveredCardsAtStrongest } = await import('../record-recognisers.mjs');
   for (const card of deliveredCardsAtStrongest(pull).cards) {
-    const label = firstLabel((await get(`/repos/${RELAY_REPO}/issues/${card}`)).json);
+    const { json } = await get(`/repos/${RELAY_REPO}/issues/${card}`);
+    if (!Array.isArray(json?.labels)) return `its card #${card} could not be read`;
+    const label = firstLabel(json);
     if (label) return `its card #${card} is \`${label}\``;
   }
-  const files = (await get(`/repos/${RELAY_REPO}/pulls/${pull.number}/files?per_page=100`)).json;
-  const file = Array.isArray(files) ? files.find(({ filename }) => CI_PATHS.some((path) => filename?.startsWith(path))) : null;
-  return file ? `it changes CI (\`${file.filename}\`)` : null;
+  for (let page = 1; page <= FILE_PAGES; page++) {
+    const { json: files } = await get(`/repos/${RELAY_REPO}/pulls/${pull.number}/files?per_page=${FILE_PAGE}&page=${page}`);
+    if (!Array.isArray(files)) return 'its files could not be read';
+    const file = files.find(({ filename }) => CI_PATHS.some((path) => filename?.startsWith(path)));
+    if (file) return `it changes CI (\`${file.filename}\`)`;
+    if (files.length < FILE_PAGE) break;
+  }
+  return null;
 }
 
 /**
  * Whether this stroke waits: `{ held, marked, lines, why }`. `held` lists `{ pull, op, until, marked }` per held pull;
  * `marked` lists the pulls that carry `HELD_LABEL` and are not held now; `lines` are for the seat's log.
  */
-export async function ciHold(payload, { get, now = Date.now, env = process.env }) {
+export async function ciHold(payload, { get, now = Date.now }) {
   const none = { held: [], marked: [], lines: [], why: null };
-  const asked = payload.repo === RELAY_REPO && env[HOLD_ENV] !== 'off' ? payload.actions.filter(({ op }) => HELD_OPS.includes(op)) : [];
+  const asked = payload.repo === RELAY_REPO ? payload.actions.filter(({ op }) => HELD_OPS.includes(op)) : [];
   if (asked.length === 0) return none;
   const lines = [];
   const pulls = new Map();
@@ -221,8 +233,9 @@ export async function ciHold(payload, { get, now = Date.now, env = process.env }
 /** What a tool prints for a held stroke. */
 export function heldText({ held, why }, tool, exit) {
   return (
-    `${tool}: HELD BACK, zero writes — ${held.map(({ op, pull }) => `\`${op}\` #${pull}`).join(', ')} would start a full test run, and CI is busy: ${why}.\n` +
-    `  Nothing of this stroke was sent. Keep it, and send the SAME command again at ${clock(Math.max(...held.map(({ until }) => until)))} or later; it says so again if CI is still busy.\n` +
+    `${tool}: HELD BACK — ${held.map(({ op, pull }) => `\`${op}\` #${pull}`).join(', ')} would start a full test run, and CI is busy: ${why}.\n` +
+    `  Nothing of this stroke was written. Keep it, and send the SAME command again at ${clock(Math.max(...held.map(({ until }) => until)))} or later; it says so again if CI is still busy.\n` +
+    `  The stroke waits whole: a pull in it that is never held can go now, in a stroke of its own.\n` +
     `  Never held: a pull of a p0 or p1 card, a change to CI, the Version Packages pull, and one with the label \`${GO_FIRST_LABEL}\` (add it on the maintainer's word alone). Exit ${exit}.`
   );
 }

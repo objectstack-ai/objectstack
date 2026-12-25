@@ -728,8 +728,10 @@ export const EXIT_NOT_STORED = 4;
 export const EXIT_PLATFORM_REFUSAL = 5;
 /** The one exit that means "dispatched, outcome not confirmed" — shared by every tool that takes the relay. */
 export const EXIT_UNCONFIRMED = 6;
-/** Runners are scarce and the stroke would start a full test run: zero writes, the same command again later (`ci-hold.mjs`). */
+/** Runners are scarce and the stroke would start a full test run: nothing of it is written, the same command again later (`ci-hold.mjs`). */
 export const EXIT_CI_HELD = 12;
+/** How long the held mark waits for its turn to write (`markHold`). */
+const MARK_TURN_MS = 10_000;
 
 /** The cloud-seat discriminator `auto` reads. */
 export const CLOUD_DISCRIMINATOR = 'CCR_AGENT_PROXY_ENABLED';
@@ -2738,7 +2740,7 @@ export async function sendFleetWrite(payload, deps = {}) {
   const t = { fetch: deps.fetch, token: deps.token, pace: deps.pace };
   const requestId = payload.request_id;
   // While runners are scarce a stroke that starts a full test run waits at the seat, whole (`ci-hold.mjs`).
-  const hold = await ciHold(payload, { get: (path) => rest(api, path, {}, t), now, env: deps.env ?? process.env });
+  const hold = await ciHold(payload, { get: (path) => rest(api, path, {}, t), now });
   for (const line of hold.lines) log(`fleet-write: ${line}`);
   if (hold.held.length > 0) {
     await markHold(hold, payload, { api, t, now, log, env: deps.env ?? process.env });
@@ -2889,17 +2891,25 @@ export async function sendFleetWrite(payload, deps = {}) {
 
 /**
  * Keep the held mark on its pulls (`ci-hold.mjs`, "The trace"): one dispatch, not waited for, and only on a route that
- * needs no runner. Whatever goes wrong is one line; the stroke's own answer never depends on it.
+ * needs no runner. Whatever goes wrong is one line; the stroke's own answer never depends on it. ⛔ So the throttle's
+ * refusal, which ends the process for any other write, is caught here: after a stroke that landed, its exit 10 would tell
+ * the seat to send the stroke again. And the mark waits `MARK_TURN_MS` for its turn to write, not the throttle's minutes.
  */
 async function markHold(hold, { repo, session }, { api, t, now, log, env }) {
   const actions = markers(hold);
   if (actions.length === 0) return;
+  const refused = (code) => { throw new Error(`the write throttle refused it (${code})`); };
+  const pace = { ...t.pace, env: { ...(t.pace?.env ?? process.env), OS_PM_WRITE_LEASE_WAIT_MS: String(MARK_TURN_MS) }, log: () => {}, exit: refused };
   const { payload } = packRequest({ repo, session, actions, now });
   const route = payload ? await chooseRoute(payload, { batched: false, get: (path) => rest(api, path, {}, t), now, env }) : { service: false, why: 'the mark did not pack' };
   if (!route.service) return void log(`fleet-write: the held mark was not updated — ${route.why}.`);
   const body = () => ({ event_type: SERVICE_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(now()), [DEAD_LETTER_MS_KEY]: SERVICE_LIMIT_MS } });
-  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body }, t);
-  if (sent.status !== 204) log(`fleet-write: the held mark was not updated — HTTP ${sent.status}.`);
+  try {
+    const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body }, { ...t, pace });
+    if (sent.status !== 204) log(`fleet-write: the held mark was not updated — HTTP ${sent.status}.`);
+  } catch (e) {
+    log(`fleet-write: the held mark was not updated — ${e?.message ?? e}.`);
+  }
 }
 
 /**
@@ -2970,7 +2980,7 @@ export async function resolveRoute(env = process.env, deps = {}) {
 const STATELESS_DOOR_BATTERY = "the stateless write at the relay's door: an actions file that takes a card's last pm state off, or parks it with a holder (an assign onto a parked card included), is refused before the dry-run exit with label-write's own sentence; the card read ONCE, shared with the kind rule; an unread card never a pass; a stroke closing its card reads nothing";
 const RECORD_TIER_BATTERY = "a raw comment carrying a record's tier: a comment or comment_edit whose body is a record naming the tier is refused before anything is packed unless its tier_evidence passes post-stamped's own reader, the key taken off so no path leaves; an off-tier, missing or unreadable transcript and a reader that does not load fail closed; a body that is no record, or names another tier, passes unchanged";
 const LOST_ANSWER_BATTERY = "the lost answer, on the relay's route and the service's alike: a dispatch with no HTTP answer, or a 5xx, is no refusal — its run is looked for by request id in the start window; found is what it is after a 204, none is UNCONFIRMED (6), never NEVER STARTED, after ONE dispatch; a 4xx stays refused with no run list read";
-const CI_HOLD_BATTERY = "held back while runners are scarce: a stroke that would start a full test run waits whole, with zero writes and exit 12; held at the upper number, let go after two readings under the lower one, in groups, and at once without a reading; every exempt pull passes; the held mark never decides an answer";
+const CI_HOLD_BATTERY = "held back while runners are scarce: a stroke that would start a full test run waits whole, nothing of it written, exit 12; held at the upper number, let go after two readings under the lower one, in groups, and at once without a reading; every exempt pull passes, and one whose card or files cannot be read; the held mark never decides an answer";
 const SELF_TEST_BATTERIES = Object.freeze({
   [RECORD_TIER_BATTERY]: 23,
   [STATELESS_DOOR_BATTERY]: 10,
@@ -3009,7 +3019,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
   [VERSION_PR_RUNS_SEAT_BATTERY.name]: VERSION_PR_RUNS_SEAT_BATTERY.cases,
-  [CI_HOLD_BATTERY]: 23,
+  [CI_HOLD_BATTERY]: 27,
   [DEAD_LETTER_SEAT_BATTERY.name]: DEAD_LETTER_SEAT_BATTERY.cases,
 });
 // Raised 21 → 22 with the run_rerun_failed seat battery, 22 → 23 with the signature battery, 23 → 24 with the
@@ -3894,9 +3904,11 @@ export async function selfTest() {
     // ── the dead-letter at the seat — `dead-letter.mjs`'s battery ─────────────
     await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, RUN_LIST_PAGE, EXIT_UNCONFIRMED, EXIT_OK, validateMain, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS, paceWrite, TOKEN, freshPaceFile: () => join(dir, `pace-dl-${paceCase++}.jsonl`) });
 
-    // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
+    // ── held back while runners are scarce — `ci-hold.mjs`'s battery ──────────
     battery(CI_HOLD_BATTERY);
     await (await import('./ci-hold.battery.mjs')).ciHoldBattery({ t, main, packRequest, send: sendFleetWrite, exitForResult, EXIT_CI_HELD, EXIT_OK, SESSION, SESSION_ENV, TOKEN, paceFor: () => paceFor(join(dir, `pace-hold-${paceCase++}.jsonl`)), writeActions: (actions) => { const file = join(dir, 'ci-hold-actions.json'); writeFileSync(file, JSON.stringify(actions)); return file; } });
+
+    // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
     await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });
 
     // ── the advisory rows at the seat ───────────────────────────────────────
@@ -5483,7 +5495,7 @@ const USAGE = [
   `  Exits: ${EXIT_OK} run succeeded, every body reads back as sent and every started run is listed · ${EXIT_USAGE} usage / payload refused · ${EXIT_PREREQUISITE} prerequisite ·`,
   `         ${EXIT_NOT_STORED} NOT STORED (the run succeeded, a body reads back otherwise — go READ, never retry) · ${EXIT_PLATFORM_REFUSAL} dispatch refused or run failed ·`,
   `         ${EXIT_UNCONFIRMED} UNCONFIRMED (no run, no completion within the ceiling, a body not read back, or a started run not listed) · ${EXIT_WRITE_PACE_REFUSED} throttle refused ·`,
-  `         ${EXIT_CI_HELD} HELD BACK (runners are scarce: zero writes, send the same command again at the time named)`,
+  `         ${EXIT_CI_HELD} HELD BACK (runners are scarce: nothing of it written, send the same command again at the time named)`,
 ].join('\n');
 
 function rearmThroughProxy(args) {

@@ -5,9 +5,9 @@
  * whose jobs wait as long as a script over the wall clock says, and the relay's real sender in front of it.
  */
 
-import { GO_FIRST_LABEL, GROUPS, GROUP_EVERY_MS, HELD_LABEL, HOLD_ENV, LAG_MS, SLOT_MS, enough, judgeSlots, medianWait, slotAt, waitsOf, waitsUntil } from './ci-hold.mjs';
+import { GO_FIRST_LABEL, GROUPS, GROUP_EVERY_MS, HELD_LABEL, LAG_MS, SLOT_MS, enough, judgeSlots, medianWait, slotAt, waitsOf, waitsUntil } from './ci-hold.mjs';
 import { RELAY_REPO } from './ops.mjs';
-import { ROUTE_ENV, SERVICE_EVENT_TYPE, STATUS_NAME, ANSWER_APP, SAYS, answerName, statusId } from './service-route.mjs';
+import { SERVICE_EVENT_TYPE, STATUS_NAME, ANSWER_APP, SAYS, answerName, statusId } from './service-route.mjs';
 
 const MINUTE = 60_000;
 /** Five minutes past the full hour: slot 0 is 12:50 to 13:00. */
@@ -31,7 +31,7 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
       it.reads.push(path);
       if (down(path)) return answer(503, { message: 'down' });
       if (path === `/issues/${CARD}`) return answer(200, { labels: cardLabels.map((name) => ({ name })) });
-      if (path.endsWith('/files')) return answer(200, files.map((filename) => ({ filename })));
+      if (path.endsWith('/files')) { const from = (Number(u.searchParams.get('page')) - 1) * 100; return answer(200, files.slice(from, from + 100).map((filename) => ({ filename }))); }
       if (path.startsWith('/pulls/')) return answer(200, { number: Number(path.slice(7)), draft: true, labels: [], body: `Fixes #${CARD}`, head: { ref: 'claude/x', repo: { full_name: RELAY_REPO } }, ...pull });
       if (path === '/actions/workflows/lint.yml/runs') {
         const from = Date.parse(u.searchParams.get('created').split('..')[0]);
@@ -57,11 +57,11 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
     };
     return it;
   };
-  const stroke = async (script, { actions = [READY], repo = RELAY_REPO, env = {} } = {}) => {
+  const stroke = async (script, { actions = [READY], repo = RELAY_REPO, pace = paceFor() } = {}) => {
     const it = github(script);
     const logs = [];
     const packed = packRequest({ repo, session: SESSION, actions, now: () => NOW });
-    const deps = { fetch: it.fetch, token: TOKEN, pace: paceFor(), now: () => NOW, sleep: async () => {}, log: (line) => logs.push(line), env };
+    const deps = { fetch: it.fetch, token: TOKEN, pace, now: () => NOW, sleep: async () => {}, log: (line) => logs.push(line), env: {} };
     const result = await send(packed.payload, deps);
     const events = it.dispatched.map(({ event_type: event, client_payload: { actions: sent } }) => [event, sent.map(({ op }) => op).join()]);
     return { ...result, exit: exitForResult(result), events, reads: it.reads, logs: logs.join('\n') };
@@ -98,7 +98,11 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
   t('⭐ exempt: a p0 or p1 card, the label on the pull itself, a change to CI, the maintainer\'s word, the Version Packages pull', [await passes({ cardLabels: ['priority:p0'] }), await passes({ cardLabels: ['priority:p1'] }), await passes({ pull: { labels: [{ name: 'priority:p1' }] } }), await passes({ files: ['a.ts', '.github/workflows/ci.yml'] }), await passes({ pull: { labels: [{ name: GO_FIRST_LABEL }] } }), await passes({ pull: { head: { ref: 'changeset-release/main', repo: { full_name: RELAY_REPO } } } })], Array(6).fill('success'));
   t('…and what only looks like one is held: a p2 card, a document about CI, a fork\'s branch of the version pull\'s name', [await passes({ cardLabels: ['priority:p2'] }), await passes({ files: ['docs/.github/workflows/ci.yml'] }), await passes({ pull: { head: { ref: 'changeset-release/main', repo: { full_name: 'someone/objectstack' } } } })], Array(3).fill('held'));
   t('⭐ unreadable run lists, job lists or the pull itself hold nothing', [await passes({ down: (path) => path.includes('lint.yml') }), await passes({ down: (path) => path.endsWith('/jobs') }), await passes({ down: (path) => path.startsWith('/pulls/') })], Array(3).fill('success'));
-  t('another repository, another op and a seat with the hold off read nothing and wait for nothing', [(await stroke(BUSY, { repo: 'objectstack-ai/cloud' })).state, (await stroke(BUSY, { actions: [{ op: 'pr_draft', pull: PULL }] })).state, (await stroke(BUSY, { env: { [HOLD_ENV]: 'off', [ROUTE_ENV]: 'relay' } })).reads.some((path) => path.startsWith('/pulls/'))], ['success', 'success', false]);
+  const unread = await stroke({ ...BUSY, down: (path) => path.startsWith('/issues/') });
+  t('⭐ a card or a file list that cannot be read lets the pull go too, and the log says which', [unread.state, unread.logs.includes(`its card #${CARD} could not be read`), await passes({ down: (path) => path.endsWith('/files') })], ['success', true, 'success']);
+  const many = Array(100).fill('a.ts');
+  t('…and a change to CI is found past the first 100 files; 101 files without one are held', [await passes({ files: [...many, 'scripts/ci/x.mjs'] }), await passes({ files: [...many, 'b.ts'] })], ['success', 'held']);
+  t('another repository and another op wait for nothing', [(await stroke(BUSY, { repo: 'objectstack-ai/cloud' })).state, (await stroke(BUSY, { actions: [{ op: 'pr_draft', pull: PULL }] })).state], ['success', 'success']);
 
   // ── the mark
   const marked = await stroke({ ...BUSY, service: true });
@@ -108,6 +112,14 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
   t('…and comes off after the stroke went through', (await stroke({ service: true, takes: 'pr_ready, labels_remove', pull: HELD })).events, [[SERVICE_EVENT_TYPE, 'pr_ready'], [SERVICE_EVENT_TYPE, 'labels_remove']]);
   const unmarked = await stroke({ pull: HELD });
   t('…with no service writing it is left as it is, said in one line, and never queues for a runner', [unmarked.state, unmarked.events.length, unmarked.logs.includes('the held mark was not updated')], ['success', 1, true]);
+  // A budget of one write an hour: the stroke or an earlier one takes it, and the mark is refused.
+  const spent = () => { const pace = paceFor(); return { ...pace, env: { ...pace.env, OS_PM_WRITE_HOURLY_MAX: '1' } }; };
+  const landed = await stroke({ service: true, takes: 'pr_ready, labels_remove', pull: HELD }, { pace: spent() });
+  t('⭐ a mark the write throttle refuses never decides the answer: a stroke that landed is still exit 0', [landed.state, landed.exit, landed.events.length, landed.logs.includes('the write throttle refused it')], ['success', EXIT_OK, 1, true]);
+  const pace = spent();
+  await stroke({}, { pace });
+  const late = await stroke({ ...BUSY, service: true }, { pace });
+  t('…and a held one is still exit 12', [late.state, late.exit, late.events, late.logs.includes('the write throttle refused it')], ['held', EXIT_CI_HELD, [], true]);
 
   // ── the command line
   const it = github(BUSY);
@@ -122,5 +134,5 @@ export async function ciHoldBattery({ t, main, packRequest, send, exitForResult,
     [console.log, console.error] = [log, error];
   }
   const said = err.join('\n');
-  t('⭐ the seat reads that nothing was sent, when to send it again and what is never held; `--json` carries the same', [code, said.includes('HELD BACK, zero writes') && said.includes('2026-12-25T13:23Z') && said.includes(GO_FIRST_LABEL), JSON.parse(out.join('')).held], [EXIT_CI_HELD, true, [{ op: 'pr_ready', pull: PULL, until: '2026-12-25T13:23:00.000Z' }]]);
+  t('⭐ the seat reads that nothing was sent, when to send it again and what is never held; `--json` carries the same', [code, said.includes('HELD BACK') && said.includes('Nothing of this stroke was written') && said.includes('2026-12-25T13:23Z') && said.includes(GO_FIRST_LABEL), JSON.parse(out.join('')).held], [EXIT_CI_HELD, true, [{ op: 'pr_ready', pull: PULL, until: '2026-12-25T13:23:00.000Z' }]]);
 }
