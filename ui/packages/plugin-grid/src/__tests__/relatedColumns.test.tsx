@@ -288,6 +288,19 @@ describe('a related column in an editable grid', () => {
     fireEvent.keyDown(catcher, { key: 'c', ctrlKey: true });
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('1200'));
   });
+
+  it('copies an option by the label the cell shows', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = renderGrid(['name', 'account.industry'], {
+      schema: { editable: true }, props: { cellSelection: true }, dataSource: dataSourceOf({ update: vi.fn() }),
+    });
+    await screen.findByText('Retail');
+    const target = cell('Shelves', 'Account › Industry');
+    fireEvent.click(target);
+    fireEvent.keyDown(container.querySelector('[data-slot="cell-type-catcher"]') ?? target, { key: 'c', ctrlKey: true });
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Retail'));
+  });
 });
 
 describe('the phone card', () => {

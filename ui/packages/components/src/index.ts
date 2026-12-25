@@ -226,6 +226,9 @@ export {
   type GridCellSelection,
   type GridCellFacts,
   type GridReferenceCells,
+  type GridRangeRefusal,
+  type GridRangeRow,
+  type GridRangeWrite,
 } from './context/gridCellSelection';
 
 // The header that opens the column menu instead of sorting (objectstack#35876):
