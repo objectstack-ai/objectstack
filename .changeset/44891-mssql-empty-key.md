@@ -4,7 +4,7 @@
 
 fix(driver-sql)!: on SQL Server an empty or blank id no longer reaches row 0 of an external table keyed by a number
 
-Clause-②: yes (narrowing)
+Clause-②: no (narrowing)
 Metadata-protocol: none
 Skills-docs: none — no published skill says which ids an external table takes; `content/docs/data-modeling/external-datasources.mdx` does and is updated here
 
