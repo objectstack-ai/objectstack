@@ -38,7 +38,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
 import { requireDefaultExport } from './import-prerequisite.mjs';
-import { parseSourceFile } from './ts-parse.mjs';
+import { parseSourceFile, transpileChecked } from './ts-parse.mjs';
 
 const ts = await requireDefaultExport('typescript', () => import('typescript'), import.meta.url);
 
@@ -116,8 +116,7 @@ export function sourceExports(rootDir) {
     if (known !== undefined) return known.exports;
     const module = { exports: {} };
     evaluated.set(file, module); // before the body runs, so an import cycle sees the partial module, as in Node
-    const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
-      fileName: file,
+    const { outputText } = transpileChecked(file, readFileSync(file, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     });
     const installed = createRequire(file);
