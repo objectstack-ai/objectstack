@@ -311,6 +311,19 @@ describe('the entry form reads its header as the user has it (objectstack#45389)
     expect(ds.findOne.mock.calls.filter(([name]) => name === 'sales_order')).toEqual([]);
   });
 
+  it("a pick in the header counts for the child's create.visibleWhen before it is saved", async () => {
+    mountForm(
+      { mode: 'edit', recordId: 'o1' },
+      { ...LINE_BY_PARENT, userActions: { create: { visibleWhen: "record.customer != 'c2'" } } },
+    );
+    const add = () => screen.queryByTestId('line-items-add');
+    await waitFor(() => expect(add()).not.toBeNull());
+    await pickInHeader('Globex');
+    await waitFor(() => expect(add()).toBeNull());
+    await pickInHeader('Acme');
+    await waitFor(() => expect(add()).not.toBeNull());
+  });
+
   it("in a line's full form, which stays open while the header changes", async () => {
     const { filters } = mountForm(
       {

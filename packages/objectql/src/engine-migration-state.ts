@@ -60,6 +60,8 @@ import type { ObjectQL as ObjectQLClass } from './engine.js';
 export interface MigrationStateHost {
   readonly _registry: ObjectQLClass['_registry'];
   readonly admittedValueShapeViolations: ObjectQLClass['admittedValueShapeViolations'];
+  readonly cascadeDeleteSets: ObjectQLClass['cascadeDeleteSets'];
+  readonly cascadeIssuedDeletes: ObjectQLClass['cascadeIssuedDeletes'];
   creationAttestationRetraction: ObjectQLClass['creationAttestationRetraction'];
   deviationRecording: ObjectQLClass['deviationRecording'];
   readonly drivers: ObjectQLClass['drivers'];
@@ -77,7 +79,10 @@ export interface MigrationStateHost {
   readMigrationFlagRowMemoized: ObjectQLClass['readMigrationFlagRowMemoized'];
   readMigrationFlagVerified: ObjectQLClass['readMigrationFlagVerified'];
   readonly recordedDeviations: ObjectQLClass['recordedDeviations'];
+  releaseAmbientStores: ObjectQLClass['releaseAmbientStores'];
   readonly retractedCreationAttestations: ObjectQLClass['retractedCreationAttestations'];
+  readonly summaryBatchStore: ObjectQLClass['summaryBatchStore'];
+  readonly txStore: ObjectQLClass['txStore'];
   unregisterDriver: ObjectQLClass['unregisterDriver'];
   update: ObjectQLClass['update'];
   valueShapesMigrationVerified: ObjectQLClass['valueShapesMigrationVerified'];
@@ -456,7 +461,7 @@ export class MigrationStateFacet {
   }
 
   /** The body of `ObjectQL#destroy`; the method's docblock there is its contract. */
-  static async destroy(this: Pick<MigrationStateHost, 'drivers' | 'logger' | 'unregisterDriver'>): Promise<void> {
+  static async destroy(this: Pick<MigrationStateHost, 'drivers' | 'logger' | 'releaseAmbientStores' | 'unregisterDriver'>): Promise<void> {
     this.logger.info('Destroying ObjectQL engine', { driverCount: this.drivers.size });
     
     for (const [name, driver] of this.drivers.entries()) {
@@ -475,7 +480,24 @@ export class MigrationStateFacet {
     // primitive, so `defaultDriver` and the datasource defs go with them.
     // Names are snapshotted first: `unregisterDriver` mutates the Map.
     for (const name of [...this.drivers.keys()]) this.unregisterDriver(name);
+    this.releaseAmbientStores();
     
     this.logger.info('ObjectQL engine destroyed');
+  }
+
+  /**
+   * The body of `ObjectQL#releaseAmbientStores`. On Node 22 every ambient store an
+   * engine used slows each `await` of the whole process until it is given back
+   * (`ReleasableAsyncLocalStorage`, `@objectstack/core`).
+   *
+   * `destroy()` calls it, and so does `ObjectQLPlugin.destroy`, because a kernel
+   * shutdown never calls `destroy()`. A unit still in flight keeps its
+   * transaction to its end, and an engine asked again afterwards works as before
+   * for work awaited inside its unit. Other work may read no ambient store any
+   * more: an `async` hook of an unawaited write then starts at once instead of
+   * waiting for the unit's commit.
+   */
+  static releaseAmbientStores(this: Pick<MigrationStateHost, 'cascadeDeleteSets' | 'cascadeIssuedDeletes' | 'summaryBatchStore' | 'txStore'>): void {
+    for (const store of [this.txStore, this.cascadeDeleteSets, this.summaryBatchStore, this.cascadeIssuedDeletes]) store.release();
   }
 }

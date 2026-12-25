@@ -48,8 +48,9 @@
  *      `sales_manager` -> `Sales Manager` still beats `positi…ager`, and it is
  *      derived rather than guessed.
  *
- * The raw reference is never lost — every caller keeps it as the element's
- * `title`, which is where the card says an internal identifier belongs.
+ * The raw reference is on the element's `title` only where tiers 1 and 2 found
+ * no name (`named: false`): beside a name it is an internal id on the screen
+ * (objectstack#45396).
  *
  * ## Why staffing is tri-state, and why that is load-bearing
  *
@@ -354,10 +355,12 @@ export interface ApproverDisplay {
   label: string;
   /** Secondary line: the people filling the seat. Empty when there is none. */
   detail: string;
-  /** The reference verbatim, for `title` / debug surfaces. */
+  /** The reference verbatim. On screen only where {@link named} is false. */
   raw: string;
   /** Probed AND empty — the actionable state, never an unknown rendered as one. */
   unstaffed: boolean;
+  /** The server or the directory named the reference; `false` for a derived or shortened label. */
+  named: boolean;
 }
 
 /** The localized fragments {@link approverDisplay} needs, injected by the caller. */
@@ -419,7 +422,7 @@ export function approverDisplay(
     }
   }
 
-  return { label, detail, raw, unstaffed };
+  return { label, detail, raw, unstaffed, named: Boolean(serverLabel || resolvedLabel) };
 }
 
 /** First non-empty display column of a directory row, or `''`. */

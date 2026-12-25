@@ -384,14 +384,15 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
        * The store cannot honour the scope, so the sweep must be LOUD.
        *
        * PREDICTION, written before the run: `driver-memory` refuses the scoped
-       * `find` (commit 555a89cbd), the sweep's own error isolation catches it, and the
-       * failure is logged at `error` naming the flow. ⛔ What must NOT happen is
+       * `find` (commit 555a89cbd), the failure is logged at `error` naming the
+       * flow, and the job handler rejects with it, so the job service records a
+       * failed run. ⛔ What must NOT happen is
        * the sweep quietly answering with every organization's rows — that is the
        * silent non-isolation the driver's refusal exists to remove, and this
        * card's whole subject is a tick that looks healthy while being wrong.
        */
       it('a store with no tenant isolation REFUSES the sweep, loudly, and launches nothing', async () => {
-        await job.fire(SWEEP_JOB, 'tick-16659-f2');
+        await expect(job.fire(SWEEP_JOB, 'tick-16659-f2')).rejects.toThrow('NO row-level tenant isolation');
 
         const failure = log.errors.find((l) => l.includes('sweep failed'));
         expect(

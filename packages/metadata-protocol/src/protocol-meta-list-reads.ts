@@ -67,7 +67,7 @@ import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { listedPackageBoundItems } from './listed-package-bindings.js';
+import { listedPackageBoundItems, withoutUnshippedStandInBases } from './listed-package-bindings.js';
 import { listedChangedAt, storedEntryChangedAt, storedRowChangedAt, takeListedRowChangedAt, withListedRowChangedAt } from './listed-row-changed-at.js';
 import { packagelessRowWithheld, withServedObjectDecorations } from './protocol-meta-item-face.js';
 import {
@@ -917,6 +917,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // package scope requested by the caller (e.g., Studio sidebar).
             if (packageId && runtimeItems && runtimeItems.length > 0) {
                 runtimeItems = runtimeItems.filter((item: any) => item?._packageId === packageId);
+            }
+            // [#44485] …and no item a package-less stored item would stand in
+            // for under a package that no longer ships the name.
+            if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
+                runtimeItems = withoutUnshippedStandInBases(request.type, runtimeItems, items as unknown[], () => host.shippingPackagesOf(request.type));
             }
             if (runtimeItems && runtimeItems.length > 0) {
                 // Merge, avoiding duplicates. ADR-0048 (#1828) — resolution

@@ -59,6 +59,15 @@ export interface LineLookups {
   defs: Iterable<unknown>;
 }
 
+/** `read()` off a header its host keeps outside React state: the caller renders again when the answer changes. */
+export function useHeldValue(held: HeldHeader, read: () => string): string {
+  const subscribe = useCallback((changed: () => void) => {
+    held.listeners.add(changed);
+    return () => { held.listeners.delete(changed); };
+  }, [held]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 /**
  * The header record as the user has it, narrowed to its id and the fields the
  * lookups of `lines` read through their relationship to it: the caller renders
@@ -74,10 +83,6 @@ export function useHeldHeader(held: HeldHeader, lines: readonly LineLookups[]): 
       ['id', ...names].filter((name) => name in record).map((name) => [name, record[name] ?? null]),
     ));
   };
-  const subscribe = useCallback((changed: () => void) => {
-    held.listeners.add(changed);
-    return () => { held.listeners.delete(changed); };
-  }, [held]);
-  const content = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const content = useHeldValue(held, snapshot);
   return useMemo(() => (content ? (JSON.parse(content) as Record<string, unknown>) : undefined), [content]);
 }

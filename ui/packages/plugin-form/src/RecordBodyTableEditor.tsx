@@ -36,7 +36,7 @@
 
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchTransactionOperation, GridFieldMetadata } from '@object-ui/types';
-import { resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { relatedCreateVisible, resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
@@ -418,6 +418,18 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     [parentSchema, headerRow, savedRow, predicateScope, parentObject],
   );
 
+  // The two writes are the child's: a new line is a child created under this
+  // record, so its `create.visibleWhen` reads the record as New's does
+  // (objectstack#45599), with the changes of the open edit.
+  const lineAddAllowed = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName, perms });
+    return verdict.allowed && relatedCreateVisible(verdict.predicates, {
+      record: headerRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    });
+  }, [childSchema, objectName, perms, headerRow, parentSchema, predicateScope]);
+
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
     ? { childObject: objectName, relationshipField, rows, original, childSchema, perms }
@@ -500,7 +512,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).
-            allowAdd: !parentHandLocked && resolveAffordance('relatedNew', lineSource).allowed,
+            allowAdd: !parentHandLocked && lineAddAllowed,
             allowDelete: !parentHandLocked && resolveAffordance('relatedRowDelete', lineSource).allowed,
             ...(parentHandLocked ? { allowReorder: false } : {}),
           } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata}

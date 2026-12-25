@@ -1,7 +1,7 @@
 ---
 title: Mapping schema — Data Protocol reference
 navTitle: Mapping
-description: "Mapping schemas of the ObjectStack Data Protocol: ImportFieldMapping, Mapping, TransformType — each property with its type, default and a TypeScript example."
+description: "Mapping schemas of the ObjectStack Data Protocol: ImportChildMapping and 3 more — each property with its type, default and a TypeScript example."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -13,12 +13,35 @@ description: "Mapping schemas of the ObjectStack Data Protocol: ImportFieldMappi
 ## TypeScript Usage
 
 ```typescript
-import { ImportFieldMappingSchema, MappingSchema, TransformType } from '@objectstack/spec/data';
-import type { ImportFieldMapping, Mapping, TransformType } from '@objectstack/spec/data';
+import { ImportChildMappingSchema, ImportFieldMappingSchema, MappingSchema, TransformType } from '@objectstack/spec/data';
+import type { ImportChildMapping, ImportFieldMapping, Mapping, TransformType } from '@objectstack/spec/data';
 
 // Validate data
-const result = ImportFieldMappingSchema.parse(data);
+const result = ImportChildMappingSchema.parse(data);
 ```
+
+---
+
+## ImportChildMapping
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **targetObject** | `string` | ✅ | Object of the lines. It has a `master_detail` field to the `targetObject` of the mapping |
+| **relationshipField** | `string` | optional | The `master_detail` field of the line that names its document. Found by itself when the object has one such field; required when it has two. The import fills it, so no `fieldMapping` entry may |
+| **fieldMapping** | `{ source: string \| string[]; target: string \| string[]; transform?: Enum<'none' \| 'constant' \| 'lookup' \| 'split' \| 'join' \| 'javascript' \| 'map' \| …>; params?: object }[]` | ✅ | Columns of the line. A column belongs to the document or to its lines, never to both |
+| **absentLines** | `Enum<'delete'>` | optional | What happens to the stored lines of a document the import finds: `delete` removes them and writes the lines of the file in their place, in one transaction. Required unless `mode` is `insert`, which finds no document. A document with no line in the file keeps its lines |
+
+### Nested Shape: `ImportChildMapping.fieldMapping[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **source** | `string \| string[]` | ✅ | Source column header(s) |
+| **target** | `string \| string[]` | ✅ | Target object field(s); a declared part of a compound field is written field.part (e.g. mailing_address.street), and the parts one row maps are assembled into that field's value |
+| **transform** | `Enum<'none' \| 'constant' \| 'lookup' \| 'split' \| 'join' \| 'javascript' \| 'map' \| …>` | optional (default: `"none"`) |  |
+| **params** | `{ value?: any; valueMap?: Record<string, any>; separator?: string }` | optional |  |
+
 
 ---
 
@@ -49,6 +72,7 @@ const result = ImportFieldMappingSchema.parse(data);
 | **fieldMapping** | `{ source: string \| string[]; target: string \| string[]; transform?: Enum<'none' \| 'constant' \| 'lookup' \| 'split' \| 'join' \| 'javascript' \| 'map' \| …>; params?: object }[]` | ✅ |  |
 | **mode** | `Enum<'insert' \| 'update' \| 'upsert'>` | optional (default: `"insert"`) |  |
 | **upsertKey** | `string[]` | optional | Fields to match for upsert (e.g. email) |
+| **children** | `{ targetObject: string; relationshipField?: string; fieldMapping: object[]; absentLines?: Enum<'delete'> }[]` | optional | Lines the same file brings: each row is one line, and the columns of `fieldMapping` name the document it belongs to. Rows below each other are one document when they repeat its `upsertKey` or leave its columns blank. A document and its lines are written in one transaction, whole or not at all. One child in this version |
 | **blankKeyFields** | `string[]` | optional | Fields of `upsertKey` a row may leave blank: such a row matches only a record where the field is empty too (a price without a customer beside the prices of single customers). Absent, a row blank in one key field has no key: an upsert creates it, an update skips it. A row blank in every key field has no key either way |
 | **connectorSource** | `{ connector: string; action: string; input?: Record<string, any>; recordsPath?: string; … }` | optional | Pull binding: the rest/openapi connector this mapping pulls rows from (one-way, full or timestamp-incremental; a `job` sets the cadence). Pulled when a job drives it — a `job` whose `pull: { mapping }` names this mapping, on the job's schedule; the binding alone moves no rows. A source field `fieldMapping` reads that is gone refuses the whole pull before it writes (`source_column_missing`): judged by the response an `openapi` document declares, otherwise by the records of a full pull, never of an incremental one |
 | **datasourceSource** | `{ object: string; watermark: object; full?: boolean; deletePolicy?: Enum<'mark' \| 'ignore'>; … }` | optional | Pull binding: the federated object this mapping pulls rows from (one-way; a `job` sets the cadence), read in windows cut on `watermark.field`. Exclusive with `connectorSource`. Pulled when a job drives it — a `job` whose `pull: { mapping }` names this mapping; the binding alone moves no rows. A mapped column the remote table no longer has refuses the whole pull before it writes (`source_column_missing`) |
@@ -69,6 +93,15 @@ const result = ImportFieldMappingSchema.parse(data);
 | **target** | `string \| string[]` | ✅ | Target object field(s); a declared part of a compound field is written field.part (e.g. mailing_address.street), and the parts one row maps are assembled into that field's value |
 | **transform** | `Enum<'none' \| 'constant' \| 'lookup' \| 'split' \| 'join' \| 'javascript' \| 'map' \| …>` | optional (default: `"none"`) |  |
 | **params** | `{ value?: any; valueMap?: Record<string, any>; separator?: string }` | optional |  |
+
+### Nested Shape: `Mapping.children[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **targetObject** | `string` | ✅ | Object of the lines. It has a `master_detail` field to the `targetObject` of the mapping |
+| **relationshipField** | `string` | optional | The `master_detail` field of the line that names its document. Found by itself when the object has one such field; required when it has two. The import fills it, so no `fieldMapping` entry may |
+| **fieldMapping** | `{ source: string \| string[]; target: string \| string[]; transform?: Enum<'none' \| 'constant' \| 'lookup' \| 'split' \| 'join' \| 'javascript' \| 'map' \| …>; params?: object }[]` | ✅ | Columns of the line. A column belongs to the document or to its lines, never to both |
+| **absentLines** | `Enum<'delete'>` | optional | What happens to the stored lines of a document the import finds: `delete` removes them and writes the lines of the file in their place, in one transaction. Required unless `mode` is `insert`, which finds no document. A document with no line in the file keeps its lines |
 
 ### Nested Shape: `Mapping.connectorSource`
 

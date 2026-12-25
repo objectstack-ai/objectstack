@@ -263,7 +263,7 @@ describe('#9285 seam 1 — reconcileFederatedBindings reports the unreadable reg
       // "there were none".
       expect(errors[0].message).toMatch(/NOT "no federated objects to bind"/);
       // FIX.
-      expect(errors[0].message).toMatch(/restart \(or trigger a metadata reload\)/);
+      expect(errors[0].message).toMatch(/restart \(or publish any object\)/);
       // `Logger.error` is `(message, error?, meta?)` — the cause rides slot 2.
       expect(errors[0].args[0]).toBeInstanceOf(Error);
     });

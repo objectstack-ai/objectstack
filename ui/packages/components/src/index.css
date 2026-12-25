@@ -213,7 +213,7 @@
      wins, and `rtl:rotate-180` sets the same property, so it turns once. A
      mirror (`-scale-x-100`) would turn it back; do not add one.
    - Read from the parent, because `:dir()` is defined for HTML elements only.
-   - Not in a carousel, whose buttons stand on fixed sides.
+   - Not in a carousel: its buttons turn their own arrows, and only where it moves sideways.
    - Icons that name a side of the screen (align, panel) are not listed.
 
    The same rule stands in `@object-ui/app-shell` styles.css. */

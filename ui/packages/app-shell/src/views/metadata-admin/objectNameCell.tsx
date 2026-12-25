@@ -1,12 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The action list's Object Name cell and the dataset list's Object cell: the
+ * The Object cell of the action, dataset, sharing rule and view lists: the
  * bound object by its label, the way the report list names its dataset
  * (`./datasetNameCell.tsx`).
  *
- * Both columns are the spec's (`METADATA_LIST_REGISTRY`), and an action and a
- * dataset store their object by machine name, so the cells read `bao_xiu`
+ * The columns are the spec's (`METADATA_LIST_REGISTRY`), and each of these
+ * types stores its object by machine name, so the cells read `bao_xiu`
  * where the object list, one click away, reads the object's label. The lists hold no
  * object catalog, so this cell reads one: the draft-overlaid object list
  * (`client.list('object')`, as the object pickers read it), each label resolved
@@ -19,8 +19,9 @@
  * Nothing is kept once it settles — a list drawn later reads the catalog again,
  * so an object relabelled in between shows its new label.
  *
- * The machine name stays on the cell's tooltip; an object the catalog does not
- * hold (deleted, or not readable here), and the cell before the read lands,
+ * The label stands alone, with no machine name on its tooltip
+ * (objectstack#45396): the object's own page has it. An object the catalog does
+ * not hold (deleted, or not readable here), and the cell before the read lands,
  * show the machine name, never a blank.
  */
 
@@ -80,7 +81,7 @@ export function ObjectNameCell({ name }: { name: string }) {
   const doc = docs?.find((d) => d?.name === name);
   const label = doc ? labelOf(doc.label, locale) : undefined;
   if (!label || label === name) return <>{name}</>;
-  return <span title={name}>{label}</span>;
+  return <span>{label}</span>;
 }
 
 /** A cell holding an object's machine name; any other value draws as the column always drew it. */

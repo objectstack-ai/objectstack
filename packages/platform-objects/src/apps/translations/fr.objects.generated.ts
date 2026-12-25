@@ -3872,6 +3872,18 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Nombre d’échecs"
       },
+      failures_in_a_row: {
+        label: "Échecs consécutifs",
+        help: "Exécutions en échec depuis la dernière réussie. Une exécution avec nouvelles tentatives compte une seule fois."
+      },
+      failing_since: {
+        label: "En échec depuis",
+        help: "Début de la première exécution en échec après la dernière réussie. Vide tant que la tâche fonctionne."
+      },
+      failure_notice_at: {
+        label: "Dernier avis d’échec le",
+        help: "Date à laquelle les administrateurs ont été avertis pour la dernière fois que cette tâche continue d’échouer"
+      },
       created_at: {
         label: "Créé le"
       },
@@ -3927,6 +3939,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Récents",
+        emptyState: {
+          title: "Aucune exécution de tâche",
+          message: "Aucune tâche en arrière-plan n’a encore été exécutée."
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Erreurs"
+      },
+      document_counts: {
+        label: "Documents et lignes",
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Les compteurs ci-dessus sont des lignes du fichier"
       },
       write_mode: {
         label: "Mode d’écriture",
@@ -5328,6 +5353,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+      },
+      source_label: {
+        label: "Nom de la source",
+        help: "Le libellé propre à la source, tel que son auteur l'a écrit. Réécrit chaque fois que la source est enregistrée avec un autre libellé."
       },
       package_id: {
         label: "Paquet",

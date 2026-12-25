@@ -62,7 +62,7 @@ import { useSuggestFrom } from './suggestFrom';
 function refusalContent(refusal: string | string[]): React.ReactNode {
   if (typeof refusal === 'string') return refusal;
   return (
-    <ul className="list-disc space-y-1 pl-4">
+    <ul className="list-disc space-y-1 ps-4">
       {refusal.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
   );

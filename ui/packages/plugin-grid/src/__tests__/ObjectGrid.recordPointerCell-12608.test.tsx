@@ -31,6 +31,7 @@ import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields, registerFieldRenderer, TextCellRenderer, type CellRendererProps } from '@object-ui/fields';
 import { ActionProvider, RelatedRecordActionsProvider } from '@object-ui/react';
 import { MePermissionsProvider } from '@object-ui/permissions';
+import { I18nProvider } from '@object-ui/i18n';
 
 registerAllFields();
 
@@ -114,8 +115,8 @@ describe('ObjectGrid — a referenceVia pointer cell draws the record it names (
 
     const cell = link.closest('[data-record-pointer="readable"]') as HTMLElement;
     expect(cell).not.toBeNull();
-    // The raw id moved to the tooltip; the object's icon is drawn beside the name.
-    expect(cell).toHaveAttribute('title', 'opp-1');
+    // The tooltip is the whole name, never the id; the object's icon is drawn beside the name.
+    expect(cell).toHaveAttribute('title', 'Acme renewal');
     expect(cell.querySelector('svg.lucide-briefcase')).not.toBeNull();
     // objectstack#35985 — drawn as the object's tile, in the object's colour.
     expect(cell.querySelector('[data-object-icon-tile]')).toHaveAttribute('data-object-icon-tile', 'purple');
@@ -483,5 +484,77 @@ describe('ObjectGrid — a pointer cell titles a record through its name field f
     await screen.findByRole('link', { name: 'Acme renewal' });
     await waitFor(() => expect(container.querySelectorAll('[data-record-pointer="readable"]')).toHaveLength(2));
     expect(container.querySelector('[data-face]')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#45507 — a record whose declared name field is a CHOICE is named
+ * by the option's label in the reader's language, the rule the phone card title
+ * follows (`titleFieldStoresOptionCode`, shared), never by the stored code.
+ */
+describe('ObjectGrid — a pointer cell names a record by the label of its choice name field (objectstack#45507)', () => {
+  const OPTIONS = [
+    { value: 'plan', label: 'The Plan' },
+    { value: 'actuals', label: 'The Actuals' },
+  ];
+  const planDef = (key: Record<string, unknown>) => ({
+    name: 'erp_plan',
+    label: 'Planning',
+    icon: 'calendar',
+    nameField: 'key',
+    fields: { key: { name: 'key', label: 'Key', options: OPTIONS, ...key } },
+  });
+
+  function renderPointer(key: Record<string, unknown>, stored: unknown, language?: string) {
+    const dataSource: any = {
+      find: vi.fn(async (objectName: string) => ({ data: objectName === 'erp_plan' ? [{ id: 'p-1', key: stored }] : [] })),
+      getObjectSchema: vi.fn(async (objectName: string) => (objectName === 'erp_plan' ? planDef(key) : REQUEST_DEF)),
+      findOne: vi.fn(),
+    };
+    const schema: any = {
+      type: 'object-grid' as const,
+      objectName: 'sys_approval_request',
+      columns: ['process_name', 'object_name', 'record_id'],
+      data: {
+        provider: 'value',
+        items: [{ id: 'req-1', process_name: 'flow:plan_approval', object_name: 'erp_plan', record_id: 'p-1' }],
+      },
+    };
+    const grid = (
+      <ActionProvider>
+        <RelatedRecordActionsProvider value={makeHost()}>
+          <ObjectGrid schema={schema} dataSource={dataSource} />
+        </RelatedRecordActionsProvider>
+      </ActionProvider>
+    );
+    // The app's own bundle, under the keys `useObjectLabel` reads an option's label by.
+    const resources = { zh: { erp: { objects: {}, fieldOptions: { erp_plan: { key: { plan: '计划' } } } } } };
+    return render(language === undefined ? grid : (
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false, resources }}>{grid}</I18nProvider>
+    ));
+  }
+
+  it.each([
+    ['select', { type: 'select' }, 'plan', 'The Plan'],
+    ['multiselect', { type: 'multiselect' }, ['plan', 'actuals'], /^The Plan\s*The Actuals$/],
+    ['text with an options list', { type: 'text' }, 'plan', 'The Plan'],
+  ])('a %s name field reads its label, inside the one link to the record', async (_kind, key, stored, name) => {
+    renderPointer(key, stored);
+    const link = await screen.findByRole('link', { name });
+    expect(link).toHaveAttribute('href', '/apps/crm/erp_plan/record/p-1');
+    expect(link.querySelector('a')).toBeNull();
+    expect(screen.queryByText('plan')).toBeNull();
+  });
+
+  it("the label is the one of the reader's language", async () => {
+    renderPointer({ type: 'select' }, 'plan', 'zh');
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: '计划' })).toHaveAttribute('href', '/apps/crm/erp_plan/record/p-1'));
+  });
+
+  it('CONTROL: a text name field whose format draws a link keeps its stored text', async () => {
+    renderPointer({ type: 'text', format: 'email' }, 'plan@example.com');
+    const link = await screen.findByRole('link', { name: 'plan@example.com' });
+    expect(link.children).toHaveLength(0);
   });
 });

@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [#44842] The two cached reads of the stored overlay rows (a type's rows, one
-// item's rows) share a read in flight, and one statement can fill the by-name
-// entries of many items ahead of their reads.
+// item's rows) share a read in flight, one statement can fill the by-name
+// entries of many items ahead of their reads, and an item's `version` is made of
+// the rows its read holds.
 //
 // With `held`, the store double answers a read only when the test lets it, with
 // the rows as they stood when the read was sent, so a case can let a write land
@@ -11,7 +12,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // The protocol loads this package inside its bodies; loading it here keeps that out of a case's clock.
 import '@objectstack/lint';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+import { servedVersionToken } from './protocol-stored-overlay-reads.js';
 import { META_OVERLAY_CACHE_DEFAULT_TTL_MS, META_OVERLAY_CACHE_TTL_ENV, retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 type Row = Record<string, unknown>;
@@ -24,11 +27,14 @@ const labels = (rows: Row[]) => rows.map((r) => (r.metadata as { label: string }
 
 const matches = (stored: Row, where: Row): boolean => Object.entries(where).every(([key, wanted]) => {
     if (key.startsWith('$')) throw new Error(`store double: unsupported combinator ${key}`);
-    if (wanted === null || typeof wanted !== 'object') return stored[key] === wanted;
+    if (wanted === null || typeof wanted !== 'object') return (stored[key] ?? null) === wanted;
     const set = (wanted as { $in?: unknown }).$in;
     if (!Array.isArray(set)) throw new Error(`store double: unsupported operator in ${JSON.stringify(wanted)}`);
     return set.includes(stored[key]);
 });
+
+/** The address an item read asks its version at. */
+interface VersionRequest { type: string; name: string; packageId?: string; member?: string }
 
 /** One statement the store holds until the test answers it. */
 interface Pending { where: Row; answer: () => void; fail: (error: Error) => void }
@@ -50,6 +56,12 @@ function harness(rows: Row[], opts: { seam?: boolean; held?: boolean } = {}) {
                 pending.push({ where: query.where, answer: () => resolve(found), fail: reject });
             });
         },
+        findOne: async (table: string, query: { where: Row }) => {
+            assertEngineFindOnePredicate(table, query as never);
+            if (table !== 'sys_metadata') return null;
+            sent.push(query.where);
+            return structuredClone(rows.find((stored) => matches(stored, query.where)) ?? null);
+        },
         registerMiddleware: (fn: Middleware) => { middlewares.push(fn); },
         ...(opts.seam === false ? {} : { writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} } }),
     };
@@ -57,6 +69,7 @@ function harness(rows: Row[], opts: { seam?: boolean; held?: boolean } = {}) {
         readItemActiveRows(type: string, name: string, cached?: boolean): Promise<Row[]>;
         readActiveOverlayRows(request: { type: string; packageId?: string }): Promise<Row[]>;
         primeItemRows(request: { items: Array<{ type: string; name: string }> }): Promise<void>;
+        readVersionToken(request: VersionRequest, state: 'active', binding?: string | null): Promise<string | null>;
     };
     /** A `sys_metadata` write as the engine makes one: the middleware chain around the row. */
     const write = async (apply: () => void) => {
@@ -344,5 +357,75 @@ describe('[#44842] one statement for the rows of many items', () => {
         const off = harness(STORED);
         await off.protocol.primeItemRows({ items: ITEMS });
         expect([one.sent, noSeam.sent, off.sent]).toEqual([[], [], []]);
+    });
+});
+
+describe('[#44842] the version of an item is made of the rows its read holds', () => {
+    /** A row as a save leaves it: stamped. */
+    const saved = (type: string, name: string, package_id: string | null = null, extra: Row = {}): Row => ({
+        ...row(type, name, package_id), checksum: `sha256:${type}/${name}/${package_id}/${String(extra.bundle_member ?? '')}`, ...extra,
+    });
+    const ROWS = [
+        saved('page', 'home', 'com.acme.b'), saved('page', 'home'), saved('pages', 'home', 'com.acme.z'),
+        saved('dashboards', 'board'), saved('view', 'home'),
+        saved('email_template', 'welcome'), saved('email_template', 'welcome', null, { id: 'fr', bundle_member: 'fr-FR' }),
+    ];
+    const read = async (h: ReturnType<typeof harness>, request: VersionRequest, binding: string | null | undefined, held = true) => {
+        const rows = held ? await h.protocol.readItemActiveRows(request.type, request.name, true) : undefined;
+        const before = h.sent.length;
+        const token = await servedVersionToken(h.protocol as never, request, binding, rows as never);
+        return { token, statements: h.sent.length - before };
+    };
+
+    it.each([
+        ['the package-less row', { type: 'page', name: 'home' }, null, true],
+        ['the one package the item is bound to', { type: 'page', name: 'home' }, 'com.acme.b', true],
+        ['the package named', { type: 'page', name: 'home', packageId: 'com.acme.b' }, undefined, true],
+        ['a package named with no row of its own', { type: 'page', name: 'home', packageId: 'com.acme.c' }, undefined, false],
+        ['a package whose row has the other spelling of the type', { type: 'page', name: 'home', packageId: 'com.acme.z' }, undefined, false],
+        ['a type asked in the plural', { type: 'pages', name: 'home' }, null, true],
+        ['an item stored under the plural alone', { type: 'dashboard', name: 'board' }, null, false],
+        ['the canonical member of a bundle', { type: 'email_template', name: 'welcome' }, null, true],
+        ['a member of a bundle', { type: 'email_template', name: 'welcome', member: 'fr-FR' }, null, true],
+        ['a member with no row', { type: 'email_template', name: 'welcome', member: 'de-DE' }, null, false],
+    ] as Array<[string, VersionRequest, string | null | undefined, boolean]>)('%s: the token the store read makes, with no statement', async (_label, request, binding, stored) => {
+        const h = harness(ROWS);
+        const own = await h.protocol.readVersionToken(request, 'active', binding);
+        expect(await read(h, request, binding)).toEqual({ token: own, statements: 0 });
+        expect(own).toEqual(stored ? expect.stringMatching(/^hmac-sha256:/) : null);
+    });
+
+    it('CONTROL: the rows of one name make different tokens', async () => {
+        const h = harness(ROWS);
+        const tokens = [
+            (await read(h, { type: 'page', name: 'home' }, null)).token, (await read(h, { type: 'page', name: 'home' }, 'com.acme.b')).token,
+            (await read(h, { type: 'email_template', name: 'welcome' }, null)).token,
+            (await read(h, { type: 'email_template', name: 'welcome', member: 'fr-FR' }, null)).token,
+        ];
+        expect(new Set(tokens).size).toBe(4);
+    });
+
+    it.each([
+        ['an authoring read, which hands no rows', ROWS, {}, null, false],
+        ['an item whose binding is not known', ROWS, {}, undefined, true],
+        ['a row with no stamp', [row('page', 'home')], {}, null, true],
+        ['two rows at one address', [saved('page', 'home'), saved('page', 'home', null, { id: 'twin' })], {}, null, true],
+        ['an engine without the write epoch', ROWS, { seam: false }, null, true],
+        ['the cache off', ROWS, { off: true }, null, true],
+    ] as Array<[string, Row[], { seam?: boolean; off?: boolean }, string | null | undefined, boolean]>)('%s: asks the store', async (_label, rows, opts, binding, held) => {
+        if (opts.off) vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0');
+        const h = harness(rows, { seam: opts.seam });
+        const request = { type: 'page', name: 'home' };
+        const { token, statements } = await read(h, request, binding, held);
+        expect(statements).toBeGreaterThan(0);
+        expect(token).toBe(await h.protocol.readVersionToken(request, 'active', binding));
+        expect(token).toMatch(/^hmac-sha256:/);
+    });
+
+    it('a store read that fails is the read\'s own failure', async () => {
+        const h = harness([row('page', 'home')]);
+        const rows = await h.protocol.readItemActiveRows('page', 'home', true);
+        h.engine.findOne = async () => { throw new Error('connection terminated'); };
+        await expect(servedVersionToken(h.protocol as never, { type: 'page', name: 'home' }, null, rows as never)).rejects.toThrow('connection terminated');
     });
 });
