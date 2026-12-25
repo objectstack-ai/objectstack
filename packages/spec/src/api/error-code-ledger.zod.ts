@@ -1461,6 +1461,11 @@ export const ERROR_CODE_LEDGER = {
     // the row, and `update` mode or `skipBlankMatchKey` reports it skipped
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
+    // [#44981] An import row whose write was not confirmed (a lost connection, a
+    // timeout) and whose key the database makes: the row may be stored, and
+    // nothing can tell, so it is not sent again. A row's `code`, never a
+    // response status.
+    'IMPORT_ROW_OUTCOME_UNKNOWN',
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a

@@ -115,7 +115,7 @@ export function useObjectGridGenerateColumns({
 
   // A related column's draft with no record link and no view-authored key.
   const relatedDraft = useCallback((name: string, face: RelatedColumnFace): ObjectGridColumnDraft => ({
-    header: face.label,
+    header: face.header(),
     accessorKey: name,
     ...(face.def.type && { type: face.def.type as string }),
     ...(alignsAsNumber(resolveGridCellRendering(face.def).rendererType, face.def, () => holdsNumber(name, face)) && { align: 'right' as const }),
@@ -404,8 +404,9 @@ export function useObjectGridGenerateColumns({
             const rawHeader = related?.label
               || resolveColumnLabel(objectFields?.[col.field]?.label, uiLanguage)
               || col.field.charAt(0).toUpperCase() + col.field.slice(1).replace(/_/g, ' ');
-            const header = authoredHeader
+            const fieldHeader = authoredHeader
               || (schema.objectName ? resolveFieldLabel(schema.objectName, col.field, rawHeader) : rawHeader);
+            const header = related ? related.header(fieldHeader) : fieldHeader;
 
             // Build custom cell renderer based on column configuration
             let cellRenderer: ((value: any, row: any) => React.ReactNode) | undefined;
@@ -735,7 +736,8 @@ export function useObjectGridGenerateColumns({
           const withheld = !related && isWithheldGridColumn(undefined, objectTypesPending);
           const rawFieldLabel = fieldDef?.label;
           const rawHeader = rawFieldLabel || fieldName.charAt(0).toUpperCase() + fieldName.slice(1).replace(/_/g, ' ');
-          const header = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const fieldHeader = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
+          const header = related ? related.header(fieldHeader) : fieldHeader;
 
           // TWO resolves, two names (objectui#8920). "Resolve type" here means
           // objectDef type > heuristic inference — WHICH TYPE THE FIELD HAS,

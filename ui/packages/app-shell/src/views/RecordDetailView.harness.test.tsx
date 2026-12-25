@@ -3144,8 +3144,9 @@ describe('RecordDetailView.recordEditState-35599', () => {
    * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
    * `files`: the quote and its line each carry a file field.
    * `submit`: the quote declares an action of the app in its header.
+   * `sentSection`: a section only a quote with the status Sent shows, with a required field, beside a field with that rule of its own.
    */
-  const objectsWith = ({ lineEnable, closedStates, files, submit }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
+  const objectsWith = ({ lineEnable, closedStates, files, submit, sentSection }: { sentSection?: boolean; lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
@@ -3156,6 +3157,12 @@ describe('RecordDetailView.recordEditState-35599', () => {
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
         ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
+        ...(sentSection
+          ? {
+              sent_note: { type: 'text', label: 'Sent note', group: 'basic', visibleWhen: "record.status == 'sent'" },
+              carrier: { type: 'text', label: 'Carrier', group: 'sending', required: true },
+            }
+          : {}),
         ...(closedStates
           ? {
               status: {
@@ -3176,6 +3183,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       // field group of the parent names it.
       fieldGroups: [
         { key: 'basic', label: 'Basic' },
+        ...(sentSection ? [{ key: 'sending', label: 'Sending', visibleWhen: "record.status == 'sent'" }] : []),
         { key: 'lines', label: 'Lines', relatedList: 'showcase_line' },
         { key: 'tasks', label: 'Tasks', relatedList: 'showcase_task' },
       ],
@@ -3476,6 +3484,39 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const ops = view.dataSource.batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
     expect(ops).toHaveLength(5);
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
+  });
+
+  it('the edited status shows its section at once, filled in and saved with it; changed back, nothing hidden is saved (objectstack#45513)', async () => {
+    const view = renderPage(objectsWith({ closedStates: { status: ['accepted'] }, sentSection: true }));
+    await enterEditState(view);
+    const details = () => view.container.querySelector('[data-record-column="details"]') as HTMLElement;
+    const input = (label: string) => within(details()).queryByRole('textbox', { name: label }) as HTMLInputElement | null;
+    expect(details().textContent).not.toContain('Sending');
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(details().textContent).toContain('Sending'), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Post' } });
+    fireEvent.change(input('Sent note')!, { target: { value: 'By hand' } });
+
+    // Changed back: the section and the field are gone, and what was typed is not a change to save.
+    fireEvent.change(input('Carrier')!, { target: { value: '' } });
+    await pickStatus(view.container, 'Draft');
+    await waitFor(() => expect(details().textContent).not.toContain('Sending'), { timeout: 5000 });
+    expect(input('Sent note')).toBeNull();
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    view.dataSource.batchTransaction.mockRejectedValueOnce(new Error('Not now'));
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const dataOf = (call: number) => (view.dataSource.batchTransaction.mock.calls[call][0] as Array<Record<string, any>>).find((o) => o.object === PARENT)?.data;
+    expect(dataOf(0)).toEqual({ status: 'draft', summary: 'Second' });
+
+    // Sent again, and filled in: one save carries all of it.
+    await waitFor(() => expect(headerButton('Save')).not.toBeNull(), { timeout: 5000 });
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(input('Carrier')).not.toBeNull(), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Courier' } });
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(dataOf(1)).toEqual({ status: 'sent', summary: 'Second', carrier: 'Courier', sent_note: 'By hand' });
   });
 
   it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
@@ -6252,6 +6293,245 @@ describe('RecordDetailView.assistantTurn-44608', () => {
   });
 });
 
+// ── RecordDetailView.assistantTurnRelated-45359 ─────────────────────────────
+
+/**
+ * objectstack#45359 — the assistant's turn changes a related record and not the
+ * one on screen: each part of the page that shows related records shows the
+ * change, and nothing that did not change is read again.
+ *
+ * Over a source that answers the page's one request (`getRecordPage`) from the
+ * same rows as `find`, and a page that draws one part of each kind: a related
+ * list, the badge of a list in a closed tab, a reference rail and a line grid.
+ */
+describe('RecordDetailView.assistantTurnRelated-45359', () => {
+  restoreAfterBlock();
+
+  const ACCOUNT = 'account_45359';
+  const CONTACT = 'contact_45359';
+  const DEAL = 'deal_45359';
+  const VISIT = 'visit_45359';
+  const LINE = 'line_45359';
+  type Row = Record<string, unknown> & { id: string };
+  const child = (name: string, label: string) => ({
+    name, label, pluralLabel: `${label}s`, nameField: 'name',
+    fields: {
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Name' },
+      email: { type: 'text', label: 'Email' },
+      account: { type: 'lookup', reference: ACCOUNT, label: 'Account' },
+    },
+  });
+  const objects = [
+    { name: ACCOUNT, label: 'Account', fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } } },
+    child(CONTACT, 'Contact'), child(DEAL, 'Deal'), child(VISIT, 'Visit'), child(LINE, 'Line'),
+  ];
+  const list = (objectName: string, more: Record<string, unknown> = {}) => ({
+    type: 'record:related_list',
+    properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
+  });
+  const page = {
+    name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
+    regions: [{
+      name: 'main', width: 'full',
+      components: [
+        { type: 'page:header' },
+        list(CONTACT),
+        { type: 'record:reference_rail', properties: { entries: [{ objectName: VISIT, relationshipField: 'account', limit: 2 }] } },
+        { type: 'record:line_items', properties: { childObject: LINE, relationshipField: 'account', columns: [{ name: 'name', label: 'Line name', type: 'text' }] } },
+        {
+          type: 'page:tabs',
+          properties: { items: [
+            { value: 'notes', label: 'Notes', children: [] },
+            { value: 'deals', label: 'Deals', children: [list(DEAL)] },
+          ] },
+        },
+      ],
+    }],
+  };
+
+  function source({ pageRequest = true } = {}) {
+    const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
+    const account: Row = { id: 'A-1', name: 'Northwind' };
+    const tables: Record<string, Row[]> = {
+      [CONTACT]: [row('c1', 'Ada'), row('c2', 'Alan')],
+      [DEAL]: [row('d1', 'Renewal')],
+      [VISIT]: [row('v1', 'Kick-off'), row('v2', 'Review')],
+      [LINE]: [row('l1', 'Anvil')],
+    };
+    const asked: string[] = [];
+    const answer = (object: string, top?: number, skip = 0) => {
+      const rows = tables[object] ?? [];
+      return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
+    };
+    const dataSource = {
+      find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
+        asked.push(object);
+        const { rows, total } = answer(object, params?.$top, params?.$skip);
+        const kept = params?.$select;
+        return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
+      }),
+      findOne: vi.fn(async (object: string) => { asked.push(object); return object === ACCOUNT ? { ...account } : null; }),
+      create: vi.fn(async () => ({})), update: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      ...(pageRequest ? {
+        getRecordPage: vi.fn(async (_object: string, _id: string, request: { related?: { object: string; top: number }[] }) => {
+          asked.push('page');
+          return {
+            record: { ...account },
+            related: (request.related ?? []).map((r) => {
+              const { rows, total } = answer(r.object, r.top);
+              return { object: r.object, records: rows, total };
+            }),
+          };
+        }),
+      } : {}),
+    };
+    return { dataSource, tables, account, asked, row };
+  }
+  type Source = ReturnType<typeof source>;
+
+  async function open(s: Source) {
+    const metadata = {
+      objects, pages: [page], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? [page] : []), getItem: async () => null,
+      getItemsByType: (type: string) => (type === 'page' ? [page] : []),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <SchemaRendererProvider dataSource={s.dataSource as never}>
+            <MemoryRouter initialEntries={[`/apps/crm/${ACCOUNT}/record/A-1`]}>
+              <Routes>
+                <Route
+                  path="/apps/:appName/:objectName/record/:recordId"
+                  element={<RecordDetailView dataSource={s.dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await screen.findByText('Ada', undefined, { timeout: 5000 });
+    await screen.findByText('Kick-off');
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
+    await waitFor(() => expect(dealBadge()).toBe('Deals1'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what opening the page still reads must be over before the turn's reads are counted
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+    s.asked.length = 0;
+  }
+  const lineNames = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label="Line name"]'), (i) => i.value).filter(Boolean);
+  const dealBadge = () => screen.getByRole('tab', { name: /Deals/ }).textContent;
+  const turnOver = () => act(async () => announceActionWrite({ reread: true }));
+  const quietTurnOver = async () => {
+    await turnOver();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- nothing may happen after the turn, and no condition says so
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+  };
+
+  beforeEach(() => {
+    RelatedCountStore._reset();
+    __clearRecordEditableCache();
+    __resetRecordApprovalsStore();
+    // Every part counts as in view, so each has read before the turn.
+    vi.stubGlobal('IntersectionObserver', undefined);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ allowed: true, data: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('a related list shows the added, the changed and the removed record, and reads nothing of the other lists', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT] = [{ ...s.tables[CONTACT][1], email: 'alan.new@example.com' }, s.row('c3', 'Grace')];
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(screen.getByText('alan.new@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('Ada')).toBeNull();
+    expect(s.asked[0]).toBe('page');
+    expect(s.asked).toContain(CONTACT);
+    expect(s.asked).not.toContain(VISIT);
+    expect(s.asked).not.toContain(DEAL);
+  });
+
+  it('the badge of a list in a closed tab shows the new number, from the page\'s one request', async () => {
+    const s = source();
+    await open(s);
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    await waitFor(() => expect(s.asked).toEqual(['page', LINE]));
+  });
+
+  it('a reference rail shows the changed record', async () => {
+    const s = source();
+    await open(s);
+    s.tables[VISIT][0] = { ...s.tables[VISIT][0], name: 'Kick-off moved' };
+    await turnOver();
+    expect(await screen.findByText('Kick-off moved')).toBeInTheDocument();
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('a line grid shows the added line', async () => {
+    const s = source();
+    await open(s);
+    s.tables[LINE].push(s.row('l2', 'Bolt'));
+    await turnOver();
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil', 'Bolt']));
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('moves nothing after a turn that changed nothing, also once a list has read itself again', async () => {
+    const s = source();
+    await open(s);
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    const quietTurn = async () => {
+      s.asked.length = 0;
+      watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      await quietTurnOver();
+      watch.disconnect();
+      expect(moves).toEqual([]);
+      // The line grid alone asks for itself: the page's request holds no line grid.
+      expect(s.asked).toEqual(['page', LINE]);
+    };
+    await quietTurn();
+    // The list's own read asks only its columns, the page's request whole records.
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT].push(s.row('v3', 'Third'));
+    await quietTurnOver();
+    expect(screen.getByText('Grace')).toBeInTheDocument();
+    await quietTurn();
+  });
+
+  it('shows the change as well over a source without the page request, each part asking for itself', async () => {
+    const s = source({ pageRequest: false });
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT][1] = { ...s.tables[VISIT][1], name: 'Review done' };
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('keeps what it shows when the request fails', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.dataSource.getRecordPage!.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await quietTurnOver();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('Grace')).toBeNull();
+  });
+});
+
 // ── RecordDetailView.unsavedFourCases-45197 ─────────────────────────────────
 
 /**
@@ -6587,5 +6867,331 @@ describe('RecordDetailView.unsavedFourCases-45197', () => {
       expect(window.confirm).toHaveBeenCalledTimes(1);
       expect(at.current).toBe(here);
     });
+  });
+});
+
+// ── RecordDetailView.borrowedFieldParam-45510 ───────────────────────────────
+
+/**
+ * objectstack#45510 — an action's param may borrow a field of an object the
+ * page does not hold (`objectOverride`): the page's `objects` are the open
+ * app's. The page asks the metadata store for that one object by name before
+ * the dialog opens, so the param is the field's in every app. The store's whole
+ * object list is never read for it.
+ */
+describe('RecordDetailView.borrowedFieldParam-45510', () => {
+  restoreAfterBlock();
+
+  const PLAN = 'plan_45510';
+  const LINE = {
+    name: 'line_45510',
+    label: 'Line',
+    fields: { tax_rate: { type: 'percent', label: 'Tax rate', min: 0, max: 100, scale: 2 } },
+  };
+  const REQUEST = {
+    name: 'request_45510', label: 'Request', type: 'api', target: '/api/v1/request', locations: ['record_page'],
+    params: [{ field: 'tax_rate', objectOverride: LINE.name }],
+  };
+  const PLAN_OBJECT = {
+    name: PLAN, label: 'Plan',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+    actions: [REQUEST],
+  };
+
+  const askedByName = vi.fn();
+  const readWholeList = vi.fn();
+
+  async function openDialog({ held = [PLAN_OBJECT] as unknown[], stored }: { held?: unknown[]; stored: unknown }) {
+    const metadata = {
+      get objects() { readWholeList(); return []; },
+      pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, getItemsByType: () => [],
+      ensureType: async (type: string) => { if (type === 'object') readWholeList(); return []; },
+      getItem: async (type: string, name: string) => {
+        if (type !== 'object') return null;
+        askedByName(name);
+        return name === LINE.name ? stored : null;
+      },
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${PLAN}/record/P-1`]}>
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={
+                  <RecordDetailView
+                    dataSource={{
+                      find: vi.fn(async () => ({ data: [], total: 0 })),
+                      findOne: vi.fn(async () => ({ id: 'P-1', name: 'Plan one' })),
+                    } as never}
+                    objects={held as never}
+                    onEdit={() => {}}
+                  />
+                }
+              />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByText('Plan one').length).toBeGreaterThan(0));
+    askedByName.mockClear();
+    readWholeList.mockClear();
+    const button = await screen.findByRole('button', { name: 'Request' });
+    await act(async () => { fireEvent.click(button); });
+    await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+    return paramDialog.state.params[0];
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    paramDialog.state = null;
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('a field of an object the app does not list: the param is the field, its limits included', async () => {
+    const param = await openDialog({ stored: LINE });
+    expect(param).toMatchObject({ name: 'tax_rate', label: 'Tax rate', type: 'percent', min: 0, max: 100, scale: 2 });
+    expect(param.unresolvedField).toBeUndefined();
+    expect(askedByName.mock.calls).toEqual([[LINE.name]]);
+    expect(readWholeList).not.toHaveBeenCalled();
+  });
+
+  it('an object the page holds is not asked for again', async () => {
+    const param = await openDialog({ held: [PLAN_OBJECT, LINE], stored: null });
+    expect(param).toMatchObject({ type: 'percent', max: 100 });
+    expect(askedByName).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an object the server does not serve is still refused by name', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const param = await openDialog({ stored: null });
+    expect(param.unresolvedField).toBe(`${LINE.name}.tax_rate`);
+  });
+});
+
+// ── RecordDetailView.moreActionsWhileLoading-45476 ──────────────────────────
+
+/**
+ * The record header's `⋯` pressed before the page has all its answers
+ * (objectstack#45476). The header draws before the record, the check of what
+ * the reader may do with it, the pending approval and the object's own page
+ * arrive, and each of them changes what the `⋯` holds. A menu opened in that window is the one the reader keeps:
+ * the same menu stays open, gains the entries as they come, keeps the
+ * keyboard, and Escape closes it and returns to the `⋯`.
+ */
+describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'os_45476_order';
+  const REC = 'SO-1';
+  const REQUEST = 'req-45476';
+
+  const entry = (name: string, label: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target: `/apps/a/${name}`, locations: ['record_page'], component: 'action:menu', ...extra,
+  });
+  const objectDef = {
+    name: OBJECT,
+    label: 'Order',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+    actions: [entry('check_in', 'Check in', { visible: 'record.status == "open"' })],
+  };
+  const lever = (name: string, label: string, verb: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'api', method: 'POST', target: `/api/v1/approvals/requests/{id}/${verb}`,
+    visible: 'record.viewer.can_act', locations: ['record_section'], ...extra,
+  });
+  const REQUEST_DEF = {
+    name: 'sys_approval_request',
+    label: 'Approval Request',
+    fields: { id: { type: 'text', label: 'Id' }, status: { type: 'text', label: 'Status' } },
+    actions: [
+      lever('approval_approve', 'Approve', 'approve', { variant: 'primary' }),
+      lever('approval_reject', 'Reject', 'reject', { variant: 'danger' }),
+      lever('approval_send_back', 'Send back', 'revise'),
+    ],
+  };
+  const requestRow = (viewer: Record<string, unknown>) => ({
+    id: REQUEST, process_name: 'flow:order_review', object_name: OBJECT, record_id: REC, status: 'pending',
+    submitter_id: 'u2', current_step: 'review', pending_approvers: ['u1'], lock_record: false, viewer,
+  });
+  const ME: MePermissionsAuthenticatedResponse = {
+    authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: false, objectsUsingQueues: [], permissionSets: [],
+    objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } }, fields: {},
+  };
+
+  /** An answer held back until the test lets it go. */
+  function held<T>(value: T) {
+    let release = () => {};
+    const answer = new Promise<T>((resolve) => { release = () => resolve(value); });
+    return { answer, release: () => act(async () => { release(); await answer; }) };
+  }
+
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null } = {}) {
+    const record = held({ id: REC, name: 'Order one', status: 'open' });
+    const verdict = held({ allowed: true, record: { visible: true } });
+    const approvals = held(request);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/security/explain')) return json(await verdict.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
+      if (url.includes(`/approvals/requests/${REQUEST}`)) return json(await approvals.answer);
+      if (url.includes('/approvals/requests')) {
+        const row = await approvals.answer;
+        return json({ data: row ? [row] : [] });
+      }
+      return json({ allowed: true, data: [] });
+    }));
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(() => record.answer),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = [objectDef];
+    const metadata = {
+      apps: [], objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'object' && name === REQUEST_DEF.name ? requestDef : null),
+    };
+    // The object's own page is read apart from the record when the app bundle does not hold the object.
+    const pages = ownPage ? held([ownPage]) : null;
+    function Metadata({ children }: { children: React.ReactNode }) {
+      const [read, setRead] = React.useState<unknown[] | null>(pages ? null : []);
+      React.useEffect(() => { void pages?.answer.then(setRead); }, []);
+      const value = React.useMemo(() => ({ ...metadata, readRecordPages: () => ({ pages: read ?? [], settled: !!read }) }) as never, [read]);
+      return <MetadataCtx.Provider value={value}>{children}</MetadataCtx.Provider>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <AdapterCtx.Provider value={dataSource as never}>
+          <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <Metadata>
+              <MePermissionsProvider initialPermissions={ME}>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                </Routes>
+              </MePermissionsProvider>
+            </Metadata>
+          </MemoryRouter>
+        </AdapterCtx.Provider>
+      </I18nProvider>,
+    );
+    return { record, verdict, approvals, pages: pages! };
+  }
+
+  const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  const more = () => screen.findByRole('button', { name: 'More actions' });
+  const items = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((el) => el.textContent?.trim());
+
+  /** Opens the `⋯` from the keyboard, so the menu holds the focus on its first entry. */
+  async function openMenu(): Promise<HTMLElement> {
+    const trigger = await more();
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    return menu;
+  }
+  async function escapeReturnsToMore() {
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // A menu open on a modal layer hides the page from roles; closed, the `⋯` is back.
+    const trigger = await more();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    RelatedCountStore._reset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and gains the entries of the record', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.verdict.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    expect(items()).not.toContain('Check in');
+    await page.record.release();
+    await waitFor(() => expect(items()).toContain('Check in'));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and keeps its entries when the permission check answers', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.record.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    await page.verdict.release();
+    await waitFor(() => expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete'])));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([
+    ['an approver', { can_act: true }, true],
+    ['a reader', { can_act: false }, false],
+  ])('for %s the menu stays open when the pending approval arrives', async (_who, viewer, acts) => {
+    width(1280);
+    const requestDef = held(REQUEST_DEF);
+    const page = mount({ request: requestRow(viewer), requestDef: requestDef.answer });
+    await page.record.release();
+    await page.verdict.release();
+    await openMenu();
+    await page.approvals.release();
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    await requestDef.release();
+    if (acts) await waitFor(() => expect(items()).toContain('Send back'));
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it('the menu stays open when the page of the object replaces the default one', async () => {
+    width(1280);
+    const page = mount({
+      ownPage: {
+        name: 'order_page', label: 'Order page', type: 'record', object: OBJECT, isDefault: true, aria: { ariaLabel: 'order_page' },
+        regions: [{ name: 'main', components: [{ type: 'page:header', properties: {} }, { type: 'text', properties: { content: 'Own page' } }] }],
+      },
+    });
+    await page.record.release();
+    await page.verdict.release();
+    await page.approvals.release();
+    await openMenu();
+    expect(screen.queryByText('Own page')).toBeNull();
+    await page.pages.release();
+    await waitFor(() => expect(screen.getByText('Own page')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
   });
 });

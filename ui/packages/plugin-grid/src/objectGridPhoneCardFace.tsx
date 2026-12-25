@@ -26,6 +26,7 @@ import { cn, isPlaceholderEmail } from '@object-ui/components';
 import { declaredNameField } from '@object-ui/core';
 import { coerceToSafeValue, FileCellRenderer, PercentCellRenderer, readFileValues, resolveFormulaValueType } from '@object-ui/fields';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
+import { MULTI_OPTION_TYPES, SINGLE_OPTION_TYPES } from '@objectstack/spec/browser-safe';
 import { resolveGridCellRendering } from './cellRendererResolution';
 
 /** The slice of a column draft the face rules read. */
@@ -79,13 +80,20 @@ export function phoneCardIdColumnLast<C extends PhoneCardColumnLike>(columns: re
 const REFERENCE_TITLE_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'tree', 'user', 'owner']);
 
 /**
- * Whether the card's title field stores a pointer that only its field face can
- * name (objectstack#40742): a record reference (`lookup`, `master_detail`,
- * `tree`, `user`, `owner`), a `referenceVia` pointer pair, or a text field
- * whose `widget` promotes it to a face of its own (`recipient-picker`,
- * `object-ref`, ...). Printed as stored, such a title reads as a raw id or an
- * API name where the table's cell names the record. Every other field keeps
- * its stored text, so a plain name title is unchanged.
+ * Whether the card's title field stores a value that only its field face can
+ * put in words. Two kinds do.
+ *
+ * A pointer (objectstack#40742): a record reference (`lookup`,
+ * `master_detail`, `tree`, `user`, `owner`), a `referenceVia` pointer pair, or
+ * a text field whose `widget` promotes it to a face of its own
+ * (`recipient-picker`, `object-ref`, ...). Printed as stored, such a title
+ * reads as a raw id or an API name where the table's cell names the record.
+ *
+ * A choice (objectstack#45437, {@link titleFieldStoresOptionCode}): printed as
+ * stored, the title reads as the option's code where the table's cell draws
+ * the option's label in the reader's language.
+ *
+ * Every other field keeps its stored text, so a plain name title is unchanged.
  */
 export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
   if (!fieldDef || typeof fieldDef !== 'object') return false;
@@ -93,7 +101,25 @@ export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
   if (typeof def.type !== 'string' || def.type === '') return false;
   if (REFERENCE_TITLE_FIELD_TYPES.has(def.type)) return true;
   if (typeof def.referenceVia === 'string' && def.referenceVia !== '') return true;
-  return titleFieldDrawsWidgetFace(def);
+  return titleFieldStoresOptionCode(def) || titleFieldDrawsWidgetFace(def);
+}
+
+/**
+ * The choice half of {@link phoneCardTitleDrawsFace}: a field of an option type
+ * (`select`, `radio`, `multiselect`, `checkboxes`, `tags`), or one the text
+ * cell draws that declares an `options` list, whose label that cell reads too
+ * (objectstack#28792). A text field a `format` promotes to a cell with a link
+ * of its own (an email, a phone number) is neither, and keeps its stored text.
+ * Shared, like {@link titleFieldDrawsWidgetFace}, with the record pointer cell
+ * (objectstack#45507).
+ */
+export function titleFieldStoresOptionCode(fieldDef: unknown): boolean {
+  if (!fieldDef || typeof fieldDef !== 'object') return false;
+  const def = fieldDef as { type?: unknown; options?: unknown };
+  if (typeof def.type !== 'string') return false;
+  if (SINGLE_OPTION_TYPES.has(def.type) || MULTI_OPTION_TYPES.has(def.type)) return true;
+  if (!Array.isArray(def.options) || def.options.length === 0) return false;
+  return resolveGridCellRendering(def as Parameters<typeof resolveGridCellRendering>[0]).rendererType === 'text';
 }
 
 /**
@@ -102,7 +128,7 @@ export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
  * `recipient-picker`, `setting-ref`, ...). Shared, not copied, by every title
  * that draws such a field through its face: the phone card's, and the record
  * pointer cell's (objectstack#41947), which names a reference name field
- * through its own `$expand` read and so asks only this half.
+ * through its own `$expand` read and so asks only this half and the choice half.
  */
 export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
   if (!fieldDef || typeof fieldDef !== 'object') return false;

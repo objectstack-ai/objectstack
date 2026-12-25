@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
 // ── Sample metadata the mocked adapter serves (two packages, no books) ──────
@@ -132,14 +132,26 @@ const { ADAPTER, WORLD, GATED_REASON } = vi.hoisted(() => {
     conflict: false,
     exact: false,
     platform: false,
+    // objectstack#45429 — every list read fails.
+    listsFail: false,
+    // objectstack#44398 — the reads that fail, named as in `asked`, and every
+    // read asked: `docs`, `books`, `contents`, `doc NAME`, `book NAME`.
+    failing: new Set<string>(),
+    asked: [] as string[],
     reads: [] as Array<string | undefined>,
     apps: [] as Array<Record<string, unknown>>,
     contentReads: 0,
+  };
+  const ask = (read: string) => {
+    WORLD.asked.push(read);
+    if (WORLD.failing.has(read)) throw failure(503, 'ENVIRONMENT_STARTING', `${read} AS SERVED`);
   };
   const ADAPTER = {
     getClient: () => ({
       meta: {
         getItems: async (type: string, options?: { include?: string }) => {
+          ask(options?.include === 'content' ? 'contents' : `${type}s`);
+          if (WORLD.listsFail) throw failure(503, 'SERVICE_UNAVAILABLE', 'The metadata service is unavailable');
           const list = WORLD.conflict
             ? (type === 'doc' ? CONFLICT_DOCS : []) // implicit books only
             : WORLD.authored
@@ -151,10 +163,12 @@ const { ADAPTER, WORLD, GATED_REASON } = vi.hoisted(() => {
           const bodies: Record<string, string> = { ...CONTENT, ...AUTHORED_CONTENT, ...PLATFORM_CONTENT };
           return list.map((d) => ({ ...d, content: bodies[d.name] }));
         },
-        getItem: async (_type: string, name: string, options?: { packageId?: string }) =>
-          WORLD.conflict
+        getItem: async (type: string, name: string, options?: { packageId?: string }) => {
+          ask(`${type} ${name}`);
+          return WORLD.conflict
             ? conflictRead(name, options?.packageId)
-            : { item: { name, content: (WORLD.authored ? AUTHORED_CONTENT : CONTENT)[name] } },
+            : { item: { name, content: (WORLD.authored ? AUTHORED_CONTENT : CONTENT)[name] } };
+        },
       },
     }),
   };
@@ -211,6 +225,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 
 // Imported AFTER the mocks so the pages pick up the mocked modules.
+import { notifyDataChanged } from '@object-ui/react';
 import { SidebarDocsNavSlotProvider, SidebarDocsNavTarget } from '@object-ui/app-shell';
 import DocsLayout from './DocsLayout';
 import DocsIndex from './DocsIndex';
@@ -1199,6 +1214,7 @@ describe('objectstack#37197 — the portal\'s tree in the app-less shell, 「All
     WORLD.authored = false;
     WORLD.shellActions = false;
     WORLD.platform = false;
+    WORLD.listsFail = false;
     WORLD.apps = [];
   });
 
@@ -1307,5 +1323,154 @@ describe('objectstack#37197 — the portal\'s tree in the app-less shell, 「All
       expect(screen.queryByTestId('docs-page-header'), entry).toBeNull();
       cleanup();
     }
+  });
+
+  it.each([
+    ['an app with no documentation', '/apps/com.example.none/docs', false],
+    ['the document list failed to load', '/docs/beta', true],
+  ])('objectstack#45429: %s → no search field and no word of a match in the column', async (_case, entry, listsFail) => {
+    WORLD.listsFail = listsFail;
+    render(<InPortalShell entry={entry} />);
+    expect(await within(sidebar()).findByTestId('docs-nav-all-docs')).toBeInTheDocument();
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
+    expect(within(column()).queryByTestId('docs-nav-search')).toBeNull();
+  });
+
+  it('objectstack#45429: the column says that none match only while a search word is in the field', async () => {
+    render(<InPortalShell entry="/docs" />);
+    const search = await within(sidebar()).findByTestId('docs-nav-search');
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(within(column()).getByTestId('docs-nav-no-match')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '  ' } });
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// objectstack#44398 — a load that failed is read again after Retry
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Once the system answers, the connection notice's Retry tells every reader that
+ * all data changed (`ConnectionBanner`, whose own test pins that it does). A
+ * documentation read that had failed is asked again on it; one that was answered
+ * is not.
+ */
+describe('objectstack#44398 — after Retry, a documentation load that failed is read again', () => {
+  const FAILED = 'Failed to load documentation';
+  const down = (...failing: string[]) => {
+    WORLD.failing = new Set(failing);
+  };
+  /** What Retry sends once the system answers. */
+  const retried = async () => {
+    await act(async () => notifyDataChanged({ objectName: '*' }));
+  };
+  const reads = (text: string) =>
+    waitFor(() => expect(screen.getByTestId('doc-content')).toHaveTextContent(text));
+  const links = (name: RegExp, href: string) =>
+    waitFor(() => expect(screen.getByRole('link', { name })).toHaveAttribute('href', href));
+  /** Open `entry` while `failing` fail, and wait for the page to say so. */
+  async function failsAt(entry: string, ...failing: string[]) {
+    down(...failing);
+    render(<Harness entry={entry} />);
+    return screen.findByRole('heading', { name: FAILED });
+  }
+
+  beforeEach(() => {
+    WORLD.asked = [];
+  });
+  afterEach(() => {
+    down();
+    WORLD.authored = false;
+  });
+
+  it.each([
+    ['an article', '/docs/crm/crm_intro', ['docs', 'books', 'doc crm_intro']],
+    ['an article whose lists were read', '/docs/crm/crm_intro', ['doc crm_intro']],
+    ['a manual', '/docs/crm', ['docs', 'books']],
+    ['the flat address of an article', '/docs/crm_intro', ['docs', 'books']],
+  ])('%s opens by itself', async (_what, entry, failing) => {
+    await failsAt(entry, ...failing);
+    down();
+    await retried();
+    await reads('Welcome to the CRM');
+    expect(await screen.findAllByRole('link', { name: 'Leads' })).not.toHaveLength(0);
+    expect(screen.queryByText(FAILED)).toBeNull();
+  });
+
+  it('the list of all documentation opens by itself', async () => {
+    await failsAt('/docs', 'docs', 'books');
+    down();
+    await retried();
+    await links(/crm/i, '/docs/crm');
+  });
+
+  it('a manual whose list alone had failed opens, and the documents that were read are not asked again', async () => {
+    WORLD.authored = true;
+    // Its slug is only known from the list of manuals, and nothing else carries it.
+    await failsAt('/docs/manual', 'books');
+    down();
+    WORLD.asked = [];
+    await retried();
+    await reads('INDEX BODY');
+    expect(WORLD.asked).toEqual(['books', 'doc showcase_index']);
+  });
+
+  it('an address whose own read had failed is asked about again', async () => {
+    await failsAt('/docs/nowhere', 'doc nowhere');
+    down();
+    await retried();
+    expect(await screen.findByRole('heading', { name: 'Documentation not found' })).toBeInTheDocument();
+  });
+
+  it('a search whose articles were not read finds them', async () => {
+    down('contents');
+    render(<Harness entry="/docs?q=leads" />);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('contents AS SERVED'));
+    down();
+    await retried();
+    await links(/Leads/, '/docs/crm/crm_guide_lead');
+  });
+
+  it('a page that fails again says so, and the next Retry still reads it', async () => {
+    await failsAt('/docs/crm/crm_intro', 'doc crm_intro');
+    await retried();
+    expect(await screen.findByRole('heading', { name: FAILED })).toBeInTheDocument();
+    expect(WORLD.asked.filter((read) => read === 'doc crm_intro')).toHaveLength(2);
+    down();
+    await retried();
+    await reads('Welcome to the CRM');
+  });
+
+  it('an article that had loaded stays as it is while the list of manuals is read again', async () => {
+    down('books');
+    render(<Harness entry="/docs/crm/crm_intro" />);
+    const article = await screen.findByTestId('doc-content');
+    down();
+    WORLD.asked = [];
+    await retried();
+    await waitFor(() => expect(WORLD.asked).toEqual(['books']));
+    expect(screen.getByTestId('doc-content')).toBe(article);
+  });
+
+  it.each([
+    ['an article that had loaded', '/docs/crm/crm_intro', () => screen.findByTestId('doc-content')],
+    ['the list of all documentation', '/docs?q=leads', () => screen.findByRole('link', { name: /Leads/ })],
+    ['a missing article', '/docs/crm/nowhere', () => screen.findByRole('heading', { name: 'Documentation not found' })],
+  ])('control: %s is not read again', async (_what, entry, shown) => {
+    render(<Harness entry={entry} />);
+    const before = await shown();
+    WORLD.asked = [];
+    await retried();
+    expect(WORLD.asked).toEqual([]);
+    expect(await shown()).toBe(before);
+  });
+
+  it('control: one changed record does not read a failed page again', async () => {
+    await failsAt('/docs/crm/crm_intro', 'doc crm_intro');
+    WORLD.asked = [];
+    await act(async () => notifyDataChanged({ objectName: 'account', recordId: '1' }));
+    expect(WORLD.asked).toEqual([]);
   });
 });

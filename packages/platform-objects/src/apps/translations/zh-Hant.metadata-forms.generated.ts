@@ -911,6 +911,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "最大檔案大小",
         helpText: "允許的最大檔案大小，單位為位元組（正整數）。寫入時在伺服器端依已記錄的檔案大小驗證——沒有記錄大小的檔案不會被它攔下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必須填寫的部分：街道、城市、省 / 州、郵遞區號、國家 / 地區。除非欄位本身必填，否則整個地址仍可留空；只要填寫了任一部分，或欄位本身必填，這裡選取的每一部分都必須填寫。未設定：填寫任一部分即可。"
+      },
       accept: {
         label: "允許的檔案類型",
         helpText: "允許上傳的類型，可寫 MIME 類型、type/* 萬用字元或 .ext 字尾（例如 image/*、.pdf）。提供給檔案選擇器，並在寫入時於伺服器端對照已儲存的檔案再次檢查。未設定：任何類型。"
@@ -4355,6 +4359,237 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "連接器叫什麼，是否使用中。"
+      },
+      connection: {
+        label: "連線",
+        description: "連接器怎樣存取對方系統，怎樣登入。"
+      },
+      actions: {
+        label: "操作",
+        description: "流程可以讓連接器做什麼。"
+      },
+      limits: {
+        label: "時限與重試",
+        description: "等待對方系統多久，什麼情況下再試。"
+      },
+      notes: {
+        label: "備註"
+      }
+    },
+    fields: {
+      label: {
+        label: "顯示名稱",
+        helpText: "給人看的名稱，例如「帳單 API」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼，使用 snake_case。流程用它呼叫連接器，連接器建立後不能修改。"
+      },
+      type: {
+        label: "系統類型",
+        helpText: "連接器連線的是哪一類系統。",
+        options: {
+          saas: "業務應用",
+          database: "資料庫",
+          file_storage: "檔案儲存",
+          message_queue: "訊息佇列",
+          api: "Web 服務（API）",
+          custom: "其他"
+        }
+      },
+      icon: {
+        label: "圖示",
+        helpText: "顯示在名稱旁邊。"
+      },
+      description: {
+        label: "描述",
+        helpText: "連接器的用途。"
+      },
+      enabled: {
+        label: "已啟用",
+        helpText: "關閉後保留連接器，但不再使用。"
+      },
+      provider: {
+        label: "提供者",
+        helpText: "由誰發出呼叫：rest、openapi、mcp，或外掛程式新增的提供者。留空則只登記這個系統，不能呼叫。"
+      },
+      providerConfig: {
+        label: "提供者設定",
+        helpText: "提供者的設定，使用 JSON。rest 填寫基礎位址：{\"baseUrl\": \"https://api.example.com\"}。openapi 再加上 \"spec\"，填寫 API 描述檔的位址。mcp 填寫 \"transport\"。不要在這裡填寫密碼或金鑰。"
+      },
+      auth: {
+        label: "登入方式",
+        helpText: "連接器怎樣登入。對方系統不需要登入時，選 none，或整個留空。"
+      },
+      "auth.type": {
+        label: "方式",
+        helpText: "none：不登入。bearer：權杖。api-key：放在請求標頭或位址中的金鑰。basic：使用者名稱和密碼。oauth2：OAuth 2.0。app-credential：飛書、釘釘或企業微信應用。signed：用金鑰為每個請求簽章。"
+      },
+      "auth.grant": {
+        label: "OAuth 流程",
+        helpText: "由管理員登入一次，還是連接器以自己的身分登入。",
+        options: {
+          authorization_code: "由管理員登入",
+          client_credentials: "連接器以自己的身分登入"
+        }
+      },
+      "auth.vendor": {
+        label: "平台",
+        helpText: "應用所屬的平台。",
+        options: {
+          feishu: "飛書應用",
+          dingtalk: "釘釘應用",
+          wecom: "企業微信應用"
+        }
+      },
+      "auth.scheme": {
+        label: "簽章方案",
+        helpText: "aliyun-acs3-hmac-sha256：阿里雲。tencentcloud-tc3-hmac-sha256：騰訊雲。alipay-v3：支付寶。"
+      },
+      "auth.username": {
+        label: "使用者名稱",
+        helpText: "登入時使用的使用者名稱。"
+      },
+      "auth.appId": {
+        label: "應用 ID",
+        helpText: "飛書填寫 App ID，釘釘填寫 AppKey，企業微信填寫企業 ID。"
+      },
+      "auth.keyId": {
+        label: "金鑰 ID",
+        helpText: "阿里雲填寫 AccessKey ID，騰訊雲填寫 SecretId，支付寶填寫應用 ID。"
+      },
+      "auth.clientSource": {
+        label: "用戶端來源",
+        helpText: "如果每套部署由管理員自行註冊 OAuth 用戶端，並在連線上填寫，請選擇此項。選擇後，這裡不再要求填寫用戶端 ID 和金鑰名稱。",
+        options: {
+          installer: "由建立連線的管理員提供"
+        }
+      },
+      "auth.clientId": {
+        label: "用戶端 ID",
+        helpText: "在對方系統註冊的 OAuth 用戶端的 ID。"
+      },
+      "auth.credentialRef": {
+        label: "金鑰名稱",
+        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "支付寶公鑰名稱",
+        helpText: "支付寶公鑰儲存時使用的名稱，用來驗證支付寶的回應。"
+      },
+      "auth.headerName": {
+        label: "請求標頭",
+        helpText: "攜帶金鑰的 HTTP 請求標頭。留空則為 X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "位址參數",
+        helpText: "對方系統要求把金鑰放在查詢參數而不是請求標頭中時填寫。"
+      },
+      "auth.authorizationUrl": {
+        label: "授權位址",
+        helpText: "管理員登入的頁面。只有透過 HTTP 連線的 mcp 可以留空，它會自行找到。"
+      },
+      "auth.tokenUrl": {
+        label: "權杖位址",
+        helpText: "簽發權杖的位址。只有透過 HTTP 連線的 mcp 可以留空，它會自行找到。"
+      },
+      "auth.scopes": {
+        label: "權限範圍",
+        helpText: "要申請的權限，依對方系統的寫法填寫。"
+      },
+      "auth.resource": {
+        label: "資源",
+        helpText: "權杖所對應 API 的位址。只有對方系統要求 resource 或 audience 時才填寫。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "每個操作一項。設定了提供者時，操作由提供者給出，不在這裡列出。"
+      },
+      "actions.label": {
+        label: "顯示名稱",
+        helpText: "給人看的名稱。"
+      },
+      "actions.key": {
+        label: "鍵",
+        helpText: "操作的識別碼，在本連接器內唯一。"
+      },
+      "actions.description": {
+        label: "描述",
+        helpText: "操作做什麼。"
+      },
+      "actions.effect": {
+        label: "影響",
+        helpText: "操作是否會改動對方系統的資料。留空表示不清楚。",
+        options: {
+          read: "只讀取",
+          write: "會改動"
+        }
+      },
+      "actions.inputSchema": {
+        label: "輸入",
+        helpText: "操作接收什麼，用 JSON Schema 描述。"
+      },
+      "actions.outputSchema": {
+        label: "輸出",
+        helpText: "操作傳回什麼，用 JSON Schema 描述。"
+      },
+      requestTimeoutMs: {
+        label: "時限（毫秒）",
+        helpText: "等待回應多久，以毫秒計，1000 到 300000。"
+      },
+      retryConfig: {
+        label: "重試",
+        helpText: "請求失敗後，什麼情況下再試。"
+      },
+      "retryConfig.strategy": {
+        label: "策略",
+        helpText: "每次重試前的等待時間怎樣變化。固定：每次都等待首次等待的時長。",
+        options: {
+          exponential_backoff: "逐次加長，依倍數",
+          linear_backoff: "逐次加長，每次加同樣多",
+          fixed_delay: "固定",
+          no_retry: "不重試"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "嘗試次數",
+        helpText: "請求一共最多傳送幾次，包括第一次，最多 10 次。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重試前等待多久，以毫秒計。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最長等待（毫秒）",
+        helpText: "兩次嘗試之間的等待不會超過這個時長，以毫秒計。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "等待倍數",
+        helpText: "之後每次等待都是上一次乘以這個數。只用於依倍數加長的策略。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "要重試的狀態碼",
+        helpText: "出現哪些 HTTP 狀態碼時值得再試。留空則為 408、429、500、502、503 和 504；整個重試部分都沒填時，則為 429 和 500 以上的全部。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "網路錯誤時重試",
+        helpText: "無法連線對方系統時，也再試。"
+      },
+      "retryConfig.jitter": {
+        label: "隨機調整等待",
+        helpText: "每次等待都隨機加一點時間，避免大量請求在同一時刻一起重試。"
+      },
+      metadata: {
+        label: "附加資訊",
+        helpText: "您自己的備註，使用 JSON，不影響連接器的執行。"
       }
     }
   }

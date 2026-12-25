@@ -43,6 +43,12 @@
       "verifiedAt": "2026-07-30",
       "note": "ADR-0113: the explicit physical constraint — owns the NOT NULL DDL and the destructive drift ceremony that required used to imply. Orthogonal to required (all four combinations legitimate). storage.notNull × requiredWhen rejected at the parse seam (FieldSchema.superRefine)."
     },
+    "requiredParts": {
+      "status": "live",
+      "evidence": "packages/core/src/utils/required-emptiness.ts (missingRequiredParts); packages/objectql/src/validation/record-validator.ts validateOne (create, update, import and public form refusal, code required); packages/rest/src/import-template.ts (the address column's How to fill); ui/packages/fields/src/widgets/AddressField.tsx + ui/packages/components/src/renderers/form/form.tsx (star and error on the part's input)",
+      "verifiedAt": "2026-12-25",
+      "note": "`address` fields only; refused on every other type, empty, or repeating (FieldSchema.superRefine). Judged on a value that is written, so an update that leaves the address out is not judged (ADR-0113). An address with no filled part is `required`'s question. `countryCode` and `formatted` are not members: the address form has no input for them."
+    },
     "multiple": {
       "status": "live",
       "evidence": "packages/objectql/src/engine.ts"

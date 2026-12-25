@@ -753,7 +753,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                         <XCircle className="h-3 w-3 mt-0.5 shrink-0 text-destructive" />
                         <div className="min-w-0 flex-1">
                           <div className="break-words">
-                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.userMessage ?? e.error}
+                            <span className="text-muted-foreground" data-testid={`bulk-error-record-${e.id}`}>{listedRecordName(e.id)}:</span> {e.changedSince
+                              ? t('actions.undoConflict', { defaultValue: 'This record was changed after that action, so its latest values were kept.' })
+                              : e.userMessage ?? e.error}
                           </div>
                         </div>
                         {/* A plain `custom` callout has nothing to re-run, but
@@ -763,8 +765,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                             re-attempt: the whole-run re-run is the retry (a
                             total failure keeps the selection for exactly that),
                             so the button is hidden — the executor's retry()
-                            refuses it anyway. */}
-                        {(def.operation !== 'custom' || !!def.actionDef)
+                            refuses it anyway. Nor does a record someone changed
+                            after the run: its restore is refused every time. */}
+                        {!e.changedSince && (def.operation !== 'custom' || !!def.actionDef)
                           && def.execution !== 'aggregate' && (
                           <Button
                             variant="ghost"
@@ -864,8 +867,9 @@ interface ParamFieldProps {
  */
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them (`form.tsx`'s
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them (`form.tsx`'s
  * `needsDataSourceWiring` line beside its `CASCADE_OPTION_WIDGET_TYPES` line)
  * and as the single-record dialog does since objectui#8672 ruling A.
  *
@@ -923,7 +927,9 @@ interface ParamFieldProps {
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 

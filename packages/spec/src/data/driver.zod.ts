@@ -115,26 +115,30 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
 
   /**
    * Lock the rows a read returns against concurrent writers until the
-   * `transaction` it runs in ends (SQL `SELECT … FOR UPDATE`).
+   * `transaction` it runs in ends (SQL `SELECT … FOR UPDATE`; on PostgreSQL
+   * `FOR NO KEY UPDATE`, which lets a foreign key check through).
    *
    * A request on the rows a read returns (`find()`, `findOne()`), and only
    * with `transaction` set: a read outside a transaction has nothing to hold
    * the lock to. A driver honours it only when it declares
    * `DriverCapabilities.lockRows`. The engine never answers a request it
-   * cannot honour as if the rows were locked: its read and delete verbs do not
-   * take the key from a caller, and any other option bag that carries it to
-   * the engine -> driver hop is refused there, before any driver runs:
-   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit,
+   * cannot honour as if the rows were locked: no query takes the key (a caller
+   * asks through a read's trailing options, `ReadLockOptions`), and a bag that
+   * carries it to the engine -> driver hop where it cannot hold is refused
+   * there, before any driver runs:
+   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
+   * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
-   * The engine's one sender is a predicate delete whose target is referenced by
-   * delete-family lookups: it reads the matched ids, walks the cascade, then
-   * deletes those rows by id. Under the lock a concurrent writer cannot move a
-   * matched row out of the caller's predicate between that read and the
-   * delete and still see the row deleted, so a guard such as "delete only if
-   * still pending" holds for the whole unit of work.
+   * The engine sends it for a caller's held read, and on its own account for
+   * the rows of some writes. One such is a predicate delete whose target is
+   * referenced by delete-family lookups: it reads the matched ids, walks the
+   * cascade, then deletes those rows by id. Under the lock a concurrent writer
+   * cannot move a matched row out of the caller's predicate between that read
+   * and the delete and still see the row deleted, so a guard such as "delete
+   * only if still pending" holds for the whole unit of work.
    */
-  lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (SELECT … FOR UPDATE); honoured only by a driver declaring supports.lockRows'),
+  lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows'),
 }));
 
 /**
@@ -432,7 +436,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * successful write of the transaction over the changed row.
    *
    * Measured for `driver-sql` on three dialects. PostgreSQL 16 and MySQL 8.0
-   * take row locks (`FOR UPDATE`): the writer waits. SQLite has no row locks
+   * take row locks (`FOR NO KEY UPDATE` and `FOR UPDATE`): the writer waits. SQLite has no row locks
    * and needs none: `driver-sql`'s pool holds one connection, so a second
    * writer through the same driver waits for it, and a writer on another
    * connection meets the database lock: in WAL mode (the file default) it
@@ -1024,7 +1028,10 @@ export const DriverInterfaceSchema = lazySchema(() => z.object({
    * receive `options.transaction` declares `transactionsUnsupported` above,
    * and the engine never calls this on it.
    *
-   * @param options - Isolation level and other settings.
+   * @param options - `isolationLevel`: the level the transaction runs at, or a
+   *   stricter one where the database has only that. A level the driver cannot
+   *   give is refused (`NOT_IMPLEMENTED`), never replaced by a weaker one.
+   *   Without it the database's own default applies.
    * @returns A transaction handle to be passed to subsequent operations via `options.transaction`.
    */
   beginTransaction: z.function()

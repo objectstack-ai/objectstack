@@ -84,7 +84,7 @@
           "status": "live",
           "verifiedAt": "2026-12-22",
           "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (starts from the position the latest committed run stored, packages/services/service-automation/src/connector-read-position.ts#startingPosition, and commits one after its last page: the highest value the run wrote, on a date target never past the instant the read began, packages/services/service-automation/src/connector-read-position.ts#positionToCommit)",
-          "note": "Read by the executor: the timestamp-incremental half (omitted ⇒ a full pull). The starting point is the position the latest committed run of the mapping stored on its `sys_sync_run` row (ADR-0153 D2, #32062; until 2026-12-22 it was the target's highest stored value). Verified 2026-12-22.",
+          "note": "Read by the executor: the timestamp-incremental half (omitted ⇒ a full pull). The starting point is the position the latest committed run of the mapping stored on its `sys_sync_run` row (ADR-0153 D2, #32062; until 2026-12-22 it was the target's highest stored value). Verified 2026-12-22. With `rereadSeconds` or `rereadAmount` the read starts that much below it.",
           "children": {
             "field": {
               "status": "live",
@@ -97,6 +97,18 @@
               "verifiedAt": "2026-10-01",
               "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (`input.query[param]` receives the starting point)",
               "note": "Read by the executor: the read action's query parameter that receives that starting point (`query[param]` on both `rest` and `openapi`)."
+            },
+            "rereadSeconds": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (through packages/services/service-automation/src/connector-read-position.ts#startingPosition: starts the read this many seconds below the committed position: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom, whole days rounded up on a date)",
+              "note": "Live on both source blocks: an incremental read starts this far below the position the last committed run stored, and the committed position never moves back. For a `datetime` or `date` position, which is the type of the target field `watermark.field` is copied onto. A run that reads from the start of the source, having no committed position, is not moved. Judged by packages/spec/src/data/sourced-mapping.ts#rereadStretchRefusal at the build, at the metadata door and by the pull (`reread_unhonourable`)."
+            },
+            "rereadAmount": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (through packages/services/service-automation/src/connector-read-position.ts#startingPosition: starts the read this much below the committed position, in the field's own units: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom)",
+              "note": "The twin of `rereadSeconds` for a position that is a number, which is the type of the target field `watermark.field` is copied onto; the two are never stated together, and a position kept as text takes neither. Same judge, same refusal."
             }
           }
         },
@@ -154,7 +166,7 @@
         "watermark": {
           "status": "live",
           "verifiedAt": "2026-11-10",
-          "note": "Live with its container `datasourceSource`: the field the read windows are cut on and the lowest value read.",
+          "note": "Live with its container `datasourceSource`: the field the read windows are cut on, the lowest value read, and how far below the committed position a run starts (`rereadSeconds` / `rereadAmount`).",
           "children": {
             "field": {
               "status": "live",
@@ -165,8 +177,20 @@
             "start": {
               "status": "live",
               "verifiedAt": "2026-11-10",
-              "note": "Live with its container (see `datasourceSource`): where a pull starts when no position is committed for the mapping in its organization (and on every `full: true` run), and the lowest value any run reads from. Since ADR-0153 D7 a run otherwise starts at the position the last committed run stored on `sys_sync_run`.",
+              "note": "Live with its container (see `datasourceSource`): where a pull starts when no position is committed for the mapping in its organization (and on every `full: true` run), and the lowest value any run reads from. Since ADR-0153 D7 a run otherwise starts at the position the last committed run stored on `sys_sync_run`. `rereadSeconds` / `rereadAmount` move that start down, never below this value.",
               "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (a first run, a `full: true` run or a run whose stored position came from another source, field or target starts there; a resumed run never starts below it; `watermark_start_invalid` for a value the field's kind does not read)"
+            },
+            "rereadSeconds": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (starts the read this many seconds below the committed position: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom, whole days rounded up on a date)",
+              "note": "Live on both source blocks: an incremental read starts this far below the position the last committed run stored, and the committed position never moves back. For a `datetime` or `date` position, which is the type of `watermark.field` on the source object. Never below `watermark.start`; refused beside `full: true`. Judged by packages/spec/src/data/sourced-mapping.ts#rereadStretchRefusal at the build, at the metadata door and by the pull (`reread_unhonourable`)."
+            },
+            "rereadAmount": {
+              "status": "live",
+              "verifiedAt": "2026-12-25",
+              "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (starts the read this much below the committed position, in the field's own units: packages/services/service-automation/src/datasource-window-read.ts#rereadFrom)",
+              "note": "The twin of `rereadSeconds` for a position that is a number, which is the type of `watermark.field` on the source object; the two are never stated together, and a position kept as text takes neither. Same judge, same refusal."
             }
           },
           "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (the windows are cut on `watermark.field`, from the committed position or `watermark.start`)"

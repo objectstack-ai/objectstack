@@ -107,6 +107,8 @@ const es = {
       errorCount_other: "{{count}} errores",
       undoImport: "Deshacer la importación",
       undoing: "Deshaciendo…",
+      undoingProgress: "Deshaciendo {{processed}} de {{total}}…",
+      undoInterrupted: "La operación de deshacer se interrumpió en {{processed}} de {{total}} filas. Al deshacer de nuevo, continúa con las filas restantes.",
       undoConfirm: "¿Deshacer esta importación? Los registros que creó se eliminarán y los que actualizó se restaurarán a sus valores anteriores.",
       reverted: "Deshecha",
       undoPartial: "{{count}} filas no se deshicieron. Al deshacer de nuevo, solo se reintentan esas filas.",

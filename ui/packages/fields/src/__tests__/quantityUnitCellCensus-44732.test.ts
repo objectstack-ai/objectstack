@@ -119,10 +119,10 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
   },
   'packages/plugin-grid/src/RecordPointerCell.tsx': {
     calls: 1,
-    carries: noQuantity('a record\'s name, drawn by the name field\'s declared widget face'),
+    carries: noQuantity('a record\'s name, drawn by the name field\'s widget face or option label'),
   },
   'packages/plugin-grid/src/objectGridPhoneCardFace.tsx': {
-    calls: 3,
+    calls: 4,
     carries: noQuantity('reads the renderer\'s name; the values are drawn by the column\'s own cell'),
   },
   'packages/plugin-grid/src/temporalCellFace.ts': {

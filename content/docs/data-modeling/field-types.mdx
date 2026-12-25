@@ -263,7 +263,8 @@ amount declares `precision: 18` — and is never compared with the currency.
 grid cell, the input's `step` and the rounding applied when the input loses focus all use the
 currency's CLDR fraction digits, so a JPY amount shows no decimals and a KWD amount shows three. With no
 currency resolved at all, an amount shows two decimals. A `record`-mode amount resolves only
-its own record's code, never the tenant default. A field-level `currency` key is
+its own record's code, never the tenant default; while the record names no code, the input
+does not round what is typed. A field-level `currency` key is
 refused: the currency is `currencyConfig`. The input is a native number box; see
 [What a number input silently rewrites](#what-a-number-input-silently-rewrites).
 
@@ -951,12 +952,21 @@ the field. To plot the records of an object on a map, use an `object-map` view o
 `center` used when no record matches).
 
 ### `address`
-Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). No per-type config properties. The schema is strict: an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
+Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). The schema is strict: an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
 
-A `required` address needs at least one filled part. An address whose parts are all missing or blank, `{}` included, is refused like a missing value. A `requiredWhen` that holds asks for the same. There is no setting that names which parts must be filled.
+A `required` address needs at least one filled part. An address whose parts are all missing or blank, `{}` included, is refused like a missing value. A `requiredWhen` that holds asks for the same.
+
+`requiredParts` names the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
+
+- An address with nothing filled in is still accepted, unless the field is `required`.
+- Once any part is filled in, every listed part must be. A create, an import row, a public form submission or an update that sends the address without one is refused with the field code `required`, and the message names the missing part.
+- An update that leaves the address out is not checked, so a record saved before you added the setting stays editable.
+
+The form puts a star on the listed inputs (on an optional address, once any part is filled in) and shows the error under the one left blank. `countryCode` and `formatted` cannot be listed, because the form has no input for them. An empty list, a repeated part, and the setting on any other field type are refused.
 
 ```typescript
 { name: 'billing_address', label: 'Billing Address', type: 'address' }
+{ name: 'ship_to', label: 'Ship to', type: 'address', required: true, requiredParts: ['street', 'city'] }
 ```
 
 ### `code`

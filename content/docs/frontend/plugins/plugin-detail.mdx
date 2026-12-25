@@ -217,6 +217,17 @@ A record page offers two ways to edit, and both save through
 | The default record page's field list: the full page, the side preview, a phone, the wide page's pinned column | Clicks an editable value, or its pencil | `FieldInPlaceEditor` turns that value alone into the list cell's editor (`FieldEditWidget` with `inCell`), drawn over it. No other field changes and no save bar appears |
 | The header's Edit, and a page an author laid out | Presses Edit; on an authored page, double-clicks a field or uses its pencil | The fields become one shared draft (`InlineEditProvider`), saved together by the Save / Cancel bar |
 
+While the shared draft is open, the page shows the sections and fields the
+edited values admit. A `visibleWhen` reads the edited record as `record`, with
+its formulas computed over it, and the saved one as `previous`, as it does on
+the record form. Picking the status that a section waits for shows the section
+at once, so its required fields can be filled in before Save. Changing the
+status back hides it again. A value typed into a field that its own rule has
+hidden again is not saved, and a required field that was never filled in does
+not refuse the save once its section is hidden again. A stored value that was
+emptied before its field was hidden is still saved as empty, and a changed value
+in a hidden section is still saved.
+
 In place, a value saves on Enter or a click elsewhere; a multi-line text saves
 on Cmd/Ctrl+Enter, since Enter starts a new line. Esc discards the edit and
 writes nothing, and an unchanged value writes nothing. A single select, a date,
@@ -265,6 +276,9 @@ the editor and leaves the preview open.
 
 When the assistant's turn is over, the record page reads its record once more
 and, when the record changed, shows what the assistant changed, with no reload.
+When only related records changed, the related lists, the numbers on their tabs,
+the rail's cards and the line grids that show them are refreshed, and nothing
+else on the page is.
 An open edit and typed lines stay: the page waits until they are saved or
 cancelled, and saving a field over such a change asks first.
 

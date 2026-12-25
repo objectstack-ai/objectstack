@@ -161,10 +161,10 @@ export interface DraftChangeEntry {
 }
 
 /** Pending drafts straight from the ADR-0033 `_drafts` endpoint. */
-async function listPendingDrafts(packageId?: string | null): Promise<DraftChangeEntry[]> {
+async function listPendingDrafts(packageId: string | null | undefined, signal: AbortSignal): Promise<DraftChangeEntry[]> {
   // Shared fetch (objectui#5801); the fold below stays HERE because this module
   // builds `/meta` item URLs from the type.
-  const rows = await fetchPendingDrafts(packageId);
+  const rows = await fetchPendingDrafts(packageId, signal);
   return rows
     .map((d) => ({
       // The one fold, at the one boundary where a stored spelling enters this
@@ -1568,11 +1568,10 @@ export function DraftChangesPanel({
   /**
    * The new-vs-update reads of the latest load are in flight
    * (objectstack-ai/objectstack#25894): a drill-in holds its published read
-   * until its entry is classified or they settle. Keyed by load generation, so
-   * an earlier load settling late does not end a later one's.
+   * until its entry is classified or they settle. A load that was ended leaves
+   * it alone, so an earlier load settling late does not end a later one's.
    */
   const [classifying, setClassifying] = useState(false);
-  const loadGenRef = useRef(0);
   /**
    * Author-time security findings that the publish door would REFUSE
    * (`7a90afdf9`). Surfaced here, next to the button, so the refusal is
@@ -1676,8 +1675,7 @@ export function DraftChangesPanel({
     });
   };
 
-  const load = useCallback(async () => {
-    const gen = ++loadGenRef.current;
+  const load = useCallback(async (signal: AbortSignal) => {
     setClassifying(true);
     setEntries(null);
     setError(null);
@@ -1687,7 +1685,8 @@ export function DraftChangesPanel({
     setBackfill(new Map());
     setNote('');
     try {
-      const listed = await listPendingDrafts(packageId);
+      const listed = await listPendingDrafts(packageId, signal);
+      if (signal.aborted) return;
       const drafts = include ? listed.filter(include) : listed;
       setEntries(drafts);
       // Mirror the publish door's own security-posture rule over these drafts.
@@ -1712,7 +1711,7 @@ export function DraftChangesPanel({
         language: language || (typeof document !== 'undefined' ? document.documentElement.lang : '') || undefined,
       }).then(
         (found) => {
-          if (loadGenRef.current === gen) setChecks(found);
+          if (!signal.aborted) setChecks(found);
         },
         () => undefined,
       );
@@ -1797,14 +1796,18 @@ export function DraftChangesPanel({
         }),
       ]);
     } catch (e) {
-      setError((e as Error).message);
+      if (!signal.aborted) setError((e as Error).message);
     } finally {
-      if (loadGenRef.current === gen) setClassifying(false);
+      if (!signal.aborted) setClassifying(false);
     }
   }, [packageId, include, language]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    // A close, another scope and a reload end the load, and its wait for a starting system.
+    const gone = new AbortController();
+    void load(gone.signal);
+    return () => gone.abort();
   }, [open, load, reloadKey]);
 
   /**

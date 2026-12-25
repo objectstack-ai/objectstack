@@ -11,24 +11,33 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/app-shell';
+import { useDataInvalidation } from '@object-ui/react';
 import { DocShell } from './DocShell';
 import { DocsLoadFailure } from './DocsLoadFailure';
 import BookPage, { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { bookNamedBy, bookSlug, homeBook, pkgOf } from './book-nav';
-import { readsByNameAfter } from './doc-address';
+import { conflictCandidates, readsByNameAfter } from './doc-address';
 
-/** What the server says about one segment the member's lists do not answer. */
-type SegmentAnswer = { slug: string; refusal: string | null };
+/**
+ * What the server says about one name: it refuses this member, or the read
+ * itself failed. Null when neither, and the portal's own answer stands.
+ */
+type NameAnswer = { kind: 'refused' | 'failed'; message?: string } | null;
+
+/** What the server says about one segment the member's lists do not answer, and which asking (`again`) it answers. */
+type SegmentAnswer = { slug: string; again: number; answer: NameAnswer };
 
 /**
  * objectui#10188 — ask the server about ONE name: the doc, then the book. The
  * member's `doc` / `book` lists are pruned per caller (ADR-0046 §6.7), so a name
  * missing from them is either absent or refused, and only the single-item read
  * tells the two apart: 401 / 403 is the audience gate refusing this member, and
- * the server's reason comes back as the answer; anything else (404, a served
- * item) leaves the portal's own answer standing. `@objectstack/client` rejects a
- * non-2xx read with the status in `httpStatus`.
+ * the server's reason comes back as the answer. A served item, a 404, and a name
+ * several packages hold (which the reader lists) leave the portal's own answer
+ * standing. Any other rejection is a read that failed, which says nothing about
+ * the name (objectstack#45429). `@objectstack/client` rejects a non-2xx read with
+ * the status in `httpStatus`.
  *
  * The route's package segment is prefer-local context, not an exact address
  * (objectstack#34247, `doc-address.ts`): a name the segment's package ships
@@ -36,11 +45,11 @@ type SegmentAnswer = { slug: string; refusal: string | null };
  * package's doc, and the app-name segment of a package that ships several
  * apps, reach the audience verdict of the doc's holder.
  */
-async function refusalFor(
+async function answerFor(
   client: { meta: { getItem: (type: string, name: string, options?: { packageId?: string }) => Promise<unknown> } },
   name: string,
   options: { packageId?: string } | undefined,
-): Promise<string | null> {
+): Promise<NameAnswer> {
   for (const type of ['doc', 'book'] as const) {
     try {
       try {
@@ -50,11 +59,13 @@ async function refusalFor(
         if (!packageId || !readsByNameAfter(localErr, packageId)) throw localErr;
         await client.meta.getItem(type, name);
       }
-      return null; // served: not a refusal
+      return null; // served
     } catch (err) {
       const status = (err as { httpStatus?: unknown } | null)?.httpStatus;
-      if (status === 401 || status === 403) return (err as Error)?.message ?? '';
-      if (status !== 404) return null;
+      const message = (err as Error | null)?.message;
+      if (status === 401 || status === 403) return { kind: 'refused', message };
+      if (conflictCandidates(err)) return null;
+      if (status !== 404) return { kind: 'failed', message };
     }
   }
   return null;
@@ -80,7 +91,8 @@ async function refusalFor(
  * on "not found". So nothing that resolves today changes its answer.
  *
  * When the lists themselves failed to load, the page says that and nothing about
- * the segment (objectstack#45077).
+ * the segment (objectstack#45077). So it does for a segment nothing answers when
+ * only the books, or the read of that one name, failed (objectstack#45429).
  *
  * A segment none of the member's lists answers is asked about ONCE, by name, before
  * that fallback (objectui#10188): a doc or book the member may not read renders the
@@ -89,7 +101,7 @@ async function refusalFor(
 export default function DocsSlug() {
   const { slug, appName } = useParams<{ slug: string; appName?: string }>();
   const { t } = useObjectTranslation();
-  const { books, docs, state, error } = useBookData();
+  const { books, docs, state, error, booksFailure } = useBookData();
   const adapter = useAdapter();
   // A flat permalink may name a section (`…/docs/<name>#section`); the redirect
   // to the canonical in-book URL carries that fragment, and DocPage scrolls to it.
@@ -103,20 +115,22 @@ export default function DocsSlug() {
     !docs.some((d) => d.name === slug) &&
     !bookNamedBy(slug, books);
   const [answer, setAnswer] = useState<SegmentAnswer | null>(null);
+  // A failed read of the name is asked again after the connection notice's Retry (objectstack#44398).
+  const again = useDataInvalidation(answer?.slug === slug && answer?.answer?.kind === 'failed' ? 'doc' : undefined);
   useEffect(() => {
     if (!unanswered || !slug || !adapter) return;
     let cancelled = false;
-    void refusalFor(adapter.getClient(), slug, appName ? { packageId: appName } : undefined).then(
-      (refusal) => {
-        if (!cancelled) setAnswer({ slug, refusal });
+    void answerFor(adapter.getClient(), slug, appName ? { packageId: appName } : undefined).then(
+      (said) => {
+        if (!cancelled) setAnswer({ slug, again, answer: said });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [unanswered, slug, appName, adapter]);
+  }, [unanswered, slug, appName, adapter, again]);
 
-  if (state === 'loading' || (unanswered && !!adapter && answer?.slug !== slug)) {
+  if (state === 'loading' || (unanswered && !!adapter && (answer?.slug !== slug || answer?.again !== again))) {
     return (
       <div className="flex h-full items-center justify-center p-10 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin" aria-label={t('help.loadingDocumentation', { defaultValue: 'Loading documentation' })} />
@@ -156,11 +170,22 @@ export default function DocsSlug() {
   }
 
   // A doc or book the member may not read: the server's refusal, in place. No
-  // answer for this segment (none was asked, or it was not a refusal) leaves the
-  // portal's own answer below standing.
-  const refusal = answer !== null && answer.slug === slug ? answer.refusal : null;
-  if (refusal !== null) {
-    return <DocRefusal message={refusal} />;
+  // answer for this segment (none was asked, or the server neither refused nor
+  // failed) leaves the portal's own answer below standing.
+  const said = answer !== null && answer.slug === slug ? answer.answer : null;
+  if (said?.kind === 'refused') {
+    return <DocRefusal message={said.message} />;
+  }
+
+  // The segment may name a book of the list that was not read, or an item the
+  // server could not look up: neither can be said to be missing.
+  const failure = said ?? booksFailure;
+  if (failure) {
+    return (
+      <DocShell>
+        <DocsLoadFailure message={failure.message} />
+      </DocShell>
+    );
   }
 
   // The name-prefix fallback for a name no installed doc carries (unchanged).

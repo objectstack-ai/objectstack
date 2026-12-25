@@ -6,8 +6,8 @@
  * (`@object-ui/i18n`), read through `../positions/setupAccessWords.tsx`
  * (objectstack#44832). The notices page is drawn in the console's language. A
  * banner speaks the language of the page it stands on: the console's on a
- * position's page, one of two on a permission set's page and on the access
- * overview, which have not moved.
+ * position's page and on the access overview, one of two on a permission set's
+ * page, which has not moved.
  *
  * ⛔ No word is written here. The `zh-Hans` sentences of that namespace are the
  * phase-2 design's, word for word, where it gives one
@@ -23,6 +23,7 @@
  * answers those keys (`cell.*`, `value.*`, `obj.*`, `scope.*`, `apps.*`) from it.
  */
 
+import { isRTL } from '@object-ui/i18n';
 import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 import { twoLanguageTable, useSetupAccessWords, type SetupAccessKey, type WordValues } from '../positions/setupAccessWords.js';
 
@@ -43,6 +44,10 @@ export function useUpgradeNoticesCopy(): { locale: string; c: UpgradeNoticesC } 
   const words = useAccessWords();
   return {
     locale,
-    c: (key, values) => (isAccessWordKey(key) ? fillAccessWord(words[key], values) : say(key, values)),
+    c: (key, values) => {
+      if (!isAccessWordKey(key)) return say(key, values);
+      // `Invoice × القراءة`: a Latin name in front must not turn the phrase round on a right-to-left page.
+      return values && isRTL(locale) ? `\u2067${fillAccessWord(words[key], values)}\u2069` : fillAccessWord(words[key], values);
+    },
   };
 }

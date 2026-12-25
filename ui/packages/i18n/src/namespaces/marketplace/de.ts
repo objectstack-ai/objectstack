@@ -55,7 +55,7 @@ const de = {
       dismissedToast: "Vorschlag für „{{set}}“ ausgeblendet.",
       guestUnsupported: "Hier nicht gewährbar: Die Sets der Position „Guest“ werden nicht aus angenommenen Vorschlägen abgeleitet.",
       acceptedState: "„{{set}}“ wurde für alle angemeldeten Benutzer angenommen (Position „Everyone“).",
-      notInForceState: "„{{set}}“ wurde angenommen, ist aber noch nicht wirksam: Die Position „Everyone“ hat sich bei dieser Anfrage nicht geändert. Der Grund steht im Serverprotokoll.",
+      notInForceState: "„{{set}}“ wurde angenommen, ist aber nicht wirksam und gibt Mitgliedern nichts.",
       dismissedState: "„{{set}}“ ist nicht gewährt: Der Vorschlag wurde ausgeblendet oder widerrufen.",
       revoke: "Widerrufen",
       revoking: "Wird widerrufen…",

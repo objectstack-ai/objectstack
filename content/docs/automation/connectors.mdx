@@ -25,6 +25,11 @@ it. Connectors are *not* messaging channels: "send a Slack message"
 is a connector action; routing, templating, and user notification preferences
 live in the messaging layer.
 
+A connector materialized from a `provider` names it on that list
+(`provider: 'openapi'`, say). A mapping's `connectorSource` reads the ready ones
+of `rest` and `openapi`; see
+[Testing a source before you save the mapping](/docs/automation/jobs#testing-a-source-before-you-save-the-mapping).
+
 ## The three shapes of a `connectors:` entry
 
 | Shape | Behavior comes from | When to use |
@@ -159,6 +164,10 @@ export const CrmApiConnector = defineConnector({
 Each operation becomes an action keyed by its `operationId` (or a
 `method_path` slug when the document omits one) — so `getInvoice` in the
 document is `actionId: 'getInvoice'` in your flow.
+
+A `GET` or `HEAD` operation is declared a read: its action carries
+`effect: 'read'` on the connector list. Every other operation carries no
+`effect`, because the document does not say whether a `POST` changes anything.
 
 Each path, query and header parameter is sent by the `style` and `explode` its
 Parameter Object declares, or by the OpenAPI 3.x default for its location
