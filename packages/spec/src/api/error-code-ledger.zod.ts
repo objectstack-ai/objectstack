@@ -1466,6 +1466,11 @@ export const ERROR_CODE_LEDGER = {
     // nothing can tell, so it is not sent again. A row's `code`, never a
     // response status.
     'IMPORT_ROW_OUTCOME_UNKNOWN',
+    // [#44963] The rows of an import that brings documents with their lines
+    // (`utils/import-documents.ts`): a document is written whole or not at all.
+    // Row codes, never a response status.
+    'DOCUMENT_REFUSED',           // another row of the same document is at fault, named in the row's `error`
+    'DOCUMENT_ROWS_INVALID',      // the rows of one document do not form one: they disagree, stand apart, have no head, or are too many
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a

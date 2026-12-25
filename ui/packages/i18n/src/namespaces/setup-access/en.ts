@@ -1030,6 +1030,7 @@ const en = {
       empty: "No datasources yet. Click {{action}} to connect one.", test: "Test", sync: "Sync objects",
       edit: "Edit", statusOk: "connected", statusError: "connect failed",
       statusBlocked: "blocked by policy", statusUnvalidated: "not connected",
+      defaultLabel: "Default database", originCode: "defined in code", originRuntime: "added here",
       editTitle: "Edit “{{name}}”",
       editDescription: "Update the connection. Leave the credential blank to keep the current one.",
       newDescription: "Connect an external database. Credentials are encrypted and never stored in metadata.",

@@ -125,6 +125,13 @@
  * stored, nothing can tell, and the import does not send it again. `{{label}}`
  * is the key field's.
  *
+ * The `import_document_*` sentences are for a mapping that brings a document
+ * together with its lines (`children`, `core/import-documents.ts`): `_refused`
+ * on the rows beside the row at fault (`{{rows}}`), `_judged_on_import` a dry
+ * run's warning, `_outcome_unknown` a commit never confirmed, the others what
+ * the file has wrong. The document's object is named by its label: `{{object}}`
+ * where `{{label}}` names fields of it, `{{label}}` in the others.
+ *
  * `public_form_file_refused` is the public form submit door's sentence for a
  * value in a file field (`POST /forms/:slug/submit`, wire code
  * `invalid_value`): an anonymous submission carries no file, so the door
@@ -264,6 +271,13 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'The row\'s value for {{label}} has more digits than a number field holds exactly, so it could match another record and the row was not written: keep numbers this long in a text field and match on that field',
     import_inexact_match_key_sent_as_number: 'The row\'s value for {{label}} was sent as a number too long to keep all its digits, so it could match another record and the row was not written: send it as a string of its digits',
     import_outcome_unknown: 'The database makes the {{label}} of a new record itself, and it did not confirm that this row was stored, so it may be stored or not: look for the record before you import the row again',
+    import_document_refused: 'The {{label}} this row belongs to was not written, because of row {{rows}}: correct it and import the {{label}} again with all its rows',
+    import_document_rows_disagree: 'Rows {{rows}} name the same {{object}} but do not agree in {{label}}, so it was not written: write the same value in each row, or leave it blank after the first',
+    import_document_split: 'The {{object}} is in more than one place of the file (rows {{rows}}, same {{label}}), so it was not written: keep all its rows together',
+    import_document_no_head: 'The row belongs to no {{label}}: no row above it names one, so it was not written: fill the columns of the {{label}} in the first row',
+    import_document_too_many_lines: 'The {{label}} has {{count}} lines, and an import writes at most {{max}} for one, so it was not written',
+    import_document_judged_on_import: 'The lines of this {{label}} were checked cell by cell only: its totals, the rules that read the stored {{label}}, whether its lines may be changed, and a value that closes it are checked when the import runs',
+    import_document_outcome_unknown: 'The database did not confirm that the {{label}} this row belongs to was stored, so it may be stored or not: look for it before you import it again',
     public_form_file_refused: '{{label}} cannot take a file here: an anonymous public-form submission carries no file. Leave it empty, or sign in and provide the file from your account.',
     anonymous_write_file_refused: '{{label}} cannot take a file here: an anonymous write carries no file. Leave it empty, or sign in and provide the file from your account.',
   },
@@ -333,6 +347,13 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: '该行{{label}}的值位数过多,数字字段无法精确保存,可能匹配到另一条记录,因此该行未写入:这么长的号码请用文本字段保存,并以该字段匹配',
     import_inexact_match_key_sent_as_number: '该行{{label}}的值以数字形式发送,位数过多,末尾几位已丢失,可能匹配到另一条记录,因此该行未写入:请以数字字符串的形式发送',
     import_outcome_unknown: '新记录的{{label}}由数据库生成,而数据库没有确认该行是否写入,它可能已经存入,也可能没有:重新导入该行之前,请先查看记录是否已存在',
+    import_document_refused: '该行所属的{{label}}未写入,原因在第 {{rows}} 行:修正后,请连同该{{label}}的所有行一起重新导入',
+    import_document_rows_disagree: '第 {{rows}} 行是同一个{{object}},但{{label}}的内容不一致,因此未写入:请在每一行填写相同的值,或只在第一行填写',
+    import_document_split: '同一个{{object}}出现在文件的不同位置(第 {{rows}} 行,{{label}}相同),因此未写入:请把它的所有行放在一起',
+    import_document_no_head: '该行不属于任何{{label}}:它上面没有一行填写了{{label}},因此未写入:请在第一行填写{{label}}的各列',
+    import_document_too_many_lines: '该{{label}}有 {{count}} 行明细,一次导入每个{{label}}最多写入 {{max}} 行,因此未写入',
+    import_document_judged_on_import: '该{{label}}的明细只逐格检查过:合计、需要读取已存入的{{label}}的规则、现在能否改动它的明细,以及会使它不能再改动的状态值,都要到正式导入时才检查',
+    import_document_outcome_unknown: '数据库没有确认该行所属的{{label}}是否写入,它可能已经存入,也可能没有:重新导入之前,请先查看它是否已存在',
     public_form_file_refused: '{{label}}不能在这里上传文件:匿名提交的公开表单不携带文件。请留空,或登录后从你的账户提供该文件。',
     anonymous_write_file_refused: '{{label}}不能在这里上传文件:匿名写入不携带文件。请留空,或登录后从你的账户提供该文件。',
   },
@@ -399,6 +420,13 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'この行の {{label}} の値は桁数が多く、数値項目では正確に保持できません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。このような長い番号はテキスト項目に保存し、その項目で照合してください',
     import_inexact_match_key_sent_as_number: 'この行の {{label}} の値は数値として送信されましたが、桁数が多く、すべての桁を保持できていません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。数字の文字列として送信してください',
     import_outcome_unknown: '新しいレコードの {{label}} はデータベースが付番しますが、この行が保存されたことをデータベースから確認できなかったため、保存されている場合も、されていない場合もあります。この行をもう一度インポートする前に、レコードがあるか確認してください',
+    import_document_refused: 'この行が属する{{label}}は、{{rows}} 行目が原因で書き込まれませんでした。修正してから、その{{label}}のすべての行をもう一度インポートしてください',
+    import_document_rows_disagree: '{{rows}} 行目は同じ{{object}}ですが、{{label}}の値が一致しないため、書き込まれませんでした。各行に同じ値を入力するか、最初の行だけに入力してください',
+    import_document_split: '同じ{{object}}がファイル内の離れた場所にあるため({{rows}} 行目、{{label}}が同じ)、書き込まれませんでした。すべての行をまとめて並べてください',
+    import_document_no_head: 'この行が属する{{label}}がありません。これより上の行に{{label}}が入力されていないため、書き込まれませんでした。最初の行に{{label}}の列を入力してください',
+    import_document_too_many_lines: 'この{{label}}には明細が {{count}} 行あり、1 件につきインポートできるのは {{max}} 行までのため、書き込まれませんでした',
+    import_document_judged_on_import: 'この{{label}}の明細はセル単位でのみ確認されています。合計、保存済みの{{label}}を参照するルール、明細を変更できるかどうか、{{label}}を以後変更できなくする値は、インポートの実行時に確認されます',
+    import_document_outcome_unknown: 'この行が属する{{label}}が保存されたことをデータベースから確認できなかったため、保存されている場合も、されていない場合もあります。もう一度インポートする前に、存在するか確認してください',
     public_form_file_refused: '{{label}}にはここでファイルを指定できません。匿名の公開フォーム送信はファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
     anonymous_write_file_refused: '{{label}}にはここでファイルを指定できません。匿名の書き込みはファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
   },
@@ -465,6 +493,13 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'El valor de {{label}} en la fila tiene más dígitos de los que un campo numérico guarda con exactitud, así que podría coincidir con otro registro y la fila no se escribió: guarde los números tan largos en un campo de texto y use ese campo como clave',
     import_inexact_match_key_sent_as_number: 'El valor de {{label}} en la fila se envió como un número demasiado largo para conservar todos sus dígitos, así que podría coincidir con otro registro y la fila no se escribió: envíelo como una cadena con sus dígitos',
     import_outcome_unknown: 'La base de datos asigna {{label}} a cada registro nuevo y no confirmó que esta fila se guardara, así que puede estar guardada o no: compruebe si existe el registro antes de importar la fila de nuevo',
+    import_document_refused: 'El registro de {{label}} al que pertenece esta fila no se escribió, a causa de la fila {{rows}}: corríjala e importe de nuevo el registro con todas sus filas',
+    import_document_rows_disagree: 'Las filas {{rows}} nombran el mismo registro de {{object}} pero no coinciden en {{label}}, así que no se escribió: ponga el mismo valor en cada fila, o déjelo en blanco después de la primera',
+    import_document_split: 'El mismo registro de {{object}} está en más de un lugar del archivo (filas {{rows}}, mismo valor en {{label}}), así que no se escribió: mantenga juntas todas sus filas',
+    import_document_no_head: 'La fila no pertenece a ningún registro de {{label}}: ninguna fila anterior lo nombra, así que no se escribió: rellene las columnas de {{label}} en la primera fila',
+    import_document_too_many_lines: 'El registro de {{label}} tiene {{count}} líneas, y una importación escribe como máximo {{max}} por registro, así que no se escribió',
+    import_document_judged_on_import: 'Las líneas de este registro de {{label}} solo se comprobaron celda por celda: sus totales, las reglas que leen el registro guardado, si sus líneas se pueden cambiar y un valor que lo cierra se comprueban al ejecutar la importación',
+    import_document_outcome_unknown: 'La base de datos no confirmó que el registro de {{label}} al que pertenece esta fila se guardara, así que puede estar guardado o no: compruebe si existe antes de importarlo de nuevo',
     public_form_file_refused: '{{label}} no puede recibir un archivo aquí: un envío anónimo de un formulario público no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
     anonymous_write_file_refused: '{{label}} no puede recibir un archivo aquí: una escritura anónima no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
   },

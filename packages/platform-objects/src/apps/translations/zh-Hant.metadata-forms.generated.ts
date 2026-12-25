@@ -3537,15 +3537,24 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   },
   translation: {
     label: "翻譯",
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "這份翻譯叫什麼、是哪種語言。要翻譯的文字在儲存後再新增。"
+      }
+    },
     fields: {
-      name: {
-        label: "名稱"
-      },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "在清單中顯示的名稱，例如「銷售應用程式日文」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "snake_case 唯一識別碼，例如 sales_ja_jp。建立後不能修改。"
       },
       locale: {
-        label: "地區語言"
+        label: "地區語言",
+        helpText: "譯成哪種語言，填語言代碼，例如 zh-CN 或 ja-JP。"
       }
     }
   },
@@ -3570,7 +3579,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        description: "宣告的變數。應用搭建會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
+        description: "此範本需要的值。缺少必填的值時，郵件不會寄出。"
       },
       delivery_overrides: {
         label: "傳送覆寫項目",
@@ -3586,31 +3595,69 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "點分隔的 snake_case（如 auth.password_reset、crm.welcome）"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "在清單中顯示的名稱。"
       },
       locale: {
         label: "地區語言",
         helpText: "BCP-47 標籤，例如 en-US、zh-CN"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "這封郵件的用途。收件人看不到。"
       },
       subject: {
-        label: "主旨"
+        label: "主旨",
+        helpText: "只寫一行。在要填入值的位置寫 {{user.name}}；要設定格式，寫 {{amount | currency:EUR}}。"
       },
       bodyHtml: {
-        label: "HTML 內文"
+        label: "HTML 內文",
+        helpText: "在要填入值的位置寫 {{user.name}}；要設定格式，寫 {{amount | currency:EUR}}。"
       },
       bodyText: {
-        label: "純文字內文"
+        label: "純文字內文",
+        helpText: "供不顯示 HTML 的郵件程式使用。留空則由 HTML 內文產生。"
       },
       variables: {
         label: "變數",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每個寫在大括號裡的值填一列，例如 {{user.name}}。"
+      },
+      "variables.name": {
+        label: "名稱",
+        helpText: "寫法與大括號裡的一致，例如 user.name。"
+      },
+      "variables.type": {
+        label: "類型",
+        helpText: "值的種類。留空為文字。",
+        options: {
+          string: "文字",
+          number: "數字",
+          boolean: "是或否",
+          date: "日期",
+          url: "網址",
+          user: "使用者",
+          record: "記錄"
+        }
+      },
+      "variables.required": {
+        label: "必填",
+        helpText: "缺少這個值時，不寄出郵件。"
+      },
+      "variables.description": {
+        label: "描述",
+        helpText: "給編輯此範本的人看的備註。"
       },
       fromOverride: {
         label: "寄件者覆寫",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一個地址寄送這封郵件。留空則使用平常的寄件者。"
+      },
+      "fromOverride.name": {
+        label: "寄件人名稱",
+        helpText: "顯示在電子郵件地址旁邊的名稱。"
+      },
+      "fromOverride.address": {
+        label: "電子郵件地址",
+        helpText: "寄出這封郵件的地址。"
       },
       replyTo: {
         label: "回覆地址",
@@ -3618,7 +3665,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       active: {
         label: "啟用",
-        helpText: "未勾選時，sendTemplate() 傳回 TEMPLATE_INACTIVE。"
+        helpText: "關閉後，用此範本寄送會被拒絕。"
       }
     }
   },
@@ -3746,7 +3793,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "groups.pages": {
         label: "依此順序的文件",
-        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。"
+        helpText: "依顯示順序填寫文件名稱。填寫後，不再使用上面的名稱收集。清空後，恢復依上面的名稱收集。"
       },
       "groups.order": {
         label: "排序",
@@ -3836,13 +3883,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     fields: {
       name: {
         label: "名稱",
-        helpText: "snake_case 唯一識別碼"
+        helpText: "snake_case 唯一識別碼，例如 sales_manager。"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者看到的名稱，例如「銷售經理」。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "此職位的用途。"
       },
       permissionSets: {
         label: "權限集",
@@ -3850,7 +3899,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       delegatable: {
         label: "可自助委派",
-        helpText: "持有者可自行委派該職位，需限定時段並填寫理由。預設 false——委派僅限管理員。"
+        helpText: "持有者可自行委派該職位，需限定時段並填寫理由。關閉後，只有管理員可以委派。"
       }
     }
   },

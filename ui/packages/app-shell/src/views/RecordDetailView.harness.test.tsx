@@ -57,12 +57,13 @@ import '@objectstack/formula/eval-permissions';
 // registration off for every block after it.
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
-import { ComponentRegistry, announceActionWrite } from '@object-ui/core';
+import { ComponentRegistry, SaveNotConfirmedError, announceActionWrite } from '@object-ui/core';
 import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { AdapterCtx, MetadataCtx, SchemaRendererProvider, notifyDataChanged, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
+import type { BatchTransactionOptions } from '@object-ui/types';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
@@ -72,6 +73,7 @@ import { RecordDetailView } from './RecordDetailView';
 import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
+import { sendRepeatableSave } from '../../../data-objectstack/src/repeatableSave';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -3218,11 +3220,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
   };
 
   /**
-   * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `i18n`: under the real provider, so a notice reads as the pack of `language` (English) writes it.
    * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
    * `versions`: the record and every line are served with this `updated_at`, read at each answer.
    */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; language?: string; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
     const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
     const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
@@ -3260,7 +3262,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
     );
     const view = render(
       opts.i18n
-        ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
+        ? <I18nProvider config={{ defaultLanguage: opts.language ?? 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
         : opts.upload
           ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
           : page,
@@ -3313,10 +3315,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const summaryInput = (container: HTMLElement) =>
     (Array.from(container.querySelectorAll('[data-record-column="details"] input')) as HTMLInputElement[]).find((i) => i.value === 'First') ?? null;
 
-  async function enterEditState(view: ReturnType<typeof renderPage>) {
-    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+  async function enterEditState(view: ReturnType<typeof renderPage>, edit = 'Edit') {
+    await waitFor(() => expect(headerButton(edit)).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
-    fireEvent.click(headerButton('Edit')!);
+    fireEvent.click(headerButton(edit)!);
     await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_line.quote')!, 'Product').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_task.quote')!, 'Subject').length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
@@ -4099,6 +4101,205 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await save();
       await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
       expect(versionsOf(opsOf(view, 0))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: READ });
+    });
+  });
+
+  // objectstack#45565 — one save per edit state until it is confirmed.
+  describe('a save whose answer was lost (objectstack#45565)', () => {
+    type Op = { object: string; action: string; id?: string; data?: Record<string, unknown> };
+    type Send = (ops: Op[], options: BatchTransactionOptions) => Promise<{ results: unknown[] }>;
+    const answers = (view: ReturnType<typeof renderPage>, send: Send) =>
+      view.dataSource.batchTransaction.mockImplementation(send as never);
+    /** As the adapter leaves it: nobody answered for these operations, twice. */
+    const unanswered: Send = async (ops, { save }) => {
+      save!.unconfirmed.push(ops as never);
+      throw new SaveNotConfirmedError();
+    };
+    const inTurn = (...sends: Send[]): Send => {
+      let call = 0;
+      return (ops, options) => sends[call++](ops, options);
+    };
+    const accepted: Send = async (ops) => ({ results: ops.map((op, i) => ({ id: op.id ?? `new${i}` })) });
+    const keysOf = (view: ReturnType<typeof renderPage>) => {
+      const keys: string[] = [];
+      const send = view.dataSource.batchTransaction.getMockImplementation() as unknown as Send;
+      answers(view, (ops, options) => { keys.push(options.save!.key); return send(ops, options); });
+      return keys;
+    };
+    const press = (label: string) => act(async () => { fireEvent.click(headerButton(label)!); });
+    const bar = () => document.querySelector('[data-record-edit-state]');
+    const line = () => document.querySelector('[data-record-edit-error]');
+    const lines = (view: ReturnType<typeof renderPage>) => editor(view.container, 'showcase_line.quote')!;
+    function addLine(view: ReturnType<typeof renderPage>, product: string) {
+      fireEvent.click(lines(view).querySelector('[data-testid="line-items-add"]') as HTMLElement);
+      const products = cells(lines(view), 'Product');
+      fireEvent.change(products[products.length - 1], { target: { value: product } });
+    }
+    const until = (check: () => void) => waitFor(check, { timeout: 5000 });
+    const readsOf = (view: ReturnType<typeof renderPage>, object: string) =>
+      view.dataSource.find.mock.calls.filter(([o]) => o === object).length;
+
+    /** The adapter's real repeat, over a server that stores one save per key and answers while `online`. */
+    function keyedServer() {
+      const server = { online: true, stored: new Map<string, { content: string; ops: Op[] }>() };
+      const send: Send = (ops, { save, onConfirming }) => sendRepeatableSave(ops as never, save!, async (sent, key) => {
+        const content = JSON.stringify(sent);
+        const before = server.stored.get(key);
+        if (before && before.content !== content) {
+          throw Object.assign(new Error('Key reused'), { httpStatus: 422, code: 'ERR_IDEMPOTENCY_KEY_REUSED' });
+        }
+        if (!before) server.stored.set(key, { content, ops: sent as Op[] });
+        if (!server.online) throw new TypeError('Failed to fetch');
+        return { results: sent.map((op, i) => ({ id: op.id ?? `new${i}` })) };
+      }, onConfirming);
+      const created = () => [...server.stored.values()].flatMap((s) => s.ops).filter((op) => op.action === 'create').map((op) => op.data?.product);
+      return { server, send, created };
+    }
+
+    it('an answer lost after the server stored the lines, and a second press, store each line once', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('edited in between: still each line once; the bar says what is stored, and "Open saved version" reads it without a save', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      addLine(view, 'Drum');
+      await press('Check again');
+      await until(() => expect(headerButton('Open saved version')).not.toBeNull());
+      expect(line()!.textContent).toContain('already saved, without your latest changes');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(cells(lines(view), 'Product').map((i) => i.value)).toContain('Drum');
+
+      const { batchTransaction, findOne } = view.dataSource;
+      const before = { saves: batchTransaction.mock.calls.length, record: findOne.mock.calls.length, lines: readsOf(view, 'showcase_line') };
+      await press('Open saved version');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(findOne.mock.calls.length).toBeGreaterThan(before.record));
+      await until(() => expect(readsOf(view, 'showcase_line')).toBeGreaterThan(before.lines));
+      expect(batchTransaction.mock.calls.length).toBe(before.saves);
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('asks, then says in a notice that it is not known yet; the next press is the same save', async () => {
+      const view = renderPage(objectsWith());
+      let giveUp!: () => void;
+      answers(view, inTurn(
+        (ops, options) => {
+          options.onConfirming!();
+          return new Promise((_, reject) => { giveUp = () => unanswered(ops, options).catch(reject); });
+        },
+        accepted,
+      ));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      editEverything(view.container);
+      expect(bar()).toBeNull();
+      // A live region is read out only when it was there before its text.
+      const region = document.querySelector('[data-testid="save-confirming"]');
+      expect(region!.getAttribute('role')).toBe('status');
+      expect(region!.textContent).toBe('');
+      expect(region!.className).not.toMatch(/(^|[\s:])hidden(\s|$)/);
+      await press('Save');
+      expect(bar()!.textContent).toBe('Confirming whether it was saved');
+      expect(region!.textContent).toBe('Confirming whether it was saved');
+      expect(headerButton('Saving…')!.disabled).toBe(true);
+      await act(async () => { giveUp(); });
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      expect(headerButton('Save')).toBeNull();
+      expect(line()!.textContent).toContain('Press "Check again": if it was not saved, it will be saved now');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(line()!.className).not.toContain('text-destructive');
+      expect(cells(lines(view), 'Quantity')[0].value).toBe('5');
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(new Set(keys).size).toBe(1);
+      expect(keys).toHaveLength(2);
+    });
+
+    it('says it in the language of the page', async () => {
+      const page = renderPage(objectsWith(), { i18n: true, language: 'zh' });
+      answers(page, unanswered);
+      await enterEditState(page, '编辑');
+      addLine(page, 'Crate');
+      await press('保存');
+      await until(() => expect(headerButton('再确认一次')).not.toBeNull());
+      expect(line()!.textContent).toContain('暂时无法确定是否已保存');
+      expect(line()!.textContent).toContain('「再确认一次」');
+    });
+
+    it('a refusal after it keeps the note that the earlier attempt may be stored', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, async () => { throw Object.assign(new Error('Validation failed'), { httpStatus: 400 }); }));
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      await press('Check again');
+      await until(() => expect(line()!.textContent).toBe('Validation failed'));
+      expect(line()!.className).toContain('text-destructive');
+      expect(bar()!.textContent).toContain('An earlier attempt may already have been saved.');
+      expect(headerButton('Check again')).not.toBeNull();
+    });
+
+    it.each([
+      ['Cancel', 'Cancel', false],
+      ['every edit taken back, then "Check again"', 'Check again', true],
+    ])('%s reads the record and its lists again and saves nothing; the next edit is another save', async (_what, button, takeBack) => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, accepted));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      const quantity = () => cells(lines(view), 'Quantity')[0];
+      fireEvent.change(quantity(), { target: { value: '5' } });
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      if (takeBack) fireEvent.change(quantity(), { target: { value: '1' } });
+      const reads = view.dataSource.findOne.mock.calls.length;
+      // Not a table of the edit state: those read their lines whenever it closes.
+      const readNotes = readsOf(view, 'showcase_note');
+      await press(button);
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads));
+      await until(() => expect(readsOf(view, 'showcase_note')).toBeGreaterThan(readNotes));
+      expect(keys).toHaveLength(1);
+
+      await enterEditState(view);
+      expect(headerButton('Save')).not.toBeNull();
+      expect(bar()).toBeNull();
+      addLine(view, 'Drum');
+      await press('Save');
+      await until(() => expect(keys).toHaveLength(2));
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it('CONTROL — a server that does not store one save per key: the failure in its own words, and Save stays Save', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, async () => { throw new TypeError('Failed to fetch'); });
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      await until(() => expect(line()?.textContent).toBe('Failed to fetch'));
+      expect(line()!.className).toContain('text-destructive');
+      expect(headerButton('Save')).not.toBeNull();
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -4872,7 +4872,7 @@ const zh = {
     lookupPlaceholder: '{{label}}的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
-    carryOverHint: '原样带入（只读）',
+    carryOverHint: '只读',
     preflight: {
       heading: '确认前请查看',
       waiting: '填写{{fields}}后即可查看此操作将执行的内容。',
@@ -5974,6 +5974,7 @@ const zh = {
   filterBuilder: {
     currency: '币种',
     currencyNeedsAnd: '只有在「全部条件都满足（AND）」时，币种金额才按所选币种比较。',
+    compareWithValue: '改为与具体的值比较',
     and: '且',
     or: '或',
     clearAll: '清除全部',

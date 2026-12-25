@@ -1,6 +1,5 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { QueryAST, QueryInput, HookContext, ServiceObject, type FixedReadLeaf } from '@objectstack/spec/data';
 // [commit 74155c735] The defaulting node schema `fillQueryAstDefaults` runs author input
 // through — the declared `.default()` stays in `packages/spec`, the engine
@@ -138,6 +137,7 @@ import {
   type EngineTransactionOptions,
   Logger,
   type PackageScopedHolderSource,
+  ReleasableAsyncLocalStorage,
   RUNTIME_COMPATIBILITY_PACKAGE_ID,
   type RetryOptions,
 } from '@objectstack/core';
@@ -410,7 +410,7 @@ export class ObjectQL implements IObjectQLEngine {
    * instead of asking the pool for another one and deadlocking on the
    * single-connection SQLite pool.
    */
-  private readonly txStore = new AsyncLocalStorage<{
+  private readonly txStore = new ReleasableAsyncLocalStorage<{
     transaction: unknown;
     /**
      * Which driver actually owns this transaction, when the engine opened it
@@ -454,10 +454,10 @@ export class ObjectQL implements IObjectQLEngine {
    * refusals against the set its root collected. A context key would turn a
    * caller's absent context into a present one on every nested delete.
    */
-  private readonly cascadeDeleteSets = new AsyncLocalStorage<CascadeDeleteSet>();
+  private readonly cascadeDeleteSets = new ReleasableAsyncLocalStorage<CascadeDeleteSet>();
 
   /** [#33795] The open roll-up batch scope (`SummaryBatchScope` says why it is ambient). */
-  private readonly summaryBatchStore = new AsyncLocalStorage<SummaryBatchScope>();
+  private readonly summaryBatchStore = new ReleasableAsyncLocalStorage<SummaryBatchScope>();
 
   /**
    * [#23221] The child delete {@link walkReferencingRelations} is issuing right
@@ -479,7 +479,7 @@ export class ObjectQL implements IObjectQLEngine {
    * claimed once, the marker reaches that one delete's dispatches and no other.
    * Engine-private: nothing a request carries can name a record into it.
    */
-  private readonly cascadeIssuedDeletes = new AsyncLocalStorage<CascadeIssuedDelete>();
+  private readonly cascadeIssuedDeletes = new ReleasableAsyncLocalStorage<CascadeIssuedDelete>();
 
   private drivers = new Map<string, IDataDriver>();
   private defaultDriver: string | null = null;
@@ -3998,6 +3998,11 @@ export class ObjectQL implements IObjectQLEngine {
     return MigrationStateFacet.destroy.call(migrationStateHost.of(this));
   }
 
+  /** Give this engine's ambient stores back to the process at teardown; contract: `releaseAmbientStores`, `engine-migration-state.ts`. */
+  releaseAmbientStores(): void {
+    return MigrationStateFacet.releaseAmbientStores.call(migrationStateHost.of(this));
+  }
+
   // ============================================
   // Helper: Expand Related Records
   // ============================================
@@ -6031,6 +6036,8 @@ export class ObjectQL implements IObjectQLEngine {
     migrationStateHost.install((engine) => ({
       get _registry() { return engine._registry; },
       get admittedValueShapeViolations() { return engine.admittedValueShapeViolations; },
+      get cascadeDeleteSets() { return engine.cascadeDeleteSets; },
+      get cascadeIssuedDeletes() { return engine.cascadeIssuedDeletes; },
       get creationAttestationRetraction() { return engine.creationAttestationRetraction; },
       set creationAttestationRetraction(v) { engine.creationAttestationRetraction = v; },
       get deviationRecording() { return engine.deviationRecording; },
@@ -6052,7 +6059,10 @@ export class ObjectQL implements IObjectQLEngine {
       readMigrationFlagRowMemoized: (...a) => engine.readMigrationFlagRowMemoized(...a),
       readMigrationFlagVerified: (...a) => engine.readMigrationFlagVerified(...a),
       get recordedDeviations() { return engine.recordedDeviations; },
+      releaseAmbientStores: () => engine.releaseAmbientStores(),
       get retractedCreationAttestations() { return engine.retractedCreationAttestations; },
+      get summaryBatchStore() { return engine.summaryBatchStore; },
+      get txStore() { return engine.txStore; },
       unregisterDriver: (...a) => engine.unregisterDriver(...a),
       update: (...a) => engine.update(...a),
       get valueShapesMigrationVerified() { return engine.valueShapesMigrationVerified; },

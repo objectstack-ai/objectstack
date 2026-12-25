@@ -302,6 +302,122 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     );
   });
 
+  // An administrator with no slot replaces everyone still pending. The tally
+  // counts against the snapshot the step opened with, which kept naming the
+  // people replaced: the new approver's approval left the step unsatisfied and
+  // wrote them back as pending.
+  describe('a step an administrator hands on is finished by the new approver (#45290)', () => {
+    const [A, B, D, NEW] = ['u_alice', 'u_fallback', 'u_member', 'u_cover'];
+    const users = (...ids: string[]) => ids.map((value) => ({ type: 'user', value, group: `g_${value}` }));
+    const inGroup = (group: string, ...ids: string[]) => ids.map((value) => ({ type: 'user', value, group }));
+    const approve = (id: string, who: string) => svc.decideNode(id, { decision: 'approve', actorId: who }, as(who, ORG));
+    const replaceAll = async (id: string, to: string) => {
+      const { request } = await svc.reassign(id, { actorId: 'u_owner', to }, OWNER);
+      expect(request.pending_approvers).toEqual([to]);
+      return request as any;
+    };
+    /** What one approval left: whether it finished the step, the status, and who is still pending. */
+    const after = (out: any) => [out.finalized, out.request.status, [...out.request.pending_approvers].sort()];
+    const FINISHED = [true, 'approved', []];
+
+    it.each(['first_response', 'unanimous', 'quorum', 'per_group'])('%s, two pending: one approval finishes the step', async (behavior) => {
+      const row = await open(`handed_${behavior}`, users(A, B), { behavior });
+      await replaceAll(row.id, NEW);
+      // Whoever was replaced holds nothing any more.
+      await expect(approve(row.id, A)).rejects.toThrow(/^(FORBIDDEN|REQUEST_NOT_FOUND)/);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each([
+      ['unanimous', 2],
+      ['quorum', 2],
+      // Each group of its own: the new approver now stands for two of the three.
+      ['per_group', 3],
+    ])('%s, one approval already recorded: it still counts, and the new one finishes the step', async (behavior, need) => {
+      const row = await open(`half_${behavior}`, users(A, B, D), { behavior });
+      expect(after(await approve(row.id, A))).toEqual([false, 'pending', [D, B].sort()]);
+      const moved = await replaceAll(row.id, NEW);
+      expect(moved.decision_progress).toMatchObject({ got: 1, need });
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each([
+      ['none', []],
+      ['one', [A]],
+    ])('a quorum that asks for three of four, %s recorded: the new approval stands for every slot it replaced', async (label, first) => {
+      const row = await open(`quorum_${label}`, users(A, B, D, 'u_owner'), { behavior: 'quorum', minApprovals: 3 });
+      for (const who of first) await approve(row.id, who);
+      await svc.reassign(row.id, { actorId: 'u_root', to: NEW }, ROOT);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it('a group that asks for two: the new approver stands for the slots replaced in every group', async () => {
+      const row = await open('groups', [...inGroup('finance', A, B), ...inGroup('legal', D)], { behavior: 'per_group', minApprovals: 2 });
+      const moved = await replaceAll(row.id, NEW);
+      expect([...moved.pending_approver_groups[NEW]].sort()).toEqual(['finance', 'legal']);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each([
+      ['quorum', users(A, B, D)],
+      ['per_group', inGroup('finance', A, B, D)],
+    ])('%s that asks for two: an earlier approver given another slot is still one person', async (behavior, approvers) => {
+      const row = await open(`same_${behavior}`, approvers, { behavior, minApprovals: 2 });
+      await approve(row.id, A);
+      await svc.reassign(row.id, { actorId: 'u_owner', from: B, to: A }, OWNER);
+      // Someone else is pending there, so the second approval is theirs.
+      expect(after(await approve(row.id, A))).toEqual([false, 'pending', [D]]);
+      expect(after(await approve(row.id, D))).toEqual(FINISHED);
+    });
+
+    // An approval given before the hand-off is no decision on the slot handed over.
+    it.each([
+      ['unanimous', users(A, B, D), {}, `g_${B}`],
+      ['quorum', users(A, B, D), {}, undefined],
+      ['per_group', [...inGroup('finance', A), ...inGroup('legal', B), ...inGroup('ops', D)], {}, 'legal'],
+      ['per_group', inGroup('finance', A, B, D), { minApprovals: 3 }, 'finance'],
+    ])('%s: a slot handed to an earlier approver waits until they approve again', async (behavior, approvers, extra, group) => {
+      const row = await open(`again_${behavior}_${group}`, approvers, { behavior, ...extra });
+      await approve(row.id, A);
+      // The pending approver hands it over themselves; no administrator is needed.
+      const { request }: any = await svc.reassign(row.id, { actorId: B, to: A }, as(B, ORG));
+      if (behavior === 'per_group') expect(request.pending_approver_groups[A]).toEqual([group]);
+      expect(after(await approve(row.id, D))).toEqual([false, 'pending', [A]]);
+      expect(after(await approve(row.id, A))).toEqual(FINISHED);
+    });
+
+    it('an earlier approver who hands the slot on keeps the approval they gave for their own', async () => {
+      const row = await open('again_handed_on', users(A, B, D), { behavior: 'unanimous' });
+      await approve(row.id, A);
+      await svc.reassign(row.id, { actorId: B, to: A }, as(B, ORG));
+      await svc.reassign(row.id, { actorId: A, to: NEW }, as(A, ORG));
+      expect(after(await approve(row.id, D))).toEqual([false, 'pending', [NEW]]);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it('everyone replaced by an earlier approver: their approval finishes the step', async () => {
+      const row = await open('same_all', users(A, B, D), { behavior: 'unanimous' });
+      await approve(row.id, A);
+      await replaceAll(row.id, A);
+      expect(after(await approve(row.id, A))).toEqual(FINISHED);
+    });
+
+    it('the new approver hands their slot on: it still stands for everyone replaced', async () => {
+      const row = await open('handed_twice', users(A, B), { behavior: 'unanimous' });
+      await replaceAll(row.id, NEW);
+      await svc.reassign(row.id, { actorId: NEW, to: D }, as(NEW, ORG));
+      expect(after(await approve(row.id, D))).toEqual(FINISHED);
+    });
+
+    it('a slate that named no one is finished by the approver it is handed to', async () => {
+      const row = await open('from_no_one', [{ type: 'user', value: 'usr_does_not_exist' }], { behavior: 'unanimous' }, LEADERLESS_ORG);
+      expect(row.pending_approvers).toEqual([]);
+      await svc.reassign(row.id, { actorId: 'u_root', to: 'u_lonely' }, as('u_root', LEADERLESS_ORG, ['admin_full_access']));
+      const out = await svc.decideNode(row.id, { decision: 'approve', actorId: 'u_lonely' }, as('u_lonely', LEADERLESS_ORG));
+      expect(after(out)).toEqual(FINISHED);
+    });
+  });
+
   // A `user` approver whose value names no user expands to nobody, exactly as
   // an unstaffed graph target does: the same per-slot warning, no slot of its
   // own, and the node's onEmptyApprovers decides a slate this leaves empty —

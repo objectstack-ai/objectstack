@@ -159,6 +159,13 @@ filter: [
 (`filter-field-comparison-refused`). The same rule works in a preset tab
 (`userFilters.tabs[]`) and in the filter of a page block.
 
+The Console names both fields by their labels, for example "Left to deliver:
+Greater than On order". Its filter builder shows the second field: a person
+can change the operator, take the second field out to compare with a value, or
+remove the condition, and an edit of the other conditions keeps it. It has no
+control that picks a second field, so a rule of this kind is written in the
+view's source.
+
 ### Toolbar search (`searchableFields`)
 
 The toolbar's search box scans a set the **object** owns. A list view's

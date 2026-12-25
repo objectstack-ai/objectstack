@@ -15,7 +15,7 @@
  * draws the reader's conditions as chips that can be changed and removed, and
  * the view's own filter as locked chips it can only read when it is a rule
  * array. So each condition of the drill that is one field compared with one
- * value becomes a row of the list's filter group (`initialFilters`), drawn as an
+ * value, or with one other field, becomes a row of the list's filter group (`initialFilters`), drawn as an
  * ordinary chip; everything else (a nested relationship condition, an `$or`, an
  * operator the rows have no id for) stays the list's base `filter`, applied
  * as it was. Both are ANDed, so the list matches the drill exactly until the
@@ -40,6 +40,7 @@
 
 import type { FilterBuilderRow, FilterBuilderRowGroup } from '@object-ui/components';
 import { composeDrillFilter, FilterOperatorError } from '@object-ui/core';
+import { VIEW_FILTER_FIELD_COMPARISON_OPERATORS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 
 /** The row operator each comparison operator of the filter dialect reads as. */
 const ROW_OPERATOR: Readonly<Record<string, FilterBuilderRow['operator']>> = {
@@ -57,6 +58,11 @@ const ROW_OPERATOR: Readonly<Record<string, FilterBuilderRow['operator']>> = {
 /** A value one chip row compares with: the filter dialect's own scalars. */
 const isScalar = (v: unknown): v is string | number | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+
+/** Another field of the record, under an operator that compares two fields (objectstack#45477). One moved by `addDays` is no row's value. */
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS);
+const isComparedField = (operator: string, v: unknown): boolean =>
+  FIELD_COMPARISON_OPERATORS.has(operator) && isViewFilterFieldReference(v) && Object.keys(v).length === 1;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -121,7 +127,7 @@ function rowsOf(field: string, condition: unknown): Omit<FilterBuilderRow, 'id'>
     const operator = ROW_OPERATOR[op];
     if (!operator) return null;
     const list = operator === 'in' || operator === 'not_in';
-    if (list ? !Array.isArray(value) || !value.every(isScalar) : !isScalar(value)) return null;
+    if (list ? !Array.isArray(value) || !value.every(isScalar) : !isScalar(value) && !isComparedField(operator, value)) return null;
     rows.push({ field, operator, value: value as FilterBuilderRow['value'] });
   }
   return rows;

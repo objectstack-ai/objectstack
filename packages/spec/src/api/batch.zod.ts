@@ -564,6 +564,24 @@ export const CrossObjectBatchDroppedFieldsSchema = lazySchema(() => DroppedField
 export type CrossObjectBatchDroppedFields = z.input<typeof CrossObjectBatchDroppedFieldsSchema>;
 
 /**
+ * The save notice of one operation of a cross-object batch, tagged with the
+ * operation it belongs to. It is what the single-record create and update
+ * answer as `notice` (`CreateDataResponseSchema.notice`), and it rides a
+ * parallel top-level list for the reason
+ * {@link CrossObjectBatchDroppedFieldsSchema} gives: a `results` entry is the
+ * bare record, which may have a field named `notice` of its own.
+ */
+export const CrossObjectBatchNoticeSchema = lazySchema(() => z.object({
+  index: z.number().int().min(0).describe('Index of the operation in the request `operations` array'),
+  notice: z.string().min(1).describe(
+    'The author-written message telling the person who made the write what the save set in motion, ' +
+    'as the single-record create and update answer it'
+  ),
+}).describe('The save notice of one cross-object batch operation, plus the operation index'));
+
+export type CrossObjectBatchNotice = z.input<typeof CrossObjectBatchNoticeSchema>;
+
+/**
  * Response for the cross-object transactional batch — one result per operation,
  * index-aligned with the request `operations` (create/update echo the record,
  * delete echoes the driver's delete result).
@@ -579,6 +597,13 @@ export const CrossObjectBatchResponseSchema = lazySchema(() => z.object({
     'landed. Each event carries the `index` of its operation. Present ONLY when ≥1 field was ' +
     'dropped; the batch still committed without them (results/success semantics unchanged). ' +
     'Optional — omit-when-empty keeps the shape backward-compatible.'
+  ),
+  notices: z.array(CrossObjectBatchNoticeSchema).optional().describe(
+    'The save notices of this batch, in operation order: at most one per create or update, a ' +
+    'parent\'s and a child\'s alike, set by a hook on that write (`ctx.notice(message)`) or by a ' +
+    '`save_notice` node of a flow it triggered. Info severity: an outcome, never a problem. Present ' +
+    'ONLY when ≥1 operation set one. A refused batch answers its error, never a notice, and the ' +
+    'answer to a repeated `Idempotency-Key` carries none. Response-only: never stored on a record.'
   ),
 }));
 

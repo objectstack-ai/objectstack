@@ -19,7 +19,7 @@
  * `migrate recorded-by` alone would go green while the others stayed broken,
  * and would say nothing at all about a new one. So the family is DISCOVERED
  * from the source tree — every command that calls `bootSchemaStack`, itself or
- * through a `src/utils` module that does, and declares a `--json` flag — and
+ * through a `src/utils` function that does, and declares a `--json` flag — and
  * the discovered set is reconciled against
  * {@link FAMILY} below. Add a member and this file goes red until it is listed
  * here and passes; drop one and it goes red until it is removed. The seam
@@ -61,7 +61,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve, relative, sep } from 'node:path';
+import { join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateEd25519KeyPair, signPayload } from '@objectstack/core';
 import { maskComments } from '../../../scripts/js-comment-mask.mjs';
@@ -305,33 +305,43 @@ function commandFiles(dir: string): string[] {
 }
 
 /**
- * The `src/utils` modules that boot the shared stack on a command's behalf:
- * those that call `bootSchemaStack(` (its own definition does not count), and
- * those that import one that does, to a fixed point. `os plugin install` boots
- * only through `plugin-trust-read.ts`, so a probe of the command's own text
- * would drop it from the family while it still boots.
+ * What boots the shared stack: `bootSchemaStack` itself, and every top-level
+ * declaration in `src/utils` that calls one that does, to a fixed point.
+ * `os plugin install` boots only through `plugin-trust-read.ts`, so a probe of
+ * the command's own text for `bootSchemaStack(` would drop it from the family
+ * while it still boots.
+ *
+ * The NAME is followed, not the module: `schema-migrate.ts` holds a caller
+ * (`compositionBeforeWriting`) beside `loadProjectEnvFiles`, which reads `.env`
+ * files and boots nothing. Following the module counted `os run` and `os verify`,
+ * which take only the latter (#45655). Both boot through `@objectstack/verify`
+ * instead, which never writes the `[StandaloneStack]` line asserted below.
  */
-function bootingUtils(): Set<string> {
-  const sources = new Map<string, string>();
+function bootingNames(): Set<string> {
+  const declarations: { name: string; body: string }[] = [];
   for (const abs of commandFiles(UTILS_DIR)) {
-    sources.set(basename(abs, '.ts'), maskComments(readFileSync(abs, 'utf-8')));
+    const src = maskComments(readFileSync(abs, 'utf-8'));
+    const starts = [...src.matchAll(/^(?:export )?(?:async )?(?:function|const|class) (\w+)/gm)];
+    starts.forEach((start, i) => {
+      const end = starts[i + 1]?.index;
+      declarations.push({ name: start[1], body: src.slice(start.index + start[0].length, end) });
+    });
   }
-  const booting = new Set<string>();
-  for (const [name, src] of sources) {
-    if (src.replace(/function bootSchemaStack\(/g, '').includes('bootSchemaStack(')) booting.add(name);
-  }
+  const booting = new Set(['bootSchemaStack']);
   for (let grew = true; grew;) {
     grew = false;
-    for (const [name, src] of sources) {
-      if (booting.has(name)) continue;
-      if ([...booting].some((b) => src.includes(`from './${b}.js'`))) {
-        booting.add(name);
-        grew = true;
-      }
+    for (const { name, body } of declarations) {
+      if (booting.has(name) || !calls(body, booting)) continue;
+      booting.add(name);
+      grew = true;
     }
   }
   return booting;
 }
+
+/** Whether `src` (masked) calls one of `names`. */
+const calls = (src: string, names: ReadonlySet<string>): boolean =>
+  [...names].some((name) => new RegExp(`\\b${name}\\(`).test(src));
 
 /**
  * The family, read off the source rather than remembered: a command belongs iff
@@ -340,7 +350,7 @@ function bootingUtils(): Set<string> {
  * emits JSON without booting one.
  */
 function discoverFamily(): string[] {
-  const utils = [...bootingUtils()];
+  const booting = bootingNames();
   const ids: string[] = [];
   for (const abs of commandFiles(COMMANDS_DIR)) {
     // Masked: both halves are text probes, and both are satisfiable by prose. A
@@ -349,9 +359,7 @@ function discoverFamily(): string[] {
     // diagnostics it never writes — a red in a tier no pull request collects,
     // wearing this file's title rather than the docblock's (#18520).
     const src = maskComments(readFileSync(abs, 'utf-8'));
-    const boots = src.includes('bootSchemaStack(')
-      || utils.some((u) => new RegExp(`from '(?:\\.\\./)+utils/${u}\\.js'`).test(src));
-    if (!boots) continue;
+    if (!calls(src, booting)) continue;
     if (!/\bjson:\s*Flags\.boolean\(/.test(src)) continue;
     const rel = relative(COMMANDS_DIR, abs).replace(/\.ts$/, '');
     const parts = rel.split(sep).filter((p) => p !== 'index');
@@ -438,7 +446,7 @@ describe('the family this contract has to hold across', () => {
     // above the kernel, with no boot to discover. Ten published `--json` faces
     // sat in that gap while `--json` stdout was, on paper, pinned.
     //
-    // ⛔ The repair is NOT to widen the discovery above: these ten emit no boot
+    // ⛔ The repair is NOT to widen the discovery above: these emit no boot
     // diagnostics, so driving them through `BOOT_DIAGNOSTICS` would assert
     // lines they never write. The POPULATION is widened across the PAIR
     // instead — `config-miss-stdout-purity.e2e.test.ts` drives them, this
