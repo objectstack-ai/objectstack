@@ -603,7 +603,8 @@ describe('[#21113] the layer the number is issued on, pinned', () => {
 
 describe('a driver that was disconnected gives back the storage its numbering uses', () => {
   // On Node 22 a storage that ran once slows every promise of the process until
-  // it is given back; a kernel's teardown reaches a driver as `disconnect()`.
+  // it is given back, which `disconnect()` does. A kernel's teardown calls that
+  // for a pool the datasource service owns; for any other driver the host does.
   it('takes it off the process-wide list', async () => {
     const { driver } = await makeRemote();
     const storage = (driver as any).rowsBeingNumbered as { enabled?: boolean };

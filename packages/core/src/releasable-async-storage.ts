@@ -27,9 +27,11 @@
  *
  * A run is in flight until its callback returned and, for a callback that
  * answered a promise, until that promise settled. Work a callback started and
- * did not await is outside its run, as it is for the owners that empty their
- * store entry when the run settles: once the storage is released and idle it
- * reads no store.
+ * did not await is outside its run. Before a release it keeps reading the store
+ * after the run settled; once the storage is released and idle it reads none.
+ * An owner has to be content with that answer: such a write then reads as one
+ * nothing encloses. A release is for good, so an owner used again afterwards
+ * keeps this behaviour.
  *
  * For instance fields only. A storage at module scope is shared by every kernel
  * of the process and is never released.
