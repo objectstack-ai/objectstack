@@ -207,6 +207,7 @@ const zh = {
   },
   validation: {
     required: '{{field}}不能为空',
+    requiredParts: '{{field}}必须填写{{parts}}',
     minLength: '{{field}}至少需要{{min}}个字符',
     maxLength: '{{field}}最多{{max}}个字符',
     min: '{{field}}不能小于{{min}}',

@@ -212,6 +212,7 @@ const ar = {
   },
   validation: {
     required: "{{field}} مطلوب",
+    requiredParts: "يجب أن يتضمن {{field}}: {{parts}}",
     minLength: "{{field}} يجب أن يكون {{min}} حرفاً على الأقل",
     maxLength: "{{field}} يجب ألا يتجاوز {{max}} حرفاً",
     min: "{{field}} يجب أن يكون {{min}} على الأقل",

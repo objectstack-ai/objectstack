@@ -198,6 +198,7 @@ const ko = {
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
+    requiredParts: "{{field}}에는 {{parts}}을(를) 입력해야 합니다",
     minLength: "{{field}}은(는) 최소 {{min}}자 이상이어야 합니다",
     maxLength: "{{field}}은(는) 최대 {{max}}자까지 가능합니다",
     min: "{{field}}은(는) {{min}} 이상이어야 합니다",
