@@ -192,7 +192,7 @@ function declareCell(cell: DialectCell): void {
     }
 
     const add = async (ql: ObjectQL, object: string, row: Row): Promise<string> => String(((await ql.insert(object, row, SYSTEM)) as Row).id);
-    const stored = (object: string, where: Row): Promise<Row[]> => driver.find(object, { object, where } as any);
+    const stored = (object: string, where: Row): Promise<Row[]> => driver.find(object, { object, where });
 
     /**
      * Start `first`, stop it at the driver's `method` on `object`, start

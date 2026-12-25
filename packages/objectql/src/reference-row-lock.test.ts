@@ -44,7 +44,11 @@ function store(name: string, holds: boolean) {
   const driver: any = {
     name, version: '0.0.0', supports: { lockRows: true }, calls, of,
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; }, async syncSchema() {},
-    async find(object: string, query: Row) { return [...of(object).values()].filter((row) => meets(row, query?.where)).map((row) => ({ ...row })); },
+    async find(object: string, query: Row) {
+      const found = [...of(object).values()].filter((row) => meets(row, query?.where));
+      const page = typeof query?.limit === 'number' ? found.slice(0, query.limit) : found;
+      return page.map((row) => ({ ...row }));
+    },
     async findOne(object: string, query: Row) { return (await driver.find(object, query))[0] ?? null; },
     async count(object: string, query: Row) { return (await driver.find(object, query)).length; },
     async create(object: string, data: Row, options?: Row) {
