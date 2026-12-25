@@ -1,6 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+// Its first load is paid here, not inside a case's clock (`check:test-source-alias`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server.js';
 import { answeringFailedSave, saveReceiptOf } from './save-once.js';
 
