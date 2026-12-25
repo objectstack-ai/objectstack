@@ -52,6 +52,16 @@ const call = (flowName: string) => node('call', 'subflow', { flowName, outputVar
 const after = node('after', 'after');
 const each = node('each', 'map', { collection: { dialect: 'cel', source: '[1, 2]' }, flowName: 'caller', outputVariable: 'result' });
 
+/** Parks at `ask` while its second branch still runs. That branch then parks too, which `fan` cannot carry, so it fails. */
+const fan = {
+    name: 'fan',
+    label: 'fan',
+    type: 'autolaunched',
+    nodes: [node('start', 'start'), node('ask', 'ask'), node('late', 'late'), node('ask_too', 'ask'), node('end', 'end')],
+    edges: [['start', 'ask'], ['start', 'late'], ['late', 'ask_too'], ['ask', 'end'], ['ask_too', 'end']]
+        .map(([source, target]) => ({ id: `${source}_${target}`, source, target })),
+};
+
 /** What the step after a call, or after a batch, read. */
 let results: unknown[];
 /** The answer the item fails on; a restored item is let through by clearing it. */
@@ -59,6 +69,9 @@ let refused: string | undefined;
 const said: Array<{ level: 'warn' | 'error'; message: string }> = [];
 /** Runs just before the item fails. */
 let beforeFailing: (() => Promise<unknown>) | undefined;
+/** Lets the late branch of `fan` go on to its pause. */
+let openLate!: () => void;
+let lateBranch: Promise<void>;
 /** The run whose next summary line cannot be written. */
 let failingLine: string | undefined;
 const logger = {
@@ -101,12 +114,22 @@ function engineOver(store: SuspendedRunStore, booted = true): AutomationEngine {
     const ctx = { logger, getService() { throw new Error('none'); } } as never;
     registerMapNode(engine, ctx);
     registerSubflowNode(engine, ctx);
+    engine.registerNodeExecutor({
+        type: 'late',
+        async execute() {
+            await lateBranch;
+            return { success: true };
+        },
+    });
     for (const definition of [
         flow('one_item', [node('ask', 'ask'), node('check', 'check')]),
         flow('caller', [call('one_item'), after]),
         flow('top', [call('caller'), after]),
         flow('above_top', [call('top'), after]),
         flow('batch', [each, after]),
+        fan,
+        flow('mid', [call('fan'), after]),
+        flow('outer', [call('mid'), after]),
     ]) engine.registerFlow(definition.name, definition as never);
     if (booted) engine.sealNodeTypeVocabulary();
     return engine;
@@ -118,6 +141,7 @@ beforeEach(() => {
     refused = 'bad';
     failingLine = undefined;
     beforeFailing = undefined;
+    lateBranch = new Promise<void>((resolve) => { openLate = resolve; });
     said.length = 0;
 });
 afterEach(async () => {
@@ -177,6 +201,24 @@ async function boot(connect: () => Promise<SqlDriver>) {
                 };
             });
             return { reached, release };
+        },
+        /** Hold this process's next save of a pause of `flowName`, as {@link holdRead} holds a read; `runId` names the run once reached. */
+        holdSave(flowName: string): { reached: Promise<void>; release: () => void; runId: () => string } {
+            const save = store.save.bind(store);
+            let release!: () => void;
+            let held = '';
+            const opened = new Promise<void>((resolve) => { release = resolve; });
+            const reached = new Promise<void>((resolve) => {
+                store.save = async (run) => {
+                    if (run.flowName !== flowName) return save(run);
+                    store.save = save;
+                    held = run.runId;
+                    resolve();
+                    await opened;
+                    return save(run);
+                };
+            });
+            return { reached, release, runId: () => held };
         },
     };
 }
@@ -525,6 +567,145 @@ describe('a failure on its way up that does not get to the last run', () => {
             return claim(id, at);
         };
         expect((await answer(engine, item, 'bad')).error).toContain('boom');
+        expect(await engine.getRun(runId!)).toMatchObject({ status: 'cancelled', error: 'no longer needed' });
+        expect(await parkedFlows()).toEqual([]);
+        expect(results).toEqual([]);
+    });
+});
+
+/**
+ * A branch that is still running beside a stored pause fails the run when it
+ * parks too. Nobody resumed anything, so the failure comes up from the engine
+ * itself, by the same walk and under the same marks.
+ */
+describe.each(['sqlite', 'postgres'] as const)('the failure of a late branch on its way up, on %s', (dialect) => {
+    const run = dialect === 'postgres' && !PG_URL ? it.skip : it;
+    let a: Awaited<ReturnType<typeof boot>>;
+    let b: Awaited<ReturnType<typeof boot>>;
+
+    const start = async () => {
+        const connect = await database(dialect);
+        a = await boot(connect);
+        b = await boot(connect);
+    };
+    const rows = async (status: string) =>
+        (await b.ql.find(TABLE, { where: { status }, context: SYSTEM } as never)) as Array<{ id: string; flow_name: string; error?: string }>;
+    const names = async (status: string) => (await rows(status)).map((row) => row.flow_name).sort();
+    /** Every run failed for the late branch, no mark is left, and no step ran past a call. */
+    const allFailed = async (...flowNames: string[]) => {
+        await vi.waitFor(async () => { expect(await names('failed')).toEqual(flowNames); });
+        for (const row of await rows('failed')) expect(row.error).toContain('durable pause');
+        await vi.waitFor(async () => { expect(await names('running')).toEqual([]); });
+        expect(await names('paused')).toEqual([]);
+        expect(results).toEqual([]);
+        expect(said.filter(({ level }) => level === 'error')).toEqual([{ level: 'error', message: expect.stringContaining('is now FAILED') }]);
+    };
+
+    run.each([
+        ['the run above the failed one', 'mid', ['fan', 'mid']],
+        ['a run two above it', 'outer', ['fan', 'mid', 'outer']],
+    ])('keeps %s waiting, in either process', async (_name, started, all) => {
+        await start();
+        const { runId } = await a.engine.execute(started, {} as never);
+        const held = a.holdRead(runId!);
+        openLate();
+        await held.reached;
+        expect(await names('paused')).toEqual([started]);
+        for (const { engine } of [b, a]) expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
+        held.release();
+        await allFailed(...all);
+    });
+
+    run('keeps it waiting also when it stores its pause after the run below it has failed', async () => {
+        await start();
+        const held = a.holdSave('outer');
+        const started = a.engine.execute('outer', {} as never);
+        await held.reached;
+        openLate();
+        await vi.waitFor(async () => { expect(await names('failed')).toEqual(['fan', 'mid']); });
+        const read = a.holdRead(held.runId());
+        held.release();
+        const { runId } = await started;
+        await read.reached;
+        expect(await names('paused')).toEqual(['outer']);
+        for (const { engine } of [b, a]) expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
+        read.release();
+        await allFailed('fan', 'mid', 'outer');
+    });
+});
+
+describe('the failure of a late branch that does not get to the last run', () => {
+    let store: InMemorySuspendedRunStore;
+    let engine: AutomationEngine;
+    beforeEach(() => {
+        store = new InMemorySuspendedRunStore();
+        engine = engineOver(store);
+    });
+    const parkedFlows = async () => (await store.list()).map((run) => run.flowName).sort();
+    const fanFailed = () => vi.waitFor(() => {
+        expect(said.some(({ message }) => message.includes('is now FAILED'))).toBe(true);
+    });
+    /** `runId` still waits, cannot be taken on without the result, and a cancel ends it. */
+    const waitsUntilCancelled = async (runId: string) => {
+        expect(await parkedFlows()).toEqual([(await store.load(runId))!.flowName]);
+        for (let i = 0; i < 2; i++) expect((await engine.resume(runId)).code).toBe('RESUME_IN_PROGRESS');
+        expect(await engine.cancelRun(runId)).toBe(true);
+        expect(await parkedFlows()).toEqual([]);
+        expect(results).toEqual([]);
+    };
+
+    it.each([
+        ['the run above', 'mid', ['fan']],
+        ['a run two above', 'outer', ['fan', 'mid']],
+    ])('holds %s when it did not store its pause within 10 seconds', async (_name, flowName, below) => {
+        const save = store.save.bind(store);
+        let release!: () => void;
+        const stored = new Promise<void>((resolve) => { release = resolve; });
+        store.save = async (run) => {
+            if (run.flowName === flowName) await stored;
+            return save(run);
+        };
+        const started = engine.execute(flowName, {} as never);
+        await vi.waitFor(async () => { expect(await parkedFlows()).toEqual(below); });
+
+        vi.useFakeTimers();
+        openLate();
+        await vi.advanceTimersByTimeAsync(11_000);
+        vi.useRealTimers();
+        await fanFailed();
+        release();
+        const { runId } = await started;
+
+        expect(said.some(({ level, message }) => level === 'error' && message.includes(`cancelRun('${runId}')`))).toBe(true);
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('holds a run two above that could not be read', async () => {
+        const { runId } = await engine.execute('outer', {} as never);
+        const load = store.load.bind(store);
+        store.load = async (id) => {
+            if (id !== runId) return load(id);
+            store.load = load;
+            throw new Error('no answer');
+        };
+        openLate();
+        await fanFailed();
+        await waitsUntilCancelled(runId!);
+    });
+
+    it('leaves a run two above that was cancelled meanwhile as it was recorded', async () => {
+        const { runId } = await engine.execute('outer', {} as never);
+        const load = store.load.bind(store);
+        store.load = async (id) => {
+            const read = await load(id);
+            if (id === runId) {
+                store.load = load;
+                await engine.cancelRun(id, 'no longer needed');
+            }
+            return read;
+        };
+        openLate();
+        await fanFailed();
         expect(await engine.getRun(runId!)).toMatchObject({ status: 'cancelled', error: 'no longer needed' });
         expect(await parkedFlows()).toEqual([]);
         expect(results).toEqual([]);

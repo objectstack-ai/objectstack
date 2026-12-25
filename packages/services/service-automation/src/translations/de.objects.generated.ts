@@ -512,11 +512,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Gelesen ab",
-        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
+        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird (`rereadSeconds` oder `rereadAmount`), falls angegeben. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
       },
       watermark_committed: {
         label: "Gespeicherte Leseposition",
-        help: "Die Leseposition, die dieser Lauf gespeichert hat: am Ende des letzten fertigen Leseabschnitts, bei einem Konnektor nach der letzten Seite (dort bei einem Datumsfeld nie später als der Beginn des Lesens). Die nächste Synchronisierung derselben Zuordnung in dieser Organisation beginnt hier, wenn Quelle, Feld und Ziel gleich sind. Leer, wenn keine Position gespeichert wurde: Es wurde keine Zeile geschrieben, ein Konnektor wurde vollständig synchronisiert, er hielt vor der letzten Seite an, oder seine erste Antwort enthielt keine Angabe zur nächsten Seite."
+        help: "Die Leseposition, die dieser Lauf gespeichert hat: am Ende des letzten fertigen Leseabschnitts, bei einem Konnektor nach der letzten Seite (dort bei einem Datumsfeld nie später als der Beginn des Lesens). Die nächste Synchronisierung derselben Zuordnung in dieser Organisation beginnt hier, abzüglich der Strecke, die laut Zuordnung erneut gelesen wird, wenn Quelle, Feld und Ziel gleich sind. Leer, wenn keine Position gespeichert wurde: Es wurde keine Zeile geschrieben oder nur Zeilen vor der Position, ab der fortgesetzt wurde, ein Konnektor wurde vollständig synchronisiert, er hielt vor der letzten Seite an, oder seine erste Antwort enthielt keine Angabe zur nächsten Seite."
       },
       committed_at: {
         label: "Position gespeichert am",

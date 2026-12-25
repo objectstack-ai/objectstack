@@ -18,7 +18,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ComponentRegistry, formatDate, formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
-import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
+import { PreviewModeProvider, SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
 import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '@object-ui/plugin-grid/core';
 import { RowTableBlockSchema, RowTableSecondaryPartSchema } from '@object-ui/types/zod';
@@ -45,14 +45,17 @@ const COLUMNS = [
   { path: 'lastRun.at', label: 'Last run', format: 'datetime' },
 ];
 
-function renderTable(properties: Record<string, unknown>, bound = true) {
+/** `designing` draws the block on a design surface, where its error panel carries the developer's line. */
+function renderTable(properties: Record<string, unknown>, bound = true, designing = false) {
   const apiFetch = vi.fn(async () => new Response(JSON.stringify(ACTORS), { status: 200 }));
   const schema = { type: 'row-table', ...(bound ? { dataSource: BINDING } : {}), properties } as unknown as DeclaredNode;
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MemoryRouter>
         <SchemaRendererContext.Provider value={{ dataSource: null, apiFetch }}>
-          <SchemaRenderer schema={schema} />
+          <PreviewModeProvider value={designing}>
+            <SchemaRenderer schema={schema} />
+          </PreviewModeProvider>
         </SchemaRendererContext.Provider>
       </MemoryRouter>
     </I18nProvider>,
@@ -125,7 +128,7 @@ describe('row-table (#31856)', () => {
   });
 
   it('refuses a hole that resolves to a non-list with the error panel, never the empty state', async () => {
-    renderTable({ rows: '${data.summary}', columns: COLUMNS, emptyLabel: 'No agents yet' });
+    renderTable({ rows: '${data.summary}', columns: COLUMNS, emptyLabel: 'No agents yet' }, true, true);
     const panel = await screen.findByTestId('row-table-datasource-error');
     expect(panel).toHaveAttribute('role', 'alert');
     expect(panel.textContent).toContain('rows resolved to an object');
@@ -133,7 +136,7 @@ describe('row-table (#31856)', () => {
   });
 
   it('refuses a column format it does not draw with the error panel', () => {
-    renderTable({ rows: [{ name: 'Ada' }], columns: [{ path: 'name', label: 'Name', format: 'currency' }] }, false);
+    renderTable({ rows: [{ name: 'Ada' }], columns: [{ path: 'name', label: 'Name', format: 'currency' }] }, false, true);
     const panel = screen.getByTestId('row-table-datasource-error');
     expect(panel.textContent).toContain('columns[0].format "currency"');
     expect(screen.queryByTestId('row-table-block')).toBeNull();
@@ -189,7 +192,7 @@ describe('row-table badge column (#41439)', () => {
   });
 
   it('refuses a tone outside the five words with the error panel', () => {
-    renderTable({ rows: ROWS, columns: [{ ...STATUS, tones: { active: 'error' } }] }, false);
+    renderTable({ rows: ROWS, columns: [{ ...STATUS, tones: { active: 'error' } }] }, false, true);
     const panel = screen.getByTestId('row-table-datasource-error');
     expect(panel.textContent).toContain('columns[0].tones["active"] "error"');
     expect(screen.queryByTestId('row-table-block')).toBeNull();
@@ -343,7 +346,7 @@ describe('row-table second line and phone cards (#41731)', () => {
     [[{ path: 'off.reason', label: ' ' }], 'row-table: columns[1].secondary[0].label is not a string or a translation map.'],
     [[{ path: 'off.reason', format: 'enum' }], 'row-table: columns[1].secondary[0].format "enum" is not one of text, date, datetime.'],
   ])('refuses a second line it cannot read with the error panel (%#)', (secondary, sentence) => {
-    renderTable({ rows: PEOPLE, columns: [{ path: 'name', label: 'Name' }, { ...STATE, secondary }] }, false);
+    renderTable({ rows: PEOPLE, columns: [{ path: 'name', label: 'Name' }, { ...STATE, secondary }] }, false, true);
     expect(screen.getByTestId('row-table-datasource-error').textContent).toContain(sentence);
     expect(screen.queryByTestId('row-table-block')).toBeNull();
   });

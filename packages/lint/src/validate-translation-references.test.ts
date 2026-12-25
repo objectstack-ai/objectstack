@@ -5423,6 +5423,40 @@ describe('validateTranslationReferences — the security catalog (positions, per
   });
 });
 
+describe('validateTranslationReferences — declared queues', () => {
+  const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    positions: [{ name: 'srm_legal_counsel', label: 'Legal Counsel' }],
+    queues: [{ name: 'srm_legal_intake', label: 'Legal Intake', members: [{ type: 'position', value: 'srm_legal_counsel' }] }],
+    ...extra,
+    translations: [{ zh: data }],
+  });
+
+  it('a declared name is clean, in this package or a sibling of the artifact', () => {
+    expect(validateTranslationReferences(stack({ queues: { srm_legal_intake: { label: '法务受理' } } }))).toEqual([]);
+    expect(validateTranslationReferences(stack(
+      { queues: { srm_returns: { label: '退货' } } },
+      { packages: [{ manifest: { queues: [{ name: 'srm_returns', label: 'Returns', members: [] }] } }] },
+    ))).toEqual([]);
+  });
+
+  it('a name no package declares answers as a position does', () => {
+    const findings = validateTranslationReferences(stack({
+      positions: { srm_legal_counsle: { label: 'x' } },
+      queues: { srm_legal_intaek: { label: 'x' } },
+    }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.positions.srm_legal_counsle'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.queues.srm_legal_intaek'],
+    ]);
+    expect(findings[1].message).toContain('Did you mean "srm_legal_intake"?');
+  });
+
+  it('a position name under `queues` is an orphan', () => {
+    expect(validateTranslationReferences(stack({ queues: { srm_legal_counsel: { label: 'x' } } })).map((f) => f.path))
+      .toEqual(['translations[0].zh.queues.srm_legal_counsel']);
+  });
+});
+
 describe('validateTranslationReferences — reports', () => {
   const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     reports: [{ name: 'opps_by_stage', label: 'Opportunities by Stage', type: 'summary', dataset: 'pipeline', values: ['amount'] }],
