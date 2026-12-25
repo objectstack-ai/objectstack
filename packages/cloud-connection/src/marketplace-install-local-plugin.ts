@@ -7576,7 +7576,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     mode: 'publish',
                     packageId: manifestId,
                     inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
-                    ...(userId ? { actor: userId } : {}),
+                    ...replacesLiveFields(entry.type), ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
             } catch (err: any) {

@@ -70,10 +70,11 @@ export type PairInstallCheck =
 
 /**
  * What an object extension of the file states beside its body, in the check
- * and in the write alike: `force`. The file replaces the extension the pair
- * holds here, and one that moved from one field to another drops the old field
- * by design; this route has no way for the installer to answer the save door's
- * question about it. An `object` is asked, as before.
+ * and in the write alike, of a pair and of the organization customization
+ * package: `force`. The file replaces the extension that package holds here,
+ * and one that moved from one field to another drops the old field by design;
+ * this route has no way for the installer to answer the save door's question
+ * about it. An `object` is asked, as before.
  */
 export const replacesLiveFields = (type: string): { force?: true } => (type === 'object_extension' ? { force: true } : {});
 

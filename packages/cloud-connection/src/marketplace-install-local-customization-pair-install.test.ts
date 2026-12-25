@@ -1106,6 +1106,8 @@ describe('install-local — the organization customization package is installed 
                 expect(requests.length).toBeGreaterThan(0);
                 for (const r of requests as any[]) {
                     expect(r.requestObjectExtensions.map((e: any) => e.extend), `${r.type} '${r.name}'`).toEqual(['sys_user', 'sys_organization']);
+                    // The file replaces the extensions held here: the save door is not to ask about a field it drops.
+                    expect(r.force, `${r.type} '${r.name}'`).toBe(r.type === 'object_extension' ? true : undefined);
                 }
             }
         });
