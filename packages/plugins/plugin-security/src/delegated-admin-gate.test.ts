@@ -1053,7 +1053,7 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
     // `sales_east` exists in both organizations. A context that names no
     // organization holds nothing: no scope, no unit (ADR-0123 D2).
     const orgLess = await gate.describeDelegableScope(sets as any, { userId: 'usr_delegate' });
-    expect(orgLess).toEqual({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
+    expect(orgLess).toEqual({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [] });
     // A caller in a THIRD organization resolves nothing at all.
     const stranger = await gate.describeDelegableScope(sets as any, {
       userId: 'usr_delegate',
@@ -1179,7 +1179,7 @@ describe("DelegatedAdminGate — a delegated subtree is one organization's, and 
       // whose every unit shares the root's organization.
       linkUnderScopeRoot(root, root);
       expect(await report(NO_ORGANIZATION)).toEqual({
-        isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [],
+        isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [],
       });
       for (const unit of ['bu_east', 'bu_es', 'bu_linked', 'bu_linked_child']) {
         const err = await refusalOf(() => assignAt(unit, NO_ORGANIZATION));
@@ -1627,6 +1627,7 @@ describe('DelegatedAdminGate — organization administrators (ADR-0090 D12 as am
           scopes: [],
           placeableBusinessUnitIds: ['bu_a1'],
           assignablePositions: ['in_pos', 'self_named'],
+          removableAssignments: [{ businessUnitIds: null, positions: ['in_pos', 'self_named'] }],
         });
       }
     });

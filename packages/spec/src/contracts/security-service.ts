@@ -109,6 +109,21 @@ export interface DelegableAdminScope {
   businessUnitIds: string[];
 }
 
+/**
+ * [ADR-0090 D12] Assignments the caller may take away, one entry of
+ * {@link DelegableScope.removableAssignments}: a `sys_user_position` row whose
+ * position is in `positions` and whose unit is in `businessUnitIds`.
+ */
+export interface DelegableRemoval {
+  /**
+   * The units the removed row may name, switched-off ones included. `null`: every
+   * assignment of the active organization, one that names no unit included.
+   */
+  businessUnitIds: string[] | null;
+  /** The positions the removed row may assign. */
+  positions: string[];
+}
+
 /** Return shape of {@link ISecurityService.describeDelegableScope}. */
 export interface DelegableScope {
   /**
@@ -122,13 +137,26 @@ export interface DelegableScope {
   /**
    * Units where the caller may PLACE people. For a delegate, the union of the
    * `businessUnitIds` of the scopes that carry `manageAssignments`, so a
-   * switched-off unit, and one reached only through it, is left out; the write
-   * gate still admits a removal there, which this report does not say. For a
+   * switched-off unit, and one reached only through it, is left out; where a
+   * removal is still admitted is {@link removableAssignments}. For a
    * tenant or organization administrator, every unit of the organization.
    */
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];
+  /**
+   * Which `sys_user_position` rows the caller may take away: those that match
+   * one entry on both its unit and its position. One entry for each held scope
+   * that carries `manageAssignments`, since the write gate asks one scope to
+   * cover both; and one, naming no unit, for an administrator of the whole
+   * organization. A removal is judged on every recorded unit of the subtree, so
+   * this may name units and positions the lists above leave out.
+   *
+   * Absent where the runtime does not say, which is not "nothing": a consumer
+   * then has the lists above alone. A tenant admin is unconstrained whatever
+   * this lists ({@link isTenantAdmin}).
+   */
+  removableAssignments?: DelegableRemoval[];
 }
 
 /**
@@ -2087,7 +2115,8 @@ export interface ISecurityService {
    * offering the whole tree and letting the user discover the boundary by
    * being refused. Computed by the same helpers the write gate enforces with,
    * so an option this reports is one the gate accepts — it NARROWS, it does
-   * not decide.
+   * not decide. What the caller may take away is reported beside it
+   * ({@link DelegableScope.removableAssignments}), by the same helpers.
    *
    * Strictly self-scoped: there is no target-user parameter, so it discloses
    * nothing beyond the authority the caller already holds. Fail-closed —

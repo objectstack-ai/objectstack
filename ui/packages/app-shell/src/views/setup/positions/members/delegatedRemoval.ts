@@ -1,0 +1,46 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * delegatedRemoval — which assignments a delegated administrator is offered
+ * Remove on (ADR-0090 D12). Shared by the position page's Members tab and by
+ * `PositionHoldersSection`.
+ *
+ * What a delegate may give and what they may take away differ: the server's
+ * gate admits a removal in every recorded business unit of the scope, a
+ * switched-off one included, and the report's `assignablePositions` and
+ * `placeableBusinessUnitIds` name only where they may give. The report says
+ * the other half in `removableAssignments`, and this reads it as it stands: no
+ * client copy of the server's rule.
+ */
+
+import type { DelegableScope } from '@object-ui/auth';
+
+/** An assignment row, as far as a removal is judged on it. */
+export interface RemovableRow {
+  position: string;
+  /** The business unit the row names, or `null` for a row that names none. */
+  businessUnitId: string | null;
+}
+
+/**
+ * May the caller be offered Remove on `row`, by the report? `null` where the
+ * report has no answer, so the caller of this function keeps the rule it had:
+ * no report (in flight, not served, or failed), a tenant-level administrator,
+ * a caller holding no delegated scope, and a server that does not serve
+ * `removableAssignments`. An absent list is not an empty one.
+ */
+export function reportedRemoval(report: DelegableScope | null | undefined, row: RemovableRow): boolean | null {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
+  if (!report.removableAssignments) return null;
+  // One entry has to name both: a unit of one scope and a position of another is no one's to remove.
+  return report.removableAssignments.some(
+    (entry) =>
+      entry.positions.includes(row.position) &&
+      (entry.businessUnitIds === null ||
+        (row.businessUnitId !== null && entry.businessUnitIds.includes(row.businessUnitId))),
+  );
+}
