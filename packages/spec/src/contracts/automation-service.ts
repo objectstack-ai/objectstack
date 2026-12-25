@@ -1770,8 +1770,8 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
     /**
      * The window field, the position the read started from, and the position
      * this run committed at a window's end (absent when the run wrote no row,
-     * or only rows below the position it resumed from), each in the field's
-     * storage form: an ISO date-time, an ISO date or an integer.
+     * or reached no position at or above the one it resumed from), each in the
+     * field's storage form: an ISO date-time, an ISO date or an integer.
      */
     watermark: { field: string; from: string | number; committed?: string | number };
 }

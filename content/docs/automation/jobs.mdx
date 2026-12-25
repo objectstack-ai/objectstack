@@ -371,8 +371,7 @@ export const OrdersPullJob = defineJob({
     wrote, and on a date or date-time field never past the moment the run began
     to read. A `page` or `offset` list can shift while it is read, and a record
     skipped that way is lost to every later incremental run, so use
-    `paging: { style: 'cursor' }` where the source offers it, or read a stretch
-    again (next). The next run sends that value as `watermark.param`. A run that is
+    `paging: { style: 'cursor' }` where the source offers it. The next run sends that value as `watermark.param`. A run that is
     refused or stopped before its last page stores nothing, so the next one reads
     the same records again, and the upsert writes them again harmlessly. A run
     from the source's start whose first page has records and nothing at all at

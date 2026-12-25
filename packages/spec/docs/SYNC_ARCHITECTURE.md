@@ -236,8 +236,8 @@ Complete, production-grade integration with external systems. Includes authentic
 >   page, so a refused or stopped pull commits nothing and the next one reads the same
 >   records again, which the upsert writes again harmlessly. On a `datetime` or `date`
 >   target the position is never past the instant the read began, so a record changed
->   while the pages are read is read by the next pull. Two limits remain unless the mapping
->   reads a stretch again (below). A source whose
+>   while the pages are read is read by the next pull. Two limits remain, and a re-read
+>   stretch (below) covers them only for a record stamped within it. A source whose
 >   clock runs behind the server's can lose a change made inside that difference. A number
 >   or text watermark has no clock to compare with: whatever the paging style, `cursor`
 >   included, a record changed after its page was read is lost to every later incremental
