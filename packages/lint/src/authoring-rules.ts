@@ -451,7 +451,7 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */
@@ -1637,8 +1637,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // it is never cancelled; no context collection is added. Measured before
     // crossing: at 19.0.0 this door ran no suite and stored a group naming no
     // inbound relationship, which drew nothing (a narrowing).
+    // `permission` joins, NARROW by the same mechanism and ADVISORY: a
+    // permission-set write reaches exactly `validateDeciderWriteUngranted`,
+    // which judges the package's live approval flows, carried as subjects,
+    // against the written set and never refuses.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
     members: REFERENCE_INTEGRITY_RULES,
   },
