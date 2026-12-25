@@ -422,6 +422,7 @@ fails does **not** stop the import.
 |:---|:---|:---|:---|
 | `created` | `true` | — | Inserted. |
 | `updated` | `true` | — | Matched an existing record and updated it. |
+| `created` or `updated` | `true` | an error code, such as `INTERNAL_ERROR` | The row is stored, but a hook on the write left an answer that could not be used. `error` says that the row is stored. The row counts as created or updated, an undo covers it, and the import does not send it again: do not import it again either. |
 | `skipped` | `true` | `NO_MATCH` | `writeMode: 'update'` and the match fields matched nothing. Nothing is created. |
 | `skipped` | `true` | `BLANK_MATCH_KEY` | One key set in `matchFields`, and the row is blank in a field of it that the mapping's `blankKeyFields` does not name, or in every field of it. Upsert creates such a row by default; `update` skips it, and `skipBlankMatchKey: true` skips it in either mode. |
 | `failed` | `false` | `BLANK_MATCH_KEY` | Ordered key sets in `matchFields`, and every set has a blank field on the row. Nothing is written for that row. |

@@ -1,0 +1,22 @@
+---
+'@objectstack/objectql': patch
+'@objectstack/runtime': patch
+'@objectstack/core': patch
+'@objectstack/types': patch
+'@objectstack/spec': patch
+---
+
+fix(objectql): an update or a delete that is stored says so when a hook spoils its answer
+
+Clause-②: yes
+Metadata-protocol: none
+
+An `after*` hook can leave a `ctx.result` that the operation cannot answer with. The caller then gets an error, although the record may be stored or deleted. That error now says so.
+
+- **Update and delete.** `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` keep their code and the status 500. When the write is stored, the message says it, and the answer carries `userMessage` in the caller's language: do not send the write again. A write that was rolled back, or that is still open in the caller's own transaction, says nothing of the kind.
+- **A stored write is finished before the error reaches the caller.** The other rows of a batch, the roll-up recompute, the realtime event and, on a delete, the release of secret handles run as after any write. When something after the refusal fails as well, the caller still gets the refusal, and the other error is in the log.
+- **Import.** A row that is stored although its write answered such an error now counts as created or updated, with `ok: true`. Its `error` says that the row is stored, and its `code` is the code of the write's error. An undo of the import covers it. The import never sends such a row again, so the in-memory driver no longer stores it twice. If your code treats every row with an `error` as failed, read `ok` instead.
+
+An insert that a hook leaves with `null` or `undefined` is not changed: the answer does not say that the record is stored.
+
+New exports: `sayStoredWrite` and the type `StoredWriteWords` (`@objectstack/objectql`), and `storedWriteOf` (`@objectstack/types`).

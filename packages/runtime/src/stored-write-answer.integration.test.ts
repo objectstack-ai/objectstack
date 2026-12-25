@@ -130,8 +130,8 @@ describe('a write that is rolled back says nothing of the kind', () => {
   it('in a transaction the caller opened and rolls back', async () => {
     const { ql, stored } = await boot('sqlite', { events: ['afterUpdate', 'afterDelete'], source: `ctx.result = ctx.event === 'afterDelete' ? {} : 'done';` });
     for (const run of [
-      (context: Row) => ql.update(THING.name, { id: 'r1', name: 'after' }, { context }),
-      (context: Row) => ql.delete(THING.name, { where: { id: 'r1' }, context }),
+      (context: Row): Promise<unknown> => ql.update(THING.name, { id: 'r1', name: 'after' }, { context }),
+      (context: Row): Promise<unknown> => ql.delete(THING.name, { where: { id: 'r1' }, context }),
     ]) {
       const err = (await ql.transaction((trx: any) => run(trx), SYS.context).then(() => undefined, (e: unknown) => e)) as Row;
       expect(err.code).toMatch(/_HOOK_RESULT_NOT_WRITE_SHAPE$/);
