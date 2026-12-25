@@ -5538,7 +5538,7 @@ export function registerObjectTools(
                 : await withNotAnOption(
                   deleteRecordsPreview(objectName, resolved),
                   [where],
-                  await localizedDefinitionOf(bridge, objectName, undefined),
+                  (await localizedDefinitionOf(bridge, objectName, undefined)) ?? (await servedDefinitionOf(bridge, objectName)),
                   () => sentenceLocalesOf(bridge),
                 );
               return {

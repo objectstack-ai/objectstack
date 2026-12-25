@@ -326,7 +326,7 @@ const result = DatasetNextStepSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **value** | `string \| number \| boolean` | ✅ | The value, as the filter sent it |
-| **storedValue** | `string` | optional | The stored value of the one option the value names: by its label at the caller's locale, or by its stored value spelled differently, letter case and spaces aside. Absent when it names no option, or more than one |
+| **storedValue** | `string` | optional | The stored value of the one option the value names: by its label at the caller's locale, or by its label or stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one |
 
 ### Nested Shape: `NotAnOption.options[number]`
 

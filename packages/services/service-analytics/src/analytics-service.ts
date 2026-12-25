@@ -60,6 +60,7 @@ import {
   assertNamedFieldsReadable,
   assertCallerMembersJudgeable,
   fieldReadUnjudgeableError,
+  mayTellOfField,
   type QueryableFieldsProvider,
   type NamedField,
   type NamedRead,
@@ -4534,7 +4535,13 @@ export class AnalyticsService implements IAnalyticsService {
       answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, this.logger);
     }
     if (labelDeps && options?.notAnOption) {
-      answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, this.logger);
+      const mayTell = mayTellOfField(
+        (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
+        [this.readableFieldsProvider, this.queryableFieldsProvider],
+        context,
+        this.logger,
+      );
+      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
 
     this.enrichResultColumns(result, dataset, selection, context);

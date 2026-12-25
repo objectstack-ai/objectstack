@@ -52,6 +52,7 @@ import {
   type DisplayNameObjectMeta,
 } from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
+import type { MayTellOfField } from './field-read-admission.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -322,24 +323,29 @@ export interface NotAnOptionRequest {
 }
 
 /**
- * Answer `request`, once the query ran: a filter's field is admitted before the
- * query runs (`field-read-admission.ts`), so a field reached here is one the
- * caller may read. A field is read as {@link answerFilterOptionLabels} reads it.
- * No record is read, and a fault is logged and leaves the answer as it was.
+ * Answer `request`, once the query ran. A field is read off the registry's own
+ * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
+ * to `mayTell` before it is named: the slot holds only fields this caller may
+ * read and query on. No record is read, and a fault is logged and leaves the
+ * answer as it was.
  */
-export function answerNotAnOption(
+export async function answerNotAnOption(
   request: NotAnOptionRequest,
   baseObject: string,
   columnObjectOfField: (field: string) => string,
   deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
   logger?: { warn?(message: string): void },
-): void {
+): Promise<void> {
   try {
-    request.entries = filterValuesNotAnOption([request.filter], (field) => {
+    const found = filterValuesNotAnOption([request.filter], (field) => {
       const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
       if (!Array.isArray(meta?.options)) return undefined;
       return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
     });
+    const told: NotAnOption[] = [];
+    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    request.entries = told;
   } catch (e) {
     logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
   }

@@ -521,8 +521,8 @@ export const NotAnOptionSchema = lazySchema(() => z.object({
   values: z.array(z.object({
     value: z.union([z.string(), z.number(), z.boolean()]).describe('The value, as the filter sent it'),
     storedValue: z.string().optional().describe(
-      'The stored value of the one option the value names: by its label at the caller\'s locale, or by its stored '
-      + 'value spelled differently, letter case and spaces aside. Absent when it names no option, or more than one',
+      'The stored value of the one option the value names: by its label at the caller\'s locale, or by its label or '
+      + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one',
     ),
   })).min(1).describe('The values that are none of the field\'s options, in the order the filter first names them'),
   options: z.array(z.object({

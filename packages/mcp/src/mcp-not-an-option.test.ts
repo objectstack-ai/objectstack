@@ -150,4 +150,10 @@ describe('[#45413] what each tool hands the reading', () => {
     expect(await asked('delete_records', { recordIds: ['d1'] })).toEqual([]);
     expect(await asked('delete_records', { where, confirm: true })).toEqual([]);
   });
+
+  it.each(TOOLS)('%s: where the door has no localized definition, the served one is read', async (_title, tool, args, noteOf) => {
+    const { call, definitions } = rig({ localized: () => undefined });
+    expect(noteOf(await call(tool, { ...args, where: { stage: 'Closed Won' } })).notAnOption).toEqual(NOTE);
+    expect([...definitions].sort()).toEqual(['localized', 'served']);
+  });
 });

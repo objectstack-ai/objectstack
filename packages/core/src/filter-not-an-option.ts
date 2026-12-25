@@ -171,7 +171,8 @@ function optionsOf(field: FilterFieldDefinition | null | undefined): Option[] {
 
 /**
  * The stored value of the ONE option `sent` names: by its exact label, else by
- * its label or stored value with letter case, spaces, `_` and `-` aside.
+ * its label or stored value with letter case, character width, spaces, `_`
+ * and `-` aside.
  * `undefined` when none does, and when two do, since choosing one is a guess.
  */
 function optionNamedBy(sent: string, options: readonly Option[]): string | undefined {
