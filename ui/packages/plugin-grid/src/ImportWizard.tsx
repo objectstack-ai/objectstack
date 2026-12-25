@@ -28,6 +28,7 @@ import {
 import {
   BOOLEAN_IMPORT_TOKENS, REFERENCE_IMPORT_TYPES, isIdentityEmail, isImportableDateCell, isImportableTimeCell,
   isRecordEmail,
+  parseImportNumber,
 } from './importCoercionContract';
 import type {
   DataSource,
@@ -781,36 +782,6 @@ function importFillsDefault(field: Pick<ImportTargetField, 'defaultValue' | 'opt
  */
 function importRequiresValue(field: ImportTargetField): boolean {
   return field.required === true && !importFillsDefault(field);
-}
-
-/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
-
-/**
- * A numeric cell read the way the server's `parseNumberCell` reads it, or
- * `undefined` where the server answers `invalid_number`. It takes a thousands
- * grouping, one leading currency symbol, a trailing percent sign and an
- * accounting-style parenthesised negative, and nothing else.
- *
- * `Number()` did this job before and disagreed with the server both ways: it
- * refused `1,234`, `$12` and `25%`, which the server takes, and took `0x10`,
- * `Infinity` and `12.`, which the server refuses.
- */
-function parseImportNumber(cell: string): number | undefined {
-  let s = cell.trim();
-  if (s === '') return undefined;
-  let negative = false;
-  if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1).trim(); }
-  s = s.replace(/^[$¥€£￥]\s*/, '');
-  s = s.replace(/%$/, '').trim();
-  if (s.includes(',')) {
-    if (!THOUSANDS_GROUPED_INTEGER.test(s)) return undefined;
-    s = s.replace(/,/g, '');
-  }
-  if (s === '' || !/^[+-]?\d*\.?\d+(e[+-]?\d+)?$/i.test(s)) return undefined;
-  const n = Number(s);
-  if (!Number.isFinite(n)) return undefined;
-  return negative ? -n : n;
 }
 
 /** An option's stored value and its label; a bare-string option is both. */
