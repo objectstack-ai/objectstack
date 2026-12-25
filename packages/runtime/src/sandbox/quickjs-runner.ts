@@ -1890,6 +1890,17 @@ function installApiMethod(
     // function returns, long before the async work below runs. The query
     // argument keeps every filter key the body wrote ({@link dumpQueryArgument}).
     const args = argHandles.map((h, i) => (i === queryAt ? dumpQueryArgument(vm, crossing, h, objectName, method) : vm.dump(h)));
+    // A read that holds its records makes every other writer of them wait, so
+    // it takes the write grant beside the read one. Judged on the dumped
+    // argument, which is what the host is handed.
+    if (required === 'api.read' && !caps.has('api.write') && holdsRecords(queryAt === undefined ? undefined : args[queryAt])) {
+      throwCapabilityDenial(
+        vm,
+        origin,
+        'api.write',
+        `capability 'api.write' not granted to ${origin.kind} '${origin.name}' (called ctx.api.object('${objectName}').${method} with lockRows)`,
+      );
+    }
 
     const deferred = vm.newPromise();
     deferreds.add(deferred);
@@ -1928,6 +1939,12 @@ function installApiMethod(
   });
   vm.setProp(parent, method, fn);
   fn.dispose();
+}
+
+/** Does a read's query ask to hold its records? Any value but `false`, and `null` withdraws the key, as in the engine. */
+function holdsRecords(query: unknown): boolean {
+  const lockRows = (query as { lockRows?: unknown } | null | undefined)?.lockRows;
+  return lockRows != null && lockRows !== false;
 }
 
 /** Call `ctx.api.object(objectName)[method](...args)` on the host's own api. */
