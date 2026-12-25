@@ -55,6 +55,8 @@ vi.mock('sonner', () => ({
   }),
 }));
 
+// The source loads this on first use; its transform is paid here, not inside a case's window.
+import '@objectstack/formula/eval-permissions';
 import { toast } from 'sonner';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { registerAllFields } from '@object-ui/fields';
