@@ -19,6 +19,8 @@
  * `ui/packages/react/src/slugHan.test.ts`.
  */
 
+import { readFileSync } from 'node:fs';
+
 import { afterEach, describe, expect, it } from 'vitest';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectSchema } from '@objectstack/spec/data';
@@ -184,6 +186,11 @@ describe('names that would meet', () => {
     expect(definition.fields.customer_name).toEqual({ type: 'text', label: 'Customer Name' });
     expect(definition.external.columnMap!['客户名称']).toBe('customer_name');
   });
+});
+
+it('reads names with one exact version of the dictionary, so an install cannot move a name', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  expect(manifest.dependencies['pinyin-pro']).toMatch(/^\d+\.\d+\.\d+$/);
 });
 
 describe('names nothing can be spelled from', () => {
