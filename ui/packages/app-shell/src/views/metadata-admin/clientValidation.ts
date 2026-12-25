@@ -22,6 +22,7 @@
 
 import type { SchemaFormIssue } from './SchemaForm.js';
 import type { SchemaIssueDetail } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { lintCelPredicate } from './celAuthoring.js';
 import { readFields, type FieldsView } from './previews/object-fields-io.js';
 import { isMultiValueField } from '@objectstack/spec/browser-safe';
@@ -1071,8 +1072,9 @@ function annotateRetiredFormulaKeyIssues(issues: ZodLikeIssue[], draft: unknown)
 
 /**
  * The issue codes `translateSchemaIssue` picks a reader's-locale text by. Only
- * these carry a `detail`: every other issue keeps the plain `{ path, message }`
- * it had, so a code that no rendering reads adds nothing to the door's answer.
+ * these, and a missing value ({@link missingValueDetail}), carry a
+ * `detail`: every other issue keeps the plain `{ path, message }` it had, so a
+ * code that no rendering reads adds nothing to the door's answer.
  */
 const LOCALIZED_ISSUE_CODES: ReadonlySet<string> = new Set(['too_small', 'invalid_format']);
 
@@ -1082,7 +1084,9 @@ const LOCALIZED_ISSUE_CODES: ReadonlySet<string> = new Set(['too_small', 'invali
  * PRESENTATION ONLY, like the two passes above: the message stays the spec's,
  * and the verdict is already decided.
  */
-function issueDetail(issue: ZodLikeIssue): SchemaIssueDetail | undefined {
+function issueDetail(issue: ZodLikeIssue, draft: unknown): SchemaIssueDetail | undefined {
+  const missing = missingValueDetail(issue, draft, issue.path ?? []);
+  if (missing) return missing;
   if (typeof issue.code !== 'string' || !LOCALIZED_ISSUE_CODES.has(issue.code)) return undefined;
   const minimum = typeof issue.minimum === 'bigint' ? Number(issue.minimum) : issue.minimum;
   return {
@@ -1236,7 +1240,7 @@ export async function validateMetadataDraft(
         : rawIssues;
   const issues: SchemaFormIssue[] = [
     ...renderable.map((issue) => {
-      const detail = issueDetail(issue);
+      const detail = issueDetail(issue, draft);
       return {
         path: (issue.path ?? []).map((seg) => String(seg)).join('.'),
         message: issue.message,

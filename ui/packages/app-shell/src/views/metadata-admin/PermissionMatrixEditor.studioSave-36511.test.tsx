@@ -50,6 +50,17 @@ interface Write {
   body: Record<string, unknown> | null;
 }
 const writes: Write[] = [];
+/** The drafts left pending by the recorded `writes` (a refused one counts too). Derived from them alone, so it names
+ *  what the exact draft-then-publish assertions below pin; it adds no check of its own. */
+const pendingDrafts = (): string[] => {
+  const pending = new Set<string>();
+  for (const { method, url } of writes) {
+    const item = url.pathname.replace(/\/publish$/, '');
+    if (method === 'PUT' && url.searchParams.get('mode') === 'draft') pending.add(item);
+    else pending.delete(item);
+  }
+  return [...pending];
+};
 const door = {
   refusePublish: false,
   refuseUsing: '',
@@ -220,6 +231,8 @@ describe('Access — a permission set saves with the top bar, live at once (obje
     expect(publish.method).toBe('POST');
     expect(publish.url.pathname).toBe('/api/v1/meta/permission/sales_perms/publish');
     expect(publish.url.searchParams.get('package')).toBe(PKG);
+    // objectstack#44772 — a live save: the Overview's Pending tab must not claim it waits.
+    expect(pendingDrafts(), 'the Save leaves no pending draft').toEqual([]);
 
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull());
     expect(readBox()).toBeChecked();
