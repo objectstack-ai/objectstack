@@ -240,6 +240,23 @@ not named. A row lists no hits of advisory validation rules when its blank is on
 condition makes required: a field its `requiredWhen` requires, or a `required` field its
 `visibleWhen` shows.
 
+### A template for the people who fill the file
+
+`GET /api/v1/data/:object/export?template=true&mappingName=<name>` answers an `xlsx` file to fill in:
+
+- One column for each column the mapping reads, under the header the mapping expects. A `constant`
+  entry reads none.
+- A required column carries ` *`, which the import reads as the same header.
+- An example row, dropdowns for options and for the codes of a `map` transform, and a sheet that says
+  how to fill each column.
+
+For a mapping with [`children`](#documents-with-their-lines-children) the columns of the document come
+first, then those of the line, in two colours, and the example is one document with two lines.
+
+A column that writes a field you may not edit is left out. The template answers whoever may import:
+the object's `import` exposure and the permission to create records, of the lines' object too. A
+mapping that the import refuses for an `xlsx` file is refused here with the same code.
+
 ### What the artifact contributes to the request
 
 | Request key | When omitted | When present |

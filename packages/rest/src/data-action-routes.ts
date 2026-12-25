@@ -1473,7 +1473,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it

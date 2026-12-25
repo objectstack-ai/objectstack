@@ -1,0 +1,159 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44963] The import template of a named mapping:
+ * `GET {basePath}/data/:object/export?template=true&mappingName=<name>`.
+ *
+ * The plain template (`import-template.ts`) has one column for each field an
+ * import can write, headed by the field's label. A file for a mapping is headed
+ * by the mapping's own `source` columns, so this one is too: a column for each
+ * column the mapping reads, described by the field it lands in, and by what the
+ * entry's transform does to the cell on the way.
+ *
+ * A mapping with `children` brings a document with its lines, and its template
+ * shows that: the columns of the document first, then those of the line, in two
+ * colours, and two example rows that are one document with two lines.
+ */
+
+import { importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from '@objectstack/core';
+import { IMPORT_REQUIRED_HEADER_MARK, documentMappingObjectRefusals, importMappingEntryTargets } from '@objectstack/spec/data';
+import { documentImportRefusal } from './import-documents.js';
+import { resolveNamedMapping } from './import-mapping.js';
+import {
+  TEMPLATE_READER_CLAIMS, templateFieldDefs, templateText, type BuildTemplateOptions, type TemplateColumn, type TemplateProjectionSource,
+} from './import-template.js';
+
+type MappingEntry = MappingArtifactLike['fieldMapping'][number];
+
+/** The field a target writes: itself, or the address field a `field.part` target is a part of. */
+const fieldOf = (target: string, has: (field: string) => boolean): string =>
+  (has(target) || !target.includes('.') ? target : target.slice(0, target.indexOf('.')));
+
+/** The fields the entries of a mapping write, each once, in the order the mapping names them. */
+export function mappedFields(fieldMapping: readonly MappingEntry[], has: (field: string) => boolean): string[] {
+  return [...new Set(fieldMapping.flatMap((entry) => importMappingEntryTargets(entry).map(({ target }) => fieldOf(target, has))))];
+}
+
+export interface MappingColumnsOptions {
+  locale?: string;
+  /** Prefixed to the field name on the instructions sheet, where a template covers two objects. */
+  objectName?: string;
+  /** Fields without which the import cannot place the row: the key of a document. */
+  keyFields?: readonly string[];
+}
+
+/**
+ * The columns a file for these entries has: one for each `source`, in the order
+ * the mapping reads them. `described` holds {@link describeTemplateColumns}'
+ * answer for the fields the caller may write; a column that lands in no such
+ * field is left out, because a row that fills it would be refused.
+ */
+export function mappingTemplateColumns(
+  fieldMapping: readonly MappingEntry[],
+  described: readonly TemplateColumn[],
+  opts: MappingColumnsOptions = {},
+): TemplateColumn[] {
+  const { mapping: text } = templateText(opts.locale);
+  const byField = new Map(described.map((c) => [c.field, c]));
+  const named = (field: string): string => (opts.objectName ? `${opts.objectName}.${field}` : field);
+  const out = new Map<string, TemplateColumn>();
+
+  for (const entry of fieldMapping) {
+    const transform = entry.transform ?? 'none';
+    if (transform === 'constant') continue; // reads no column
+    const targets = importMappingEntryTargets(entry).map(({ target }) => target);
+    const fields = targets.map((target) => byField.get(fieldOf(target, (f) => byField.has(f))));
+    if (fields.some((f) => f === undefined)) continue;
+    const base = fields[0]!;
+    const separator = entry.params?.separator ?? ' ';
+    const plain: Partial<TemplateColumn> = { type: 'text', dropdown: undefined, textFormat: true };
+    let own: Partial<TemplateColumn> = {};
+    if (transform === 'map') {
+      const values = Object.keys(entry.params?.valueMap ?? {});
+      if (values.length > 0) own = { ...plain, dropdown: values, example: values[0], howToFill: text.mapped(values.join(', ')) };
+    } else if (transform === 'split') {
+      own = {
+        ...plain, howToFill: text.split(targets.map(named), separator),
+        example: fields.every((f) => f!.example !== undefined) ? fields.map((f) => String(f!.example)).join(separator) : undefined,
+      };
+    } else if (transform === 'join') {
+      own = { ...plain, howToFill: text.join(named(targets[0]!), importMappingEntrySources(entry), separator) };
+    } else if (targets[0] !== base.field) {
+      const part = targets[0]!.slice(base.field.length + 1);
+      own = { ...plain, howToFill: text.addressPart, example: TEMPLATE_READER_CLAIMS.address.parts.find(([name]) => name === part)?.[1] };
+    } else if (transform === 'uppercase' && typeof base.example === 'string') own = { example: base.example.toUpperCase() };
+    else if (transform === 'lowercase' && typeof base.example === 'string') own = { example: base.example.toLowerCase() };
+
+    // One column of several that are joined may be blank, so none of them is required alone.
+    const required = transform !== 'join' && targets.some((target, i) =>
+      (fields[i]!.required && target === fields[i]!.field) || opts.keyFields?.includes(target));
+    for (const source of importMappingEntrySources(entry)) {
+      const earlier = out.get(source);
+      if (earlier) { // one column read by two entries
+        if (required && !earlier.required) out.set(source, { ...earlier, required, header: `${source}${IMPORT_REQUIRED_HEADER_MARK}` });
+        continue;
+      }
+      out.set(source, {
+        ...base, ...own, required,
+        field: targets.map(named).join(', '),
+        header: required ? `${source}${IMPORT_REQUIRED_HEADER_MARK}` : source,
+      });
+    }
+  }
+  return [...out.values()];
+}
+
+type Refusal = { ok: false; status: number; code: string; error: string };
+
+/** The mapping a template request names, refused as an import that names it for an xlsx file would be. */
+export async function resolveTemplateMapping(
+  p: Parameters<typeof resolveNamedMapping>[0], mappingName: unknown, objectName: string,
+): Promise<{ ok: true; artifact: MappingArtifactLike } | Refusal> {
+  if (typeof mappingName !== 'string' || mappingName.trim() === '') {
+    return { ok: false, status: 400, code: 'INVALID_REQUEST', error: 'The "mappingName" query parameter takes the name of a mapping.' };
+  }
+  const resolved = await resolveNamedMapping(p, { mappingName: mappingName.trim(), objectName, detectedFormat: 'xlsx' });
+  if (!resolved.ok) return resolved;
+  return documentImportRefusal(resolved.artifact, {}) ?? resolved;
+}
+
+/** One object as the template of this caller describes it: the fields of `choose` that the caller may write. */
+export interface TemplateObject {
+  schema: any;
+  label: string;
+  columns: TemplateColumn[];
+  projection: TemplateProjectionSource;
+}
+
+/** The columns of a mapping's template, and of its lines where it brings documents. */
+export async function describeMappingTemplate(
+  mapping: MappingArtifactLike,
+  describe: (objectName: string, choose: (schema: any) => string[]) => Promise<TemplateObject>,
+  locale: string | undefined,
+): Promise<{ ok: true; columns: TemplateColumn[]; options: Pick<BuildTemplateOptions, 'document' | 'projection'> } | Refusal> {
+  const describeFields = (objectName: string, fieldMapping: readonly MappingEntry[]) => describe(objectName, (schema) => {
+    const defs = templateFieldDefs(schema);
+    return mappedFields(fieldMapping, (field) => defs.has(field)).filter((field) => defs.has(field));
+  });
+  const head = await describeFields(mapping.targetObject, mapping.fieldMapping);
+  const unknown = refuseUnknownMappingTargets(mapping, mapping.targetObject, head.schema);
+  if (unknown) return unknown;
+  const child = mapping.children?.[0];
+  if (!child) return { ok: true, columns: mappingTemplateColumns(mapping.fieldMapping, head.columns, { locale }), options: { projection: head.projection } };
+
+  const line = await describeFields(child.targetObject, child.fieldMapping);
+  const [wrong] = documentMappingObjectRefusals(mapping as unknown as Record<string, unknown>, () => line.schema);
+  if (wrong) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: `Mapping "${mapping.name}": ${wrong.message}` };
+  const blankable = mapping.blankKeyFields ?? [];
+  const headColumns = mappingTemplateColumns(mapping.fieldMapping, head.columns, {
+    locale, objectName: mapping.targetObject, keyFields: (mapping.upsertKey ?? []).filter((field) => !blankable.includes(field)),
+  });
+  return {
+    ok: true,
+    columns: [...headColumns, ...mappingTemplateColumns(child.fieldMapping, line.columns, { locale, objectName: child.targetObject })],
+    options: {
+      document: { label: head.label, lineLabel: line.label, firstLineColumn: headColumns.length },
+      projection: line.projection === 'readable' ? 'readable' : head.projection,
+    },
+  };
+}
