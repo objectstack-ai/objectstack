@@ -54,6 +54,13 @@ const BY_PAGE = { style: 'page', param: 'page' };
 const BY_OFFSET = { style: 'offset', param: 'skip' };
 const BY_CURSOR = { style: 'cursor', param: 'after', nextPath: 'body.next' };
 
+/**
+ * The limit of the cases that write the most rows, up to 600 over three pulls.
+ * They take 1 to 2 s on an idle machine and up to 5.7 s on a loaded CI runner,
+ * past vitest's default of 5 s. What takes the time is the writes, not a wait.
+ */
+const MANY_ROWS_LIMIT = 30_000;
+
 /** A source of `rows` that answers `size` at a time, however `query` asks for a page. */
 function paged(rows: () => Rec[], size = 100) {
     return (query: Query): Answer => {
@@ -150,7 +157,7 @@ describe('[ADR-0153 D2] a connector pull reads every page', () => {
         expect({ pulled: res.pulled, created: res.summary.created, errors: res.summary.errors }).toEqual({ pulled: 250, created: 250, errors: 0 });
         expect(await e.rows()).toHaveLength(250);
         expect(e.queries).toEqual(sent);
-    });
+    }, MANY_ROWS_LIMIT);
 
     it('CONTROL: with no paging declared, and under style none, one response is read', async () => {
         for (const source of [{}, { paging: { style: 'none' } }]) {
@@ -329,7 +336,7 @@ describe('[ADR-0153 D2, D3] a full read that cannot tell whether the source has 
         e.state.answer = paged(() => range(1, 249));
         expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
         expect(await e.marks()).toEqual(['c250']);
-    });
+    }, MANY_ROWS_LIMIT);
 
     it('no paging declared and a page of records: completed, unjudged, and a warning names the way out', async () => {
         const { logger, warned } = recording();
@@ -376,7 +383,7 @@ describe('[ADR-0153 D2, D3] a full read that cannot tell whether the source has 
         expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
         expect(await e.marks()).toEqual([gone]);
         expect(warned()).toEqual([]);
-    });
+    }, MANY_ROWS_LIMIT);
 
     it('with a watermark: it commits no position, so the corrected mapping reads the records it never saw', async () => {
         const { logger, warned } = recording();
