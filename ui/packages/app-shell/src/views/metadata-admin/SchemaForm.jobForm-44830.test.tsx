@@ -19,8 +19,10 @@
  *  - the retry box greys in no default it would refuse;
  *  - a retry block with no retry count, left with a switch in its default
  *    position, is taken out of the job;
- *  - a job without code offers no box for code, and a job with code shows it
- *    read-only and asks for no import;
+ *  - a job without code offers no box for code, and a job with code shows its
+ *    script read-only and asks for no import;
+ *  - a stored job's handler can be cleared, which gives the import back;
+ *  - an empty choice prompts in the session's language;
  *  - New lists `pull`, without which the save door refuses the job;
  *  - CONTROL: a composite over a plain object reads its rows as before.
  */
@@ -32,8 +34,9 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { z } from 'zod';
+import { I18nProvider } from '@object-ui/i18n';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 
@@ -186,13 +189,40 @@ describe('the job form over the served schema (objectstack#44830)', () => {
     expect(screen.getByLabelText(/^Mapping/)).toBeInTheDocument();
   });
 
-  it('⭐ a job with code shows it read-only and asks for no import', () => {
-    renderJob({ name: 'nightly', schedule: { type: 'cron' }, handler: 'sync_orders' });
+  it('⭐ a job with a script shows it read-only and asks for no import', () => {
+    renderJob({ name: 'nightly', schedule: { type: 'cron' }, body: { language: 'js', source: 'return 1;', memoryMb: 64 } });
     fireEvent.click(screen.getByText('Code from a package'));
-    expect(screen.getByLabelText(/^Handler/)).toHaveValue('sync_orders');
-    expect(screen.getByLabelText(/^Handler/)).toHaveAttribute('readonly');
+    expect(screen.getByLabelText(/^Memory limit/)).toHaveValue(64);
+    expect(screen.getByLabelText(/^Memory limit/)).toHaveAttribute('readonly');
+    expect(screen.queryByText('Data to import')).toBeNull();
+    expect(screen.getByLabelText(/^Organization/)).toBeInTheDocument();
+    expect(screen.queryByText('Handler')).toBeNull();
+  });
+
+  it('⭐ a stored job that names a handler can be turned into an import', () => {
+    const stored = { name: 'nightly', schedule: { type: 'cron' }, handler: 'sync_orders' };
+    const written = renderJob(stored);
     expect(screen.queryByLabelText(/^Mapping/)).toBeNull();
-    expect(screen.queryByText('Script')).toBeNull();
+    fireEvent.click(screen.getByText('Code from a package'));
+    fireEvent.change(screen.getByLabelText(/^Handler/), { target: { value: '' } });
+    expect(written()).toEqual({ name: 'nightly', schedule: { type: 'cron' } });
+    cleanup();
+    renderJob(written());
+    expect(screen.getByLabelText(/^Mapping/)).toBeInTheDocument();
+    expect(screen.queryByText('Code from a package')).toBeNull();
+  });
+
+  it.each([
+    ['ja', '選択…'],
+    ['de', 'Auswählen…'],
+    ['zh-CN', '请选择…'],
+  ])('%s: an empty choice prompts in the session language', async (language, prompt) => {
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <SchemaForm schema={SCHEMA as never} form={METADATA_FORM_REGISTRY.job as never} value={{}} onChange={vi.fn()} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toHaveTextContent(prompt));
   });
 
   it('CONTROL: a composite over a plain object reads its rows as before', () => {

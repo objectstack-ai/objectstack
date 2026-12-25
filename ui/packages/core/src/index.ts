@@ -77,6 +77,9 @@ export * from './utils/related-column.js';
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
 export * from './utils/external-write-refusal.js';
+// The refusal text the producer marked for the end user (`userMessage`),
+// re-exported by `@object-ui/react`.
+export * from './utils/declared-user-message.js';
 // Whether a served audit / activity row arrived without the details its action
 // records: the "Details not shown for now" notice the audit surfaces draw.
 export * from './utils/audit-details-withheld.js';

@@ -283,6 +283,37 @@ describe('a primary membership that has ended (real engine, shipped objects)', (
     }
   });
 
+  it.each([['the last century', '1995-04-01', '2000-03-31'], ['before 1970', '1962-04-01', '1969-03-31']])(
+    '[#44073] an end in %s has ended, stored or sent',
+    async (_name, effective_from, effective_to) => {
+      const HISTORY = { effective_from, effective_to };
+      // The history of a person in order: the old membership, then the current one.
+      const engine = await boot();
+      await add(engine, 'm1', 'east', { is_primary: true, ...HISTORY });
+      await add(engine, 'm2', 'south');
+      expect(await flags(engine)).toEqual({ m1: false, m2: true });
+      expect(await projected(engine)).toBe('south');
+      // Added after a membership that has ended too, it takes the flag from none.
+      const past = await moved();
+      await add(past, 'm2', 'south', HISTORY);
+      expect(await flags(past)).toEqual({ m1: true, m2: false });
+    },
+  );
+
+  it('[#44073] an end written without a zone is read as it is stored, in UTC, wherever the server runs', async () => {
+    vi.stubEnv('TZ', 'Asia/Shanghai');
+    // The process follows it: a bare wall clock is eight hours behind UTC's reading of it.
+    expect(new Date('2026-06-01T08:00:00').toISOString()).toBe('2026-06-01T00:00:00.000Z');
+    const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString().slice(0, 19);
+    const engine = await moved();
+    // One hour ahead in UTC, seven hours ago on the server's own clock face.
+    await add(engine, 'm2', 'south', { effective_to: inHours(1) });
+    expect(await flags(engine)).toEqual({ m1: false, m2: true });
+    const past = await moved();
+    await add(past, 'm2', 'south', { effective_to: inHours(-1) });
+    expect(await flags(past)).toEqual({ m1: true, m2: false });
+  });
+
   it('one that has not begun keeps the flag, and so does an ended one from a membership that has ended itself', async () => {
     const engine = await boot();
     await add(engine, 'm1', 'east', FUTURE);
@@ -595,6 +626,14 @@ describe('a membership does not end before it starts', () => {
     await patch(engine, 'm1', { effective_to: AFTER });
     await patch(engine, 'm1', { effective_from: null });
     await patch(engine, 'm1', { effective_to: BEFORE });
+  });
+
+  it('[#44073] an end without a zone and a start with one are compared as they are stored, wherever the server runs', async () => {
+    vi.stubEnv('TZ', 'Asia/Shanghai');
+    const engine = await boot();
+    // 00:00 UTC to 01:00 UTC; the end read in the server's zone would come seven hours before the start.
+    await add(engine, 'm1', 'east', { effective_from: FROM, effective_to: '2026-06-01T01:00:00' });
+    expectRefusal(await patch(engine, 'm1', { effective_to: '2026-05-31T23:00:00' }).catch((e) => e), 'effective_to');
   });
 
   it('a pair stored before the rule does not block other edits, re-sent as stored', async () => {

@@ -499,6 +499,11 @@ interface IndexDef {
  * guard of — over the connections naming no package
  * (`connector-connection-packageless-index.ts` on SQL keys it per organization).
  *
+ * `sys_user_position` is the same case on the position assignment (#44073): its
+ * key `(user_id, position, business_unit_id, organization_id)` gained the
+ * nullable unit, so an assignment without one is kept to one per `(user_id,
+ * position, organization_id)` (`user-position-unitless-index.ts` on SQL).
+ *
  * Keyed by collection name, never a generic rule: it widens nothing any other
  * collection declares.
  */
@@ -541,6 +546,21 @@ const RUNTIME_OWNED_UNIQUES: Readonly<Record<string, ReadonlyArray<{ spec: Index
         partialFilterExpression: {
           connector_name: { $type: [...NON_NULL_BSON_TYPES] },
           connector_package: null,
+        },
+      },
+    },
+  ],
+  sys_user_position: [
+    {
+      spec: { user_id: 1, position: 1, organization_id: 1 },
+      options: {
+        name: 'uniq_sys_user_position_unitless',
+        unique: true,
+        partialFilterExpression: {
+          user_id: { $type: [...NON_NULL_BSON_TYPES] },
+          position: { $type: [...NON_NULL_BSON_TYPES] },
+          organization_id: { $type: [...NON_NULL_BSON_TYPES] },
+          business_unit_id: null,
         },
       },
     },

@@ -211,4 +211,71 @@ describe('sys_activity summary — rendered in the reader\'s language (#26167)',
     const legacy = (await read(reader('zh-CN'))).filter((r) => r.timestamp === '2020-01-01T00:00:00.000Z');
     expect(legacy.map((r) => r.summary)).toEqual(['Created Contract "NDA"']);
   });
+
+  describe('a record with no title (#45078)', () => {
+    let id: string;
+    let deletedId: string;
+    const summariesOf = async (recordId: string, opts: Record<string, unknown>) =>
+      Object.fromEntries(
+        (
+          (await engine.find('sys_activity', {
+            where: { object_name: CONTRACT, record_id: recordId },
+            ...opts,
+          })) as Row[]
+        ).map((r) => [r.type, r.summary]),
+      );
+
+    beforeAll(async () => {
+      id = String(((await engine.insert(CONTRACT, { stage: 'draft' }, SYS)) as Row).id);
+      await engine.update(CONTRACT, { note: 'x' }, { where: { id }, ...SYS });
+      deletedId = String(((await engine.insert(CONTRACT, { stage: 'draft' }, SYS)) as Row).id);
+      await engine.delete(CONTRACT, { where: { id: deletedId }, ...SYS });
+    });
+
+    it('the created, updated and deleted rows name the object alone, in each reader\'s language', async () => {
+      const english = { created: 'Created Contract', updated: 'Updated Contract: Note' };
+      expect(await summariesOf(id, SYS)).toEqual(english);
+      expect(await summariesOf(id, reader('en-US'))).toEqual(english);
+      expect(await summariesOf(id, reader())).toEqual(english);
+      expect(await summariesOf(id, reader('zh-CN'))).toEqual({ created: '创建了 合同', updated: '更新了 合同：备注' });
+
+      // A deleted record's rows are read as the system here: its reader gate needs the record.
+      expect(await summariesOf(deletedId, SYS)).toEqual({ created: 'Created Contract', deleted: 'Deleted Contract' });
+      expect(await summariesOf(deletedId, { context: { isSystem: true, locale: 'zh-CN' } })).toEqual({
+        created: '创建了 合同',
+        deleted: '删除了 合同',
+      });
+    });
+
+    it('`record_label` keeps the id', async () => {
+      const rows = (await engine.find('sys_activity', { where: { record_id: id }, ...SYS })) as Row[];
+      expect(rows.map((r) => r.record_label)).toEqual([id, id]);
+    });
+
+    it('a row stored with the id in its sentence reads without it, also when only `summary` is projected', async () => {
+      const timestamp = '2020-02-02T00:00:00.000Z';
+      await engine.insert(
+        'sys_activity',
+        {
+          type: 'created',
+          timestamp,
+          summary: `Created Contract "${id}"`,
+          object_name: CONTRACT,
+          record_id: id,
+          record_label: id,
+          metadata: JSON.stringify({
+            old: null,
+            new: {},
+            text_sources: { summary: [], record_label: [] },
+            summary_message: { key: 'activityCreated', object: CONTRACT, label: id },
+          }),
+        },
+        SYS,
+      );
+      const read = (locale: string) =>
+        engine.find('sys_activity', { where: { record_id: id, timestamp }, fields: ['summary'], ...reader(locale) });
+      expect(await read('zh-CN')).toEqual([{ summary: '创建了 合同' }]);
+      expect(await read('en')).toEqual([{ summary: 'Created Contract' }]);
+    });
+  });
 });

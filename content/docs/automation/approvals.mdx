@@ -1164,7 +1164,9 @@ is recorded: the request stays `pending` and takes another decision. A vote that
 would not end the request is judged the same way, and so is a `resubmit`, on the
 `resubmit` edge out of the revise window: label the edge that leads from the
 window back to the approval step `resubmit`. It can go without a label only
-while no other out-edge of the window carries one. A step whose out-edges carry
+while no other out-edge of the window carries one. The word is matched exactly,
+and publish refuses a flow whose window has other labels and not that one
+(`flow-approval-decision-unrouted`). A step whose out-edges carry
 no label has no branches to choose from, so every decision goes on along them;
 `fault` edges are not counted. An approval step needs an out-edge labelled
 `reject` for a rejection to take its own path: the server log names each flow

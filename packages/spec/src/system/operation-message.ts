@@ -51,6 +51,10 @@
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
+ * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
+ * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
+ * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
+ * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -284,6 +288,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * carries its list rules in the same edit — the every-locale-defines-every-key
  * test refuses a locale that omits them — and so they resolve by the same
  * ladder as the sentence, a deployment's `errors.<key>` override included.
+ *
+ * The four `docs_*_required` keys are the refusals of a book or a doc whose
+ * audience does not admit the reader (ADR-0046 §6.7, `docs-audience` in
+ * `@objectstack/rest` `meta-item-read-gate.ts`): `401 UNAUTHENTICATED` for the
+ * sign-in key, `403 PERMISSION_DENIED` for the other three, one per kind of
+ * gate, because each kind is lifted by a different grant. They take no
+ * placeholders: no refusal names the permission set or the capability. Their
+ * English is byte-identical to the fixed sentences it replaces.
  *
  * The three `duplicate_record*` keys are the end user's sentence of a
  * unique-constraint refusal — one wire code (`UNIQUE_VIOLATION`), three
@@ -538,6 +550,11 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   en: {
     permission_denied:
       'You do not have permission to perform this action. Contact your administrator if you need access.',
+    docs_sign_in_required: 'This documentation requires sign-in',
+    docs_permission_set_required: 'This documentation is limited to holders of a permission set you do not have',
+    docs_capability_required: 'This documentation is limited to holders of a capability you do not have',
+    docs_permission_set_or_capability_required:
+      'This documentation is limited to holders of a permission set or a capability you do not have',
     record_access_denied:
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
@@ -739,6 +756,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
+    docs_sign_in_required: '请先登录再阅读这份文档。',
+    docs_permission_set_required: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。',
+    docs_capability_required: '只有拥有指定能力的人才能阅读这份文档，您没有该能力。',
+    docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
@@ -885,6 +906,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    docs_sign_in_required: 'このドキュメントを読むにはサインインしてください。',
+    docs_permission_set_required:
+      'このドキュメントを読めるのは、指定された権限セットを持つ人のみです。その権限セットが付与されていません。',
+    docs_capability_required:
+      'このドキュメントを読めるのは、指定されたケイパビリティを持つ人のみです。そのケイパビリティが付与されていません。',
+    docs_permission_set_or_capability_required:
+      'このドキュメントを読めるのは、指定された権限セットまたはケイパビリティを持つ人のみです。そのどちらも付与されていません。',
     record_access_denied:
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
@@ -1075,6 +1103,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   'es-ES': {
     permission_denied:
       'No tiene permiso para realizar esta acción. Póngase en contacto con su administrador si necesita acceso.',
+    docs_sign_in_required: 'Inicie sesión para leer esta documentación.',
+    docs_permission_set_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos determinado, y usted no lo tiene.',
+    docs_capability_required:
+      'Solo pueden leer esta documentación quienes tienen una capacidad determinada, y usted no la tiene.',
+    docs_permission_set_or_capability_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos o una capacidad determinados, y usted no tiene ninguno de los dos.',
     record_access_denied:
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
