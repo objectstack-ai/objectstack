@@ -1059,6 +1059,8 @@ export function translateValidationMessage(
     if (expected === 'string' && received === 'undefined') {
       return t('engine.validation.expectedStringUndefined', locale);
     }
+    // objectstack#45235 — nothing was given: that it is required, not a type mismatch.
+    if (received === 'undefined') return t('engine.validation.fieldRequired', locale);
     return tFormat('engine.validation.expectedType', locale, { expected, received });
   }
   const optionMatch = raw.match(/^Invalid option: expected one of (.+)$/);
@@ -1092,6 +1094,12 @@ export interface SchemaIssueDetail {
   format?: string;
   /** `invalid_format` with `format: 'regex'`: the pattern, as Zod reports it. */
   pattern?: string;
+  /**
+   * The draft holds no value where the issue points, and the message is Zod's
+   * own. A choice, a fixed value or a union reports the same words for a
+   * missing value as for a wrong one, so only the draft can tell them apart.
+   */
+  missing?: true;
 }
 
 /**
@@ -1130,6 +1138,7 @@ export function translateSchemaIssue(
   locale?: SupportedLocale | string,
 ): string {
   const d = issue.detail;
+  if (d?.missing) return t('engine.validation.fieldRequired', locale);
   if (d?.code === 'too_small' && d.origin === 'string' && typeof d.minimum === 'number' && d.inclusive !== false) {
     const row = tOptional('engine.validation.spec.stringTooShort', locale);
     if (row) return row.replace('{minimum}', String(d.minimum));

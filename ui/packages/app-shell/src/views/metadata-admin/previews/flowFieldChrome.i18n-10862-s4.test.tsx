@@ -36,6 +36,11 @@
  * placeholder and a transport's error message read as written.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
@@ -305,10 +310,12 @@ describe('FlowPreview and FlowRunsPanel read the designer locale (objectui#10862
       await flush();
       for (const b of screen.getAllByRole('button', { expanded: false })) fireEvent.click(b);
       await flush();
-      const trigger = row(lang, 'engine.flowRuns.trigger', { type: 'record_change' });
+      // The trigger kind reads in words (objectstack#44760).
+      const type = row(lang, 'engine.flowRuns.trigger.recordChange');
+      const trigger = row(lang, 'engine.flowRuns.trigger', { type });
       expectSites(lang, [
         { key: 'engine.flowRuns.runId', vars: { id: 'r_101' }, around: (r) => `${r} · ${trigger}` },
-        { key: 'engine.flowRuns.trigger', vars: { type: 'record_change' }, around: (r) => `${row(lang, 'engine.flowRuns.runId', { id: 'r_101' })} · ${r}` },
+        { key: 'engine.flowRuns.trigger', vars: { type }, around: (r) => `${row(lang, 'engine.flowRuns.runId', { id: 'r_101' })} · ${r}` },
         { key: 'engine.flowRuns.runId', vars: { id: 'r_102' } },
       ]);
     });
