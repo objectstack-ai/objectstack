@@ -69,7 +69,8 @@
  * can close one (its parent moved below a record that still names the row), and
  * so can a re-link. A loop that was stored when the rows were deleted is
  * refused the same way, never repaired. The refusal names a record the restore
- * does not bring back only when the caller's own read returns it
+ * does not bring back only when the caller's own read returns it, and tells a
+ * caller who may not query the field no parent of any record
  * ({@link readableRecords}). Nothing is locked between this check and the
  * writes: each re-link is judged once more when it is written, by
  * `engine.update`, and a row alone is not. A record moved in between, or by a
@@ -725,13 +726,15 @@ async function judgeParentLoops(
 }
 
 /**
- * [#44008] Which of `ids`, live records of `object`, a parent-loop refusal may
- * name to the caller: those its own read returns with `field` on them. The read
- * is the engine's, as the caller, and sorts by `field`, so a caller who may not
- * query the field is refused as a listing sorted by it is. A read that is
- * refused, or fails, names nothing: the restore is refused either way, and only
- * its sentence says less. The system's own read returns every one; a call with
- * no context has no caller to read as, and may name all.
+ * [#44008] Which of `ids`, records of `object`, the caller's own read returns,
+ * for a parent-loop refusal to name; `undefined` when the caller may not query
+ * `field`, and the refusal then tells no parent of any record. The read is the
+ * engine's, as the caller, and sorts by `field`, so it is refused as a listing
+ * sorted by it is, whether or not the ids are stored. A read that fails, or
+ * answers a row without the field, counts as refused: the restore is refused
+ * either way, and only its sentence says less. The system's own read returns
+ * every stored one; a call with no context has no caller to read as, and may
+ * name all.
  */
 async function readableRecords(
   this: Pick<RecycleBinRestoreHost, 'find'>,
@@ -739,13 +742,13 @@ async function readableRecords(
   field: string,
   ids: readonly string[],
   context: ExecutionContext | undefined,
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlySet<string> | undefined> {
   if (!context) return new Set(ids);
   try {
     const rows = await this.find(object, { where: { id: { $in: [...ids] } }, fields: ['id', field], orderBy: [{ field }], limit: ids.length, context });
-    return new Set(rows.filter((row) => Object.prototype.hasOwnProperty.call(row, field)).map((row) => String(row.id)));
+    return rows.every((row) => Object.prototype.hasOwnProperty.call(row, field)) ? new Set(rows.map((row) => String(row.id))) : undefined;
   } catch {
-    return new Set();
+    return undefined;
   }
 }
 

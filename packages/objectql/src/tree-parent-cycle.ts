@@ -28,9 +28,10 @@
  *    error: a check that could not read the chain never answers "no loop".
  *  - The chain is read elevated inside the caller's organization, as the
  *    reference check reads a `tree` target (`engine-referential-integrity.ts`).
- *    The refusal names only the value the caller sent. A restore's names a
- *    record it would bring back, and any other only when the caller's own read
- *    returns it ({@link TreeRecordReader}).
+ *    The refusal names only the value the caller sent. A restore's tells a
+ *    caller who may not query the field no parent of any record. To any other
+ *    it names a record it would bring back, and one it would not only when the
+ *    caller's own read returns it ({@link TreeRecordReader}).
  *
  * ## Which writes
  *
@@ -88,8 +89,11 @@ export interface TreeRelink {
   readonly parent: unknown;
 }
 
-/** Which of `ids`, live records of the guard's object, the caller's own read returns with `field` on them. */
-export type TreeRecordReader = (field: string, ids: readonly string[]) => Promise<ReadonlySet<string>>;
+/**
+ * Which of `ids`, records of the guard's object, the caller's own read returns,
+ * or `undefined` when the caller may not query `field`.
+ */
+export type TreeRecordReader = (field: string, ids: readonly string[]) => Promise<ReadonlySet<string> | undefined>;
 
 export interface TreeParentGuard {
   /** Whether `data` names a parent at all: a write that names none needs no stored row read. */
@@ -103,8 +107,7 @@ export interface TreeParentGuard {
    * ancestor once all of them are back and `relinks` are made. Every loop a
    * restore closes holds one of its rows: a re-link's parent is one. A loop
    * that holds none was stored above them already, and is not this restore's.
-   * `readable` is asked at most once, and only for a refusal that would name a
-   * record the restore does not bring back.
+   * `readable` is asked once for a refusal, and not at all when none is made.
    */
   judgeRestore(rows: ReadonlyArray<TreeRestoredRow>, relinks: ReadonlyArray<TreeRelink>, readable: TreeRecordReader): Promise<void>;
 }
@@ -151,7 +154,9 @@ const LOOP_NAMES_MAX = 10;
  * too deep to check. The chain is read elevated, so the sentence and `value`
  * hold the ids of the records the restore brings back and, of the others, only
  * the parent a row comes back with and the records re-linked, each when
- * `readable` returns it. The rest show as an ellipsis.
+ * `readable` returns it. The rest show as an ellipsis. A caller who may not
+ * query the field gets no parent of any record: of the loop only the row
+ * itself is named, because two ids side by side are a record and its parent.
  */
 async function restoreRefusal(
   field: string,
@@ -171,14 +176,18 @@ async function restoreRefusal(
   const child = told[0];
   const parent = loop ? told[1 % told.length] : proposed;
   const asked = [...new Set([parent, ...told.slice(0, LOOP_NAMES_MAX).filter((id) => relinked.has(id))])].filter((id) => !restored.has(id));
-  const read = asked.length > 0 ? await readable(field, asked) : new Set<string>();
-  const named = (id: string) => restored.has(id) || read.has(id);
+  // Asked even when every name is a restored record's: no read returns that one,
+  // but whether the caller may query the field is answered all the same.
+  const read = await readable(field, asked.length > 0 ? asked : [child ?? parent]);
+  const named = (id: string) => read !== undefined && (restored.has(id) || read.has(id));
   const parentNamed = named(parent);
   const parentShown = parentNamed ? `'${parent}'` : 'a record you cannot see';
-  const path = [...told, child]
-    .map((id, i) => ((i < LOOP_NAMES_MAX || i === told.length) && named(id) ? `'${id}'` : '…'))
-    .filter((name, i, names) => name !== '…' || names[i - 1] !== '…')
-    .join(' → ');
+  const path = read === undefined
+    ? `'${child}' → … → '${child}'`
+    : [...told, child]
+      .map((id, i) => ((i < LOOP_NAMES_MAX || i === told.length) && named(id) ? `'${id}'` : '…'))
+      .filter((name, i, names) => name !== '…' || names[i - 1] !== '…')
+      .join(' → ');
 
   let message: string;
   if (loop === undefined) {

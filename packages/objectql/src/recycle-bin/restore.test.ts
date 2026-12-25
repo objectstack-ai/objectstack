@@ -1076,15 +1076,20 @@ describe('a restore that would close a parent loop', () => {
     return error.message as string;
   }
 
-  /** What a security layer does to a read of `area` by anyone but the system: withholds records or a field, or refuses the read. */
-  function limitReads(made: Made, change: (rows: Row[], ast: any) => Row[]) {
+  /** What a security layer does to a read of `object` by anyone but the system: withholds records or a field, or refuses the read. */
+  function limitReads(made: Made, change: (rows: Row[], ast: any) => Row[], object = 'area') {
     made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
       await next();
-      if (opCtx.object === 'area' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = change(opCtx.result, opCtx.ast);
+      if (opCtx.object === object && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = change(opCtx.result, opCtx.ast);
     });
   }
   const withoutRecord = (id: string) => (rows: Row[]) => rows.filter((r) => r.id !== id);
   const withoutParent = (rows: Row[]) => rows.map(({ parent: _parent, ...row }) => row);
+  /** The caller may not query the parent field: a read that sorts by it is refused, whatever it would find. */
+  const parentNotQueryable = (rows: Row[], ast: any) => {
+    if (ast.orderBy?.some((by: any) => by.field === 'parent')) throw new Error('refused');
+    return rows;
+  };
   const valueOf = (made: Made, entryId: string, options: any = ORG1_USER) =>
     made.engine.restore(entryId, options).then(() => undefined, (e: any) => e.fields[0]);
 
@@ -1183,14 +1188,10 @@ describe('a restore that would close a parent loop', () => {
   });
 
   it('does not name the parent when the caller cannot read it, or its field, or may not sort by the field', async () => {
-    const refused = (rows: Row[], ast: any) => {
-      if (ast.orderBy?.some((by: any) => by.field === 'parent')) throw new Error('refused');
-      return rows;
-    };
     for (const [change, path] of [
       [withoutRecord('x'), "'a' → … → 'b' → 'a'"],
       [withoutParent, "'a' → … → 'a'"],
-      [refused, "'a' → … → 'a'"],
+      [parentNotQueryable, "'a' → … → 'a'"],
     ] as const) {
       const { made, entryId } = await deleteMiddle();
       await move(made, 'x', 'b');
@@ -1198,6 +1199,41 @@ describe('a restore that would close a parent loop', () => {
       expect(await refusal(made, entryId)).toBe(
         "This record cannot be restored: 'a' would come back with a record you cannot see as its Parent, and that record would then sit below 'a', "
         + `which makes a loop (${path}). Ask someone who can see it to choose a Parent for it that is not below 'a', then restore again.`,
+      );
+      expect(await valueOf(made, entryId)).not.toHaveProperty('value');
+    }
+  });
+
+  it('tells a caller who may not query the field no parent of a restored record: a loop wholly in the entry', async () => {
+    const loops: Record<string, string>[] = [{ m: 'n', n: 'm' }, { m: 'm' }];
+    for (const parents of loops) {
+      const made = await grow(parents, 'branch');
+      const entryId = await drop(made, 'm', 'branch');
+      expect(await valueOf(made, entryId)).toMatchObject({ value: parents.m });
+      limitReads(made, parentNotQueryable, 'branch');
+      made.dispatches.length = 0;
+      expect(await refusal(made, entryId)).toBe(
+        "This record cannot be restored: what it would bring back was already in a loop by its Parent when it was deleted ('m' → … → 'm'), "
+        + 'and a restore brings records back as they were. Create them again instead.',
+      );
+      expect(made.dispatches.filter((d) => d.operation !== 'restore').map((d) => d.operation)).toEqual(['find']);
+      expect(await valueOf(made, entryId)).not.toHaveProperty('value');
+      // The system may query every field.
+      expect(await valueOf(made, entryId, SYSTEM)).toMatchObject({ value: parents.m });
+    }
+  });
+
+  it('tells a caller who may not query the field no parent of a restored record: two of them side by side under a live one', async () => {
+    for (const change of [parentNotQueryable, withoutParent]) {
+      const made = await grow({ x: null, m: 'x', n: 'm' }, 'branch');
+      const entryId = await drop(made, 'm', 'branch');
+      made.driver.seed('branch', { id: 'x', name: 'x', parent: 'n', organization_id: 'org_1' });
+      expect(await refusal(made, entryId)).toContain("('m' → 'x' → 'n' → 'm')");
+      limitReads(made, change, 'branch');
+      const message = await refusal(made, entryId);
+      expect(message).toBe(
+        "This record cannot be restored: 'm' would come back with a record you cannot see as its Parent, and that record would then sit below 'm', "
+        + "which makes a loop ('m' → … → 'm'). Ask someone who can see it to choose a Parent for it that is not below 'm', then restore again.",
       );
       expect(await valueOf(made, entryId)).not.toHaveProperty('value');
     }
@@ -1257,5 +1293,14 @@ describe('a restore that would close a parent loop', () => {
     const message = await refusal(made, entryId);
     expect(message).toContain(`it would come back with a record you cannot see as its Parent, and the records above that one go more than ${TREE_PARENT_MAX_DEPTH} levels deep`);
     expect(message).not.toContain('n0');
+
+    // m comes back within the bound, and c, one below it, does not.
+    const above = Array.from({ length: TREE_PARENT_MAX_DEPTH }, (_, i) => [`n${i}`, i + 1 < TREE_PARENT_MAX_DEPTH ? `n${i + 1}` : null]);
+    const branch = await grow({ ...Object.fromEntries(above), m: 'n0', c: 'm' }, 'branch');
+    const branchEntry = await drop(branch, 'm', 'branch');
+    expect(await refusal(branch, branchEntry)).toContain("it would come back with 'm' as its Parent");
+    limitReads(branch, parentNotQueryable, 'branch');
+    expect(await refusal(branch, branchEntry)).toContain('it would come back with a record you cannot see as its Parent');
+    expect(await valueOf(branch, branchEntry)).not.toHaveProperty('value');
   });
 });
