@@ -13,7 +13,8 @@
  * read and the delete moves the row out of the predicate and the row is
  * deleted anyway. These pins hold the driver half of that, per dialect:
  *
- * - **PostgreSQL / MySQL** take row locks (`FOR UPDATE`). Two orders, both
+ * - **PostgreSQL / MySQL** take row locks (`FOR NO KEY UPDATE` / `FOR UPDATE`).
+ *   Two orders, both
  *   measured live: a writer that comes AFTER the locked read waits until the
  *   reader's transaction ends; a writer that holds the row BEFORE the read makes
  *   the read wait, and the read then answers the committed row as the writer
@@ -32,7 +33,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqlDriver } from '../src/index.js';
-import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
+import { DIALECT_CELLS, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const TABLE = 'os34373_lock_rows';
 const SHAPE = { name: TABLE, fields: { status: { type: 'string' } } } as any;
@@ -148,6 +149,77 @@ for (const cell of DIALECT_CELLS) {
   if (cell.id === 'sqlite') continue;
   declareDialectCell(cell, 'lockRows row locks (#34373)', rowLockSuite);
 }
+
+/**
+ * PostgreSQL: a transaction that only needs a row to STAY holds a key share on
+ * it (a foreign key check takes one on the parent row). Two saves of one
+ * header's lines each hold that lock when a hook then counts a number up on
+ * the header, so the locked read must let a key share through: a lock that
+ * refuses it makes each save wait for the other (#44795).
+ */
+function keyShareSuite(cell: DialectCell) {
+  describe(`sql-driver: lockRows and a key share on the same row (${cell.label}) [#44795]`, () => {
+    let first: SqlDriver;
+    let second: SqlDriver;
+    const COUNTED = { name: TABLE, fields: { status: { type: 'string' }, seq: { type: 'number' } } } as any;
+
+    beforeEach(async () => {
+      first = new SqlDriver(cell.config());
+      second = new SqlDriver(cell.config());
+      await first.execute(`drop table if exists ${TABLE}`).catch(() => {});
+      await first.initObjects([COUNTED]);
+      await second.initObjects([COUNTED]);
+      await first.create(TABLE, { id: 'r1', status: 'pending', seq: 0 });
+    });
+
+    afterEach(async () => {
+      await first.execute(`drop table if exists ${TABLE}`).catch(() => {});
+      await second.disconnect();
+      await first.disconnect();
+    });
+
+    const keyShare = (trx: any) => trx.raw(`select id from ${TABLE} where id = 'r1' for key share`);
+    const lockedRead = (driver: SqlDriver, trx: any) =>
+      driver.find(TABLE, { where: { id: 'r1' } }, { transaction: trx, lockRows: true });
+
+    it('two transactions that share the row each count up on it, and neither count is lost', async () => {
+      const a: any = await first.beginTransaction();
+      const b: any = await second.beginTransaction();
+      await keyShare(a);
+      await keyShare(b);
+      const countUp = async (driver: SqlDriver, trx: any) => {
+        const [row] = await lockedRead(driver, trx);
+        await driver.update(TABLE, 'r1', { seq: Number(row!.seq) + 1 }, { transaction: trx });
+        await driver.commit(trx);
+      };
+      const outcomes = await Promise.allSettled([countUp(first, a), countUp(second, b)]);
+      for (const [i, trx] of [a, b].entries()) {
+        if (outcomes[i]!.status === 'rejected') await (i === 0 ? first : second).rollback(trx).catch(() => {});
+      }
+      expect(outcomes.map((o) => (o.status === 'rejected' ? String(o.reason) : null))).toEqual([null, null]);
+      expect(await first.findOne(TABLE, { where: { id: 'r1' } })).toMatchObject({ seq: 2 });
+    }, 60_000);
+
+    it.each([
+      ['another locked read', (driver: SqlDriver, trx: any) => lockedRead(driver, trx)],
+      ['a delete', (driver: SqlDriver, trx: any) => driver.delete(TABLE, 'r1', { transaction: trx })],
+      ['a share of the whole row', (_driver: SqlDriver, trx: any) => trx.raw(`select id from ${TABLE} where id = 'r1' for share`)],
+    ])('%s still waits for the locked row', async (_name, request) => {
+      const a = await first.beginTransaction();
+      await lockedRead(first, a);
+      const b = await second.beginTransaction();
+      const other = track(Promise.resolve(request(second, b)));
+      await pause(SETTLE_MS);
+      const waited = !other.state.settled;
+      await first.commit(a);
+      await other.done;
+      await second.rollback(b);
+      expect(waited).toBe(true);
+    }, 60_000);
+  });
+}
+
+declareDialectCell(PG_CELL, 'lockRows and a key share (#44795)', keyShareSuite);
 
 /**
  * SQLite, two drivers on one file: two connections, as two processes would

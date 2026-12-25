@@ -27,8 +27,8 @@ import {
   cn,
 } from '@object-ui/components';
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import type { GridFieldMetadata } from '@object-ui/types';
-import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
+import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
+import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
 import { isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
@@ -116,7 +116,12 @@ export interface LineItemsPanelSchema {
   amountField?: string;
   /** PARENT field that receives that sum on save, e.g. `'total_amount'`. */
   totalField?: string;
-  title?: string;
+  /**
+   * Heading of the panel: plain text, or an inline per-locale map
+   * (`{ en: 'Invoice lines', 'zh-CN': '发票明细' }`), resolved against the
+   * session language. Without it the heading is the localized "Line Items".
+   */
+  title?: I18nLabel;
   readonly?: boolean;
   minRows?: number;
   maxRows?: number;
@@ -227,7 +232,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // while the child schema is fetched, so the grid is there before its columns.
   preloadGridField();
   const ctx = useSchemaContext() as any;
-  const { t } = useLineItemsTranslation();
+  const { t, language } = useLineItemsTranslation();
   // The session's word for a boolean value, which draws a hydrated `boolean` /
   // `toggle` column's two option labels (objectui#12924). The grid memo below
   // is keyed on the two WORDS, not on the function, which is a new one every
@@ -1001,7 +1006,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   return (
     <Card className={cn('shadow-none')}>
       <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
-        <CardTitle className="text-sm font-medium">{schema.title || t('form.lineItems.title')}</CardTitle>
+        <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
         {!schema.readonly && (
           <Button
             type="button"

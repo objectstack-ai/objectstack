@@ -99,7 +99,8 @@ import type { ProtocolHost } from './protocol-host.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
-import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, type ObjectExtensionRegistry } from './protocol-object-extension-item.js';
+import { extensionItemSignUpVerdict, extensionSignUpNotices } from './protocol-extension-sign-up-save.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
@@ -600,7 +601,7 @@ export class ProtocolSaveFacet {
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
             // organization customization package takes positions,
-            // permission sets and views only. Registry reads only, before any store
+            // permission sets, views and object extensions only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -2626,6 +2627,14 @@ export class ProtocolSaveFacet {
             ...droppedWithheldKeyNotices({ type: singularTypeForRepo, name: request.name, dropped: carried.dropped }),
             // [#29673] Each author slot this save put back to its source text.
             ...translatedEchoNotices(request.name, echoes.restored),
+            // [#44447] A setting that may stop some people from signing up: the save's
+            // gate refused every one that stops them all.
+            ...(singularTypeForRepo === OBJECT_EXTENSION_TYPE && request.packageId
+                ? extensionSignUpNotices(request.name, extensionItemSignUpVerdict({
+                    item: request.item, packageId: request.packageId,
+                    registry: host.engine?.registry as ObjectExtensionRegistry | undefined,
+                }).warnings)
+                : []),
         ];
         // [#20790] …and then OUT of the body: a type with a write-only
         // credential channel (`flow`, registered by the automation plugin)
