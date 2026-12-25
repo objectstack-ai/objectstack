@@ -116,7 +116,7 @@ the `sys_approval_action` select enum (dual-source, missed sync = insert
 >    (the approval node has a `revise` edge into an `approval_revise` node), the served
 >    `viewer.can_send_back`, and where a resubmit goes on
 >    (`packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts#assertReviseEdge`,
->    which asks `#resumedFlow`; `packages/plugins/plugin-approvals/src/approval-service/send-back-offer.ts#attachCanSendBack`).
+>    which asks `packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts#resumedFlow`; `packages/plugins/plugin-approvals/src/approval-service/send-back-offer.ts#attachCanSendBack`).
 >    - That body is the version the run started on, for as long as that version can be found. A
 >      flow that is changed and published decides for the requests opened afterwards.
 >    - A run whose version was not recorded, or can no longer be found, goes on in the registered

@@ -308,7 +308,7 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 > - **Whose customization a package-less row is, is asked of the packages that ship the name.** The registry binds a
 >   package-less row to a holder only among the packages that hold the name in what they ship, a disabled one included
 >   (`packages/objectql/src/registry-package-addressing.ts#PackageAddressingFacet.overlaySlotBinding`, asked through
->   `#overlayRowBinding` with every holder counted). Where none ships it, the row binds to no package: it is the
+>   `packages/objectql/src/registry-package-addressing.ts#PackageAddressingFacet.overlayRowBinding` with every holder counted). Where none ships it, the row binds to no package: it is the
 >   environment's own item.
 >
 > - **So a package that holds the name by a stored row of its own alone hides nothing.** With every such package
@@ -559,7 +559,7 @@ This replaces #30806 S3's name rewrite. Nothing is renamed, so nothing is rewrit
 >
 > - **The first boot that carries the rule settles the stored rows, once.** It runs after every package of the boot
 >   has registered, in the automation service and not in a migration step
->   (`flow-credential-channel.ts#settleStoredRows`). A row whose flow name one package holds at that boot, a disabled
+>   (`packages/services/service-automation/src/flow-credential-channel.ts#settleStoredRows`). A row whose flow name one package holds at that boot, a disabled
 >   package and a draft counted, belongs to that package from then on, also when another package takes the name later.
 >   The boot leaves the record `flow-credential-owners` in `sys_migration`. A row written by an older release after
 >   that record exists is given to nobody.

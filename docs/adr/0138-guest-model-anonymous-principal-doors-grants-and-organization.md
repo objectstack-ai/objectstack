@@ -574,10 +574,10 @@ of `calendar-feed.integration.test.ts` in that package.
 >
 > - **"(a package view whose metadata cannot be read counts as gone)"** no longer holds for a read that fails. Since
 >   PR #43607, when the read of the link's package view fails, or the read of the object whose own list view it is,
->   the door answers the 500 (`calendar-feed-source.ts#resolveCalendarView`). A calendar app drops a subscription that
+>   the door answers the 500 (`packages/plugins/plugin-auth/src/calendar-feed-source.ts#resolveCalendarView`). A calendar app drops a subscription that
 >   answers 404 and tries one that answers a fault again, so an outage is not answered as a link that is gone. The
 >   create door answers a server error at such a moment too. Two cases still count as gone and answer the 404: a view
->   whose read refuses its name with a 4xx, as a name that is ambiguous between packages is refused (`#refusesName`),
+>   whose read refuses its name with a 4xx, as a name that is ambiguous between packages is refused (`packages/plugins/plugin-auth/src/calendar-feed-source.ts#refusesName`),
 >   and a view whose package is disabled or uninstalled (PR
 >   [#43472](https://github.com/objectstack-ai/objectstack/pull/43472), merge `c98655958`). After a refused name and
 >   after a failed read alike, the object's own list views are not read in the view's place: one of that name could

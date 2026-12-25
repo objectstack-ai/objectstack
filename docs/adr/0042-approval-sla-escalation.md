@@ -88,7 +88,7 @@ it rot silently" need.
 > - **Every other action takes the request first.** Approve, reject, recall, send back, resubmit and
 >   reassign write the request's new state on the row as the call read it
 >   (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#claimTransition`),
->   and their action row follows (`#recordClaimedAction` in that file). Where the action row cannot
+>   and their action row follows (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#recordClaimedAction`). Where the action row cannot
 >   be written, the change of status or of the slate is taken back and the call fails, so that no request
 >   reads as decided or handed over with nobody on its timeline. Where it cannot be taken back
 >   either, that is logged once at `error` with what the missing row has to say.
