@@ -14,7 +14,13 @@
  *    freely, and codes can too where units carry no organization (the unique
  *    index does not hold there), so the row says to use the code only where
  *    the codes tell the units apart. ⛔ Never the first match. The match is
- *    exact, and a retired unit (`active` off) is not matched.
+ *    exact.
+ *  - **A switched-off unit is refused by the table, not here.** A value no
+ *    active unit carries is looked up once more among all of them. When it is
+ *    one unit's, that unit is written like any other, and the membership's own
+ *    write rules (plugin-sharing's `business-unit-member-write-rules.ts`)
+ *    refuse it: the row then says the unit is switched off, where "no such
+ *    unit" would send the importer looking for a typing error.
  *  - **A package's field of the same name keeps the column.** Extension fields
  *    are not prefixed, so an installed package may add a `business_unit` field
  *    to `sys_user`. The column is then that field's, saved as #42798 saves it,
@@ -27,15 +33,11 @@
  *    identity. Every check on that object judges it, the refusal of an external
  *    member (`external-membership.ts`) included, and its answer is reported,
  *    never re-derived here.
- *  - **`is_primary` is always written.** The column defaults to true, so a
- *    second membership that left it out would give the person two primary
- *    units. A person has at most one per organization: it is true only when
- *    they have none in the organization the rows join. A person who already
- *    belongs to the named unit and has no primary there gets that one; when
- *    that update is refused they are still in the unit, so the outcome is
- *    `already_assigned` and `primary` carries the refusal.
- *  - **The import only adds.** ⛔ It never ends a membership, and never moves a
- *    person's primary unit.
+ *  - **`is_primary` is never written.** Which membership is a person's primary
+ *    one is those write rules' answer: the first one they have in the
+ *    organization. ⛔ Not decided here, for a new membership or for one the
+ *    person already has.
+ *  - **The import only adds.** ⛔ It never changes or ends a membership.
  *  - **The row's positions are held in that unit** (maintainer ruling,
  *    2026-12-23): `unitOf` answers what the position pass writes as
  *    `business_unit_id`. A row that names no unit writes its positions with no
@@ -45,30 +47,30 @@
  */
 
 import { isBlank } from '@objectstack/core';
-import { resolveThrownHttpError } from '@objectstack/types';
+import { resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import type { ImportActorAccess } from './admin-import-users-added-fields.js';
 
 /**
  * What became of the department a row named.
  *
  * - `assigned`: the membership was written;
- * - `already_assigned`: the person already belonged to that unit. `primary` is
- *   there only when it should have become their primary unit and that was
- *   refused; they belong to it all the same;
+ * - `already_assigned`: the person already belonged to that unit;
  * - `unresolved`: no active unit has that code or name;
  * - `ambiguous`: several active units have that code, or none has it as its
  *   code and several have it as their name;
  * - `unreadable`: the cell is neither text nor a number;
  * - `refused`: any other refusal; `code` is the refusal's own error code, or
  *   `NOT_IMPLEMENTED` (the host wires no grant seam) / `PERMISSION_DENIED` (the
- *   caller's own access does not resolve) when nothing could be judged.
+ *   caller's own access does not resolve) when nothing could be judged. `cause`
+ *   is there when the refused unit is switched off: the code beside it,
+ *   `VALIDATION_FAILED`, does not say so.
  */
 export interface ImportBusinessUnitOutcome {
   /** The value the cell held. Absent on `unreadable`. */
   businessUnit?: string;
   outcome: 'assigned' | 'already_assigned' | 'unresolved' | 'ambiguous' | 'unreadable' | 'refused';
   code?: string;
-  primary?: { outcome: 'refused'; code: string };
+  cause?: 'business_unit_switched_off';
 }
 
 type Row = Record<string, unknown>;
@@ -83,7 +85,6 @@ interface LandedRow {
 interface BusinessUnitEngine {
   find(objectName: string, query?: any): Promise<any[]>;
   insert(objectName: string, data: any, options?: any): Promise<any>;
-  update(objectName: string, data: any, options?: any): Promise<any>;
 }
 
 const UNIT = 'sys_business_unit';
@@ -94,7 +95,7 @@ const LOOKUP_CHUNK = 200;
 
 /** A business unit as the answer names it. `code` is absent on a unit that has none. */
 export interface ImportNamedUnit { id: string; code?: string; name?: string }
-type Resolution = { unit: ImportNamedUnit } | { outcome: 'unresolved' } | { outcome: 'ambiguous'; detail: string };
+type Resolution = { unit: ImportNamedUnit; switchedOff?: true } | { outcome: 'unresolved' } | { outcome: 'ambiguous'; detail: string };
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
@@ -128,21 +129,23 @@ function ambiguity(value: string, by: 'code' | 'name', units: readonly ImportNam
     : 'Give each its own code, then use the code instead.'}`;
 }
 
-/** Name each value's unit: one read by code and one by name per chunk of distinct values. */
+/**
+ * Name each value's unit: one read by code and one by name per chunk of
+ * distinct values, and the same again for the values no active unit carries.
+ */
 async function resolveUnits(
   engine: BusinessUnitEngine,
   values: readonly string[],
   context: Row,
   organizationId: string | undefined,
 ): Promise<Map<string, Resolution>> {
-  const byCode = new Map<string, ImportNamedUnit[]>();
-  const byName = new Map<string, ImportNamedUnit[]>();
-  const read = async (column: 'code' | 'name', into: Map<string, ImportNamedUnit[]>) => {
-    for (let i = 0; i < values.length; i += LOOKUP_CHUNK) {
+  const read = async (column: 'code' | 'name', wanted: readonly string[], active: Row) => {
+    const into = new Map<string, ImportNamedUnit[]>();
+    for (let i = 0; i < wanted.length; i += LOOKUP_CHUNK) {
       const found = await engine.find(UNIT, {
         where: {
-          [column]: { $in: values.slice(i, i + LOOKUP_CHUNK) },
-          active: { $ne: false },
+          [column]: { $in: wanted.slice(i, i + LOOKUP_CHUNK) },
+          ...active,
           ...(organizationId ? { organization_id: organizationId } : {}),
         },
         fields: ['id', 'code', 'name'],
@@ -153,11 +156,13 @@ async function resolveUnits(
         if (key && unit.id != null) into.set(key, [...(into.get(key) ?? []), namedUnit(unit)]);
       }
     }
+    return into;
   };
-  await read('code', byCode);
-  await read('name', byName);
 
   const out = new Map<string, Resolution>();
+  const ACTIVE = { active: { $ne: false } };
+  const byCode = await read('code', values, ACTIVE);
+  const byName = await read('name', values, ACTIVE);
   for (const value of values) {
     // The database may compare without case; the maps are read by the exact value.
     const coded = byCode.get(value);
@@ -167,6 +172,16 @@ async function resolveUnits(
       : units.length === 0
         ? { outcome: 'unresolved' }
         : { outcome: 'ambiguous', detail: ambiguity(value, coded ? 'code' : 'name', units) });
+  }
+
+  // No active unit carries these, so whatever is found now is switched off. One
+  // that several such units carry stays `unresolved`: that no active unit has it is true.
+  const left = values.filter((value) => 'outcome' in out.get(value)! && !byCode.has(value) && !byName.has(value));
+  const offByCode = await read('code', left, {});
+  const offByName = await read('name', left, {});
+  for (const value of left) {
+    const units = offByCode.get(value) ?? offByName.get(value) ?? [];
+    if (units.length === 1) out.set(value, { unit: units[0], switchedOff: true });
   }
   return out;
 }
@@ -199,20 +214,18 @@ function sentence(o: ImportBusinessUnitOutcome, detail: string, namesPositions: 
   }
 }
 
-type Membership = { id: string; business_unit_id?: unknown; is_primary?: unknown; organization_id?: unknown };
-
-/** Each person's memberships, in every organization: one read per chunk of people. */
-async function readMemberships(engine: BusinessUnitEngine, userIds: readonly string[]): Promise<Map<string, Membership[]>> {
-  const byUser = new Map<string, Membership[]>();
+/** The ids of the units each person belongs to, in every organization: one read per chunk of people. */
+async function readMemberships(engine: BusinessUnitEngine, userIds: readonly string[]): Promise<Map<string, Set<string>>> {
+  const byUser = new Map<string, Set<string>>();
   for (let i = 0; i < userIds.length; i += LOOKUP_CHUNK) {
     const found = await engine.find(MEMBER, {
       where: { user_id: { $in: userIds.slice(i, i + LOOKUP_CHUNK) } },
-      fields: ['id', 'user_id', 'business_unit_id', 'is_primary', 'organization_id'],
+      fields: ['id', 'user_id', 'business_unit_id'],
       context: SYSTEM_CTX,
     });
     for (const m of Array.isArray(found) ? found : []) {
       const user = String(m?.user_id);
-      byUser.set(user, [...(byUser.get(user) ?? []), m]);
+      byUser.set(user, (byUser.get(user) ?? new Set()).add(String(m.business_unit_id)));
     }
   }
   return byUser;
@@ -254,36 +267,20 @@ export function businessUnitPass(
   const placeOne = async (
     userId: string,
     value: string,
-    unitId: string,
-    memberships: readonly Membership[],
+    found: { unit: ImportNamedUnit; switchedOff?: true },
+    memberOf: ReadonlySet<string> | undefined,
     context: Row,
-    organizationId: string | undefined,
   ): Promise<[ImportBusinessUnitOutcome, string]> => {
-    const hasPrimary = memberships.some(
-      (m) => m.is_primary === true && (!organizationId || m.organization_id === organizationId),
-    );
-    const existing = memberships.find((m) => String(m.business_unit_id) === unitId);
-    if (existing) {
-      const answer: ImportBusinessUnitOutcome = { businessUnit: value, outcome: 'already_assigned' };
-      if (hasPrimary) return [answer, ''];
-      try {
-        await engine.update(MEMBER, { id: existing.id, is_primary: true }, { context });
-        return [answer, ''];
-      } catch (error) {
-        // They are in the unit whatever became of the flag.
-        const [{ code }, detail] = refusal(value, error, `the primary business unit of user ${userId} was not set`);
-        return [{ ...answer, primary: { outcome: 'refused', code: code! } }, detail];
-      }
-    }
+    const unitId = found.unit.id;
+    if (memberOf?.has(unitId)) return [{ businessUnit: value, outcome: 'already_assigned' }, ''];
     try {
-      await engine.insert(
-        MEMBER,
-        { user_id: userId, business_unit_id: unitId, is_primary: !hasPrimary },
-        { context },
-      );
+      await engine.insert(MEMBER, { user_id: userId, business_unit_id: unitId }, { context });
       return [{ businessUnit: value, outcome: 'assigned' }, ''];
     } catch (error) {
-      return refusal(value, error, `the business unit of user ${userId} was not assigned`);
+      const [answer, detail] = refusal(value, error, `the business unit of user ${userId} was not assigned`);
+      // A refusal that names another field, or none (no permission), is not about the unit's switch.
+      const ofTheUnit = validationFailureDetails(error)?.fields.some((f: any) => f?.field === 'business_unit_id');
+      return [found.switchedOff && ofTheUnit ? { ...answer, cause: 'business_unit_switched_off' } : answer, detail];
     }
   };
 
@@ -326,7 +323,7 @@ export function businessUnitPass(
       const values = [...new Set(rows.map((r) => r.value).filter((v): v is string => v !== null))];
 
       let units = new Map<string, Resolution>();
-      let memberships = new Map<string, Membership[]>();
+      let memberships = new Map<string, Set<string>>();
       let unreadable: unknown;
       if (values.length > 0 && access && 'context' in access) {
         try {
@@ -336,8 +333,7 @@ export function businessUnitPass(
           memberships = await readMemberships(engine, toPlace.map((r) => r.row.id));
         } catch (error) {
           // The users exist by now: a failed read costs them the department,
-          // and is reported as a failed read, never as "no such unit". Without
-          // the memberships nobody is placed: a second primary could follow.
+          // and is reported as a failed read, never as "no such unit".
           unreadable = error;
         }
       }
@@ -356,9 +352,7 @@ export function businessUnitPass(
         if (unreadable !== undefined) return refusal(value, unreadable, 'the business units or their members could not be read');
         const found = units.get(value) ?? { outcome: 'unresolved' as const };
         if ('unit' in found) {
-          const answer = await placeOne(
-            row.id, value, found.unit.id, memberships.get(row.id) ?? [], access.context, organizationId,
-          );
+          const answer = await placeOne(row.id, value, found, memberships.get(row.id), access.context);
           if (answer[0].outcome !== 'refused') placed.set(index, found.unit);
           return answer;
         }
@@ -372,13 +366,8 @@ export function businessUnitPass(
         const [outcome, detail] = await judge(index, row, value);
         row.businessUnit = outcome;
         if (outcome.outcome === 'assigned') counts.assigned++;
-        else if (outcome.outcome === 'already_assigned') {
-          counts.alreadyAssigned++;
-          if (outcome.primary && row.error === undefined) {
-            row.error = `This user already belongs to business unit "${outcome.businessUnit}", but it could not be made `
-              + `their primary unit: ${detail} This user landed.`;
-          }
-        } else {
+        else if (outcome.outcome === 'already_assigned') counts.alreadyAssigned++;
+        else {
           counts[outcome.outcome === 'unreadable' ? 'unresolved' : outcome.outcome]++;
           // The shared sentence channel, claimed only when free (`noteManagerFailure`).
           if (row.error === undefined) row.error = sentence(outcome, detail, namesPositions(index));

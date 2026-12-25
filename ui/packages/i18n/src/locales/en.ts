@@ -3566,7 +3566,7 @@ const en = {
         duplicate: 'the value is already in use',
         notFound: 'not found',
         ambiguous: 'several business units match',
-        notPrimary: 'joined, but not as the primary unit',
+        switchedOff: 'the business unit is switched off',
         unitNotAssigned: 'the business unit was not assigned',
         heldElsewhere: 'already held in another business unit',
         heldWithoutUnit: 'already held, with no business unit',

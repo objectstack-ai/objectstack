@@ -2367,7 +2367,7 @@ const es = {
         duplicate: "el valor ya está en uso",
         notFound: "no encontrado",
         ambiguous: "coinciden varias unidades de negocio",
-        notPrimary: "incorporado, pero no como unidad principal",
+        switchedOff: "la unidad de negocio está desactivada",
         unitNotAssigned: "la unidad de negocio no se asignó",
         heldElsewhere: "ya se ocupa en otra unidad de negocio",
         heldWithoutUnit: "ya se ocupa, sin unidad de negocio",

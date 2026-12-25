@@ -2313,7 +2313,7 @@ const de = {
         duplicate: "der Wert wird bereits verwendet",
         notFound: "nicht gefunden",
         ambiguous: "mehrere Geschäftseinheiten passen",
-        notPrimary: "beigetreten, aber nicht als primäre Einheit",
+        switchedOff: "die Geschäftseinheit ist deaktiviert",
         unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
         heldElsewhere: "bereits in einer anderen Geschäftseinheit gehalten",
         heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",

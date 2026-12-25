@@ -2521,7 +2521,7 @@ const ar = {
         duplicate: "القيمة مستخدمة بالفعل",
         notFound: "غير موجود",
         ambiguous: "تطابقها عدة وحدات أعمال",
-        notPrimary: "انضم إليها، لكن ليس كوحدة أساسية",
+        switchedOff: "وحدة الأعمال متوقفة",
         unitNotAssigned: "لم تُسند وحدة الأعمال",
         heldElsewhere: "مُسند بالفعل في وحدة أعمال أخرى",
         heldWithoutUnit: "مُسند بالفعل دون وحدة أعمال",

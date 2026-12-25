@@ -68,9 +68,8 @@ interface IdentityRowExtras {
    *  (objectstack#44077). */
   positions?: Array<IdentityRowOutcome & { position: string; businessUnit?: IdentityNamedUnit; cause?: string }> | 'unreadable';
   /** What became of the business unit the row named (objectstack#44077).
-   *  `primary` is there when the user is in the unit and it could not be made
-   *  their primary one. */
-  businessUnit?: IdentityRowOutcome & { businessUnit?: string; primary?: IdentityRowOutcome };
+   *  `cause` is there when the refused unit is switched off. */
+  businessUnit?: IdentityRowOutcome & { businessUnit?: string; cause?: string };
   /** One entry per field an installed package adds (objectstack#42798). */
   addedFields?: Array<IdentityRowOutcome & { field: string }>;
 }
@@ -434,8 +433,8 @@ export function createIdentityImportDataSource(opts: IdentityImportDataSourceOpt
 /** Why one name on a row was not saved, as far as the screen words it. */
 export type IdentityNotSavedReason =
   | 'notAllowed' | 'duplicate' | 'notFound'
-  // The business unit (objectstack#44077): several match; joined, but not as the primary one.
-  | 'ambiguous' | 'notPrimary'
+  // The business unit (objectstack#44077): several match; it is switched off.
+  | 'ambiguous' | 'switchedOff'
   // A position and the row's business unit: the unit was not assigned; the
   // position is already held, in another unit or in none.
   | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit';
@@ -468,8 +467,11 @@ function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): Identity
     case 'unreadable': return { kind: 'businessUnit', names: [], unreadable: true };
     case 'ambiguous': return names('ambiguous');
     case 'unresolved':
-    case 'refused': return { kind: 'businessUnit', names: [notSavedName(name, unit)] };
-    default: return unit.primary?.outcome === 'refused' ? names('notPrimary') : undefined;
+    case 'refused':
+      return unit.cause === 'business_unit_switched_off'
+        ? names('switchedOff')
+        : { kind: 'businessUnit', names: [notSavedName(name, unit)] };
+    default: return undefined;
   }
 }
 

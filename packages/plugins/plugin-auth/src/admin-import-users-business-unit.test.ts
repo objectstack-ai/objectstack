@@ -11,6 +11,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/objectql';
+import { validationFailure } from '@objectstack/types';
 import { runAdminImportUsers, type IdentityImportDeps } from './admin-import-users.js';
 
 const ACTOR = { id: 'admin-1', email: 'admin@example.com' };
@@ -38,8 +39,6 @@ function makeDeps(opts: {
   /** Thrown by the read of the units / the write of a membership. */
   readFails?: Error;
   writeFails?: Error;
-  /** Thrown by an update of a membership. */
-  updateFails?: Error;
   /** Names of the `sys_user` fields an installed package adds. */
   added?: string[];
 } = {}) {
@@ -66,7 +65,6 @@ function makeDeps(opts: {
   });
   const update = vi.fn(async (object: string, data: any, options?: any) => {
     assertEngineUpdateDispatch(data, options);
-    if (object === 'sys_business_unit_member' && opts.updateFails) throw opts.updateFails;
     Object.assign(tables[object]?.find((r) => r.id === data.id) ?? {}, data);
     return {};
   });
@@ -118,14 +116,14 @@ const SOUTH: Row = { id: 'bu-south', code: 'S-S', name: 'Sales', active: true };
 const FIN: Row = { id: 'bu-fin', code: null, name: 'Finance', active: true };
 
 describe('import-users: the business unit column', () => {
-  it('writes the membership under the importer\'s own access, is_primary spelled out, and the column is taken', async () => {
+  it('writes the membership under the importer\'s own access, leaves the primary flag to the table, and takes the column', async () => {
     const m = makeDeps({ units: [EAST, SOUTH, FIN] });
     const data = await m.run({
       rows: [{ email: 'a@x.co', business_unit: ' E-S ' }, { email: 'b@x.co', business_unit: 'Finance' }, { email: 'c@x.co' }],
     });
     expect(m.placements()).toEqual([
-      ['sys_business_unit_member', { user_id: 'u-1', business_unit_id: 'bu-east', is_primary: true }, { context: ACTOR_CTX }],
-      ['sys_business_unit_member', { user_id: 'u-2', business_unit_id: 'bu-fin', is_primary: true }, { context: ACTOR_CTX }],
+      ['sys_business_unit_member', { user_id: 'u-1', business_unit_id: 'bu-east' }, { context: ACTOR_CTX }],
+      ['sys_business_unit_member', { user_id: 'u-2', business_unit_id: 'bu-fin' }, { context: ACTOR_CTX }],
     ]);
     expect(data.rows.map((r: any) => r.businessUnit)).toEqual([
       { businessUnit: 'E-S', outcome: 'assigned' }, { businessUnit: 'Finance', outcome: 'assigned' }, undefined,
@@ -178,39 +176,65 @@ describe('import-users: the business unit column', () => {
     expect(data.summary.ignoredColumns).toEqual([]);
   });
 
-  it('a person already in the unit with no primary gets it as the primary; nothing is inserted', async () => {
+  it('a person already in the unit keeps the membership as it is, primary flag included', async () => {
     const m = makeDeps({
       units: [EAST],
       users: [{ id: 'old', email: 'old@x.co' }],
       members: [{ id: 'm-old', user_id: 'old', business_unit_id: 'bu-east', is_primary: false }],
-    });
-    const data = await m.run({ mode: 'upsert', rows: [{ email: 'old@x.co', business_unit: 'E-S' }] });
-    expect(data.rows[0]).toMatchObject({ action: 'updated', businessUnit: { businessUnit: 'E-S', outcome: 'already_assigned' } });
-    expect(m.placements()).toEqual([]);
-    expect(m.update).toHaveBeenCalledWith('sys_business_unit_member', { id: 'm-old', is_primary: true }, { context: ACTOR_CTX });
-  });
-
-  it('a person already in the unit stays in it when only the primary flag is refused: positions held there, the flag reported apart', async () => {
-    const m = makeDeps({
-      units: [EAST],
-      users: [{ id: 'old', email: 'old@x.co' }],
-      members: [{ id: 'm-old', user_id: 'old', business_unit_id: 'bu-east', is_primary: false }],
-      updateFails: refusal('PERMISSION_DENIED', 403, 'You may not change it.'),
     });
     const data = await m.run({ mode: 'upsert', rows: [{ email: 'old@x.co', business_unit: 'E-S', positions: 'buyer' }] });
-    expect(data.rows[0]).toMatchObject({
-      ok: true,
-      action: 'updated',
-      businessUnit: {
-        businessUnit: 'E-S', outcome: 'already_assigned', primary: { outcome: 'refused', code: 'PERMISSION_DENIED' },
-      },
-      positions: [{ position: 'buyer', outcome: 'assigned', businessUnit: { id: 'bu-east' } }],
-      error: expect.stringContaining('You may not change it.'),
-    });
-    expect(data.rows[0].error).not.toContain('was not assigned');
+    expect(data.rows[0]).toMatchObject({ action: 'updated', businessUnit: { businessUnit: 'E-S', outcome: 'already_assigned' } });
+    expect(m.placements()).toEqual([]);
+    expect(m.update.mock.calls.filter(([o]) => o === 'sys_business_unit_member')).toEqual([]);
     expect(m.positionWrites()).toEqual([{ user_id: 'old', position: 'buyer', business_unit_id: 'bu-east' }]);
-    expect(data.summary).toMatchObject({
-      businessUnits: { assigned: 0, alreadyAssigned: 1, refused: 0 }, positions: { assigned: 1, refused: 0 },
+  });
+
+  describe('a unit that is switched off', () => {
+    const OFF: Row = { id: 'bu-off', code: 'OLD', name: 'Closed', active: false };
+    const off = (field: string) => validationFailure('It is switched off.', [{ field, code: 'invalid_value', message: 'It is switched off.' }]);
+
+    it('is written like any other, and the refusal is reported with its reason; the other rows go on', async () => {
+      const m = makeDeps({ units: [EAST, OFF] });
+      const write = m.insert.getMockImplementation()!;
+      m.insert.mockImplementation(async (object, data, options) => {
+        if (data.business_unit_id === 'bu-off') throw off('business_unit_id');
+        return write(object, data, options);
+      });
+      const data = await m.run({
+        rows: [{ email: 'a@x.co', business_unit: 'OLD', positions: 'buyer' }, { email: 'b@x.co', business_unit: 'Closed' }, { email: 'c@x.co', business_unit: 'E-S' }],
+      });
+      expect(data.rows.map((r: any) => r.businessUnit)).toEqual([
+        { businessUnit: 'OLD', outcome: 'refused', code: 'VALIDATION_FAILED', cause: 'business_unit_switched_off' },
+        { businessUnit: 'Closed', outcome: 'refused', code: 'VALIDATION_FAILED', cause: 'business_unit_switched_off' },
+        { businessUnit: 'E-S', outcome: 'assigned' },
+      ]);
+      expect(data.rows[0]).toMatchObject({
+        ok: true, action: 'created', error: expect.stringContaining('It is switched off.'),
+        positions: [{ position: 'buyer', outcome: 'refused', cause: 'business_unit_not_assigned' }],
+      });
+      expect(data.summary).toMatchObject({ created: 3, errors: 0, businessUnits: { assigned: 1, refused: 2, unresolved: 0 } });
+    });
+
+    it('is not named as the cause of a refusal that is not about the unit', async () => {
+      for (const writeFails of [off('user_id'), refusal('PERMISSION_DENIED', 403)]) {
+        const data = await makeDeps({ units: [OFF], writeFails }).run({ rows: [{ email: 'a@x.co', business_unit: 'OLD' }] });
+        expect(data.rows[0].businessUnit).toMatchObject({ outcome: 'refused' });
+        expect(data.rows[0].businessUnit.cause).toBeUndefined();
+      }
+    });
+
+    it('gives way to an active unit that has the value, as its code or as its name', async () => {
+      const m = makeDeps({ units: [OFF, { ...EAST, code: null, name: 'OLD' }] });
+      const data = await m.run({ rows: [{ email: 'a@x.co', business_unit: 'OLD' }] });
+      expect(data.rows[0].businessUnit).toEqual({ businessUnit: 'OLD', outcome: 'assigned' });
+      expect(m.placements()[0][1]).toMatchObject({ business_unit_id: 'bu-east' });
+    });
+
+    it('that shares its name with another one switched off is not picked: no active unit has the name', async () => {
+      const m = makeDeps({ units: [OFF, { ...OFF, id: 'bu-off-2', code: 'OLD-2' }] });
+      const data = await m.run({ rows: [{ email: 'a@x.co', business_unit: 'Closed' }] });
+      expect(data.rows[0].businessUnit).toEqual({ businessUnit: 'Closed', outcome: 'unresolved' });
+      expect(m.placements()).toEqual([]);
     });
   });
 

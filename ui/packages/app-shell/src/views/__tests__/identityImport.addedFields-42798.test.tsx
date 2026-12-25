@@ -101,7 +101,7 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
         { position: 'buyer', outcome: 'held_elsewhere', businessUnit: { id: 'bu-2', name: 'South' } },
         { position: 'clerk', outcome: 'already_assigned' },
       ] },
-      { row: 6, ...created, businessUnit: { businessUnit: 'E', outcome: 'already_assigned', primary: { outcome: 'refused', code: 'X' } } },
+      { row: 6, ...created, businessUnit: { businessUnit: 'OLD', outcome: 'refused', code: 'VALIDATION_FAILED', cause: 'business_unit_switched_off' } },
       { row: 7, ...created, businessUnit: { businessUnit: 'E', outcome: 'already_assigned' },
         positions: [{ position: 'sales', outcome: 'already_assigned', businessUnit: east }] },
       { row: 8, ...created, positions: [{ position: 'sales', outcome: 'already_assigned' }] },
@@ -115,7 +115,7 @@ describe('IdentityImportResultExtra: what the import did not save', () => {
     expect(text(4)).toContain('Business Unit: E (you may not change it)');
     expect(text(5)).toContain('Positions: buyer (already held in another business unit: South), clerk (already held, with no business unit)');
     expect(text(5)).not.toContain('sales');
-    expect(text(6)).toContain('Business Unit: E (joined, but not as the primary unit)');
+    expect(text(6)).toContain('Business Unit: OLD (the business unit is switched off)');
     expect([text(7), text(8)]).toEqual([undefined, undefined]);
   });
 

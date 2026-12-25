@@ -2313,7 +2313,7 @@ const ja = {
         duplicate: "この値はすでに使用されています",
         notFound: "見つかりません",
         ambiguous: "複数のビジネスユニットが一致します",
-        notPrimary: "所属しましたが、主ユニットには設定されていません",
+        switchedOff: "ビジネスユニットは無効になっています",
         unitNotAssigned: "ビジネスユニットが割り当てられませんでした",
         heldElsewhere: "すでに別のビジネスユニットで割り当て済みです",
         heldWithoutUnit: "すでに割り当て済みですが、ビジネスユニットの指定がありません",

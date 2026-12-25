@@ -110,21 +110,25 @@ describe('#44077: a bulk user import and the department column', () => {
     expect(landed).toEqual(expected);
   }, 120_000);
 
-  it('a shared name, an unknown name and a retired unit cost the row its department, not its user', async () => {
+  it('a shared name, an unknown name and a switched-off unit cost the row its department, not its user; the next row goes on', async () => {
     const { summary, rows } = await h.importUsers({
-      rows: ['Sales', 'Nowhere', 'CLOSED'].map((business_unit, i) => ({ email: mail(`bad${i}`), business_unit })),
+      rows: ['Sales', 'Nowhere', 'CLOSED', 'EAST'].map((business_unit, i) => ({ email: mail(`bad${i}`), business_unit })),
     });
-    expect(summary).toMatchObject({ created: 3, errors: 0, businessUnits: { assigned: 0, unresolved: 2, ambiguous: 1 } });
+    expect(summary).toMatchObject({ created: 4, errors: 0, businessUnits: { assigned: 1, unresolved: 1, ambiguous: 1, refused: 1 } });
     expect(rows.map((r) => r.businessUnit)).toEqual([
       { businessUnit: 'Sales', outcome: 'ambiguous' },
       { businessUnit: 'Nowhere', outcome: 'unresolved' },
-      { businessUnit: 'CLOSED', outcome: 'unresolved' },
+      // Refused by the table's own write rule (#44073), whose sentence the row carries.
+      { businessUnit: 'CLOSED', outcome: 'refused', code: 'VALIDATION_FAILED', cause: 'business_unit_switched_off' },
+      { businessUnit: 'EAST', outcome: 'assigned' },
     ]);
     expect(rows[0].error).toContain('EAST-SALES, SOUTH-SALES');
-    for (const row of rows) {
+    expect(rows[2].error).toContain("'Closed' is switched off");
+    for (const row of rows.slice(0, 3)) {
       expect(row).toMatchObject({ ok: true, action: 'created', error: expect.any(String) });
       expect(await h.placed(row.id)).toEqual([]);
     }
+    expect(await h.placed(rows[3].id)).toEqual([[units.east, true]]);
   });
 
   it('a position is held in the department its row names: 销售经理 in 华东, and nowhere when the department is not found', async () => {
@@ -165,6 +169,12 @@ describe('#44077: a bulk user import and the department column', () => {
     await h.importUsers({ mode: 'upsert', rows: [{ ...row, business_unit: 'PLANT' }] });
     expect((await h.placed(id)).sort()).toEqual([[units.eastSales, true], [units.plant, false]].sort());
     expect(await h.primaryOf(id)).toBe(units.eastSales);
+
+    // An administrator took the flag off: a repeated import does not put it back.
+    const [main] = await h.find('sys_business_unit_member', { user_id: id, is_primary: true });
+    await h.ql.update('sys_business_unit_member', { id: main.id, is_primary: false }, { context: SYS });
+    await h.importUsers({ mode: 'upsert', rows: [row] });
+    expect((await h.placed(id)).sort()).toEqual([[units.eastSales, false], [units.plant, false]].sort());
   });
 
   it('an external member is not placed, and the row says so', async () => {

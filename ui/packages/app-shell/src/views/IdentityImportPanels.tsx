@@ -178,7 +178,7 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     duplicate: t('console.identityImport.notSaved.duplicate', 'the value is already in use'),
     notFound: t('console.identityImport.notSaved.notFound', 'not found'),
     ambiguous: t('console.identityImport.notSaved.ambiguous', 'several business units match'),
-    notPrimary: t('console.identityImport.notSaved.notPrimary', 'joined, but not as the primary unit'),
+    switchedOff: t('console.identityImport.notSaved.switchedOff', 'the business unit is switched off'),
     unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
     heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'already held in another business unit'),
     heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),

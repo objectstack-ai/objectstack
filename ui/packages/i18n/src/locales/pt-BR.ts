@@ -2362,7 +2362,7 @@ const pt = {
         duplicate: "o valor já está em uso",
         notFound: "não encontrado",
         ambiguous: "várias unidades de negócios correspondem",
-        notPrimary: "entrou, mas não como unidade principal",
+        switchedOff: "a unidade de negócios está desativada",
         unitNotAssigned: "a unidade de negócios não foi atribuída",
         heldElsewhere: "já ocupado em outra unidade de negócios",
         heldWithoutUnit: "já ocupado, sem unidade de negócios",

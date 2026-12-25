@@ -3022,7 +3022,7 @@ const zhHant = {
         duplicate: '該值已被佔用',
         notFound: '不存在',
         ambiguous: '有多個業務單元匹配',
-        notPrimary: '已加入，但沒有設為主業務單元',
+        switchedOff: '該業務單元已停用',
         unitNotAssigned: '業務單元沒有分配',
         heldElsewhere: '已在另一個業務單元任職',
         heldWithoutUnit: '已任職，但沒有指定業務單元',

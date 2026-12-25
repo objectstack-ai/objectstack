@@ -3022,7 +3022,7 @@ const zh = {
         duplicate: '该值已被占用',
         notFound: '不存在',
         ambiguous: '有多个业务单元匹配',
-        notPrimary: '已加入，但没有设为主业务单元',
+        switchedOff: '该业务单元已停用',
         unitNotAssigned: '业务单元没有分配',
         heldElsewhere: '已在另一个业务单元任职',
         heldWithoutUnit: '已任职，但没有指定业务单元',

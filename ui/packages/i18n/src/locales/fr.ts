@@ -2363,7 +2363,7 @@ const fr = {
         duplicate: "la valeur est déjà utilisée",
         notFound: "introuvable",
         ambiguous: "plusieurs unités commerciales correspondent",
-        notPrimary: "rejointe, mais pas comme unité principale",
+        switchedOff: "l’unité commerciale est désactivée",
         unitNotAssigned: "l’unité commerciale n’a pas été attribuée",
         heldElsewhere: "déjà occupé dans une autre unité commerciale",
         heldWithoutUnit: "déjà occupé, sans unité commerciale",

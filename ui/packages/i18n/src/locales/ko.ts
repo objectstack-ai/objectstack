@@ -2313,7 +2313,7 @@ const ko = {
         duplicate: "이미 사용 중인 값입니다",
         notFound: "찾을 수 없습니다",
         ambiguous: "여러 사업부가 일치합니다",
-        notPrimary: "소속되었지만 기본 사업부로 설정되지 않았습니다",
+        switchedOff: "사업부가 비활성화되어 있습니다",
         unitNotAssigned: "사업부가 할당되지 않았습니다",
         heldElsewhere: "이미 다른 사업부에서 할당되어 있습니다",
         heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",
