@@ -20,7 +20,7 @@ export const RECORDS_PER_UPDATE = 200;
 /** The client's `data.updateMany`, as far as this reads it. */
 export type UpdateMany = (
   resource: string,
-  records: Array<{ id: string; data: any; expectedVersion?: string }>,
+  records: Array<{ id: string; data: unknown; expectedVersion?: string }>,
   options: { continueOnError: boolean; returnRecords: boolean },
 ) => Promise<unknown>;
 
@@ -36,22 +36,26 @@ interface AnsweredRow {
 const textOf = (value: unknown): string | undefined =>
   (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
+/** Said where the server gave no message, so a reason is never empty. */
+const NOT_UPDATED = 'Record was not updated';
+const NOT_KNOWN = 'No answer says whether the record was updated';
+
 /** A refusal's code, its whole message, and the words it marks for the end user. */
-function reasonOf(refusals: ReadonlyArray<unknown>): { code?: string; error: string; userMessage?: string } {
+function reasonOf(refusals: ReadonlyArray<unknown>, unsaid: string): { code?: string; error: string; userMessage?: string } {
   const read = refusals.filter(Boolean) as Array<{ code?: unknown; message?: unknown }>;
   const joined = (texts: unknown[]) => texts.map(textOf).filter(Boolean).join('; ');
   const code = textOf(read[0]?.code);
   return {
     ...(code ? { code } : {}),
-    error: joined(read.map((refusal) => refusal.message)),
+    error: joined(read.map((refusal) => refusal.message)) || unsaid,
     ...(read.some((refusal) => declaredUserMessage(refusal) !== null)
       ? { userMessage: joined(read.map((refusal) => declaredUserMessage(refusal) ?? refusal.message)) }
       : {}),
   };
 }
 
-/** The fields a row's answer says were left out, less those that hold what was sent anyway. */
-function droppedOf(row: AnsweredRow, sent: Record<string, unknown>): string[] {
+/** The fields an answer says were not taken as sent, less those that hold what was sent anyway. */
+function droppedOf(row: Pick<AnsweredRow, 'data' | 'droppedFields'>, sent: Record<string, unknown>): string[] {
   const names = (Array.isArray(row.droppedFields) ? row.droppedFields : [])
     .flatMap((event) => (Array.isArray(event?.fields) ? event.fields : []))
     .filter((name): name is string => typeof name === 'string' && name in sent);
@@ -80,7 +84,7 @@ export function outcomesOf<T>(answer: unknown, asked: ReadonlyArray<RecordUpdate
         ...(dropped.length > 0 ? { dropped } : {}),
       };
     }
-    return { id, ok: false as const, ...reasonOf(row?.errors ?? []), written: row ? ('no' as const) : ('unknown' as const) };
+    return { id, ok: false as const, ...reasonOf(row?.errors ?? [], row ? NOT_UPDATED : NOT_KNOWN), written: row ? ('no' as const) : ('unknown' as const) };
   });
 }
 
@@ -88,6 +92,15 @@ export function outcomesOf<T>(answer: unknown, asked: ReadonlyArray<RecordUpdate
 function refusedWhole(error: unknown): boolean {
   const status = (error as { httpStatus?: unknown } | null | undefined)?.httpStatus;
   return typeof status === 'number' && status >= 400 && status < 500;
+}
+
+/** What a failed request says of every record it carried. */
+function failureOf(thrown: unknown, normalise: (error: unknown) => unknown) {
+  const refused = refusedWhole(thrown);
+  return {
+    ...reasonOf([normalise(thrown)], refused ? NOT_UPDATED : NOT_KNOWN),
+    written: refused ? ('no' as const) : ('unknown' as const),
+  };
 }
 
 /** Send `records` batch after batch, each record judged alone. */
@@ -108,9 +121,8 @@ export async function sendRecordUpdates<T>(
       );
       outcomes.push(...outcomesOf(answer, batch));
     } catch (thrown) {
-      const reason = reasonOf([normalise(thrown)]);
-      const written = refusedWhole(thrown) ? ('no' as const) : ('unknown' as const);
-      outcomes.push(...batch.map(({ id }) => ({ id, ok: false as const, ...reason, written })));
+      const failure = failureOf(thrown, normalise);
+      outcomes.push(...batch.map(({ id }) => ({ id, ok: false as const, ...failure })));
     }
   }
   return outcomes;
@@ -118,16 +130,18 @@ export async function sendRecordUpdates<T>(
 
 /** The same through one `update` per record, for a client with no `updateMany`. */
 export async function sendRecordUpdatesOneByOne<T>(
-  update: (id: string, data: Partial<T>, ifMatch: string | undefined) => Promise<T>,
+  update: (id: string, data: Partial<T>, ifMatch: string | undefined) => Promise<{ record: T; droppedFields?: unknown }>,
   records: ReadonlyArray<RecordUpdate<T>>,
   normalise: (error: unknown) => unknown,
 ): Promise<RecordUpdateOutcome<T>[]> {
   const outcomes: RecordUpdateOutcome<T>[] = [];
   for (const { id, data, ifMatch } of records) {
     try {
-      outcomes.push({ id, ok: true, record: await update(id, data, ifMatch) });
+      const { record, droppedFields } = await update(id, data, ifMatch);
+      const dropped = droppedOf({ data: record, droppedFields: droppedFields as AnsweredRow['droppedFields'] }, data as Record<string, unknown>);
+      outcomes.push({ id, ok: true, record, ...(dropped.length > 0 ? { dropped } : {}) });
     } catch (thrown) {
-      outcomes.push({ id, ok: false, ...reasonOf([normalise(thrown)]), written: refusedWhole(thrown) ? 'no' : 'unknown' });
+      outcomes.push({ id, ok: false, ...failureOf(thrown, normalise) });
     }
   }
   return outcomes;

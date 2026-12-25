@@ -57,6 +57,7 @@ export type { ListScrollState } from './objectGridInfiniteLoad';
 export { useBulkActionItems, CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
 export { resolveBulkActions, selectionBarActions } from './resolveBulkActions';
 export { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
+export { useCellClipboard } from './useCellClipboard';
 export { useGradientColor } from './useGradientColor';
 export { useGroupReorder } from './useGroupReorder';
 export { useColumnSummary } from './useColumnSummary';
@@ -93,6 +94,7 @@ export type {
   UndeclaredActionNamesAddress,
   UndeclaredActionNamesBasis,
 } from './undeclaredActionNames';
+export type { CellRange, UseCellClipboardOptions, UseCellClipboardResult } from './useCellClipboard';
 export type { GradientStop, UseGradientColorOptions } from './useGradientColor';
 export type { UseGroupReorderOptions, UseGroupReorderResult } from './useGroupReorder';
 export type { ColumnSummarySetting, ColumnSummaryType, ColumnSummaryResult } from './useColumnSummary';

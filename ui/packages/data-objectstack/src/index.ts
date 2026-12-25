@@ -5357,19 +5357,22 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   ): Promise<RecordUpdateOutcome<T>[]> {
     if (records.length === 0) return [];
     await this.connect();
+    // String, as `update` sends it, whatever a row typed `any` holds.
+    const asked = records.map((record) => ({ ...record, id: String(record.id) }));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updateMany = (this.client.data as any).updateMany as UpdateMany | undefined;
     const outcomes = typeof updateMany === 'function'
-      ? await sendRecordUpdates<T>(updateMany, resource, records, normaliseClientError)
+      ? await sendRecordUpdates<T>(updateMany, resource, asked, normaliseClientError)
       : await sendRecordUpdatesOneByOne<T>(
-          async (id, data, ifMatch) =>
-            (await this.client.data.update<T>(resource, id, data, ifMatch ? { ifMatch } : undefined)).record,
-          records,
+          (id, data, ifMatch) => this.client.data.update<T>(resource, id, data, ifMatch ? { ifMatch } : undefined),
+          asked,
           normaliseClientError,
         );
     for (const outcome of outcomes) {
       if (outcome.ok) this.emitMutation({ type: 'update', resource, id: outcome.id, ...(outcome.record ? { record: { ...outcome.record } } : {}) });
     }
+    // A record that may have been written tells no event, so no held answer may outlive it.
+    if (outcomes.some((outcome) => !outcome.ok && outcome.written === 'unknown')) this.heldListReads.clear();
     return outcomes;
   }
 
