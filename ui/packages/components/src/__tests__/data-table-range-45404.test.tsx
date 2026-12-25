@@ -217,6 +217,63 @@ describe('copying, pasting and clearing a range', () => {
     await act(async () => { landed([]); });
     expect(marked()).toEqual(['2:1']);
   });
+  describe('a cell written again while a paste runs', () => {
+    /** Paste `One` and `x` on the first record, held until the answer it returns is given. */
+    const held = async (text = 'One\tx') => {
+      const t = renderTable();
+      let landed = (_refused: GridRangeRefusal[] | null) => {};
+      t.saveRange.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; }));
+      fireEvent.click(t.cell(0, 0));
+      await t.paste(text);
+      /** The marked cells, once no cell says that it is saving or saved: that sign stands in a mark's place. */
+      const marked = async () => {
+        await waitFor(() => expect(t.container.querySelector('[data-slot="cell-save-state"]')).toBeNull(), { timeout: 5000 });
+        return Array.from(t.container.querySelectorAll('[data-slot="cell-range-mark"]'), (el) => el.closest('td')!.getAttribute('data-grid-cell'));
+      };
+      const land = (refused: GridRangeRefusal[] | null = []) => act(async () => { landed(refused); });
+      return { ...t, marked, land };
+    };
+    it('has no mark once the next paste saved it', async () => {
+      const t = await held();
+      fireEvent.click(t.cell(0, 0));
+      await t.paste('Two\t9');
+      await t.land();
+      await waitFor(() => expect(t.saveRange).toHaveBeenCalledTimes(2));
+      expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { name: 'Two', amount: 9 }]]);
+      expect(await t.marked()).toEqual([]);
+    });
+    it('nor when the server refused the first paste on it', async () => {
+      const t = await held('One\t8');
+      fireEvent.click(t.cell(0, 0));
+      await t.paste('Two\t9');
+      await t.land([{ row: ROWS[0], columnKey: 'amount', reason: 'Over the limit.' }]);
+      await waitFor(() => expect(t.saveRange).toHaveBeenCalledTimes(2));
+      expect(await t.marked()).toEqual([]);
+    });
+    it('nor when a value was set in it alone', async () => {
+      const t = await held();
+      fireEvent.click(t.cell(0, 1));
+      await t.paste('9');
+      await t.land();
+      await waitFor(() => expect(t.onRowSave).toHaveBeenCalledTimes(1));
+      expect(await t.marked()).toEqual([]);
+    });
+    it('keeps the mark of a next paste that ended first', async () => {
+      const t = await held('One\t8\nTwo\t8');
+      fireEvent.click(t.cell(1, 1));
+      await t.paste('x\n9');
+      await t.land();
+      await waitFor(() => expect(t.saveRange).toHaveBeenCalledTimes(2));
+      expect(await t.marked()).toEqual(['1:1']);
+    });
+    it('and has the mark of the first when nothing else wrote it', async () => {
+      const t = await held();
+      fireEvent.click(t.cell(1, 0));
+      await t.paste('Two\t9');
+      await t.land();
+      expect(await t.marked()).toEqual(['0:1']);
+    });
+  });
   it('a paste on other records does not wait', async () => {
     const t = renderTable();
     t.saveRange.mockImplementationOnce(() => new Promise(() => {}));

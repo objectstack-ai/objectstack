@@ -95,21 +95,24 @@ function makeDataSource() {
 
 async function renderGrid(dataSource: any, fields = ['name', 'amount', 'stage', 'code']) {
   const columns = fields.map((field) => ({ field }));
-  const { container } = render(
+  const gridOf = (objectName: string) => (
     <ActionProvider>
       <ObjectGrid
-        schema={{ type: 'object-grid', objectName: OBJECT, editable: true, columns, pagination: { pageSize: 50 } } as any}
+        schema={{ type: 'object-grid', objectName, editable: true, columns, pagination: { pageSize: 50 } } as any}
         dataSource={dataSource}
         cellSelection
       />
-    </ActionProvider>,
+    </ActionProvider>
   );
+  const { container, rerender } = render(gridOf(OBJECT));
   await screen.findByText('gamma');
   const cell = (row: number, field: string) =>
     container.querySelectorAll('tbody tr')[row].querySelector<HTMLElement>(`[data-cell-column="${field}"]`)!;
   return {
     container,
     cell,
+    /** Point the same grid at another object. */
+    showObject: (objectName: string) => rerender(gridOf(objectName)),
     /** Paste `text` with its first cell on `field` of `row`. */
     paste: async (row: number, field: string, text: string) => {
       fireEvent.click(cell(row, field));
@@ -206,6 +209,23 @@ describe('ObjectGrid saves a pasted block', () => {
     await waitFor(() => expect(ds.updateRecords).toHaveBeenCalledTimes(3));
     expect(ds.store.d1).toMatchObject({ amount: 10, name: 'one' });
     expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it('Undo writes nothing, and says so, when the grid shows another object by its turn', async () => {
+    const ds = makeDataSource();
+    const { paste, showObject } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    await paste(0, 'amount', '1\n2');
+    const { undo } = await told('success');
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'name', 'one\ntwo');
+    await act(async () => { undo(); });
+    await act(async () => { showObject('another'); });
+    await act(async () => { land(); });
+    expect((await told('warning')).title).toBe('Nothing was changed');
+    expect(ds.updateRecords).toHaveBeenCalledTimes(2);
+    expect(ds.store.d1).toMatchObject({ amount: 1, name: 'one' });
   });
 
   it('two pastes over a state field ask one after the other', async () => {

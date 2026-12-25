@@ -242,13 +242,16 @@ export function useGridRangeSave(): {
 
   const undoRange = async (entry: RangeSaveUndo): Promise<void> => {
     const { dataSource, objectName, undoStack } = latest.current;
-    if (!dataSource || !objectName || !undoStack.take(entry) || entry.objectName !== objectName) return;
+    if (!dataSource || !objectName || !undoStack.take(entry)) return;
     await inTurn(entry.rows.map(({ id }) => id), () => writeUndo(entry));
   };
   const writeUndo = async (entry: RangeSaveUndo): Promise<void> => {
     const { objectName, toast } = latest.current;
-    // The grid may have been pointed at another object while the Undo waited.
-    if (entry.objectName !== objectName) return;
+    // The grid may have been pointed at another object since, or while the Undo waited.
+    if (entry.objectName !== objectName) {
+      toast.warning(t('grid.range.nothing'));
+      return;
+    }
     const records = entry.rows.map(({ id, version, restore, shown, row }) => ({
       id, changes: restore, shown, row: latest.current.currentRowOf(id) ?? row, readVersion: version,
       ifMatch: latest.current.writtenVersion(id) ?? version,

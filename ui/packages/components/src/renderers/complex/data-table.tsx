@@ -3221,6 +3221,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // save that settled since this render is not undone (objectui#12322).
     const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, editingCell.row, inFlight));
+    range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     // objectstack#35685 — the select-first model saves the commit at once.
     requestAutosave(rowKey);
@@ -4248,6 +4249,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     }
     const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, confirmedOn ?? held, inFlight));
+    range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     schema.onCellChange?.(rowIndexOf(rowKey), columnKey, value, held);
     requestAutosave(rowKey);

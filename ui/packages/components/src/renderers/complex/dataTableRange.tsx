@@ -71,6 +71,8 @@ export interface TableRange {
   collapse: () => void;
   /** Drop one cell's mark: it was edited. */
   unmark: (rowKey: RowKey, columnKey: string) => void;
+  /** The cell took a value of its own: a write still running leaves no mark on it. */
+  written: (rowKey: RowKey, columnKey: string) => void;
   extendTo: (rowIndex: number, colIndex: number) => void;
   /** A press that may become a drag over cells. */
   press: (e: React.MouseEvent, rowIndex: number, colIndex: number) => void;
@@ -119,6 +121,14 @@ function marksOf(
   return marks;
 }
 
+function setMark(marks: Map<RowKey, Readonly<Record<string, string>>>, rowKey: RowKey, columnKey: string, reason: string | undefined): void {
+  const rest: Record<string, string> = { ...marks.get(rowKey) };
+  if (reason === undefined) delete rest[columnKey];
+  else rest[columnKey] = reason;
+  if (Object.keys(rest).length > 0) marks.set(rowKey, rest);
+  else marks.delete(rowKey);
+}
+
 export function useTableRange(table: RangeTable): TableRange {
   const latest = useRef(table);
   useLayoutEffect(() => { latest.current = table; });
@@ -127,6 +137,8 @@ export function useTableRange(table: RangeTable): TableRange {
   const [endCell, setEndCell] = useState<{ rowKey: RowKey; columnKey: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [marks, setMarks] = useState(NO_MARKS);
+  // The writes still running, oldest first, each with the cells something later has written.
+  const runningRef = useRef<Array<Map<RowKey, Set<string>>>>([]);
 
   const end = useMemo((): CellPosition | null => {
     if (!endCell || !selected) return null;
@@ -195,15 +207,18 @@ export function useTableRange(table: RangeTable): TableRange {
     return true;
   };
   const unmark = (rowKey: RowKey, columnKey: string) => setMarks((prev) => {
-    const held = prev.get(rowKey);
-    if (!held || !(columnKey in held)) return prev;
-    const rest = { ...held };
-    delete rest[columnKey];
+    if (prev.get(rowKey)?.[columnKey] === undefined) return prev;
     const next = new Map(prev);
-    if (Object.keys(rest).length > 0) next.set(rowKey, rest);
-    else next.delete(rowKey);
+    setMark(next, rowKey, columnKey, undefined);
     return next;
   });
+  const overtake = (writes: ReadonlyArray<Map<RowKey, Set<string>>>, rowKey: RowKey, columnKey: string) => {
+    for (const overtaken of writes) overtaken.set(rowKey, new Set(overtaken.get(rowKey)).add(columnKey));
+  };
+  const written = (rowKey: RowKey, columnKey: string) => {
+    overtake(runningRef.current, rowKey, columnKey);
+    unmark(rowKey, columnKey);
+  };
 
   const factsOf = (row: any, column: TableColumn): GridCellFacts | null =>
     latest.current.selection?.describeCell?.(row, column.accessorKey) ?? null;
@@ -281,13 +296,24 @@ export function useTableRange(table: RangeTable): TableRange {
         show(rowIndex, colIndex);
       },
     });
-    const refused = gathered.rows.length > 0 ? await now.saveRows(gathered.rows, run) : await run();
-    // Beside those of a write that began after this one and ended first.
-    const left = refused ? marksOf(gathered, refused, now.keyOf) : NO_MARKS;
-    if (left.size > 0) {
+    const overtaken = new Map<RowKey, Set<string>>();
+    runningRef.current.push(overtaken);
+    let refused: GridRangeRefusal[] | null;
+    let before: Array<Map<RowKey, Set<string>>>;
+    try {
+      refused = gathered.rows.length > 0 ? await now.saveRows(gathered.rows, run) : await run();
+    } finally {
+      before = runningRef.current.slice(0, runningRef.current.indexOf(overtaken));
+      runningRef.current = runningRef.current.filter((write) => write !== overtaken);
+    }
+    if (refused) {
+      const left = marksOf(gathered, refused, now.keyOf);
+      const own = cells.filter(({ rowKey, column }) => !overtaken.get(rowKey)?.has(column.accessorKey));
+      for (const { rowKey, column } of own) overtake(before, rowKey, column.accessorKey);
+      // What this write says of its cells, beside the marks other writes left on theirs.
       setMarks((prev) => {
         const next = new Map(prev);
-        for (const [rowKey, reasons] of left) next.set(rowKey, { ...prev.get(rowKey), ...reasons });
+        for (const { rowKey, column } of own) setMark(next, rowKey, column.accessorKey, left.get(rowKey)?.[column.accessorKey]);
         return next;
       });
     }
@@ -324,6 +350,7 @@ export function useTableRange(table: RangeTable): TableRange {
     markOf: (rowKey, columnKey) => marks.get(rowKey)?.[columnKey],
     collapse,
     unmark,
+    written,
     extendTo,
     press,
     dismiss,
