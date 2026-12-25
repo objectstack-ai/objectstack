@@ -24,6 +24,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import type { DeclaredNode } from '@object-ui/types';
 import { undeclaredNode } from '@object-ui/test-support';
 import { SchemaRenderer } from '../SchemaRenderer';
+import { UnknownComponentPanel } from '../UnknownComponentPanel';
 import { PreviewModeProvider } from '../context/PreviewModeContext';
 
 const node = (): DeclaredNode => undeclaredNode({ type: 'object-metirc', properties: { objectName: 'task', secretish: 'raw-config' } });
@@ -51,6 +52,27 @@ describe('a block of an unknown type (objectstack#43572)', () => {
     );
     expect(await screen.findByText('页面的这一部分无法显示。')).toBeInTheDocument();
     expect(text()).toBe('页面的这一部分无法显示。');
+  });
+
+  it.each([
+    ['de', 'Unbekannter Komponententyp: oBjEcT-44828. Meinten Sie „object-44828“?', 'Plugin konnte nicht geladen werden: chunk gone'],
+    ['en', "Unknown component type: oBjEcT-44828 — did you mean 'object-44828'?", 'Failed to load plugin: chunk gone'],
+  ])('the builder reads the details in %s, the names in bold (objectstack#44828)', async (language, sentence, failure) => {
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <PreviewModeProvider>
+          <UnknownComponentPanel
+            schema={{ type: 'oBjEcT-44828' }}
+            caseSuggestion="object-44828"
+            loadError={new Error('chunk gone')}
+          />
+        </PreviewModeProvider>
+      </I18nProvider>,
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(sentence);
+    expect(alert).toHaveTextContent(failure);
+    expect([...alert.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['oBjEcT-44828', 'object-44828']);
   });
 
   it('published page: a plugin that failed to load says the same sentence', async () => {
