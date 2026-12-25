@@ -6,8 +6,8 @@
  *
  * Three connections stand in for three processes: `driver` asks, `holder` keeps
  * a row, `third` writes to show which rows `driver` really locked. "Does not
- * wait" is asserted by the read ANSWERING while the holder is still open: a
- * read that waited would never settle, and the case would time out.
+ * wait" is asserted by the read answering while the holder is still open
+ * (`atOnce`): a read that waited would not settle before the holder ends.
  *
  * PostgreSQL and MySQL skip row by row. SQLite has one write lock for the whole
  * file, so there the answer is every row or none. What `lockRows` alone does is
@@ -33,6 +33,17 @@ const SETTLE_MS = 400;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const skip = (trx: Knex.Transaction) => ({ transaction: trx, lockRows: true, skipLockedRows: true });
 const ids = (rows: Array<Record<string, unknown>>) => rows.map((r) => r.id);
+
+/** The answer of a read that must not wait. No statement here takes near this long, so a read still open then is waiting. */
+async function atOnce<R>(read: Promise<R>): Promise<R> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the read waited for the held row')), 3000); });
+  try {
+    return await Promise.race([read, waited]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function reset(driver: SqlDriver): Promise<void> {
   await driver.deleteMany(T, { where: {} });
@@ -77,7 +88,7 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
       else await holder.find(T, { where: { id: 'a' } }, { transaction: other, lockRows: true });
 
       const trx = await begin(driver);
-      const rows = await driver.find(T, ALL, skip(trx));
+      const rows = await atOnce(driver.find(T, ALL, skip(trx)));
       expect(ids(rows)).toEqual(['b', 'c']);
 
       // The answered row is locked: a third connection's write waits for the commit.
@@ -95,7 +106,7 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
       const other = await begin(holder);
       await holder.update(T, 'a', { status: 'new' }, { transaction: other });
       const trx = await begin(driver);
-      expect(await driver.findOne(T, { where: { id: 'a' } }, skip(trx))).toBeNull();
+      expect(await atOnce(driver.findOne(T, { where: { id: 'a' } }, skip(trx)))).toBeNull();
       await holder.commit(other);
       expect(await driver.findOne(T, { where: { id: 'a' } }, skip(trx))).toMatchObject({ status: 'new' });
       await driver.update(T, 'a', { status: 'mine' }, { transaction: trx });
@@ -106,7 +117,8 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
     it('a limit fills up past the held row, which is why the option says to ask by id', async () => {
       const other = await begin(holder);
       await holder.update(T, 'a', { status: 'held' }, { transaction: other });
-      expect(ids(await driver.find(T, { ...ALL, limit: 2 }, skip(await begin(driver))))).toEqual(['b', 'c']);
+      const trx = await begin(driver);
+      expect(ids(await atOnce(driver.find(T, { ...ALL, limit: 2 }, skip(trx))))).toEqual(['b', 'c']);
     });
 
     it('without the option the same read still waits', async () => {
