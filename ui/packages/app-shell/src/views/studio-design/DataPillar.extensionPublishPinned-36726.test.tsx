@@ -214,6 +214,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function openOnForm(): Promise<void> {
@@ -349,7 +350,11 @@ describe('Extension — a reload over a pending draft does not pin its publish t
 
     await addField('Rank');
     const publishesBefore = srv.publishes.length;
+    // objectstack#45312 — the kept draft lacks the other writer's live field, so the Save names it first.
+    const asked = vi.fn((_question?: string) => true);
+    vi.stubGlobal('confirm', asked);
     await save();
+    expect(asked.mock.calls).toEqual([[expect.stringContaining('score__c')]]);
     await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
     expect(srv.publishes.slice(publishesBefore).map((p) => p.ifMatch)).toEqual([LIVE]);
     expect(extFields(srv.publishedExt)).toEqual(['region__c', 'score__c']);

@@ -368,6 +368,10 @@ export function DataPillar({
   const extLoadedRef = React.useRef<string | null>(null);
   // objectstack#36726 — the pair the open extension buffer was read at (`null`: none was listed).
   const extReadAtRef = React.useRef<{ name: string; pair: string | null } | null>(null);
+  // objectstack#45312 — the extension that is live for the open buffer (as
+  // loaded, or as last saved; `null`: none): what a Save's field changes are
+  // judged against.
+  const extLiveRef = React.useRef<ObjectExtensionBody | null>(null);
   const extOpen = extendsBase && ext !== null && ext.for === current?.name ? ext : null;
   // Adding a field asks the ensure door for the pair once per base: its
   // answer names every write, ⛔ never a `<base>.custom` spelled here.
@@ -989,6 +993,7 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
+        extLiveRef.current = published;
         setExtRefused(null);
         setExt({
           for: name,
@@ -1353,6 +1358,19 @@ export function DataPillar({
   const doSaveExt = React.useCallback(async (): Promise<StudioSaveResult> => {
     if (!extOpen || !customization) return { kind: 'declined' };
     const { for: name, body } = extOpen;
+    // objectstack#45312 — a live field of the extension removed or retyped is
+    // asked about before anything is sent, as the object's Save asks. Judged on
+    // the live extension, not on a pending draft: this Save makes a draft that
+    // dropped a live field live too. A base field is never here to lose: the
+    // extension only patches how it is shown.
+    const liveExt = extLiveRef.current;
+    const changes = irreversibleFieldChanges(liveExt, body, new Set(extensionFieldNames(liveExt)), locale);
+    if (
+      changes.length > 0 &&
+      !window.confirm(tFormat('engine.studio.save.confirmIrreversible', locale, { changes: changes.join('\n') }))
+    ) {
+      return { kind: 'declined' };
+    }
     setSaving('draft');
     setError(null);
     const hadDraft = extHasDraft;
@@ -1399,6 +1417,7 @@ export function DataPillar({
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
+      extLiveRef.current = body;
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
