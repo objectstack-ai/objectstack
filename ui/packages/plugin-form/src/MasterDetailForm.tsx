@@ -2126,6 +2126,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const { step: saveStep, attempt: attemptSave, startOver } = useRepeatableSave(
     JSON.stringify([schema.objectName, isEdit ? String(schema.recordId) : null]),
   );
+  const saveOpen = saveStep !== null;
   /**
    * A batch is about to go out: hold the guard until its outcome. Also reached
    * by a submit that did not come through the Save button (an implicit
@@ -2668,6 +2669,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const parentIndex = editDetails
         ? editBatchParentIndex(ops, schema.objectName, String(schema.recordId))
         : 0;
+      if (ops.length === 0 && saveOpen) {
+        // Every change was taken back, but an earlier attempt may have stored
+        // them: show what the server holds (objectstack#44545).
+        releaseSave();
+        readAgain();
+        return OCC_SAVE_KEPT_EDITING;
+      }
       let res: Awaited<ReturnType<typeof runBatchTransaction>>;
       try {
         // objectstack#42729 — every update and delete carries the version of
@@ -2756,7 +2764,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       return res?.results?.[parentIndex]
         ?? { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveBatchWithOcc, releaseSave, linesStatusOf],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf],
   );
 
   /**

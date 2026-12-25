@@ -200,9 +200,25 @@ describe('MasterDetailForm: a save that was neither stored nor refused (#44545)'
     await act(async () => { answer(); });
   });
 
+  it('every change taken back after an attempt nobody could confirm: reads the document again instead of ending as saved', async () => {
+    const { batch } = batchOf(unanswered);
+    const { ds, onSuccess } = await open('edit', batch);
+    await change(ref(), 'B');
+    await click(button());
+    await waitFor(() => expect(button().textContent).toBe('Check again'));
+    await change(ref(), 'PO-1');
+    ds.findOne.mockResolvedValue({ id: 'po1', ref: 'B' });
+    await click(button());
+    await waitFor(() => expect(ref()?.value).toBe('B'));
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(button().textContent).not.toBe('Check again');
+  });
+
   it('where asking again can no longer tell: points to the list, and Save starts another save', async () => {
-    const { batch, keys } = batchOf(fails(new SaveNotConfirmedError(undefined, { canAskAgain: false })), echo);
-    await open('create', batch);
+    const { batch, keys } = batchOf(fails(new SaveNotConfirmedError(undefined, { canAskAgain: false })), fails(refused('UNAUTHORIZED')), echo);
+    const { onSuccess } = await open('create', batch);
     await change(ref(), 'A');
     const label = button().textContent;
     await click(button());
@@ -212,12 +228,19 @@ describe('MasterDetailForm: a save that was neither stored nor refused (#44545)'
     await click(button());
     await waitFor(() => expect(batch).toHaveBeenCalledTimes(2));
     expect(keys[1]).not.toBe(keys[0]);
+    // That one was refused: the first may be stored all the same.
+    await waitFor(() => expect(screen.getByTestId('save-confirming').textContent).toBe('An earlier attempt may already have been saved.'));
+    expect(button().textContent).toBe(label);
+    await click(button());
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('save-confirming').textContent).toBe('');
   });
 });
 
 describe('closing the overlay over a save that got no answer (#44545)', () => {
   it.each<[string, React.ComponentType<any>]>([['ModalForm', ModalForm], ['DrawerForm', DrawerForm]])('%s asks first, for Cancel too, and says that it may be stored', async (_name, Overlay) => {
-    const { batch } = batchOf(unanswered, fails(refused('BATCH_TOO_LARGE')));
+    let refuse!: () => void;
+    const { batch } = batchOf(unanswered, () => new Promise((_resolve, reject) => { refuse = () => reject(refused('BATCH_TOO_LARGE')); }));
     const onOpenChange = vi.fn();
     const ds: any = {
       getObjectSchema: vi.fn(async (o: string) => (o === 'po'
@@ -253,10 +276,18 @@ describe('closing the overlay over a save that got no answer (#44545)', () => {
     await click(await screen.findByRole('button', { name: 'Close anyway' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    // A refusal does not say what became of the attempt before it.
+    // Nor does it close while the same save is sent again.
     onOpenChange.mockClear();
     await click(submit);
     await waitFor(() => expect(batch).toHaveBeenCalledTimes(2));
+    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    await screen.findByRole('alertdialog');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await click(screen.getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // A refusal does not say what became of the attempt before it.
+    await act(async () => { refuse(); });
     await waitFor(() => expect((screen.getByTestId('md-form-cancel') as HTMLButtonElement).disabled).toBe(false));
     await click(screen.getByTestId('md-form-cancel'));
     await screen.findByRole('alertdialog');

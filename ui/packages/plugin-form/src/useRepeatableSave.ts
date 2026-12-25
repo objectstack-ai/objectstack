@@ -9,6 +9,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { isSaveAlreadyStored, isSaveNotConfirmed, newRepeatableSave } from '@object-ui/core';
 import type { BatchTransactionOptions, RepeatableSave } from '@object-ui/types';
+import type { OccBatchOutcome } from './occSave';
 
 /**
  * Where a save stands that was neither simply stored nor refused:
@@ -35,27 +36,44 @@ export function useRepeatableSave(document: string): {
   /** Where the save stands; `null` when it is stored, or when no attempt of it can be. */
   step: SaveStep | null;
   /** Send the document, handing the data source the save it is an attempt of. */
-  attempt: <T>(send: (options: BatchTransactionOptions) => Promise<T>) => Promise<T>;
+  attempt: (send: (options: BatchTransactionOptions) => Promise<OccBatchOutcome>) => Promise<OccBatchOutcome>;
   /** The person moved on to the stored version: what they save next is another save. */
   startOver: () => void;
 } {
-  const current = useRef<{ document: string; save: RepeatableSave; spent: boolean } | null>(null);
+  const current = useRef<{
+    document: string;
+    save: RepeatableSave;
+    /** Asking again with this save can no longer tell. */
+    spent: boolean;
+    /** The save before this one was spent, and may be stored. */
+    afterSpent: boolean;
+  } | null>(null);
   const [state, setState] = useState<{ document: string; step: SaveStep } | null>(null);
 
-  const attempt = useCallback(async <T,>(send: (options: BatchTransactionOptions) => Promise<T>): Promise<T> => {
-    if (current.current?.document !== document) current.current = { document, save: newRepeatableSave(), spent: false };
+  const attempt = useCallback(async (send: (options: BatchTransactionOptions) => Promise<OccBatchOutcome>): Promise<OccBatchOutcome> => {
+    if (current.current?.document !== document) current.current = { document, save: newRepeatableSave(), spent: false, afterSpent: false };
     // Told to look at the list, the person saves again all the same: a new save.
-    if (current.current.spent) current.current = { document, save: newRepeatableSave(), spent: false };
+    if (current.current.spent) current.current = { document, save: newRepeatableSave(), spent: false, afterSpent: true };
     const mine = current.current;
     // What an attempt says that neither stored nor cleared up the one before it.
-    const leftOpen = (): { document: string; step: SaveStep } | null => (mine.save.unconfirmed.length > 0
-      ? { document, step: { is: 'unconfirmed', canAskAgain: true, refused: true } }
-      : null);
+    const leftOpen = (): { document: string; step: SaveStep } | null => {
+      const canAskAgain = mine.save.unconfirmed.length > 0;
+      return canAskAgain || mine.afterSpent ? { document, step: { is: 'unconfirmed', canAskAgain, refused: true } } : null;
+    };
     const confirming = { document, step: { is: 'confirming' } } as const;
-    setState((was) => (was?.document === document && was.step.is === 'unconfirmed' && was.step.canAskAgain ? confirming : null));
+    setState((was) => {
+      if (was?.document !== document || was.step.is !== 'unconfirmed') return null;
+      return was.step.canAskAgain ? confirming : was;
+    });
     try {
       const sent = await send({ save: mine.save, onConfirming: () => setState(confirming) });
-      setState(leftOpen());
+      // "Keep editing": nothing of this attempt was stored.
+      if (sent.status === 'cancelled') {
+        setState(leftOpen());
+      } else {
+        mine.afterSpent = false;
+        setState(null);
+      }
       return sent;
     } catch (err) {
       if (isSaveNotConfirmed(err)) {
