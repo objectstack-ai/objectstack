@@ -672,6 +672,9 @@ run" must never read like "nothing to find".
   dataset, object and count measures, or why it is unbound or not compared; `runDashboardWindowProofs(stack, token,
   config)` → `DashboardWindowReport` (`presets` names what each preset handed the door and how it resolved;
   `summary.hardFailures` is what a gate reads); `formatDashboardWindowReport(report)`.
+- `runItem(config, { kind, name, input?, record?, as?, hostRoot? })` → `ItemRunReport`: boots the app and runs one hook,
+  action or job once, as `os run` does. `verdict` is `completed`, `refused`, `failed` or `not_run`; the report has the
+  result or the error, the place it was thrown at, the log lines and the writes.
 
 `bootStack` options: `admin`, `authSecret`, `security` (a custom `SecurityPlugin`
 for owner-scoped fixtures), `multiTenant` (also what decides the posture
