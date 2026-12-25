@@ -382,6 +382,38 @@ export const OrdersPullJob = defineJob({
     A mapping with `mode: 'insert'` that declares a `watermark` or a `paging`
     other than `none` is refused before it reads, since a repeated read would
     insert its records twice.
+  - **A record that shows up late can be read by reading a stretch again.** A
+    source may stamp a record and make it visible only later: a long transaction
+    that commits after the run read past its stamp, a sequence number handed out
+    early, a clock behind the server's. The stored position has passed such a
+    record, so no later incremental run reads it, and no run says so. Where that
+    can happen, declare in `watermark` how far below the stored position every
+    run starts:
+
+    ```ts
+    watermark: { field: 'updated_at', start: '2024-01-01', rereadSeconds: 600 }, // ten minutes
+    watermark: { field: 'change_seq', start: 0, rereadAmount: 500 },             // 500 of the number's own units
+    ```
+
+    Both source blocks take the keys. `rereadSeconds` is for a date-time or a date
+    (whole days there, rounded up: `600` starts one day lower) and `rereadAmount`
+    for a number. A position kept as text takes neither. The stored position never
+    moves back, and a record read again updates its one copy through `upsertKey`.
+    - **What it costs.** Every run reads and writes each record of the stretch
+      again, changed or not, counts it as updated, and runs the automations of the
+      target object for it. Keep the stretch as short as the longest delay you
+      expect, and no automation on the target that must not run twice.
+    - **What it does not cover.** A record that shows up later than the stretch is
+      still missed. A full pull stays the repair for anything older: take
+      `watermark` out of a `connectorSource` for one run, or, on a
+      `datasourceSource`, take the key out and add `full: true`, then put it back
+      when you take `full: true` out. The two together are refused, because a full
+      pull starts from `watermark.start` anyway.
+    - **Where a run starts.** The run record's `watermark_from` says where the read
+      began, with the stretch already taken off. A `datasourceSource` run never
+      starts below `watermark.start`. A `connectorSource` one has no such floor, so
+      while the position is still smaller than `rereadAmount` the number sent is
+      below zero.
 - **A row the source deleted is marked, never deleted.** Each source block
   carries `deletePolicy`: `'mark'` (the reading when the key is absent) or
   `'ignore'`, which leaves every row as it is. Under `'mark'` a pull stamps
@@ -423,6 +455,26 @@ export const OrdersPullJob = defineJob({
   - **Two mappings on one target** each mark and clear only the rows whose
     `_sync_source` and `_sync_source_package` are their own, two packages'
     mappings of one name included; a second mapping is not refused.
+  - **Two mappings that fill one object by the same `upsertKey` write the same
+    rows.** No row is doubled, and each run stamps the rows it writes as its own.
+    So stopping one of them, or purging its rows, touches rows the other also
+    writes. Saving or publishing a job or mapping that makes such a pair says so
+    in `advisories`: `sync-records-shared`, or `sync-records-overwritten` where
+    the two sources are not set up alike and each run overwrites the other's
+    values. Switching one of the jobs off, or uninstalling its package through
+    `DELETE /api/v1/packages/:id`, says `sync-records-left-shared`: a row that job
+    wrote last can keep an old value, or stay after the source deleted it. Two
+    jobs on one mapping, and two jobs that name different organizations, are no
+    such pair.
+  - **Some changes say nothing about such a pair**: deleting one job or a
+    mapping; changing a connector; a rollback; enabling, disabling or installing a
+    package; uninstalling a package that was installed from a file or the
+    marketplace; and changing a mapping's `upsertKey` or a job's organization so
+    that the pair ends.
+  - **A duplicated package** makes such a pair when its mapping fills an object
+    outside the package: the copied job arrives switched off, and the answer's
+    note names the object in `sharedObject`. To keep the copy's rows apart, give
+    its mapping another `targetObject` before switching the job on.
 
   An incremental source (a `connectorSource` with a `watermark`, a
   `datasourceSource` without `full: true`) never sees an absent row, so under
@@ -519,6 +571,10 @@ export const OrdersPullJob = defineJob({
     that will do so. To remove the rows for good, disable those jobs first. The
     list of rows still refused (`open_refused_rows`, below) is cleared with the
     position: that next pull reads them again and lists the ones it still refuses.
+  - **Another mapping's position stays.** `sharedWith` lists the enabled jobs that
+    write the same rows through another mapping. Rows they also write can be among
+    the removed ones, and an incremental pull of theirs does not bring those back.
+    To bring them back, purge the rows of that mapping too, then run its job.
   - **Old rows can stay.** `left` counts rows that carry the mapping's name with
     no package (above) and belong to no mapping. To remove them, send
     `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
@@ -625,7 +681,7 @@ export const OrdersPullJob = defineJob({
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. In a cluster, a server that starts leaves the
   pulls and purges the other servers are running, by the lock each of them holds
@@ -636,7 +692,7 @@ export const OrdersPullJob = defineJob({
   holding each mapping's read position.
 - **Which rows were refused, and how to clear them.** A run that reads on from a
   stored position does not ask the source again for a refused row the position has
-  passed. The run record keeps such rows visible:
+  passed, unless the row lies in the stretch the mapping reads again. The run record keeps such rows visible:
   - `refused_rows`: the first 50 rows the run refused, each with its key in the
     source, the reason code and the field. A key longer than 255 characters is cut
     and ends in a short digest. `refused_count` is the total.
@@ -689,6 +745,64 @@ export const OrdersPullJob = defineJob({
   A disabled package's mapping is never pulled: when it is the one the job
   would read, the pull answers `404` as if the mapping did not exist, as every
   other read of it does.
+
+## Testing a source before you save the mapping
+
+A `connectorSource` written by hand can go wrong without an error: a source that
+pages, read with no `paging`, copies its first page and the run says `completed`.
+`POST /api/v1/automation/_source-trial` (SDK:
+`client.automation.trialConnectorSource`) reads the source once and says what a
+pull would find:
+
+```bash
+curl -X POST "$OS_URL/api/v1/automation/_source-trial" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "package": "com.example.ops", "connector": "erp_api", "action": "request", "path": "/orders" }'
+```
+
+`package` is the one the mapping will belong to (`_env` for none), and the connector
+name is resolved from it, as the pull resolves it. On a `rest` connector `path` is the text
+after its base URL. On an `openapi` one `action` is an operation declared a read
+(`GET` or `HEAD`), and `path` holds the values of its path parameters by name. `query` holds fixed query parameters.
+
+- **It only reads.** A `rest` connector is asked with `GET`, and an `openapi`
+  action must be declared `effect: 'read'`. The body takes no method, header or
+  request body.
+- **It asks for little.** At most two calls and 30 seconds; the connector may send a
+  call again after a rate limit or an error, as it does for a pull. The answer
+  carries at most 20 records, with long values cut.
+- **It keeps nothing.** No record, no `sys_sync_run` row and no read position are
+  written. One log line says who tested which connector and path.
+- **Who may.** A signed-in person with both `manage_metadata` and `setup.write`,
+  who could save the mapping and start its job. Under a walled tenancy posture
+  that is the platform operator. An agent, an OAuth token and an API key are
+  refused (`403`).
+
+An answer of `200` means that the source was asked, and `outcome` says how it went:
+`records`, or for example `unauthorized` or `no_list`. An error means that it was
+not asked, and `error.details.reason` says why.
+
+| In the answer | What to do with it |
+| --- | --- |
+| `recordsPath`, `lists` | The list that was read, and the others the answer holds. Copy it to `connectorSource.recordsPath` |
+| `fields` | Each field with its type and how many records fill it. One with a `problem` cannot be copied: a field inside an object, say, or a date written as `/Date(…)/` |
+| `keys` | Fields that differ in every record of the page: candidates for the `upsertKey`. One page is no proof, so choose the source's own id |
+| `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
+| `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
+
+**Trust `paging` only at `proven` or `complete`.** At any other `state` a pull would
+miss records, or that cannot be ruled out: `repeated` means that the source does not
+page by this parameter, `marker_missing` that no next page is named at `nextPath`,
+`second_page_empty` that the source says there is more and sent none, and
+`marker_is_link` that the next page is named by a link, which a pull cannot follow. Send
+the test again with the `paging` the source's own documentation names. A source that
+counts its pages from 0 is named (`zero_based`) only when its answer says so.
+
+To test the parameter that asks for changed records, send `watermark` with the
+`field`, the parameter's name as `param`, and the `testFrom` of that field as
+`from`. The test then makes one call, and `watermark.state` answers `kept`,
+`ignored` or `unproven`. A source that ignores the parameter sends every record on
+every pull.
 
 ## Adding a pull job to a running system
 

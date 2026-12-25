@@ -7,8 +7,8 @@
  * ## The defect
  *
  * `SettingsService.upsertRow` picks its store on `if (this.engine)`, and the
- * engine is bound in exactly one place: `SettingsServicePlugin` registers a
- * `kernel:ready` hook from its `start()` and calls `bindEngine` inside it.
+ * engine used to be bound in exactly one place: `SettingsServicePlugin` registers
+ * a `kernel:ready` hook from its `start()` and calls `bindEngine` inside it.
  * `kernel:ready` handlers run in REGISTRATION order (`hooks.get(name).push(…)`
  * in `packages/core/src/kernel-base.ts`, dispatched in array order), and every
  * plugin's `init()` runs before any plugin's `start()`. So every `kernel:ready`
@@ -27,6 +27,14 @@
  * `kernel:ready` hook from `ObjectQLPlugin.init()`
  * (`packages/objectql/src/plugin.ts` `init = async` →
  * `packages/metadata-protocol/src/plugin.ts`).
+ *
+ * ## Reads open first (#45050)
+ *
+ * The plugin now lets READS through to the engine from its `start()`, because a
+ * hook on a row an app seeds in its own `start()` reads the time zone. WRITES
+ * open where they always did, in that `kernel:ready` hook. So "the engine is
+ * bound" no longer means "a write is accepted", and case 1b pins the refusal at
+ * the two positions where the engine is bound and the hook has not run.
  *
  * ## What the fix is, and what it deliberately is NOT
  *
@@ -56,7 +64,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { LiteKernel } from '@objectstack/core';
+import { LiteKernel, ObjectKernel } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SysPlatformSetting, SysPlatformSettingAudit, SysSecret, SysSetting, SysSettingAudit } from '@objectstack/platform-objects/system';
@@ -185,50 +193,62 @@ class EnginePlugin implements Plugin {
 /** What one in-window attempt observed. Strings, so the two behaviours are
  *  distinguishable in a single assertion rather than by absence. */
 interface WindowObservation {
-  serviceResolvableAtReady?: boolean;
-  engineBoundAtReady?: boolean;
+  serviceResolvable?: boolean;
+  engineBound?: boolean;
   /** `resolved:<json>` (the defect) or `threw:<code>:<status>` (the fix). */
-  writeAtReady?: string;
+  write?: string;
   /** `resolved:<json>` — reads are deliberately NOT gated. */
-  readAtReady?: string;
+  read?: string;
 }
 
 /**
- * The named population: a plugin registering its `kernel:ready` hook from
- * `init()`. It writes AND reads from inside that hook.
+ * Where the attempt is made: the `start()` of a plugin that starts ahead of the
+ * settings plugin, the `start()` of one ordered after it, or a `kernel:ready`
+ * hook registered from `init()`.
  */
-class ReadyHookFromInitPlugin implements Plugin {
-  name = 'com.objectstack.test.ready-hook-from-init';
+type AttemptAt = 'start-before' | 'start-after' | 'ready-from-init';
+
+/** A plugin that writes AND reads a setting at one of those moments. */
+class EarlyWriterPlugin implements Plugin {
+  name = 'com.objectstack.test.early-writer';
   version = '0.0.0';
   type = 'standard' as const;
   readonly observed: WindowObservation = {};
+  optionalDependencies?: string[];
+  constructor(private readonly at: AttemptAt = 'start-before') {
+    if (at === 'start-after') this.optionalDependencies = ['com.objectstack.service.settings'];
+  }
   init = async (ctx: PluginContext) => {
-    ctx.hook('kernel:ready', async () => {
-      let svc: SettingsService | undefined;
-      try { svc = ctx.getService<SettingsService>('settings'); } catch { /* not registered */ }
-      this.observed.serviceResolvableAtReady = Boolean(svc);
-      // Reaching into the private field on purpose: "was the engine bound at
-      // this instant" is the fact the whole window is defined by, and there is
-      // no public spelling of it.
-      this.observed.engineBoundAtReady = Boolean((svc as unknown as { engine?: unknown })?.engine);
-      if (!svc) return;
-      svc.registerManifest(probeManifest);
-      try {
-        const r = await svc.set('receipt_probe', 'last_run', 'written-at-kernel-ready');
-        this.observed.writeAtReady = `resolved:${JSON.stringify(r.value)}`;
-      } catch (e: unknown) {
-        const err = e as { code?: string; status?: number };
-        this.observed.writeAtReady = `threw:${err?.code}:${err?.status}`;
-      }
-      try {
-        const r = await svc.get<string>('receipt_probe', 'last_run');
-        this.observed.readAtReady = `resolved:${JSON.stringify(r.value)}`;
-      } catch (e: unknown) {
-        const err = e as { code?: string; status?: number };
-        this.observed.readAtReady = `threw:${err?.code}:${err?.status}`;
-      }
-    });
+    if (this.at === 'ready-from-init') ctx.hook('kernel:ready', () => this.attempt(ctx));
   };
+  start = async (ctx: PluginContext) => {
+    if (this.at !== 'ready-from-init') await this.attempt(ctx);
+  };
+  private async attempt(ctx: PluginContext): Promise<void> {
+    let svc: SettingsService | undefined;
+    try { svc = ctx.getService<SettingsService>('settings'); } catch { /* not registered */ }
+    this.observed.serviceResolvable = Boolean(svc);
+    // Reaching into the private field on purpose: "was the engine bound at
+    // this instant" is the fact the whole window is defined by, and there is
+    // no public spelling of it.
+    this.observed.engineBound = Boolean((svc as unknown as { engine?: unknown })?.engine);
+    if (!svc) return;
+    svc.registerManifest(probeManifest);
+    try {
+      const r = await svc.set('receipt_probe', 'last_run', 'written-early');
+      this.observed.write = `resolved:${JSON.stringify(r.value)}`;
+    } catch (e: unknown) {
+      const err = e as { code?: string; status?: number };
+      this.observed.write = `threw:${err?.code}:${err?.status}`;
+    }
+    try {
+      const r = await svc.get<string>('receipt_probe', 'last_run');
+      this.observed.read = `resolved:${JSON.stringify(r.value)}`;
+    } catch (e: unknown) {
+      const err = e as { code?: string; status?: number };
+      this.observed.read = `threw:${err?.code}:${err?.status}`;
+    }
+  }
 }
 
 /**
@@ -236,7 +256,14 @@ class ReadyHookFromInitPlugin implements Plugin {
  * alongside. `withEngine: false` boots the lean kernel the plugin's OPTIONAL
  * `objectql` dependency exists for.
  */
-async function bootKernel(opts: { withEngine?: boolean } = {}) {
+async function bootKernel(opts: {
+  withEngine?: boolean;
+  writeAt?: AttemptAt;
+  /** The value a previous boot stored for the probe key. */
+  stored?: string;
+  /** `false` withholds `kernel:ready` and the two phases after it. */
+  bootPhaseHooks?: boolean;
+} = {}) {
   const withEngine = opts.withEngine !== false;
   const { driver, rowsOf } = makeMemoryDriver();
   const engine = new ObjectQL();
@@ -250,14 +277,23 @@ async function bootKernel(opts: { withEngine?: boolean } = {}) {
     engine.registry.registerObject(o as any, OWNER_PACKAGE);
   }
 
-  const probe = new ReadyHookFromInitPlugin();
-  const kernel = new LiteKernel({ logger: { level: 'error' } as never });
-  if (withEngine) kernel.use(new EnginePlugin(engine));
+  if (opts.stored !== undefined) {
+    rowsOf('sys_platform_setting').set('stored', {
+      id: 'stored', namespace: 'receipt_probe', key: 'last_run', value: opts.stored,
+    });
+  }
+
+  const probe = new EarlyWriterPlugin(opts.writeAt);
+  const kernel = opts.bootPhaseHooks === false
+    ? new ObjectKernel({ logger: { level: 'error' }, gracefulShutdown: false, skipSystemValidation: true, bootPhaseHooks: false })
+    : new LiteKernel({ logger: { level: 'error' } as never });
+  if (withEngine) await kernel.use(new EnginePlugin(engine));
   // `manifests: []` + `actionHandlers: {}` — the shipped bundles are irrelevant
   // here and registering an action against an unregistered namespace throws in
   // `init()`.
-  kernel.use(new SettingsServicePlugin({ registerRoutes: false, manifests: [], actionHandlers: {} }));
-  kernel.use(probe);
+  // The probe is mounted first, so without an ordering edge it starts first.
+  await kernel.use(probe);
+  await kernel.use(new SettingsServicePlugin({ registerRoutes: false, manifests: [], actionHandlers: {} }));
   await kernel.bootstrap();
 
   const svc = kernel.getService<SettingsService>('settings');
@@ -276,20 +312,20 @@ async function bootKernel(opts: { withEngine?: boolean } = {}) {
 // ---------------------------------------------------------------------------
 
 describe('the pre-bind window refuses a write instead of resolving it', () => {
-  it('a `kernel:ready` hook registered from `init()` is inside the window, and its write is refused', async () => {
+  it('the `start()` of a plugin ordered ahead of the settings plugin is inside the window, and its write is refused', async () => {
     const { probe, settingRows, auditRows } = await bootKernel();
 
     // The window, measured: the service is already reachable, the engine is not
     // yet bound. Both halves matter — a service that were NOT resolvable would
     // not be a silent-loss window, just a missing dependency.
-    expect(probe.observed.serviceResolvableAtReady).toBe(true);
-    expect(probe.observed.engineBoundAtReady).toBe(false);
+    expect(probe.observed.serviceResolvable).toBe(true);
+    expect(probe.observed.engineBound).toBe(false);
 
     // THE DIRECTION PIN. On the silent-accept behaviour this replaces the same
-    // probe recorded `resolved:"written-at-kernel-ready"` — measured on
+    // probe recorded `resolved:"written-early"` — measured on
     // `origin/main` before the fix, alongside the identical empty table below.
     // So the table being empty is NOT what this case tests; the refusal is.
-    expect(probe.observed.writeAtReady).toBe('threw:SETTINGS_ENGINE_NOT_BOUND:503');
+    expect(probe.observed.write).toBe('threw:SETTINGS_ENGINE_NOT_BOUND:503');
 
     // ADR-0112: `code` AND `status`, never one alone — asserted here on the
     // class rather than off a wire envelope, because no HTTP door can reach
@@ -307,20 +343,45 @@ describe('the pre-bind window refuses a write instead of resolving it', () => {
     expect(auditRows()).toEqual([]);
   });
 
+  it.each<AttemptAt>(['start-after', 'ready-from-init'])(
+    '1b. reads are open and writes are not (%s): the read is the stored value, the write is refused',
+    async (writeAt) => {
+      const { probe, settingRows, auditRows } = await bootKernel({ writeAt, stored: 'stored-before' });
+      expect(probe.observed.engineBound).toBe(true);
+      expect(probe.observed.write).toBe('threw:SETTINGS_ENGINE_NOT_BOUND:503');
+      expect(probe.observed.read).toBe('resolved:"stored-before"');
+      expect(settingRows()).toMatchObject([{ value: 'stored-before' }]);
+      expect(auditRows()).toEqual([]);
+    },
+  );
+
+  it('1c. a kernel that withholds the boot hooks answers stored values and goes on refusing writes', async () => {
+    const { svc, probe, settingRows } = await bootKernel({
+      writeAt: 'start-after', stored: 'stored-before', bootPhaseHooks: false,
+    });
+    expect(probe.observed.read).toBe('resolved:"stored-before"');
+    expect((await svc.get<string>('receipt_probe', 'last_run')).value).toBe('stored-before');
+    await expect(svc.set('receipt_probe', 'last_run', 'later')).rejects.toMatchObject({
+      code: 'SETTINGS_ENGINE_NOT_BOUND',
+      status: 503,
+    });
+    expect(settingRows()).toMatchObject([{ value: 'stored-before' }]);
+  });
+
   it('reads in the window are NOT gated — the ordinary startup sequence still works', async () => {
     const { probe } = await bootKernel();
     // The property under test: the read RESOLVED rather than raising. Refusing
     // reads too would turn a correct, ordinary boot-time read into an error,
     // which is a regression dressed as a fix.
-    expect(probe.observed.readAtReady).toMatch(/^resolved:/);
+    expect(probe.observed.read).toMatch(/^resolved:/);
     // And the value is the manifest DEFAULT. This half is deliberately coupled
-    // to the refusal in the same hook, and it is a second silent-loss witness:
+    // to the refusal in the same `start()`, and it is a second silent-loss witness:
     // on the behaviour this replaces the write above landed in the memory
-    // fallback, so this read answered `resolved:"written-at-kernel-ready"` —
+    // fallback, so this read answered `resolved:"written-early"` —
     // the phantom value, read straight back out of the store that no longer
     // exists after restart. Measured: neutering the guard turns this assertion
     // red with exactly that string.
-    expect(probe.observed.readAtReady).toBe('resolved:"never"');
+    expect(probe.observed.read).toBe('resolved:"never"');
   });
 });
 
@@ -376,7 +437,7 @@ describe('engine-less callers outside the window observe nothing new', () => {
 
     // Inside the window the answer is not yet known, so the write is still
     // refused — the guard is temporal, not a judgement about this kernel.
-    expect(probe.observed.writeAtReady).toBe('threw:SETTINGS_ENGINE_NOT_BOUND:503');
+    expect(probe.observed.write).toBe('threw:SETTINGS_ENGINE_NOT_BOUND:503');
 
     svc.registerManifest(probeManifest);
     const resolved = await svc.set('receipt_probe', 'last_run', 'lean-kernel');

@@ -133,7 +133,7 @@ import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
 import { actionRefusalText } from './actionRefusalText.js';
-import { halfPlacementParam, useDelegablePlacement } from './actionParamPlacement.js';
+import { missingPlacementUnitParam, useDelegablePlacement } from './actionParamPlacement.js';
 import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
   evalRowPredicate,
@@ -994,9 +994,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const formatKey = paramFormatErrorKey(param, formValues[param.name]);
       if (formatKey) newErrors[param.name] = formatKey;
     }
-    // A placement is a unit AND positions, or neither (`actionParamPlacement.ts`).
-    const halfPlacement = halfPlacementParam(visibleParams, formValues);
-    if (halfPlacement && !newErrors[halfPlacement]) newErrors[halfPlacement] = 'actionDialog.placementIncomplete';
+    // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
+    const missingUnit = missingPlacementUnitParam(visibleParams, formValues);
+    if (missingUnit && !newErrors[missingUnit]) newErrors[missingUnit] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;

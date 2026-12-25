@@ -191,11 +191,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -830,11 +830,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -950,11 +950,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
+        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. También lo es la siguiente a la que se une cuando la principal ha terminado. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
       },
       effective_from: {
         label: "Vigente desde",

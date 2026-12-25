@@ -51,7 +51,7 @@ const zhHant = {
       manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
-      setup_write: '儲存租戶及 Setup 設定頁面的更改，並可清除資料同步寫入的行。',
+      setup_write: '儲存租戶及 Setup 設定頁面的更改，可立即啟動資料同步，並可清除資料同步寫入的行。',
       studio_access: '進入應用搭建的中繼資料設計介面。',
       manage_sharing: '管理記錄共享:編寫並評估共享規則,並管理自己記錄以外的單條記錄共享。',
       view_all_audit_log: '越過父記錄讀取門禁,讀取持有人的審計日誌授權與行範圍所及的每一行合規審計記錄(sys_audit_log):包括已刪除記錄、已結束會話以及持有人無法開啟的記錄的相關行。在組織隔離下,組織讀者的行範圍是有關其組織的行(tenant_id);平台管理員可讀取每一行,包括部署級行。在單租戶模式下同樣如此:雖不強制隔離,部署級行(無 tenant_id)仍只提供給平台管理員。欄位級安全仍會收窄每行的變更前後快照。',
@@ -200,6 +200,7 @@ const zhHant = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失敗',
     parallelFailed: '一個或多個並行操作失敗',
+    serverFault: '伺服器出錯，操作沒有完成。請重試；如果仍然失敗，請聯絡管理員。',
     recordStillLoading: '此記錄仍在載入，請稍後重試。',
     serviceUnavailable: '此操作所需的服務在本系統未啟用，請聯絡管理員。',
     printInBrowser: '此處未配置列印為檔案，已為你開啟列印頁，請用瀏覽器列印此頁面。',
@@ -213,6 +214,7 @@ const zhHant = {
   },
   validation: {
     required: '{{field}}不能為空',
+    requiredParts: '{{field}}必須填寫{{parts}}',
     minLength: '{{field}}至少需要{{min}}個字元',
     maxLength: '{{field}}最多{{max}}個字元',
     min: '{{field}}不能小於{{min}}',
@@ -950,6 +952,9 @@ const zhHant = {
     groupBy: '分組依據',
     export: '匯出',
     exportAs: '匯出為 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '匯出需要單獨授權，可在權限集裡開啟。',
+    openPermissionSets: '開啟權限集',
     color: '顏色',
     rowColor: '行顏色',
     colorByField: '按欄位著色',
@@ -1196,6 +1201,7 @@ const zhHant = {
     itemTitle: '時間線條目',
   },
   gantt: {
+    loading: '甘特圖載入中…',
     column: {
       taskName: '任務名稱',
       start: '開始',
@@ -1889,6 +1895,10 @@ const zhHant = {
     totals: '彙總',
     subtotal: '小計',
     loading: '載入中…',
+    noMeasures: '這張報表還沒有指標，請至少選擇一個指標。',
+    chartTypeUnsupported: '無法繪製“{{type}}”型別的圖表，資料請看報表裡的表格。',
+    sourceUnsupported: '這個資料來源不支援報表。',
+    nothingToDisplay: '沒有可顯示的報表',
     forbiddenMessage: '你沒有檢視該報表資料的權限。',
     dateRange: {
       from: '開始',
@@ -1896,6 +1906,7 @@ const zhHant = {
       comparePrevious: '和上一期對比',
       datasetUnreadable: '該報表的時間範圍未指定維度，且無法讀取資料集“{{dataset}}”以確定其日期維度（{{reason}}）。',
       noSingleDateDimension: '該報表的時間範圍未指定維度，而資料集“{{dataset}}”聲明瞭 {{total}} 個日期維度（{{found}}），這裡需要恰好一個。請在報表的 dateRange.dimension 中指定日期維度。',
+      dimensionWithoutField: '資料集“{{dataset}}”的日期維度“{{dimension}}”沒有對應的欄位，報表無法按這段時間篩選。',
     },
     aggregate: {
       count: '計數',
@@ -4789,7 +4800,7 @@ const zhHant = {
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇{{label}}',
     requiredError: '{{label}}為必填項',
-    placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
+    placementIncomplete: '還需選擇{{label}}：職位要和業務單元一起選。如果不安排任職，請清空職位。',
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
@@ -6114,6 +6125,7 @@ const zhHant = {
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',

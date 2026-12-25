@@ -38,7 +38,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           user: "Benutzer",
           group: "Gruppe",
           position: "Position",
-          unit_and_subordinates: "Geschäftsbereich und untergeordnete"
+          unit_and_subordinates: "Geschäftsbereich und untergeordnete",
+          business_unit: "Geschäftsbereich"
         }
       },
       recipient_id: {

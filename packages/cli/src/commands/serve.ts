@@ -138,6 +138,7 @@ import { graftAuthoredRuntimeMembers, isAppPluginLike, type RuntimeGraftResult }
 import {
   shouldAutoRegisterObjectQL,
   shouldAutoRegisterStorageDriver,
+  odataDriverNames,
   stackDeclaresMetadata,
   bundleDeclaresTranslations,
   resolveStackCollection,
@@ -6245,7 +6246,10 @@ export default class Serve extends Command {
           init: async (ctx: any) => {
             const services: Map<string, any> = ctx.getServices();
             const engine = services.get('objectql');
-            const hasDriver = [...services.keys()].some((name) => name.startsWith('driver.'))
+            // An OData service's driver is not storage: it holds no platform table.
+            const odata = odataDriverNames(plugins);
+            const hasDriver = [...services.keys()]
+              .some((name) => name.startsWith('driver.') && !odata.has(name.slice('driver.'.length)))
               || (typeof engine?.getDefaultDriverName === 'function'
                 && engine.getDefaultDriverName() !== undefined);
             if (hasDriver) return;

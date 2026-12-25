@@ -38,7 +38,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           user: "ユーザー",
           group: "グループ",
           position: "ポジション",
-          unit_and_subordinates: "ビジネスユニットと下位階層"
+          unit_and_subordinates: "ビジネスユニットと下位階層",
+          business_unit: "ビジネスユニット"
         }
       },
       recipient_id: {

@@ -149,6 +149,7 @@ import {
 } from '../utils/workspacePreference.js';
 import { nativeShare } from '@object-ui/mobile';
 import { useActionModal } from '../hooks/useActionModal.js';
+import { useDialogRunToasts } from '../hooks/useDialogRunToasts.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
@@ -838,6 +839,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [barTitleSlot, setBarTitleSlot] = useState<HTMLElement | null>(null);
   const [barActionSlot, setBarActionSlot] = useState<HTMLElement | null>(null);
   const [barClaimed, setBarClaimed] = useState(false);
+  // objectstack#45476 — the record whose header `⋯` is open, remembered for the
+  // header that replaces this one: the default page's stands until the pages
+  // are read, then the object's own page draws its own.
+  const [headerMoreOpenFor, setHeaderMoreOpenFor] = useState<string | null>(null);
   const pageHeaderBar = useMemo<RecordHeaderBar>(
     () => ({ titleSlot: barTitleSlot, actionSlot: barActionSlot, claim: setBarClaimed }),
     [barTitleSlot, barActionSlot],
@@ -1606,6 +1611,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
 
   // Param collection dialog state (promise-based)
   const [paramState, setParamState] = useState<ParamDialogState>({ open: false, params: [] });
+  // The error toasts raised while that dialog runs its action.
+  const { holdDuring, holdable } = useDialogRunToasts();
 
   // Result-dialog state — one-shot reveal of action response data
   // (2FA secrets, OAuth client_secret, recovery codes).
@@ -1740,8 +1747,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         interpolate,
         resolve,
         // The runner's `run`, as `useConsoleActionRuntime` forwards it: a
-        // refused run keeps what the user typed (objectui#13161).
-        run,
+        // refused run keeps what the user typed (objectui#13161), and its error
+        // toasts wait for its answer (objectstack#45490).
+        run: run && holdDuring(run),
         // The panel above the params, picked as `useConsoleActionRuntime`
         // picks it (objectstack#30205).
         // The action's declared `preflight` read joins the same slot
@@ -1758,7 +1766,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
+  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
   // "Undo" button (for `undoable` actions) restores the record's prior values.
@@ -1779,7 +1787,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     },
   });
 
-  const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
+  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
     // Undo the success variant carries. A failed run passes neither, and
@@ -1832,6 +1840,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         : {}),
     });
   }, [undoCtl]);
+  // A refusal the open param dialog shows gets no toast (objectstack#45490).
+  const toastHandler = useMemo(() => holdable(raiseToast), [holdable, raiseToast]);
 
   // The app an in-place hop from this page is hosted under (objectui#13396).
   // This view's `ActionProvider` shadows the console runtime's for every
@@ -4229,6 +4239,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     || pageRecordStatus === 'forbidden'
     || pageRecordStatus === 'failed'
   );
+  // A page with no header to draw closes the `⋯`: a Retry never opens it again.
+  useEffect(() => {
+    if (settledWithoutRecord) setHeaderMoreOpenFor(null);
+  }, [settledWithoutRecord]);
   const paneRecordTitle = recordTitle
     || ((holdsRouteRecord || settledWithoutRecord) && recordCrumbName ? recordCrumbName : undefined);
   useEffect(() => {
@@ -5553,6 +5567,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#43809 — the ⌘K palette lists every entry the header of the
     // record on top draws, on its page and in a drawer or a pane alike.
     drawnActions: recordActions,
+    moreMenu: {
+      open: headerMoreOpenFor === routeRecordKey,
+      onOpenChange: (open) => setHeaderMoreOpenFor(open ? routeRecordKey : null),
+    },
   };
   const sharedChrome = (
     <>

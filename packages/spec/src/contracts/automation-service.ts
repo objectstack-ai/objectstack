@@ -21,7 +21,7 @@ import type { ConversionNotice, ConversionTodoNotice } from '../conversions/type
 import type { ExecutionContext } from '../kernel/execution-context.zod';
 import type { JobRunTrigger } from './job-service';
 import type { FlowRegistration } from '../api/protocol.zod';
-import type { FlowInnerRefusal, RecordUpdateStart } from '../api/automation-api.zod';
+import type { ConnectorSourceTrialReport, ConnectorSourceTrialRequestParsed, FlowInnerRefusal, RecordUpdateStart } from '../api/automation-api.zod';
 import type { DroppedFieldsEvent } from '../data/data-engine.zod';
 import type { FieldError } from '../api/errors.zod';
 
@@ -1528,6 +1528,16 @@ export interface SyncRunStarted {
     runId: string;
 }
 
+/** What {@link IAutomationService.trialConnectorSource} is asked: the door's request, and for whom. */
+export interface ConnectorSourceTrialInput extends Omit<ConnectorSourceTrialRequestParsed, 'package'> {
+    /** The package the mapping would belong to; `null` for the environment. */
+    callerPackageId: string | null;
+    /** The organization whose connection the connector uses. */
+    organizationId: string;
+    /** Who asked: named in the log line, and holds at most one waiting test per connector. */
+    requestedBy: string;
+}
+
 /** Whether this deployment runs package-authored work on a schedule. */
 export interface ScheduledWorkState {
     enabled: boolean;
@@ -1586,6 +1596,14 @@ export interface SyncPurgeJob {
     packageId?: string;
 }
 
+/** A job that writes the same records as the purged mapping, through another one. */
+export interface SyncPurgeSharingJob extends SyncPurgeJob {
+    /** The mapping it pulls. */
+    mapping: string;
+    /** The package that holds that mapping; absent for one the environment holds. */
+    mappingPackage?: string;
+}
+
 /** A purge that started: nothing refused it, and it now removes the rows in the background. */
 export interface SyncPurgeStarted {
     /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
@@ -1605,6 +1623,13 @@ export interface SyncPurgeStarted {
     /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
     withoutSource: number;
     jobs: SyncPurgeJob[];
+    /**
+     * [ADR-0153 D3] The enabled jobs that write the same records through
+     * another mapping. Records of theirs can be among the removed rows, and
+     * their mapping's read position stays, so an incremental pull does not
+     * bring those back. Absent when there is none, and when no row is removed.
+     */
+    sharedWith?: SyncPurgeSharingJob[];
 }
 
 /**
@@ -1730,7 +1755,8 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
      * declared: `from` is the starting point sent as `query[param]` (the
      * position the latest committed pull of the mapping stored: the highest
      * value it wrote to `target`, or on a date or datetime target the start of
-     * its read when that is earlier), `undefined` when none is stored.
+     * its read when that is earlier), less the stretch the mapping reads again
+     * (`rereadSeconds` / `rereadAmount`), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }
@@ -1753,9 +1779,9 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
     readPath: 'builtin' | 'floored';
     /**
      * The window field, the position the read started from, and the position
-     * this run committed at a window's end (absent when the run wrote no row),
-     * each in the field's storage form: an ISO date-time, an ISO date or an
-     * integer.
+     * this run committed at a window's end (absent when the run wrote no row,
+     * or reached no position at or above the one it resumed from), each in the
+     * field's storage form: an ISO date-time, an ISO date or an integer.
      */
     watermark: { field: string; from: string | number; committed?: string | number };
 }
@@ -2732,6 +2758,24 @@ export interface IAutomationService {
      * Optional: absent on an implementation that serves no pull.
      */
     startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Read the first page of a connector source once, and try its second, for
+     * a builder who has not saved a mapping yet. Only a read is sent: `GET` on
+     * a `rest` connector, an action whose `effect` is `'read'` on an `openapi`
+     * one. No record is written, no `sys_sync_run` row, no read position and no
+     * lease; one log line says who asked for what.
+     *
+     * Resolves whenever the source was asked, whatever it answered
+     * (`outcome`). Rejects, with an ADR-0112 `code` + `status` and a `reason`,
+     * only when it was not: a connector the package does not reach or that a
+     * pull could not read, an action that is not a read, an input the action
+     * refuses, or a test of the same connector by the same person that is still
+     * waiting (`409`, `'trial_running'`).
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    trialConnectorSource?(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport>;
 
     /**
      * Whether this deployment runs package-authored scheduled work, read now

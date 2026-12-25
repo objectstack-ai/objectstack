@@ -152,7 +152,13 @@ const CommentEditor: React.FC<{
   // traps the focus, and the trap takes it back. The effect runs after the
   // trap has let go.
   const box = React.useRef<HTMLTextAreaElement>(null);
-  React.useEffect(() => box.current?.focus(), []);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.focus();
+    // At the end of the comment: a box focused by script starts at its first letter.
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   const [draft, setDraft] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
   const trimmed = draft.trim();

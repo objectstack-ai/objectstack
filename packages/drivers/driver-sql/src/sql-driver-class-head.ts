@@ -46,6 +46,7 @@ import type { Knex } from 'knex';
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
+import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
@@ -260,7 +261,9 @@ export class ClassHeadFacet {
     const pinned = SqlDriver.withPostgresCalendarDayAsText(
       SqlDriver.withMysqlCalendarDayAsText(SqlDriver.withUtcSession(bounded)),
     );
-    return SqlDriver.MYSQL_EMIT_CLIENTS.has(SqlDriver.clientSpelling(knexConfig)) ? withExactMysqlIntegers(pinned) : pinned;
+    const client = SqlDriver.clientSpelling(knexConfig);
+    if (SqlDriver.POSTGRES_EMIT_CLIENTS.has(client)) return withLockWaitLimits(pinned, 'postgres');
+    return SqlDriver.MYSQL_EMIT_CLIENTS.has(client) ? withLockWaitLimits(withExactMysqlIntegers(pinned), 'mysql') : pinned;
   }
 
   /**
