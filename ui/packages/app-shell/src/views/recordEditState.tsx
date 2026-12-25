@@ -499,7 +499,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     const ops = built.ops.filter((_, i) => kept[i]);
     const owners = built.owners.filter((_, i) => kept[i]);
     if (ops.length === 0) {
-      await finish();
+      // Everything taken back while an attempt may be stored: read it all again, as Cancel does.
+      if (saveOpen) cancel();
+      else await finish();
       sayWhatWasSkipped();
       return;
     }
@@ -566,7 +568,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, cancel, saveStep, untouchedNotSaved, saveWithOcc, attemptSave, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, cancel, saveOpen, saveStep, untouchedNotSaved, saveWithOcc, attemptSave, saveBatchWithOcc, t]);
 
   controlRef.current = active ? { save, cancel } : null;
 
@@ -602,6 +604,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
         },
       };
 
+  const barShown = Boolean(inline?.error || bodyTablesReadOnly || saveOpen);
+
   return (
     <RecordEditSessionContext.Provider value={active && bodyTablesEditable ? session : null}>
       <RecordBodyTableEditorSlotContext.Provider value={editorSlot}>
@@ -628,11 +632,15 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {active && (inline?.error || bodyTablesReadOnly || saveOpen) && (
+      {/* Mounted while the edit state is on: `SaveConfirming` is a live region,
+          and one that appears together with its text is not read out. */}
+      {active && (
         <div
-          className="sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
-          data-record-edit-state=""
-          data-fab-yield=""
+          className={barShown
+            ? 'sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm'
+            : 'sr-only'}
+          data-record-edit-state={barShown ? '' : undefined}
+          data-fab-yield={barShown ? '' : undefined}
         >
           {bodyTablesReadOnly && (
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
