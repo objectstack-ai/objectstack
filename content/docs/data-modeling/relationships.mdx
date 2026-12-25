@@ -71,13 +71,9 @@ price_book: Field.lookup('price_book', {
   leaves out every record that `members`, a multi-valued field, already holds. `notIn` is the
   only operator that takes a list, and it takes nothing else: `os validate` refuses it on a
   path that holds one value. `in` takes no reference.
-- **Where it resolves.** In a record form, whatever its layout, and in a lookup cell of a line
-  grid: the lines of a master-detail entry form, a record page's body table while the page is
-  edited, and `record:line_items`. There the record being edited is the line, with the cells not
-  saved yet; a line that is not saved yet does not hold its parent, so a path through that
-  relationship is empty there. Every other picker host leaves every `{ $record }` entry out:
-  inline edit on a record page, a record page's header or related list, an action's parameter
-  dialog, and a bulk action over selected rows.
+- **Where it resolves.** In a record form, whatever its layout. Every other picker host leaves
+  every `{ $record }` entry out: inline edit on a record page, a record page's header or
+  related list, an action's parameter dialog, and a bulk action over selected rows.
 - **An empty value.** While the referenced value is empty (null, unset, an empty string, an
   empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
   out of the candidate query: a quote whose account has no market is offered every book the other
