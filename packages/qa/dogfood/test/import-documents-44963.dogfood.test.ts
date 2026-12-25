@@ -305,7 +305,7 @@ for (const cell of CELLS) {
       const file = csv('G-4,Acme,,changed,Nut,2,20');
       // The dry run counts the lines the person sees, and tells nothing of the other.
       expect((await load(file, { dryRun: true }, 'narrow')).answer.lines).toEqual({ created: 1, deleted: 1 });
-      expect(codes((await load(file, {}, 'narrow')).answer)).toEqual(['RECORD_NOT_FOUND']);
+      expect((await load(file, {}, 'narrow')).answer.results).toMatchObject([{ code: 'RECORD_NOT_FOUND', error: 'This record does not exist, or you do not have access to it.' }]); // names no id and no object
       expect(await order('G-4')).not.toMatchObject({ note: 'changed' });
       expect(await linesOf('G-4')).toEqual(['Bolt×1', 'Secret×1']);
     });
