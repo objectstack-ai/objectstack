@@ -212,6 +212,20 @@ describe('the record a modal page was opened from (objectstack#45410)', () => {
     expect(await pressAndRead(screen.findByTestId('related-toolbar-action-pick_for_list'))).toBe(expected);
   });
 
+  it("is the record the rows hang from, for a related list among another record's detail view", async () => {
+    const list = { type: 'record:related_list', objectName: 'crm_order', relationshipField: 'account', columns: ['name'] };
+    draw(
+      <RelatedRecordActionsBridge appName="crm" objects={[ORDER, ACCOUNT]} dataSource={dataSource} parentObjectName="crm_account" parentRecordId="a1">
+        <DetailView
+          schema={{ type: 'detail-view', objectName: 'crm_order', resourceId: 'o1', data: ROW, fields: [{ name: 'name' }], footer: list } as any}
+          dataSource={dataSource}
+        />
+      </RelatedRecordActionsBridge>,
+      ACCOUNT_PAGE,
+    );
+    expect(await pressAndRead(screen.findByTestId('related-toolbar-action-pick_for_list'))).toBe('crm_account/a1');
+  });
+
   it("is the page's own while the row it draws is still the one a step left behind", async () => {
     const action = { ...PICK_PERSON, objectName: 'crm_person' };
     draw(

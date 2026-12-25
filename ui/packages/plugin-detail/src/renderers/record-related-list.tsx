@@ -23,7 +23,6 @@ import {
   useSafeFieldLabel,
   useSettledSchema,
   useRelatedRecordActions,
-  usePressedRecord,
   type ElementDataSourceMapping,
   type RelatedRowActionDef,
 } from '@object-ui/react';
@@ -35,6 +34,7 @@ import {
   columnIdentity,
   elementDataSourceBlock,
   isElementDataSourceConfig,
+  actionRecordPair,
   resolveAffordance,
   servedObjectPluralLabel,
   toPredicateRecord,
@@ -324,7 +324,11 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       : ((toPredicateRecord(ctx?.data as Record<string, unknown> | null | undefined, ctx?.objectSchema?.fields) as any)?.[relationshipValueField] ?? null);
 
   const relatedActions = useRelatedRecordActions();
-  const pressedRecord = usePressedRecord();
+  // The record the rows hang from is the one a page opened from the toolbar is told.
+  const parentObjectName = ctx?.objectName;
+  const parentRecordId = ctx?.recordId;
+  const parentPair = React.useMemo(() => actionRecordPair(parentObjectName, parentRecordId), [parentObjectName, parentRecordId]);
+  const pressedRecord = ctx ? parentPair : undefined;
   // The list's own filter, resolved the way `RelatedList` resolves it for its
   // query (same hook, same scope, at the same place in the tree), so the host
   // scopes "View all" by the value the rows were read with (objectstack#25888).
