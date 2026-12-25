@@ -1977,6 +1977,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesSummary': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesUnavailable': '暂时读不到应用市场的更新信息，这里无法显示哪些应用有新版本。',
+  'engine.packages.installedApps.localListUnread': '暂时读不到直接安装在本系统中的应用清单，部分应用可能未显示，或没有「详情」和「卸载」。',
   'engine.packages.installedApps.modulesOne': '{count} 个模块',
   'engine.packages.installedApps.modules': '{count} 个模块',
   'engine.packages.installedApps.showModules': '展开 {name} 的 {count} 个模块',
