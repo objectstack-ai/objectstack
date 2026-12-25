@@ -29,6 +29,7 @@ import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { overviewRows, type ServedObject } from '../accessOverview/accessOverviewModel.js';
 import { usePositionsCopy } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import { isAudienceAnchor } from './positionsModel.js';
 import { ADJUST_IO, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
 import { SinglePermissionFlow } from './AddPermissionSetDialog.js';
@@ -313,7 +314,7 @@ function CapabilityList({
               · {capabilityLabel(cap.name)}{' '}
               <span className="text-xs text-muted-foreground">
                 {c('what.capabilityFrom', {
-                  sets: capabilitySourcesOf(cap, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep')),
+                  sets: joinNames(capabilitySourcesOf(cap, answer, setLabel, (label) => c('what.viaEveryone', { set: label })), c('ops.sep')),
                 })}
               </span>
             </li>
@@ -404,7 +405,7 @@ export function WhatTable({
                 <td className="px-3 py-2">{scopeCell(row, 'write')}</td>
                 {fieldColumn ? <FieldsCell row={row} /> : null}
                 <td className="px-3 py-2 text-xs text-muted-foreground" data-testid="position-what-from">
-                  {sourcesOf(row, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep'))}
+                  {joinNames(sourcesOf(row, answer, setLabel, (label) => c('what.viaEveryone', { set: label })), c('ops.sep'))}
                 </td>
               </tr>
             ))}

@@ -102,6 +102,8 @@ const ja = {
       errorCount_other: "エラー {{count}} 件",
       undoImport: "インポートを取り消す",
       undoing: "取り消し中…",
+      undoingProgress: "取り消し中 {{processed}}/{{total}}…",
+      undoInterrupted: "取り消しは {{total}} 行中 {{processed}} 行で中断しました。もう一度取り消すと、残りの行から続けます。",
       undoConfirm: "このインポートを取り消しますか？作成されたレコードは削除され、更新されたレコードは以前の値に戻されます。",
       reverted: "取り消し済み",
       undoPartial: "{{count}} 行を取り消せませんでした。もう一度取り消すと、これらの行だけを再試行します。",

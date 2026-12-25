@@ -154,6 +154,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:lookup-filter-record-path-structured-refused': ['objects', 'objectExtensions'],
   '19:lowered-hook-and-action-bodies-capabilities-judged': ['hooks', 'actions', 'objects'],
   '19:mapping-source-field-gone-refuses-pull': ['mappings'],
+  '19:mapping-upsert-key-unmatchable-refused': ['mappings'],
   '19:master-detail-total-field-requires-amount-field': ['pages', 'objects'],
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],

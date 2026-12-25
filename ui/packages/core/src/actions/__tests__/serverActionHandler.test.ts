@@ -489,3 +489,38 @@ describe('createServerActionHandler — refusal reasons relay (objectstack#37403
     expect(res).toEqual({ success: false, error: text, userMessage: text, refusals });
   });
 });
+
+/**
+ * An action that crashed on the server (objectstack#42846). The door withholds
+ * the crash and answers one fixed English phrase, which tells a person nothing;
+ * the result carries a sentence that says what to do, with its pack key.
+ */
+describe('createServerActionHandler — a crash the server withholds (objectstack#42846)', () => {
+  const answering = (status: number, error: Record<string, unknown>) =>
+    createServerActionHandler({
+      fetch: vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({ success: false, error }) }),
+    })({ name: 'discount', type: 'script' } as any);
+
+  it.each([
+    ['INTERNAL_ERROR', 'Internal server error'],
+    ['DATABASE_ERROR', 'Internal data error'],
+  ])('%s with only the fixed phrase answers the sentence and its key', async (code, message) => {
+    expect(await answering(500, { code, message })).toEqual({
+      success: false,
+      error: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
+      errorKey: 'actions.serverFault',
+    });
+  });
+
+  it('CONTROL: a 500 that says what happened keeps its words, and so does a marked one', async () => {
+    const timeout = "Action 'discount' ran out of time.";
+    expect(await answering(500, { code: 'INTERNAL_ERROR', message: timeout })).toEqual({ success: false, error: timeout });
+    expect(await answering(500, { code: 'INTERNAL_ERROR', message: 'Internal server error', userMessage: 'The deal is saved.' }))
+      .toEqual({ success: false, error: 'Internal server error', userMessage: 'The deal is saved.' });
+  });
+
+  it('CONTROL: the phrase on a refusal is no crash', async () => {
+    expect(await answering(400, { code: 'VALIDATION_ERROR', message: 'Internal server error' }))
+      .toEqual({ success: false, error: 'Internal server error' });
+  });
+});

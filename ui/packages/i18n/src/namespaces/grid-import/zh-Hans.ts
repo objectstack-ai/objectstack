@@ -211,6 +211,8 @@ const zh = {
       // 撤销 / 逻辑回滚
       undoImport: '撤销导入',
       undoing: '撤销中…',
+      undoingProgress: '撤销中，已处理 {{processed}}/{{total}}…',
+      undoInterrupted: '撤销在第 {{processed}}/{{total}} 行时中断。再次撤销会继续处理剩下的行。',
       reverted: '已撤销',
       undoPartial: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
       undoPartial_one: '{{count}} 行未能撤销。再次撤销只会重试这一行。',

@@ -682,7 +682,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                   <MemberNote view={v} c={c} />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {c('col.addedBy')}{colon}{v.grantedBy ?? c('none')}
+                  {c('col.addedBy')}{colon}<bdi>{v.grantedBy ?? c('none')}</bdi>
                   {v.addedOn ? ` · ${v.addedOn}` : ''}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
