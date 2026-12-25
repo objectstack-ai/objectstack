@@ -343,7 +343,9 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > system write that names a missing record. Only a record the door returned is judged further: `invalid_value` on
 > the lookup (`VALIDATION_FAILED` / 400) when it is the record itself, belongs to another organization, stores no
 > rate or is in another currency. No message states a value of the named record, and no error code is new. The
-> copied rate is read under the follower's own field permissions.
+> engine reads the named record's rate and home amount itself. What it stores on the follower is from then on
+> governed by the follower's field permissions. For administrators: give a follower's rate and home fields the
+> same field permissions as the original's.
 >
 > **The lock.** The ruling picks the lock over leaving the original free to change, where one edit would leave the
 > pair apart. No cascade is this amendment's own reading, for D2's reason: a cascade "would re-rate stored
@@ -351,13 +353,13 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > its document date, its currency or the record it follows itself, or when it would convert the amount again at
 > another rate than the stored one, or at none. The ruling names the first two; the others move the same stored
 > rate. The answer is D2's `invalid_value`, before anything is written. Its limits: the same value again, or a
-> first date or code over a blank one, passes where the stored rate stays the same. A follower in the recycle bin
-> counts, as in D2. The lock lifts once no row names the record. For a write refused as converting again, the
-> remedy is to recompute first, then write: the explicit recompute is not held, for the record it writes and
-> nothing else. A `validate()` preview sees no converted rate, so it does not name that refusal; the write does. A
-> delete is `restrict`'s to refuse, on live rows. A follower restored after its original was deleted returns as
-> stored: a write that converts it answers `reference_not_found`, and a recompute skips it for the first reason
-> below.
+> first date or code over a blank one, passes where the stored rate stays the same or where none was stored. A
+> follower in the recycle bin counts, as in D2. The lock lifts once no row names the record. For a write refused
+> as converting again, the remedy is to recompute first, then write: the explicit recompute is not held, for the
+> record it writes and nothing else. A `validate()` preview sees no converted rate, so it does not name that
+> refusal; the write does. A delete is `restrict`'s to refuse, on live rows. A follower restored after its
+> original was deleted returns as stored: a write that converts it answers `reference_not_found`, and a recompute
+> skips it for the first reason below.
 >
 > **The recompute.** Amounts that name no record convert first, then the others, the shortest chain first. Under
 > `--since`, an amount that names a record is in the window when the record its chain ends at is, so a pair moves
