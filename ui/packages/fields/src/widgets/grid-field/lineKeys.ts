@@ -8,7 +8,7 @@
 
 import { isEmptyValue, sameValue } from '../pickOverwriteRule.js';
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 
 /** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
 export function lineIdOf(row: Row): unknown {
