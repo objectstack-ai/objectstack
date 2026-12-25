@@ -690,7 +690,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
                 debugTarget,
               )
             ) : (
-              <div className="border-l bg-muted/20">
+              <div className="border-s bg-muted/20">
                 <FlowSimulatorPanel nodes={nodes} edges={edges} variables={variables} flowType={d.type} locale={locale} onRunStateChange={setRunHL} />
               </div>
             ))}
@@ -825,7 +825,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
               the engine run history. Collapsible so the canvas can use the
               full width. */}
           {showProblems ? (
-            <div className="border-l bg-muted/20">
+            <div className="border-s bg-muted/20">
               <ProblemsPanel
                 problems={problems}
                 nodes={nodes}
@@ -836,7 +836,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
               />
             </div>
           ) : showDebug ? (
-            <div className="border-l bg-muted/20">
+            <div className="border-s bg-muted/20">
               <FlowSimulatorPanel
                 nodes={nodes}
                 edges={edges}
@@ -847,11 +847,11 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
               />
             </div>
           ) : showRuns && flowName ? (
-            <div className="border-l bg-muted/20">
+            <div className="border-s bg-muted/20">
               <FlowRunsPanel flowName={flowName} packageId={packageId} nodes={nodes} locale={locale} />
             </div>
           ) : showVars ? (
-            <div className="border-l bg-muted/20 p-3 text-xs space-y-2">
+            <div className="border-s bg-muted/20 p-3 text-xs space-y-2">
               <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
                 <Variable className="h-3 w-3" /> {tr('engine.flowPreview.variables', locale)}
               </div>

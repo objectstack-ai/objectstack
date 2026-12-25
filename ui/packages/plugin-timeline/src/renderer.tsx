@@ -1681,8 +1681,14 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
                   dateTime={item.time || item.startDate}
                   className="!mb-1 text-xs"
                 >
-                  {dateLabel}
-                  {endLabel && <span className="text-muted-foreground/70"> → {endLabel}</span>}
+                  {/* Each date by itself, so a right-to-left page puts the first one first. */}
+                  <span className="[unicode-bidi:isolate]">{dateLabel}</span>
+                  {endLabel && (
+                    <span className="text-muted-foreground/70">
+                      {' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}
+                      <span className="[unicode-bidi:isolate]">{endLabel}</span>
+                    </span>
+                  )}
                 </TimelineTime>
               )}
               {item.title && <TimelineTitle className="text-sm sm:text-base mb-1">{item.title}</TimelineTitle>}
@@ -1722,7 +1728,7 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
             <section key={`${g.key}-${gi}`} className="mb-4">
               <header className="sticky top-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-1.5 backdrop-blur bg-background/90 text-xs font-semibold uppercase tracking-wide text-muted-foreground border-b">
                 <span>{g.key}</span>
-                <span className="ml-2 text-muted-foreground/60 font-normal normal-case">
+                <span className="ms-2 [unicode-bidi:isolate] text-muted-foreground/60 font-normal normal-case">
                   {g.items.length}
                 </span>
               </header>

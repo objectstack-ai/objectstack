@@ -481,7 +481,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
       expect(at(builtInLocales.de, 'gantt.linkEnd.end')).toBe('Ende');
       expect(at(builtInLocales['zh-Hans'], 'gantt.linkType.fs')).toBe('完成 → 开始');
       expect(at(builtInLocales['zh-Hans'], 'gantt.linkEnd.start')).toBe('开始');
-      expect(at(builtInLocales.ar, 'gantt.linkType.fs')).toBe('نهاية → بداية');
+      expect(at(builtInLocales.ar, 'gantt.linkType.fs')).toBe('نهاية ← بداية');
       expect(at(builtInLocales.ar, 'gantt.linkEnd.start')).toBe('بداية');
       expect(at(builtInLocales.ar, 'gantt.linkEnd.end')).toBe('نهاية');
     });

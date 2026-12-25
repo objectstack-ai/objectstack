@@ -452,6 +452,30 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
   });
 
   /**
+   * The rows inside the sidebar (objectstack#44676): each patch only gives a
+   * side its logical name, or mirrors a shift with `rtl:`, so a left-to-right
+   * document draws what upstream draws.
+   */
+  it('sidebar declares the reading-side patches', () => {
+    const family = LOCAL_PATCHES.sidebar.filter((p: { issue: string }) => p.issue === 'objectstack#44676');
+    expect(family).toHaveLength(8);
+    const physical = (classes: string) =>
+      classes
+        .replace(/ rtl:\S+/g, '')
+        .replace(/\btext-start\b/g, 'text-left')
+        .replace(/\bborder-s\b/g, 'border-l')
+        .replace(/\bend-(?=\d)/g, 'right-')
+        .replace(/\bms-/g, 'ml-')
+        .replace(/\bpe-/g, 'pr-');
+    for (const p of family as Array<{ id: string; find: string; replace: string }>) {
+      expect(physical(p.replace), p.id).toBe(p.find);
+    }
+    // Nothing in the file names a physical side of a row, a sub-menu or the page's gap.
+    const shipped = fs.readFileSync(path.join(uiDir, 'sidebar.tsx'), 'utf-8');
+    expect(shipped.match(/(?<![\w-])(?:text-(?:left|right)|[mp][lr]-[\d.]+|border-[lr]|(?:left|right)-\d[\d./]*)(?![\w-])/g) ?? []).toEqual([]);
+  });
+
+  /**
    * The eighth family: the provider's own cookie name (objectstack#36899), so
    * Studio's left menu keeps its collapse state apart from the app sidebar's.
    * The four halves are listed because any one alone leaves the read and the
@@ -486,12 +510,13 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
     ]);
   });
 
-  it('sidebar declares no patch outside those six families', () => {
+  it('sidebar declares no patch outside those seven families', () => {
     const issues = [...new Set(LOCAL_PATCHES.sidebar.map((p: { issue: string }) => p.issue))].sort();
     expect(issues).toEqual([
       'objectstack#36899',
       'objectstack#37018',
       'objectstack#37914',
+      'objectstack#44676',
       'objectui#10859',
       'objectui#11464',
       'objectui#4234',

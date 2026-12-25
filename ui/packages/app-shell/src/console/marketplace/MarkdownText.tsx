@@ -478,13 +478,18 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         );
       case 'code':
         return (
-          <pre key={i} className="overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
+          // Code reads left to right in every language.
+          <pre key={i} dir="ltr" className="overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
             <code className="font-mono">{b.text}</code>
           </pre>
         );
       case 'table': {
         const { head, rows, align } = b.table!;
-        const alignClass = (c: number) => ALIGN_CLASSES[align[c] ?? 'left'];
+        // A side the author wrote stays; a column without one starts where its text does.
+        const alignClass = (c: number) => {
+          const side = align[c];
+          return side ? ALIGN_CLASSES[side] : 'text-start';
+        };
         return (
           <div key={i} className="overflow-x-auto rounded-lg border">
             <table className="w-full border-collapse">
