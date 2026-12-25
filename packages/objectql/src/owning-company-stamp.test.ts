@@ -99,7 +99,7 @@ describe('[ADR-0117] the company of a new record', () => {
 
   const define = (body: Row) => engine.registry.registerObject({ label: body.name, ...body } as any, 'pkg');
   const create = (object: string, row: Row, context: any) => engine.insert(object, row as any, { context } as any) as Promise<Row>;
-  const markOf = (object: string, id: string) => d.storeFor(object).get(id)?.owning_business_unit_id ?? null;
+  const markOf = (object: string, id: string) => d.storeFor(object).get(id)?.owning_company_id ?? null;
   /** Create, and answer the mark the stored row carries. */
   const marked = async (object: string, row: Row, context: any) => markOf(object, (await create(object, row, context)).id);
   const refusalOf = async (write: Promise<unknown>) => {
@@ -124,7 +124,7 @@ describe('[ADR-0117] the company of a new record', () => {
     define({ name: 'account', fields: { name } });
     define({ name: 'opportunity', fields: { name, account: lookup('account') } });
     define({ name: 'contact', fields: { name, account: { ...lookup('account'), type: 'master_detail' } } });
-    define({ name: 'quote', owningBusinessUnit: { inheritFrom: ['opportunity', 'order'] }, fields: {
+    define({ name: 'quote', owningCompany: { inheritFrom: ['opportunity', 'order'] }, fields: {
       name, account: { ...lookup('account'), type: 'master_detail' }, opportunity: lookup('opportunity'), order: lookup('order') } });
     define({ name: 'quote_line', fields: { name, quote: { ...lookup('quote'), type: 'master_detail' } } });
     define({ name: 'order', fields: { name } });
@@ -183,7 +183,7 @@ describe('[ADR-0117] the company of a new record', () => {
       ['by_many', { type: 'lookup', reference, label: 'A', multiple: true }, [account]],
       ['by_master', { type: 'master_detail', reference, label: 'A' }, account],
     ] as const) {
-      define({ name: object, owningBusinessUnit: { inheritFrom: ['from', 'constructor'] }, fields: { name, from: field } });
+      define({ name: object, owningCompany: { inheritFrom: ['from', 'constructor'] }, fields: { name, from: field } });
       expect([object, await marked(object, { name: 'x', from: value }, as('zhang'))]).toEqual([object, 'east']);
     }
   });
@@ -207,7 +207,7 @@ describe('[ADR-0117] the company of a new record', () => {
 
   describe('one transaction', () => {
     const asked = () => d.reads.filter((r) => r.ast?.fields?.includes('primary_business_unit_id')
-      || r.ast?.fields?.includes('owning_business_unit_id') || r.ast?.fields?.includes('parent_business_unit_id')).map((r) => r.object);
+      || r.ast?.fields?.includes('owning_company_id') || r.ast?.fields?.includes('parent_business_unit_id')).map((r) => r.object);
     const inOne = <T,>(body: (context: any) => Promise<T>) =>
       engine.transaction(async (trx: any) => body({ ...as('zhang'), ...trx }), as('zhang') as any) as Promise<T>;
     const moveOwnerTo = (unit: string, context: any) =>
@@ -299,7 +299,7 @@ describe('[ADR-0117] the company of a new record', () => {
         const quote = await create('quote', { name: 'q' }, context);
         const line = async () => markOf('quote_line', (await create('quote_line', { name: 'l', quote: quote.id }, context)).id);
         expect(await line()).toBe('east');
-        await engine.update('quote', { id: quote.id, owning_business_unit_id: 'south' } as any, { context: { ...context, isSystem: true } } as any);
+        await engine.update('quote', { id: quote.id, owning_company_id: 'south' } as any, { context: { ...context, isSystem: true } } as any);
         expect(await line()).toBe('south');
 
         d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'finance';
@@ -376,8 +376,8 @@ describe('[ADR-0117] the company of a new record', () => {
     const opportunity = await create('opportunity', { name: 'o', owner_id: 'zhang' }, as('zhang'));
     await engine.update('opportunity', { id: opportunity.id, owner_id: 'chen' } as any, { context: as('zhang') } as any);
     expect(markOf('opportunity', opportunity.id)).toBe('east');
-    await engine.update('opportunity', { id: opportunity.id, owning_business_unit_id: 'south', name: 'renamed' } as any, { context: as('zhang') } as any);
-    expect(d.storeFor('opportunity').get(opportunity.id)).toMatchObject({ name: 'renamed', owning_business_unit_id: 'east' });
+    await engine.update('opportunity', { id: opportunity.id, owning_company_id: 'south', name: 'renamed' } as any, { context: as('zhang') } as any);
+    expect(d.storeFor('opportunity').get(opportunity.id)).toMatchObject({ name: 'renamed', owning_company_id: 'east' });
   });
 
   it('an action body\'s create is a person\'s; any other system write derives nothing', async () => {
@@ -391,21 +391,21 @@ describe('[ADR-0117] the company of a new record', () => {
     it('wins over every other answer', async () => {
       const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
       const account = await create('account', { name: 'a', owner_id: 'chen' }, as('chen'));
-      expect(await marked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'chen', owning_business_unit_id: 'east' }, as('chen'))).toBe('east');
-      expect(await marked('opportunity', { name: 's', owning_business_unit_id: 'south' }, SYSTEM)).toBe('south');
+      expect(await marked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'chen', owning_company_id: 'east' }, as('chen'))).toBe('east');
+      expect(await marked('opportunity', { name: 's', owning_company_id: 'south' }, SYSTEM)).toBe('south');
     });
 
     it.each([['group'], ['finance']])('is refused where it is %s: the top unit of the group, a department', async (unit) => {
       for (const context of [as('zhang'), SYSTEM]) {
-        const refusal = await refusalOf(create('opportunity', { name: 'a', owning_business_unit_id: unit }, context));
-        expect(refusal).toMatchObject({ code: 'VALIDATION_FAILED', fields: [['owning_business_unit_id', 'invalid_value']] });
+        const refusal = await refusalOf(create('opportunity', { name: 'a', owning_company_id: unit }, context));
+        expect(refusal).toMatchObject({ code: 'VALIDATION_FAILED', fields: [['owning_company_id', 'invalid_value']] });
       }
       expect(d.storeFor('opportunity').size).toBe(0);
     });
 
     it('is refused in the preview as in the write', async () => {
-      const verdict: any = await engine.validate('opportunity', { name: 'a', owning_business_unit_id: 'finance' } as any, { context: as('zhang') } as any);
-      expect(JSON.stringify(verdict)).toContain('owning_business_unit_id');
+      const verdict: any = await engine.validate('opportunity', { name: 'a', owning_company_id: 'finance' } as any, { context: as('zhang') } as any);
+      expect(JSON.stringify(verdict)).toContain('owning_company_id');
       expect(verdict.valid).toBe(false);
     });
 
@@ -413,16 +413,16 @@ describe('[ADR-0117] the company of a new record', () => {
       const order = await create('order', { name: 'O', owner_id: 'chen' }, as('chen'));
       const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       const guest = { principalKind: 'guest', tenantId: ORG, positions: ['guest'], permissions: [] };
-      expect(await marked('order', { name: 'G', owning_business_unit_id: 'east' }, guest)).toBeNull();
-      expect(await marked('quote', { name: 'G', account: account.id, order: order.id, owning_business_unit_id: 'east' }, guest)).toBe('south');
+      expect(await marked('order', { name: 'G', owning_company_id: 'east' }, guest)).toBeNull();
+      expect(await marked('quote', { name: 'G', account: account.id, order: order.id, owning_company_id: 'east' }, guest)).toBe('south');
     });
 
     it('refuses its own row of a partial batch and lets the others land', async () => {
       const results: any[] = await engine.insertMany('opportunity', [
-        { name: 'a', owner_id: 'zhang' }, { name: 'b', owning_business_unit_id: 'finance' }, { name: 'c', owner_id: 'chen' },
+        { name: 'a', owner_id: 'zhang' }, { name: 'b', owning_company_id: 'finance' }, { name: 'c', owner_id: 'chen' },
       ] as any, { context: as('zhang') } as any);
       expect(results.map((r) => r.ok)).toEqual([true, false, true]);
-      expect([...d.storeFor('opportunity').values()].map((r) => r.owning_business_unit_id)).toEqual(['east', 'south']);
+      expect([...d.storeFor('opportunity').values()].map((r) => r.owning_company_id)).toEqual(['east', 'south']);
     });
   });
 
@@ -434,7 +434,7 @@ describe('[ADR-0117] the company of a new record', () => {
       const missing = await refusalOf(write('no_such_unit'));
       expect({ ...foreign, message: foreign.message.replaceAll('foreign', '*') })
         .toEqual({ ...missing, message: missing.message.replaceAll('no_such_unit', '*') });
-      expect(foreign.fields.map(([field]: [string]) => field)).toEqual(['owning_business_unit_id']);
+      expect(foreign.fields.map(([field]: [string]) => field)).toEqual(['owning_company_id']);
     };
     const noForeignRead = () => {
       const units = d.reads.filter((r) => r.object === 'sys_business_unit');
@@ -444,21 +444,21 @@ describe('[ADR-0117] the company of a new record', () => {
     beforeEach(() => engine.setTenancyPostureProvider(() => 'isolated'));
 
     it.each([['a system write', SYSTEM], ['a caller', as('zhang')]])('on create, by %s', async (_who, context) => {
-      await sameButForTheId((unit) => create('opportunity', { name: 'a', owning_business_unit_id: unit }, context));
+      await sameButForTheId((unit) => create('opportunity', { name: 'a', owning_company_id: unit }, context));
       noForeignRead();
       expect(d.storeFor('opportunity').size).toBe(0);
     });
 
     it('on create, by a system write whose row names that organization itself', async () => {
-      await sameButForTheId((unit) => create('opportunity', { name: 'a', organization_id: 'org_2', owning_business_unit_id: unit }, SYSTEM));
+      await sameButForTheId((unit) => create('opportunity', { name: 'a', organization_id: 'org_2', owning_company_id: unit }, SYSTEM));
       expect(d.reads.filter((r) => r.object === 'sys_business_unit')).toEqual([]);
     });
 
     it('on update, by a system write, by id and by predicate', async () => {
       const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       d.reads.length = 0;
-      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context: SYSTEM } as any));
-      await sameButForTheId((unit) => engine.update('opportunity', { owning_business_unit_id: unit } as any, { where: { name: 'a' }, multi: true, context: SYSTEM } as any));
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_company_id: unit } as any, { context: SYSTEM } as any));
+      await sameButForTheId((unit) => engine.update('opportunity', { owning_company_id: unit } as any, { where: { name: 'a' }, multi: true, context: SYSTEM } as any));
       noForeignRead();
       expect(markOf('opportunity', row.id)).toBe('east');
     });
@@ -466,8 +466,8 @@ describe('[ADR-0117] the company of a new record', () => {
     it('by a system write that names no organization: the record\'s decides', async () => {
       const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       const context = { isSystem: true, positions: [], permissions: [] };
-      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context } as any));
-      await engine.update('opportunity', { id: row.id, owning_business_unit_id: 'south' } as any, { context } as any);
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_company_id: unit } as any, { context } as any));
+      await engine.update('opportunity', { id: row.id, owning_company_id: 'south' } as any, { context } as any);
       expect(markOf('opportunity', row.id)).toBe('south');
     });
 
@@ -478,10 +478,10 @@ describe('[ADR-0117] the company of a new record', () => {
       for (const posture of ['isolated', 'single'] as const) {
         engine.setTenancyPostureProvider(() => posture);
         d.reads.length = 0;
-        await sameButForTheId((unit) => create('rate', { name: 'r', owning_business_unit_id: unit }, context));
-        const { id } = await create('rate', { name: 'r', owning_business_unit_id: 'own' }, context);
+        await sameButForTheId((unit) => create('rate', { name: 'r', owning_company_id: unit }, context));
+        const { id } = await create('rate', { name: 'r', owning_company_id: 'own' }, context);
         expect(markOf('rate', id)).toBe('own');
-        await sameButForTheId((unit) => engine.update('rate', { id, owning_business_unit_id: unit } as any, { context } as any));
+        await sameButForTheId((unit) => engine.update('rate', { id, owning_company_id: unit } as any, { context } as any));
         const units = d.reads.filter((r) => r.object === 'sys_business_unit');
         expect(units.length).toBeGreaterThan(0);
         for (const read of units) expect(read.ast.where).toHaveProperty('organization_id', null);
@@ -492,8 +492,8 @@ describe('[ADR-0117] the company of a new record', () => {
       engine.setTenancyPostureProvider(() => 'single');
       const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       d.reads.length = 0;
-      await sameButForTheId((unit) => create('opportunity', { name: 'b', owning_business_unit_id: unit }, SYSTEM));
-      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context: SYSTEM } as any));
+      await sameButForTheId((unit) => create('opportunity', { name: 'b', owning_company_id: unit }, SYSTEM));
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_company_id: unit } as any, { context: SYSTEM } as any));
       expect(d.reads.filter((r) => r.object === 'sys_business_unit').map((r) => r.options?.tenantId)).not.toContain(ORG);
       noForeignRead();
     });
@@ -502,13 +502,13 @@ describe('[ADR-0117] the company of a new record', () => {
   it('a system update to a company of the organization lands; one to a department is refused; the stored value passes', async () => {
     const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
     const update = (patch: Row) => engine.update('opportunity', { id: row.id, ...patch } as any, { context: SYSTEM } as any);
-    await update({ owning_business_unit_id: 'south' });
+    await update({ owning_company_id: 'south' });
     expect(markOf('opportunity', row.id)).toBe('south');
-    expect((await refusalOf(update({ owning_business_unit_id: 'finance' }))).fields).toEqual([['owning_business_unit_id', 'invalid_value']]);
+    expect((await refusalOf(update({ owning_company_id: 'finance' }))).fields).toEqual([['owning_company_id', 'invalid_value']]);
     d.storeFor('sys_business_unit').get('south')!.kind = 'division';
-    await update({ owning_business_unit_id: 'south', name: 'b' });
+    await update({ owning_company_id: 'south', name: 'b' });
     expect(d.storeFor('opportunity').get(row.id)!.name).toBe('b');
-    await update({ owning_business_unit_id: null });
+    await update({ owning_company_id: null });
     expect(markOf('opportunity', row.id)).toBeNull();
   });
 
@@ -520,6 +520,6 @@ describe('[ADR-0117] the company of a new record', () => {
       .toEqual([true, false, false, false, false]);
     expect(await marked('stock', { name: 's' }, as('zhang'))).toBeNull();
     // Still read-only to a caller there: no level is ruled for it.
-    expect(await marked('stock', { name: 's', owning_business_unit_id: 'east' }, as('zhang'))).toBeNull();
+    expect(await marked('stock', { name: 's', owning_company_id: 'east' }, as('zhang'))).toBeNull();
   });
 });

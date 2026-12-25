@@ -547,7 +547,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
       },
-      owningBusinessUnit: {
+      owningCompany: {
         label: "Herkunft des Unternehmens",
         helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
       },

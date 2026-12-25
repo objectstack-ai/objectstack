@@ -247,7 +247,7 @@ export class ObjectRegistrationFacet {
     if (ownership !== 'extend') {
       const queueRefusal = objectQueueColumnRefusal(schema);
       if (queueRefusal) return { refusal: queueRefusal };
-      // [ADR-0117] …and an object's own `owning_business_unit_id`, the column
+      // [ADR-0117] …and an object's own `owning_company_id`, the column
       // the platform writes a record's company in.
       const companyRefusal = objectOwningCompanyColumnRefusal(schema);
       if (companyRefusal) return { refusal: companyRefusal };
@@ -958,7 +958,7 @@ export class ObjectRegistrationFacet {
       if (contrib.ownership === 'extend') {
         let extension = governAudit ? applyAuditFieldGovernance(contrib.definition) : contrib.definition;
         if (governQueue) extension = this.withoutExtensionQueueField(extension, contrib.packageId);
-        // [ADR-0117] …and its own `owning_business_unit_id`, likewise.
+        // [ADR-0117] …and its own `owning_company_id`, likewise.
         const companyColumn = withoutExtensionOwningCompanyColumn(baseDefinition, extension, contrib.packageId);
         extension = companyColumn.extension;
         this.reportExtensionPlacements(companyColumn.notes);

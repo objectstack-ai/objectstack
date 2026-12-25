@@ -85,8 +85,8 @@ const COLLECTION_KEYS_IN_SHAPE_ORDER = [
 const CONFIG_OBJECT_KEYS_IN_SHAPE_ORDER = [
   // [#36366] `actionLayout` — the object's action arrangement per scope (pinned, more).
   'actionLayout',
-  // [#44081] `owningBusinessUnit` — the lookups a new record takes its company from (ADR-0117).
-  'owningBusinessUnit',
+  // [#44081] `owningCompany` — the lookups a new record takes its company from (ADR-0117).
+  'owningCompany',
   'userActions',
   'external',
   'tenancy',

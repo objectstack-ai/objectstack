@@ -17,7 +17,7 @@
 // objects are a small quote-to-invoice chain: an account the whole group uses,
 // its contacts, opportunities, quotes with lines, orders and invoices. A quote,
 // an order and an invoice declare their source document
-// (`owningBusinessUnit.inheritFrom`); a contact and a quote line declare
+// (`owningCompany.inheritFrom`); a contact and a quote line declare
 // nothing and are the details of one master.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -27,7 +27,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
-const COLUMN = 'owning_business_unit_id';
+const COLUMN = 'owning_company_id';
 const SYS = { context: { isSystem: true } } as const;
 
 const ACCOUNT = 'ocs_account';
@@ -44,14 +44,14 @@ const object = (
   id: string,
   label: string,
   fields: Record<string, unknown>,
-  owningBusinessUnit?: { inheritFrom: string[] },
+  owningCompany?: { inheritFrom: string[] },
 ) => ObjectSchema.create({
   name: id,
   label,
   pluralLabel: `${label}s`,
   sharingModel: 'public_read_write',
   fields: { name: name(), ...fields } as never,
-  ...(owningBusinessUnit ? { owningBusinessUnit } : {}),
+  ...(owningCompany ? { owningCompany } : {}),
 });
 
 const objects = [

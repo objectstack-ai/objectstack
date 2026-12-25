@@ -546,10 +546,10 @@ in for. Datasets without the marker load exactly as before.
 A record key must name a column of the object: a field it declares, or a system
 column the platform injects on it (`id`, `organization_id`, `created_at`,
 `created_by`, `updated_at`, `updated_by`, `owner_id`, `owning_business_unit_id`,
-unless the object opts out of them with `systemFields`, `tenancy`, `ownership` or
+`owning_company_id`, unless the object opts out of them with `systemFields`, `tenancy`, `ownership` or
 `managedBy`). `defineSeed()` checks this twice.
 
-In `owning_business_unit_id`, on an object whose records have a user owner, seed a business unit of
+In `owning_company_id`, on an object whose records have a user owner, seed a business unit of
 kind Company, or leave the key out. A department, or the top unit of a group with companies below it,
 is refused when the seed loads
 ([The company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to)).

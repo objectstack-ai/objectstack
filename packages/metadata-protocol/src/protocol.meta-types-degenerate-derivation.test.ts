@@ -446,7 +446,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // suggested value is drawn from.
     // [#44467] `report` 24 → 25: `hideZeroRows`, the switch that leaves out the
     // rows whose every number is 0.
-    // [#44081] `object` 56 → 57: `owningBusinessUnit`, the lookups a new
+    // [#44081] `object` 56 → 57: `owningCompany`, the lookups a new
     // record takes its company from (ADR-0117).
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 28, app: 24, dashboard: 21, dataset: 17, field: 91, flow: 24,

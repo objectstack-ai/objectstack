@@ -547,7 +547,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
       },
-      owningBusinessUnit: {
+      owningCompany: {
         label: "Origine de l’entreprise",
         helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
       },

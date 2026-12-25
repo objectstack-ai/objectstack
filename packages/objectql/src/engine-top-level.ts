@@ -2550,7 +2550,7 @@ function staticReadonlySparesOrganization(schema: unknown, wallJudgesOrganizatio
  * of these passes and keeps the value it sends.
  *
  * [ADR-0117] ...and without the platform's owning company
- * (`owning_business_unit_id`, {@link callerMayNameOwningCompany}): whoever may
+ * (`owning_company_id`, {@link callerMayNameOwningCompany}): whoever may
  * create a record may choose its company, and the insert judges the choice
  * (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
  * does not change the company of an existing record this way.
@@ -2564,7 +2564,7 @@ export function insertStaticReadonlySubject(
   if (!subject) return subject;
   const spared = [
     ...(staticReadonlySparesOrganization(schema, wallJudgesOrganization) ? [SystemFieldName.ORGANIZATION_ID] : []),
-    ...(callerMayNameOwningCompany(schema, context) ? [SystemFieldName.OWNING_BUSINESS_UNIT_ID] : []),
+    ...(callerMayNameOwningCompany(schema, context) ? [SystemFieldName.OWNING_COMPANY_ID] : []),
   ];
   if (spared.length === 0) return subject;
   const fields = { ...subject.fields };

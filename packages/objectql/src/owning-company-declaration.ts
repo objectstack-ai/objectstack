@@ -8,16 +8,16 @@
  *    an object's own field under the platform column's name;
  *  - {@link withoutExtensionOwningCompanyColumn}: the same for an extension's
  *    field, dropped at the fold;
- *  - {@link foldInheritFrom}: an extension's `owningBusinessUnit.inheritFrom`
+ *  - {@link foldInheritFrom}: an extension's `owningCompany.inheritFrom`
  *    entries put into the served object's list.
  *
  * The parse refuses all of it at the authoring doors
- * (`packages/spec/src/data/owning-business-unit.ts`); a manifest's body and a
+ * (`packages/spec/src/data/owning-company.ts`); a manifest's body and a
  * stored row reach the registry unparsed.
  */
 
 import {
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   declaresOwnOwningCompanyColumn,
   isInjectedColumnDefinition,
   isPlatformOwningCompanyColumn,
@@ -32,7 +32,7 @@ import type { PlacementJob, PlacementSlot } from '@objectstack/metadata-core';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import type { ObjectContributor } from './registry-top-level.js';
 
-const COLUMN = SystemFieldName.OWNING_BUSINESS_UNIT_ID;
+const COLUMN = SystemFieldName.OWNING_COMPANY_ID;
 
 type AnyRecord = Record<string, unknown>;
 
@@ -42,7 +42,7 @@ function isRecord(value: unknown): value is AnyRecord {
 
 /**
  * An object whose records have an owner declares a field of its own named
- * `owning_business_unit_id`. `INVALID_METADATA`, as `ObjectQueueColumnRefusedError`
+ * `owning_company_id`. `INVALID_METADATA`, as `ObjectQueueColumnRefusedError`
  * is: a body this registry cannot register as written. ⛔ Not a new code; the
  * condition is named by the error's `name`.
  */
@@ -73,14 +73,14 @@ export function objectOwningCompanyColumnRefusal(schema: unknown): Error | null 
  */
 export function currentOwningCompanyColumn(schema: unknown): AnyRecord {
   const held = (schema as { fields?: AnyRecord } | undefined)?.fields?.[COLUMN];
-  if (!isPlatformOwningCompanyColumn(held) || isInjectedColumnDefinition(held, OWNING_BUSINESS_UNIT_FIELD_DEF)) return {};
-  if (!platformProvisionsStorage(schema) || !resolveInjectedSystemColumns(schema).owningBusinessUnit) return {};
-  return { [COLUMN]: { ...OWNING_BUSINESS_UNIT_FIELD_DEF } };
+  if (!isPlatformOwningCompanyColumn(held) || isInjectedColumnDefinition(held, OWNING_COMPANY_FIELD_DEF)) return {};
+  if (!platformProvisionsStorage(schema) || !resolveInjectedSystemColumns(schema).owningCompany) return {};
+  return { [COLUMN]: { ...OWNING_COMPANY_FIELD_DEF } };
 }
 
 /** Does the platform write a company on this object's records? The objects the insert's stamp covers (`carriesOwningCompany`), read off the declaration. */
 function writesCompany(schema: unknown): boolean {
-  return resolveInjectedSystemColumns(schema).owner && platformProvisionsStorage(schema);
+  return resolveInjectedSystemColumns(schema).owningCompany && platformProvisionsStorage(schema);
 }
 
 /** Is this field one a new record can take its company from? The parse's rule for a list's entry: a single-value lookup. */
@@ -113,18 +113,18 @@ export function withoutExtensionOwningCompanyColumn(
 
 /** The entries of an object's own list that the insert does not follow, each named: a body registered unparsed can carry them. */
 function unfollowedSources(object: ServiceObject): ExtensionPlacementNote[] {
-  const list = (object as { owningBusinessUnit?: { inheritFrom?: unknown } }).owningBusinessUnit?.inheritFrom;
+  const list = (object as { owningCompany?: { inheritFrom?: unknown } }).owningCompany?.inheritFrom;
   if (!Array.isArray(list)) return [];
   const fields = (object.fields ?? {}) as AnyRecord;
   return list.filter((name) => typeof name !== 'string' || !isCompanySource(fields[name])).map((name) => {
-    const message = `[Registry] Object "${String(object.name ?? '')}" lists \`${String(name)}\` in \`owningBusinessUnit.inheritFrom\`, `
+    const message = `[Registry] Object "${String(object.name ?? '')}" lists \`${String(name)}\` in \`owningCompany.inheritFrom\`, `
       + 'which is not a single-value `lookup` field of it, so it is not asked for the company of a new record.';
     return { key: message, packageId: undefined, message };
   });
 }
 
 /**
- * Put every extension's `owningBusinessUnit.inheritFrom` entries into the served
+ * Put every extension's `owningCompany.inheritFrom` entries into the served
  * object's list, in placement order (ascending priority, then package id) and by
  * the anchor rules of `place` (`placeInRounds`). A name the list already holds
  * keeps its place, so a body that carries the entries folds to itself. An entry
@@ -140,7 +140,7 @@ export function foldInheritFrom(
 ): { object: ServiceObject; notes: ExtensionPlacementNote[] } {
   const adding = contributors.flatMap((contributor) => {
     const declared = contributor.ownership === 'extend'
-      ? (contributor.definition as { owningBusinessUnit?: { inheritFrom?: unknown } }).owningBusinessUnit?.inheritFrom
+      ? (contributor.definition as { owningCompany?: { inheritFrom?: unknown } }).owningCompany?.inheritFrom
       : undefined;
     return Array.isArray(declared) && declared.length > 0
       ? [{ packageId: contributor.packageId, priority: contributor.priority, fields: contributor.definition.fields as AnyRecord | undefined, declared }]
@@ -149,7 +149,7 @@ export function foldInheritFrom(
   const notes = unfollowedSources(object);
   if (adding.length === 0) return { object, notes };
   const objectName = String(object.name ?? '');
-  const own = (object as { owningBusinessUnit?: { inheritFrom?: unknown } }).owningBusinessUnit;
+  const own = (object as { owningCompany?: { inheritFrom?: unknown } }).owningCompany;
   const slots: PlacementSlot<string>[] = (Array.isArray(own?.inheritFrom) ? own.inheritFrom : [])
     .filter((name): name is string => typeof name === 'string')
     .map((name) => ({ name, value: name }));
@@ -161,18 +161,18 @@ export function foldInheritFrom(
       notes.push({ key: text, packageId, message: text });
     };
     if (!writesCompany(object)) {
-      note("adds lookups to `owningBusinessUnit.inheritFrom`, but the platform writes no company on this object's records, so they are not applied.");
+      note("adds lookups to `owningCompany.inheritFrom`, but the platform writes no company on this object's records, so they are not applied.");
       continue;
     }
     for (const entry of declared) {
       if (!isRecord(entry) || typeof entry.field !== 'string') continue;
       const name = entry.field;
       if (!fields || !Object.prototype.hasOwnProperty.call(fields, name)) {
-        note(`lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, which is not a field this extension adds, so the entry is not applied.`);
+        note(`lists \`${name}\` in \`owningCompany.inheritFrom\`, which is not a field this extension adds, so the entry is not applied.`);
         continue;
       }
       if (!isCompanySource(fields[name])) {
-        note(`lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, which is not a single-value \`lookup\`, so the entry is not applied.`);
+        note(`lists \`${name}\` in \`owningCompany.inheritFrom\`, which is not a single-value \`lookup\`, so the entry is not applied.`);
         continue;
       }
       if (listed.has(name)) continue;
@@ -183,7 +183,7 @@ export function foldInheritFrom(
         placed: (anchored) => {
           if (anchored) return;
           note(`places \`${name}\` ${after !== undefined ? `after \`${after}\`` : `before \`${before}\``} in ` +
-            '`owningBusinessUnit.inheritFrom`, but the list has no such lookup, so it is asked last.');
+            '`owningCompany.inheritFrom`, but the list has no such lookup, so it is asked last.');
         },
       });
     }
@@ -191,7 +191,7 @@ export function foldInheritFrom(
   if (jobs.length === 0) return { object, notes };
   placeInRounds(jobs);
   return {
-    object: { ...object, owningBusinessUnit: { ...own, inheritFrom: slots.map((slot) => slot.value) } } as ServiceObject,
+    object: { ...object, owningCompany: { ...own, inheritFrom: slots.map((slot) => slot.value) } } as ServiceObject,
     notes,
   };
 }

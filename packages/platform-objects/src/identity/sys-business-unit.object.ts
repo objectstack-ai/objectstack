@@ -15,7 +15,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * identically whatever the `kind`: it moves no unit in the tree and changes
  * nobody's membership. Three things read it beyond grouping and labels, each
  * for `company` alone: a record belongs to a unit of that kind
- * (`owning_business_unit_id`, ADR-0117; the rule is `resolveOwningCompanies`,
+ * (`owning_company_id`, ADR-0117; the rule is `resolveOwningCompanies`,
  * `@objectstack/core`), the form and the record page draw the company profile
  * fields for one, and the asker's location walk stops at one
  * (`resolveCallerIdentity`, `@objectstack/core`).

@@ -4976,8 +4976,8 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id` and the ownership `queue` (ADR-0142
- * D3). Custom objects carry no
+ * `owner_id`, `owning_business_unit_id`, `owning_company_id` and the ownership
+ * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
  * `/meta` read exits — leaks the English default (e.g. an otherwise
@@ -4999,7 +4999,9 @@ function lookupObjectFieldOption(
  * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
  * declared by no platform object), so its wording composes the bundles'
  * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use.
+ * `sys_user.primary_business_unit_id` leaves use. `owning_company_id` has none
+ * either: its wording composes that qualifier with their `sys_business_unit`
+ * kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -5014,6 +5016,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
     'ja-JP': '所属ビジネスユニット',
     'es-ES': 'Unidad de negocio propietaria',
   },
+  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };
 

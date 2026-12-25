@@ -554,7 +554,7 @@ function suppliedOwningCompanyKeptOnCreate(
   systemWrite: boolean,
   update: boolean,
 ): boolean {
-  if (name !== SystemFieldName.OWNING_BUSINESS_UNIT_ID || systemWrite || update) return false;
+  if (name !== SystemFieldName.OWNING_COMPANY_ID || systemWrite || update) return false;
   return carriesOwningCompany(schema) && data[name] === supplied?.[name];
 }
 

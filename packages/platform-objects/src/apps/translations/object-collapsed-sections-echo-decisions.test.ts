@@ -978,7 +978,7 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // (`closedStates`) — a label and a help text, two leaves, all translated
     // leaves authored in every locale by that card. `advanced` reads 116 → 118.
     // 133 since #44081 (ADR-0117) gave `advanced` the lookups a new record
-    // takes its company from (`owningBusinessUnit`) — a label and a help text,
+    // takes its company from (`owningCompany`) — a label and a help text,
     // two leaves, all translated leaves authored in every locale by that card.
     // `advanced` reads 118 → 120.
     expect(PANEL_LEAVES.length).toBe(133);

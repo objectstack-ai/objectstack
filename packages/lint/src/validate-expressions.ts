@@ -669,10 +669,11 @@ interface FlowBareNames {
  *   insert ("no such overload: dyn<null> > string") and passed on the REST
  *   create. A guest write and a queue park or release leave `owner_id` empty
  *   by design (ADR-0138 D1, ADR-0142 D3).
- * - `owning_business_unit_id`: a create stores the record's company where one
- *   answers (ADR-0117), and `NULL` where none does; a system-context insert, a
- *   row from before the stamp and an `ownership: 'business_unit'` object hold
- *   `NULL`.
+ * - `owning_business_unit_id`: nothing stamps it yet (ADR-0117 D1), so it is
+ *   `NULL` on every row, both tiers that carry it, every writer.
+ * - `owning_company_id`: a create stores the record's company where one
+ *   answers (ADR-0117), and `NULL` where none does; a system-context insert and
+ *   a row from before the stamp hold `NULL`.
  * - `queue`: `NULL` until a queue write names one (ADR-0142 D3); a REST create
  *   naming none stores `NULL`.
  * - `organization_id`: every stored row on driver-sql carried it, a

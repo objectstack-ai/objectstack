@@ -3,17 +3,17 @@
 /** [ADR-0117] The registry's half of an object's say about the company its records belong to. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OWNING_BUSINESS_UNIT_FIELD_DEF } from '@objectstack/spec/data';
+import { OWNING_COMPANY_FIELD_DEF } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
 import { SchemaRegistry } from './registry.js';
 
 type Body = Record<string, any>;
 
-const COLUMN = 'owning_business_unit_id';
+const COLUMN = 'owning_company_id';
 const lookup = (reference: string) => ({ type: 'lookup', reference, label: reference });
 const ORDER: Body = {
   name: 'sales_order', label: 'Order', fields: { contract: lookup('contract'), opportunity: lookup('opportunity') },
-  owningBusinessUnit: { inheritFrom: ['contract', 'opportunity'] },
+  owningCompany: { inheritFrom: ['contract', 'opportunity'] },
 };
 
 describe('[ADR-0117] the registry and the owning company', () => {
@@ -24,9 +24,9 @@ describe('[ADR-0117] the registry and the owning company', () => {
   const extend = (body: Body, packageId: string, priority = 200) =>
     registry.registerObject({ name: 'sales_order', ...body } as any, packageId, undefined, 'extend', priority);
   const served = (name = 'sales_order') => registry.getObject(name) as Body;
-  const list = () => served().owningBusinessUnit?.inheritFrom;
+  const list = () => served().owningCompany?.inheritFrom;
   const said = () => warn.mock.calls.map((c: unknown[]) => String(c[0])).filter((m: string) => m.includes('inheritFrom') || m.includes(COLUMN));
-  const adding = (field: string, place: Body = {}) => ({ fields: { [field]: lookup(field) }, owningBusinessUnit: { inheritFrom: [{ field, ...place }] } });
+  const adding = (field: string, place: Body = {}) => ({ fields: { [field]: lookup(field) }, owningCompany: { inheritFrom: [{ field, ...place }] } });
 
   beforeEach(() => { registry = new SchemaRegistry(); warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
   afterEach(() => { warn.mockRestore(); });
@@ -41,7 +41,7 @@ describe('[ADR-0117] the registry and the owning company', () => {
   });
 
   it('starts a list on an object that declares none, and finds an anchor another extension brings', () => {
-    own({ ...ORDER, owningBusinessUnit: undefined });
+    own({ ...ORDER, owningCompany: undefined });
     extend(adding('quote', { after: 'tender' }), 'quotes', 100);
     extend(adding('tender'), 'tenders', 200);
     expect(list()).toEqual(['tender', 'quote']);
@@ -50,7 +50,7 @@ describe('[ADR-0117] the registry and the owning company', () => {
   it('asks an entry last where nobody lists its anchor, and skips a field the extension does not add; both are named once', () => {
     own(ORDER);
     extend(adding('quote', { before: 'gone' }), 'quotes');
-    extend({ fields: {}, owningBusinessUnit: { inheritFrom: [{ field: 'opportunity', before: 'contract' }] } }, 'other');
+    extend({ fields: {}, owningCompany: { inheritFrom: [{ field: 'opportunity', before: 'contract' }] } }, 'other');
     expect(list()).toEqual(['contract', 'opportunity', 'quote']);
     served();
     expect(said()).toHaveLength(2);
@@ -60,14 +60,14 @@ describe('[ADR-0117] the registry and the owning company', () => {
     own(ORDER);
     extend(adding('quote', { before: 'contract' }), 'quotes');
     const body = served();
-    expect((registry.foldObjectExtendersOnto('sales_order', body) as Body).owningBusinessUnit).toEqual(body.owningBusinessUnit);
+    expect((registry.foldObjectExtendersOnto('sales_order', body) as Body).owningCompany).toEqual(body.owningCompany);
   });
 
   it('a manifest\'s objectExtensions entry carries the key', () => {
     const engine = new ObjectQL();
     engine.registerApp({ id: 'com.acme.sales', name: 'sales', objects: [ORDER] } as any);
     engine.registerApp({ id: 'com.acme.quotes', name: 'quotes', objectExtensions: [{ extend: 'sales_order', ...adding('quote', { before: 'contract' }) }] } as any);
-    expect((engine.registry.getObject('sales_order') as Body).owningBusinessUnit.inheritFrom).toEqual(['quote', 'contract', 'opportunity']);
+    expect((engine.registry.getObject('sales_order') as Body).owningCompany.inheritFrom).toEqual(['quote', 'contract', 'opportunity']);
   });
 
   it('refuses an object\'s own column of the name, and registers nothing', () => {
@@ -89,31 +89,31 @@ describe('[ADR-0117] the registry and the owning company', () => {
   it('skips an extension\'s entry that is no single-value lookup, and a list on an object with no company; each is named once', () => {
     own(ORDER);
     extend({ fields: { many: { ...lookup('quote'), multiple: true }, parent: { ...lookup('quote'), type: 'master_detail' } },
-      owningBusinessUnit: { inheritFrom: [{ field: 'many' }, { field: 'parent' }] } }, 'quotes');
+      owningCompany: { inheritFrom: [{ field: 'many' }, { field: 'parent' }] } }, 'quotes');
     expect(list()).toEqual(['contract', 'opportunity']);
     own({ name: 'stock', label: 'Stock', ownership: 'none', sharingModel: 'public_read', fields: {} });
     registry.registerObject({ name: 'stock', ...adding('quote') } as any, 'other', undefined, 'extend', 200);
-    expect(served('stock').owningBusinessUnit).toBeUndefined();
+    expect(served('stock').owningCompany).toBeUndefined();
     served(); served('stock');
     expect(said()).toHaveLength(3);
   });
 
   it('names an entry of the object\'s own list that the insert does not follow, once', () => {
-    own({ ...ORDER, owningBusinessUnit: { inheritFrom: ['contract', 'note', 'gone'] }, fields: { ...ORDER.fields, note: { type: 'text', label: 'Note' } } });
+    own({ ...ORDER, owningCompany: { inheritFrom: ['contract', 'note', 'gone'] }, fields: { ...ORDER.fields, note: { type: 'text', label: 'Note' } } });
     served(); served();
     expect(said().map((m: string) => /lists `(\w+)`/.exec(m)?.[1])).toEqual(['note', 'gone']);
   });
 
   it('serves the platform\'s current column in the place of an earlier one a stored body carries', () => {
-    const { deleteBehavior: _none, ...earlier } = OWNING_BUSINESS_UNIT_FIELD_DEF;
+    const { deleteBehavior: _none, ...earlier } = OWNING_COMPANY_FIELD_DEF;
     own({ ...ORDER, fields: { ...ORDER.fields, [COLUMN]: { ...earlier, description: 'earlier' } } });
-    expect(served().fields[COLUMN]).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+    expect(served().fields[COLUMN]).toEqual(OWNING_COMPANY_FIELD_DEF);
   });
 
   it('ignores an extension\'s own column of the name, whichever registers first', () => {
     extend({ fields: { [COLUMN]: { type: 'text', label: 'Mine' }, note: { type: 'text', label: 'Note' } } }, 'other');
     own(ORDER);
-    expect(served().fields[COLUMN]).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+    expect(served().fields[COLUMN]).toEqual(OWNING_COMPANY_FIELD_DEF);
     expect(served().fields.note).toBeDefined();
     served();
     expect(said()).toHaveLength(1);

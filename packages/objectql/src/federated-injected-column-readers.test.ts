@@ -474,15 +474,15 @@ const READERS: Record<string, Row> = {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
-  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_business_unit_id': {
+  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_company_id': {
     disposition: 'row-value',
     why: 'compares the value on the row in hand with the one the caller sent, and only where `carriesOwningCompany` answers, which is never on a federated object',
   },
-  'engine-top-level.ts#insertStaticReadonlySubject :: owning_business_unit_id': {
+  'engine-top-level.ts#insertStaticReadonlySubject :: owning_company_id': {
     disposition: 'not-a-read',
     why: 'leaves the column out of the create-side read-only strip where `carriesOwningCompany` answers, which is never on a federated object',
   },
-  'owning-company-declaration.ts#<module> :: owning_business_unit_id': {
+  'owning-company-declaration.ts#<module> :: owning_company_id': {
     disposition: 'not-a-read',
     why: 'names the column whose own declaration is refused; reads the definition, no row',
   },
@@ -494,7 +494,7 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
-  'owning-company-stamp.ts#<module> :: owning_business_unit_id': {
+  'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
   },
@@ -516,7 +516,7 @@ const READERS: Record<string, Row> = {
   },
   'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
     disposition: 'author-declared',
-    why: "the target of a lookup the object's own `owningBusinessUnit.inheritFrom` names",
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names",
   },
   'owning-company-stamp.ts#unitScope :: organization_id': {
     disposition: 'not-a-read',

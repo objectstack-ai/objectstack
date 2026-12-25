@@ -547,7 +547,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
       },
-      owningBusinessUnit: {
+      owningCompany: {
         label: "所属会社の取得元",
         helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。レコードの作成時に一度だけ読み取られます。"
       },

@@ -301,8 +301,6 @@ describe('a business unit with members, or that owns records, refuses its delete
     const engine = await boot();
     const owningUnit = async (id: string) =>
       ((await engine.findOne('crm_contract', { where: { id }, context: SYS })) as any)?.owning_business_unit_id ?? null;
-    // Only a company owns records (ADR-0117).
-    await engine.update('sys_business_unit', { id: 'bu_plant', kind: 'company' }, { context: SYS } as any);
     for (const id of ['c1', 'c2']) {
       await engine.insert('crm_contract', { id, name: id, owning_business_unit_id: 'bu_plant' }, { context: SYS });
     }

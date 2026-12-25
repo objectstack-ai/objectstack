@@ -2,7 +2,7 @@
 
 /**
  * [ADR-0117] Which company a business unit belongs to: the one answer every
- * writer of a record's owning company (`owning_business_unit_id`) asks for.
+ * writer of a record's owning company (`owning_company_id`) asks for.
  *
  * ## The rule
  *

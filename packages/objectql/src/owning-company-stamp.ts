@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0117] The owning company of a new record (`owning_business_unit_id`):
+ * [ADR-0117] The owning company of a new record (`owning_company_id`):
  * which company it is marked with when it is created, and which values a write
  * may put there.
  *
@@ -11,7 +11,7 @@
  *
  *  1. the company the write names;
  *  2. where the object declares its source documents
- *     (`owningBusinessUnit.inheritFrom`), the mark of the first listed lookup
+ *     (`owningCompany.inheritFrom`), the mark of the first listed lookup
  *     that is filled and whose record has one. Such an object never asks its
  *     master: a customer the whole group shares keeps the mark of the company
  *     that created it, and its quotes belong to whoever sells;
@@ -56,10 +56,11 @@
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has
- * storage behind it ({@link carriesOwningCompany}). ⛔ Not an object of the
- * `ownership: 'business_unit'` tier: which level its column holds is not
- * decided, so nothing is stamped or judged there and the column stays read-only
- * to every caller. A kernel with no `sys_business_unit` derives nothing.
+ * storage behind it ({@link carriesOwningCompany}). An object of the
+ * `ownership: 'business_unit'` tier has no such column. ⛔ Its
+ * `owning_business_unit_id`, on every tier, is another fact (it may be a
+ * department) and is neither written nor judged here. A kernel with no
+ * `sys_business_unit` derives nothing.
  *
  * ## As which identity
  *
@@ -91,7 +92,7 @@ import { resolveMasterDetailRelation } from './master-detail.js';
 import { trioCommitQueueOf } from './unit-detach.js';
 import { ValidationError, buildFieldError, type ValidationMessageContext } from './validation/record-validator.js';
 
-const COMPANY_FIELD = SystemFieldName.OWNING_BUSINESS_UNIT_ID;
+const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
 const UNIT_OBJECT = 'sys_business_unit';
 const USER_OBJECT = 'sys_user';
 const PRIMARY_UNIT_FIELD = 'primary_business_unit_id';
@@ -133,7 +134,7 @@ export interface OwningCompanyRow {
 
 /** Does this object carry a company mark the platform writes? See "On which objects" above. */
 export function carriesOwningCompany(schema: unknown): boolean {
-  return resolveInjectedSystemColumns(schema).owner
+  return resolveInjectedSystemColumns(schema).owningCompany
     && resolveInjectedColumnProvenance(schema, COMPANY_FIELD) === 'injected-provisioned';
 }
 
@@ -177,7 +178,7 @@ function organizationOf(context: ExecutionContext | undefined, record: string | 
  * and the next line answers.
  */
 function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
-  const declared = (schema as { owningBusinessUnit?: { inheritFrom?: unknown } } | undefined)?.owningBusinessUnit?.inheritFrom;
+  const declared = (schema as { owningCompany?: { inheritFrom?: unknown } } | undefined)?.owningCompany?.inheritFrom;
   if (Array.isArray(declared)) {
     const fields = (schema as { fields?: Record<string, unknown> }).fields ?? {};
     return declared.flatMap((field) => {

@@ -211,11 +211,12 @@ export const SystemFieldName = {
    * `owner_id` — the inverse of what it means. Both directions of that sequence
    * are pinned in `packages/spec/src/data/object.test.ts`.
    *
-   * The column is shaped after `organization_id` (`readonly`, `hidden`), not
-   * after `owner_id`, because it
-   * is a server-stamped scope anchor: on a user-owned object the engine writes
-   * the company a new record belongs to (`packages/objectql/src/owning-company-stamp.ts`).
-   * On an `ownership: 'business_unit'` object nothing writes it yet.
+   * The column is still provisioned but **inert**: it is shaped after
+   * `organization_id` (`readonly`, `hidden`), not after `owner_id`, because it
+   * is a server-stamped scope anchor — and the stamping middleware (ADR-0117
+   * D2/D4) has not landed, so nothing writes a value yet. See
+   * `applySystemFields`' injection site (`packages/objectql/src/registry.ts`)
+   * for why that shape presumes nothing about the undecided D2 policy.
    *
    * The NAME was reserved here by ADR-0117 (Accepted, D1/D3 scoped) ahead of the
    * injection so the canonical spelling had one reference from the start, and so
@@ -233,6 +234,18 @@ export const SystemFieldName = {
    * @see docs/adr/0117-owning-business-unit-record-stamp.md
    */
   OWNING_BUSINESS_UNIT_ID: 'owning_business_unit_id',
+  /**
+   * [ADR-0117] The company a record belongs to — a lookup to
+   * `sys_business_unit`, holding a unit of kind `company` or nothing.
+   * **INJECTED** exactly where `owner_id` is (`ownership: 'user'` or omitted);
+   * an eligible object that declares its own field of the name is refused at
+   * registration. The engine writes it when a record is created
+   * (`packages/objectql/src/owning-company-stamp.ts`); a caller may name it on
+   * a create and never on an update, and it is on the public-form denylist with
+   * the other anchors. No permission reads it. Not
+   * {@link SystemFieldName.OWNING_BUSINESS_UNIT_ID}, which may hold a department.
+   */
+  OWNING_COMPANY_ID: 'owning_company_id',
   /**
    * [ADR-0142 D3] The ownership queue — a queue machine name. A record SITS IN
    * queue Q when this column is Q and {@link SystemFieldName.OWNER_ID} is

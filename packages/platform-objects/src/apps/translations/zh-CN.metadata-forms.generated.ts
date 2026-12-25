@@ -547,7 +547,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
       },
-      owningBusinessUnit: {
+      owningCompany: {
         label: "归属公司来源",
         helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
       },

@@ -144,9 +144,10 @@ export const OWNER_FIELD_DEF: Readonly<Record<string, unknown>> = {
  * [ADR-0117 D1] `owning_business_unit_id` — record-level business-unit
  * ownership. Shaped after `organization_id` (a server-stamped scope anchor), NOT
  * after `owner_id` (a user-assignable business field). The full reasoning for
- * each of `readonly` / `hidden` / `required` stays at the injection site in
- * `@objectstack/objectql`'s `applySystemFields`; the values are written by its
- * `owning-company-stamp.ts`.
+ * each of `readonly` / `hidden` / `required` — and for why the shape presumes
+ * nothing about the still-unruled D2 policy — stays at the injection site in
+ * `@objectstack/objectql`'s `applySystemFields`, which is where an author of the
+ * stamping middleware will be reading.
  */
 export const OWNING_BUSINESS_UNIT_FIELD_DEF: Readonly<Record<string, unknown>> = {
   type: 'lookup',
@@ -158,6 +159,29 @@ export const OWNING_BUSINESS_UNIT_FIELD_DEF: Readonly<Record<string, unknown>> =
   // to a caller whose own read returns those rows). Under `set_null` the delete
   // answered 200 and emptied the owning unit of every record that named it. A
   // unit no longer in use is switched off.
+  deleteBehavior: 'restrict',
+  hidden: true,
+  readonly: true,
+  system: true,
+  description:
+    'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; ' +
+    'NULL until the stamping middleware lands.',
+};
+
+/**
+ * [ADR-0117] `owning_company_id` — the company a record belongs to: a business
+ * unit of kind `company`, or empty. A column of its own beside
+ * {@link OWNING_BUSINESS_UNIT_FIELD_DEF}, whose unit may be a department.
+ * Shaped after `organization_id`; why each of `readonly` / `hidden` /
+ * `required` is set so stays at the injection site in `@objectstack/objectql`'s
+ * `applySystemFields`. The values are written by its `owning-company-stamp.ts`.
+ */
+export const OWNING_COMPANY_FIELD_DEF: Readonly<Record<string, unknown>> = {
+  type: 'lookup',
+  reference: 'sys_business_unit',
+  label: 'Owning Company',
+  required: false,
+  // `restrict`, for the reason above: a company that records belong to is not deleted.
   deleteBehavior: 'restrict',
   hidden: true,
   readonly: true,
@@ -295,6 +319,7 @@ export function injectedSystemColumnDefs(def: unknown): Record<string, Readonly<
   if (plan.audit) for (const name of AUDIT_PROVENANCE_FIELDS) defs[name] = AUDIT_FIELD_DEFS[name];
   if (plan.owner) defs[SystemFieldName.OWNER_ID] = OWNER_FIELD_DEF;
   if (plan.owningBusinessUnit) defs[SystemFieldName.OWNING_BUSINESS_UNIT_ID] = OWNING_BUSINESS_UNIT_FIELD_DEF;
+  if (plan.owningCompany) defs[SystemFieldName.OWNING_COMPANY_ID] = OWNING_COMPANY_FIELD_DEF;
   if (plan.queue) defs[SystemFieldName.QUEUE] = QUEUE_FIELD_DEF;
   if (plan.sync) for (const name of SYNC_PROVENANCE_COLUMNS) defs[name] = SYNC_PROVENANCE_FIELD_DEFS[name];
   return defs;
@@ -359,10 +384,10 @@ export function platformProvisionsStorage(def: unknown): boolean {
 }
 
 /**
- * [ADR-0117] Is `def`, found under `owning_business_unit_id`, the platform's own
+ * [ADR-0117] Is `def`, found under `owning_company_id`, the platform's own
  * column coming back on a served or stored document? Read by its kind, not by
  * every key as {@link isInjectedColumnDefinition} does: a stored document may
- * carry the column as an earlier version described it, and the registry puts the
+ * carry the column as another version described it, and the registry puts the
  * current definition in its place.
  */
 export function isPlatformOwningCompanyColumn(def: unknown): boolean {
@@ -373,11 +398,10 @@ export function isPlatformOwningCompanyColumn(def: unknown): boolean {
 
 /**
  * [ADR-0117] Does the object declare a field of its own under the name
- * `owning_business_unit_id`, where the platform writes each record's company in
- * the column of that name? Such a declaration is refused, at parse and at
- * registration. Everywhere else the name is the author's: on an
- * `ownership: 'business_unit'` object, where the platform adds the column and
- * writes nothing in it, on one it adds no such column to (`'org'` / `'none'`, a
+ * `owning_company_id`, where the platform writes each record's company in the
+ * column of that name? Such a declaration is refused, at parse and at
+ * registration. Everywhere else the name is the author's: on an object the
+ * platform adds no such column to (an `ownership` other than `'user'`, a
  * managed table), and on an `external` object, whose columns are the remote's.
  * Tolerant of an unparsed definition.
  */
@@ -385,19 +409,19 @@ export function declaresOwnOwningCompanyColumn(object: unknown): boolean {
   if (!object || typeof object !== 'object' || Array.isArray(object)) return false;
   const { fields } = object as { fields?: unknown };
   if (!fields || typeof fields !== 'object') return false;
-  if (!Object.prototype.hasOwnProperty.call(fields, SystemFieldName.OWNING_BUSINESS_UNIT_ID)) return false;
-  return !isPlatformOwningCompanyColumn((fields as Record<string, unknown>)[SystemFieldName.OWNING_BUSINESS_UNIT_ID])
+  if (!Object.prototype.hasOwnProperty.call(fields, SystemFieldName.OWNING_COMPANY_ID)) return false;
+  return !isPlatformOwningCompanyColumn((fields as Record<string, unknown>)[SystemFieldName.OWNING_COMPANY_ID])
     && platformProvisionsStorage(object)
-    && resolveInjectedSystemColumns(object).owner;
+    && resolveInjectedSystemColumns(object).owningCompany;
 }
 
 /** [ADR-0117] What every refusal of such a field says. `subject` starts the sentence, e.g. "Object `invoice`". */
 export function owningCompanyColumnReserved(subject: string): string {
   return (
-    `${subject} declares a field named \`${SystemFieldName.OWNING_BUSINESS_UNIT_ID}\`. The platform adds that column ` +
+    `${subject} declares a field named \`${SystemFieldName.OWNING_COMPANY_ID}\`. The platform adds that column ` +
     'itself and writes in it the company each record belongs to when the record is created, so an app cannot ' +
-    'declare it. Rename the field (for example `responsible_unit`) and copy its data. To choose which related ' +
-    "record gives a new record its company, declare `owningBusinessUnit: { inheritFrom: ['sales_order'] }`."
+    'declare it. Rename the field (for example `selling_company`) and copy its data. To choose which related ' +
+    "record gives a new record its company, declare `owningCompany: { inheritFrom: ['sales_order'] }`."
   );
 }
 

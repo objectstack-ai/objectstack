@@ -1096,6 +1096,9 @@ export interface SchemaRegistryOptions {
 const OWNING_BUSINESS_UNIT_FIELD: typeof SystemFieldName.OWNING_BUSINESS_UNIT_ID =
   'owning_business_unit_id';
 
+/** [ADR-0117] The injected company column, annotated the same way. */
+const OWNING_COMPANY_FIELD: typeof SystemFieldName.OWNING_COMPANY_ID = 'owning_company_id';
+
 /** [ADR-0142 D3] The injected ownership-queue column, annotated the same way. */
 const QUEUE_FIELD: typeof SystemFieldName.QUEUE = 'queue';
 
@@ -2383,7 +2386,7 @@ function storesObjectLessPackagelessRow(rows: readonly { package_id?: string | n
 export {
   BundleArrival, BundleEntry, CO_OWNERSHIP_WORDING, EXTENDED_OBJECTS_LISTED, ExtendedObjectOfUninstall,
   FoldedExtensionFields, FollowDoorLayer, NO_PACKAGE_REFERRER, OBJECT_FOLD_SCALAR_KEYS, OVERLAY_SLOT_MARK,
-  OWNING_BUSINESS_UNIT_FIELD, ObjectExtensionBody, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
+  OWNING_BUSINESS_UNIT_FIELD, OWNING_COMPANY_FIELD, ObjectExtensionBody, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
   QUEUE_FIELD, RunRegisteredObject, SECURITY_CATALOG_NAME_RULE, ServedObjectLayer, TenantRuleSettings,
   WithheldExtensions, admittedFieldPatches, applyFieldPatches, bareNameConflictLine, bareNameReasonFor, bundleBaseKey,
   carriesTenantScopeColumn, changedPackagedRuleKeys, coldBootConflictMessage, collectBundle, declaredOwnedObjectNames,

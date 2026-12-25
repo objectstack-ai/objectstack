@@ -12,23 +12,23 @@ import { resolveInjectedSystemColumns } from './injected-system-columns';
 import { SystemFieldName } from '../system/constants/system-names';
 
 // [ADR-0117] What an object's own document may say about the company its
-// records belong to: the `owningBusinessUnit` declaration of an object and of an
+// records belong to: the `owningCompany` declaration of an object and of an
 // object extension, judged against their field maps at parse, and the refusal of
 // a field that takes the platform column's name. Declared in its own module,
 // outside the `data` barrel, so the functions do not join the package's
 // published exports (the `closed-states.ts` precedent).
 
-const COLUMN = SystemFieldName.OWNING_BUSINESS_UNIT_ID;
+const COLUMN = SystemFieldName.OWNING_COMPANY_ID;
 
-const EXAMPLE = "e.g. `owningBusinessUnit: { inheritFrom: ['sales_order', 'contract'] }`";
+const EXAMPLE = "e.g. `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`";
 
 const HISTORY =
   'A key nobody reads would be dropped silently: the object would still save, and its records would belong to a '
   + 'company the author did not mean.';
 
-/** `ObjectSchema.owningBusinessUnit`. Read by the insert: `@objectstack/objectql`'s `owning-company-stamp.ts`. */
-export const OBJECT_OWNING_BUSINESS_UNIT_SCHEMA = strictObject({
-  surface: '`owningBusinessUnit`',
+/** `ObjectSchema.owningCompany`. Read by the insert: `@objectstack/objectql`'s `owning-company-stamp.ts`. */
+export const OBJECT_OWNING_COMPANY_SCHEMA = strictObject({
+  surface: '`owningCompany`',
   history: HISTORY,
   aliases: { inherit: 'inheritFrom', from: 'inheritFrom', sources: 'inheritFrom', source: 'inheritFrom' },
 }, {
@@ -38,9 +38,9 @@ export const OBJECT_OWNING_BUSINESS_UNIT_SCHEMA = strictObject({
   ),
 });
 
-/** `ObjectExtensionSchema.owningBusinessUnit`: the lookups an extension adds to the extended object's list. */
-export const EXTENSION_OWNING_BUSINESS_UNIT_SCHEMA = strictObject({
-  surface: 'this extension\'s `owningBusinessUnit`',
+/** `ObjectExtensionSchema.owningCompany`: the lookups an extension adds to the extended object's list. */
+export const EXTENSION_OWNING_COMPANY_SCHEMA = strictObject({
+  surface: 'this extension\'s `owningCompany`',
   history: HISTORY,
   aliases: { inherit: 'inheritFrom', from: 'inheritFrom', sources: 'inheritFrom', source: 'inheritFrom' },
 }, {
@@ -85,16 +85,16 @@ export function refuseOwnOwningCompanyColumn(object: { name?: unknown }, ctx: z.
 }
 
 /**
- * [ADR-0117] `owningBusinessUnit.inheritFrom` names, in order, the lookups of
+ * [ADR-0117] `owningCompany.inheritFrom` names, in order, the lookups of
  * THIS object whose record gives a new record its company. The engine reads it
  * at insert, so a name it cannot follow would parse and give nothing (ADR-0049:
  * declared = enforced). Refused, one located issue each, judged against the
  * AUTHORED field map:
  *
- *  - at `['owningBusinessUnit']`: an object whose records get no company from
+ *  - at `['owningCompany']`: an object whose records get no company from
  *    the platform: `ownership` other than `user`, a table the platform manages,
  *    an `external` object;
- *  - at `['owningBusinessUnit', 'inheritFrom', <i>]`: a name that is no field of
+ *  - at `['owningCompany', 'inheritFrom', <i>]`: a name that is no field of
  *    the object, or is not a single-value `lookup`; also what removing or
  *    retyping a listed field leaves;
  *  - at the same place: a name the list repeats.
@@ -104,18 +104,18 @@ export function refuseOwnOwningCompanyColumn(object: { name?: unknown }, ctx: z.
  * to answer.
  */
 export function refuseDishonestInheritFrom(
-  object: { name?: unknown; fields?: unknown; owningBusinessUnit?: unknown },
+  object: { name?: unknown; fields?: unknown; owningCompany?: unknown },
   ctx: z.RefinementCtx,
 ): void {
-  const declared = object.owningBusinessUnit;
+  const declared = object.owningCompany;
   if (!isRecord(declared) || !Array.isArray(declared.inheritFrom)) return;
   const objectName = `\`${String(object.name ?? '<unnamed>')}\``;
-  if (!resolveInjectedSystemColumns(object).owner || !platformProvisionsStorage(object)) {
+  if (!resolveInjectedSystemColumns(object).owningCompany || !platformProvisionsStorage(object)) {
     ctx.addIssue({
       code: 'custom',
-      path: ['owningBusinessUnit'],
+      path: ['owningCompany'],
       message:
-        `Object ${objectName} declares \`owningBusinessUnit\`, but the platform writes no company on its records: it does `
+        `Object ${objectName} declares \`owningCompany\`, but the platform writes no company on its records: it does `
         + "so where a record has a user owner (`ownership: 'user'`, the default) and the platform stores the table. "
         + 'Remove the key, or make the records user-owned.',
     });
@@ -125,9 +125,9 @@ export function refuseDishonestInheritFrom(
   const seen = new Set<unknown>();
   declared.inheritFrom.forEach((name: unknown, i: number) => {
     if (typeof name !== 'string') return;
-    const path = ['owningBusinessUnit', 'inheritFrom', i];
+    const path = ['owningCompany', 'inheritFrom', i];
     if (seen.has(name)) {
-      ctx.addIssue({ code: 'custom', path, message: `Object ${objectName} lists \`${name}\` twice in \`owningBusinessUnit.inheritFrom\`. List each lookup once.` });
+      ctx.addIssue({ code: 'custom', path, message: `Object ${objectName} lists \`${name}\` twice in \`owningCompany.inheritFrom\`. List each lookup once.` });
       return;
     }
     seen.add(name);
@@ -137,7 +137,7 @@ export function refuseDishonestInheritFrom(
       code: 'custom',
       path,
       message:
-        `Object ${objectName} lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, but ${breach}. Each entry names a `
+        `Object ${objectName} lists \`${name}\` in \`owningCompany.inheritFrom\`, but ${breach}. Each entry names a `
         + 'single-value `lookup` field of this object, the ones tried first standing first; a listed field cannot be '
         + `removed or retyped while the list names it (${EXAMPLE}).`,
     });
@@ -154,7 +154,7 @@ export function refuseDishonestInheritFrom(
  * lists at the end and names it.
  */
 export function refuseDishonestExtensionInheritFrom(
-  extension: { extend?: unknown; fields?: unknown; owningBusinessUnit?: unknown },
+  extension: { extend?: unknown; fields?: unknown; owningCompany?: unknown },
   ctx: z.RefinementCtx,
 ): void {
   const target = `\`${String(extension.extend ?? '<unnamed>')}\``;
@@ -167,16 +167,16 @@ export function refuseDishonestExtensionInheritFrom(
         `The extension of object ${target} declares a field named \`${COLUMN}\`. On an object whose records have a user `
         + 'owner, the platform writes the company of each record in the column of that name, and an extension does not say '
         + 'which ownership the object it extends has, so no extension can declare it. Rename the field (for example '
-        + '`responsible_unit`) and copy its data.',
+        + '`selling_company`) and copy its data.',
     });
   }
-  const declared = extension.owningBusinessUnit;
+  const declared = extension.owningCompany;
   if (!isRecord(declared) || !Array.isArray(declared.inheritFrom)) return;
   const seen = new Set<unknown>();
   declared.inheritFrom.forEach((entry: unknown, i: number) => {
     if (!isRecord(entry) || typeof entry.field !== 'string') return;
     const name = entry.field;
-    const at = (key: string): Array<string | number> => ['owningBusinessUnit', 'inheritFrom', i, key];
+    const at = (key: string): Array<string | number> => ['owningCompany', 'inheritFrom', i, key];
     const refuse = (key: string, message: string): void => ctx.addIssue({ code: 'custom', path: at(key), message });
     if (entry.after !== undefined && entry.before !== undefined) {
       refuse('before', 'An entry writes `after` or `before`, not both: name the one lookup it sits next to.');
@@ -185,13 +185,13 @@ export function refuseDishonestExtensionInheritFrom(
       refuse(entry.after === name ? 'after' : 'before', `\`${name}\` is placed next to itself: name another lookup of the list, or leave the anchor out for the end.`);
     }
     if (seen.has(name)) {
-      refuse('field', `\`${name}\` is listed twice in this extension's \`owningBusinessUnit.inheritFrom\`. List each lookup once.`);
+      refuse('field', `\`${name}\` is listed twice in this extension's \`owningCompany.inheritFrom\`. List each lookup once.`);
       return;
     }
     seen.add(name);
     const breach = sourceBreach(fields, name, 'this extension');
     if (breach !== undefined) {
-      refuse('field', `The extension of object ${target} lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, but ${breach}. `
+      refuse('field', `The extension of object ${target} lists \`${name}\` in \`owningCompany.inheritFrom\`, but ${breach}. `
         + 'An extension adds only a single-value `lookup` field of its own `fields` to the list.');
     }
   });
