@@ -46,6 +46,7 @@ import { MAX_HELD_MS, withRequestGrantRows } from './request-grant-rows.js';
 import { engineWriteMark, engineWritesQuietSince } from './request-grants-memo.js';
 import { resetPlatformAdminEmailMemo } from './platform-admin.js';
 import {
+  memoisedDefaultOrganizationId,
   readAccountRow,
   readPrincipalRowsTogether,
   resolveAuthzContext,
@@ -1032,6 +1033,32 @@ describe('request grant rows — one request reads a person\'s grant rows once',
       for (const object of ['sys_approval_request', 'sys_audit_log', 'sys_session', 'crm_account']) await ql.write(object, 'update', async () => {});
       await resolveMember(ql);
       expect(ql.calls.length).toBe(6);
+    });
+  });
+
+  it('⭐ the Default Organization is never held: one moved in the middle of a request is the one the next resolution, and the audit plugin, reads', async () => {
+    const tables = makeTables();
+    const ql = await armedQl(tables);
+    const organizationReads = () => ql.calls.filter((c) => c.object === 'sys_organization').length;
+    const resolveAdmin = async () =>
+      (await resolveUserAuthzGrants(ql, 'u_padmin', { nowMs: T0, bypassGrantsCache: true })).positions.includes('platform_admin');
+    await withRequestGrantRows(async () => {
+      expect(await resolveAdmin()).toBe(true);
+      expect(await memoisedDefaultOrganizationId(ql)).toBe('org_default');
+      const before = { organization: organizationReads(), all: ql.calls.length };
+      await ql.write('sys_organization', 'update', async () => {
+        tables.sys_organization = [
+          { id: 'org_default', slug: 'renamed' },
+          { id: 'org_a', slug: 'default' },
+          { id: 'org_b', slug: 'org-b' },
+        ];
+      });
+      // The administrator's grant is owned by `org_default`, which anchors nothing now.
+      expect(await resolveAdmin()).toBe(false);
+      expect(await memoisedDefaultOrganizationId(ql)).toBe('org_a');
+      // One organization read, and none of the administrator's rows: those did not change.
+      expect(organizationReads() - before.organization).toBe(1);
+      expect(ql.calls.length - before.all).toBe(1);
     });
   });
 

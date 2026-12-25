@@ -58,6 +58,10 @@
  *    minutes (an import) within that bound.
  *  - **A failed read is not remembered.**
  *
+ * The Default Organization is not read through here. Its own memo
+ * (`memoisedDefaultOrganizationId`) answers it, and every `sys_organization`
+ * write retires that; a hold here would outlive it.
+ *
  * An engine without the write epoch or without `registerMiddleware`, and one
  * whose write observer is younger than the scope (a write already in flight
  * would have passed it by), hold nothing.
