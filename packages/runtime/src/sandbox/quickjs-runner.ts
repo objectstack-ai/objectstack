@@ -173,6 +173,13 @@ class HostCalls extends Set<QuickJSDeferredPromise> {
   /** Ends the sleep in progress; `undefined` while the loop is not asleep. */
   private endSleep: (() => void) | undefined;
 
+  /**
+   * The run is over: an answer that comes from now on is dropped, before
+   * anything of it reaches the VM. The call itself goes on, and a write that was
+   * sent is not undone. Asked of the run, never of the context (`vm.alive`).
+   */
+  ended = false;
+
   override add(deferred: QuickJSDeferredPromise): this {
     void deferred.settled.then(() => this.endSleep?.());
     return super.add(deferred);
@@ -803,6 +810,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         pumps++;
       }
     } finally {
+      // First, before anything here waits or frees: no answer is taken any more.
+      deferreds.ended = true;
       // If the body left a transaction open — it threw between begin and
       // commit/rollback, or the deadline cut the pump loop off while a tx was
       // live — roll it back before tearing down the VM, so the driver
@@ -997,10 +1006,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
         void (async () => {
           try {
             const settled = await run(flag);
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1022,7 +1031,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
         // [#44521] The run ended while this waited for a connection, so its
         // teardown found nothing open: give the connection back here.
-        if (r && !vm.alive) {
+        if (r && deferreds.ended) {
           const rollback = apiTx?.rollbackTransaction;
           if (r.owned !== false && typeof rollback === 'function') {
             await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
@@ -1208,12 +1217,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
               );
             }
             const value = await seam(input);
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1288,12 +1297,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
             // `pool max=1` (SQLite, the `objectstack dev` default).
             const source = txState.api ?? (ctx.api as Record<string, unknown> | undefined);
             const value = await ctx.title!(fieldName, source);
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1327,12 +1336,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
         void (async () => {
           try {
             const value = await ctx.text!(String(key), params);
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1776,12 +1785,12 @@ function installApiMethod(
         // inside the async body) — the tx may have opened after this method
         // was installed.
         const ret = await callApiMethod(txState.api ?? apiAny, objectName, method, args);
-        if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
+        if (deferreds.ended) return; // The run ended (e.g. timed out) before we settled.
         const h = jsonToHandle(vm, ret);
         deferred.resolve(h);
         h.dispose();
       } catch (err) {
-        if (!vm.alive) return;
+        if (deferreds.ended) return;
         // The load-bearing one: this is the `ctx.api.object(x).<op>()` rejection,
         // i.e. where a record `ValidationError` enters the VM.
         const errH = hostErrorToVm(vm, err);

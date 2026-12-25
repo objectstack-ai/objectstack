@@ -67,4 +67,25 @@ describe('QuickJSScriptRunner — RSS stays bounded across many invocations (ADR
 
     expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 100 runs`).toBeLessThan(400);
   }, 60000);
+
+  // The call never settles, so only the end of the run lets its module go.
+  it('does not ratchet RSS over 300 runs that each leave a host call unanswered', async () => {
+    const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000 });
+    const api = { object: () => ({ count: () => new Promise<never>(() => {}) }) };
+    const run = () =>
+      runner.runScript(
+        { language: 'js', source: "ctx.api.object('x').count({}); return 1;", capabilities: ['api.read'] },
+        { input: {}, api },
+        { origin: { kind: 'hook', name: 'rss-unanswered' } },
+      );
+
+    for (let i = 0; i < 40; i++) await run();
+    const baseRss = process.memoryUsage().rss;
+
+    for (let i = 0; i < 300; i++) expect((await run()).value).toBe(1);
+    await new Promise((r) => setTimeout(r, 100));
+    const growthMb = (process.memoryUsage().rss - baseRss) / 1024 / 1024;
+
+    expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 300 runs`).toBeLessThan(400);
+  }, 60000);
 });
