@@ -3537,15 +3537,24 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Übersetzung",
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie diese Übersetzung heißt und in welcher Sprache sie ist. Nach dem Speichern listet ihre Seite die zu übersetzenden Texte auf."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name in Listen, zum Beispiel Vertriebs-App Japanisch."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutige Kennung in snake_case, zum Beispiel sales_ja_jp. Nach dem Anlegen nicht mehr änderbar."
       },
       locale: {
-        label: "Gebietsschema"
+        label: "Gebietsschema",
+        helpText: "Code der Zielsprache, zum Beispiel zh-CN oder ja-JP."
       }
     }
   },
@@ -3570,7 +3579,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variablen",
-        description: "Deklarierte Variablen. Werden in App Studio als Hinweise angezeigt und von sendTemplate() geprüft, wenn sie erforderlich sind."
+        description: "Die Werte, die diese Vorlage braucht. Fehlt ein erforderlicher, wird das Senden abgelehnt."
       },
       delivery_overrides: {
         label: "Zustellungsüberschreibungen",
@@ -3586,31 +3595,69 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case mit Punkten (z. B. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name in Listen."
       },
       locale: {
         label: "Gebietsschema",
         helpText: "BCP-47-Tag – z. B. en-US, zh-CN"
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Wofür die E-Mail ist. Empfänger sehen das nicht."
       },
       subject: {
-        label: "Betreff"
+        label: "Betreff",
+        helpText: "Eine Zeile. Schreiben Sie {{user.name}}, wo ein Wert stehen soll, oder {{amount | currency:EUR}}, um ihn zu formatieren."
       },
       bodyHtml: {
-        label: "HTML-Inhalt"
+        label: "HTML-Inhalt",
+        helpText: "Schreiben Sie {{user.name}}, wo ein Wert stehen soll, oder {{amount | currency:EUR}}, um ihn zu formatieren."
       },
       bodyText: {
-        label: "Textinhalt"
+        label: "Textinhalt",
+        helpText: "Für E-Mail-Programme, die kein HTML anzeigen. Leer: wird aus dem HTML-Text erzeugt."
       },
       variables: {
         label: "Variablen",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Beispiel: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+      },
+      "variables.name": {
+        label: "Name",
+        helpText: "So geschrieben wie zwischen den Klammern, zum Beispiel user.name."
+      },
+      "variables.type": {
+        label: "Typ",
+        helpText: "Art des Werts. Leer: Text.",
+        options: {
+          string: "Text",
+          number: "Zahl",
+          boolean: "Ja oder nein",
+          date: "Datum",
+          url: "Webadresse",
+          user: "Benutzer",
+          record: "Datensatz"
+        }
+      },
+      "variables.required": {
+        label: "Erforderlich",
+        helpText: "Senden ablehnen, solange dieser Wert fehlt."
+      },
+      "variables.description": {
+        label: "Beschreibung",
+        helpText: "Hinweis für alle, die diese Vorlage bearbeiten."
       },
       fromOverride: {
         label: "Absenderüberschreibung",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Beispiel: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+      },
+      "fromOverride.name": {
+        label: "Absendername",
+        helpText: "Name, der neben der Adresse steht."
+      },
+      "fromOverride.address": {
+        label: "E-Mail-Adresse",
+        helpText: "Adresse, von der die E-Mail gesendet wird."
       },
       replyTo: {
         label: "Antwort an",
@@ -3618,7 +3665,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Aktiv",
-        helpText: "Wenn deaktiviert, gibt sendTemplate() TEMPLATE_INACTIVE zurück."
+        helpText: "Ausgeschaltet wird das Senden mit dieser Vorlage abgelehnt."
       }
     }
   },
@@ -3746,7 +3793,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Seiten in dieser Reihenfolge",
-        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet."
+        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet. Wird sie geleert, gelten wieder die Namen oben."
       },
       "groups.order": {
         label: "Reihenfolge",
@@ -3836,13 +3883,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Name",
-        helpText: "snake_case"
+        helpText: "Eindeutige Kennung in snake_case, zum Beispiel sales_manager."
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name, den Benutzer sehen, zum Beispiel Vertriebsleitung."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Wofür die Position da ist."
       },
       permissionSets: {
         label: "Berechtigungssätze",
@@ -3850,7 +3899,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Delegierbar",
-        helpText: "Inhaber dürfen diese Position selbst delegieren, befristet und mit Begründung. Standard false – Delegieren ist Administratoren vorbehalten."
+        helpText: "Inhaber dürfen diese Position selbst delegieren, befristet und mit Begründung. Ausgeschaltet können das nur Administratoren."
       }
     }
   },
@@ -4288,7 +4337,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.content": {
         label: "Inhaltsfelder",
-        helpText: "Die Felder, deren Text indiziert wird, der Reihe nach. Jedes Feld wird einzeln genannt, es gibt keinen Platzhalter. Beim Embedding verlassen Daten das System, und ein Aufbau kostet Geld: Der erste liest jeden Datensatz, den der Filter trifft, und sendet den Text jedes aufgeführten Feldes an Ihren Embedding-Anbieter, der ihn berechnet; der Text bleibt in einem Index außerhalb des Datensatzspeichers. Ein Neuaufbau nach einem Wechsel des Embedding-Modells oder der Aufteilung sendet alles erneut. Ein später zum Objekt hinzugefügtes Feld wird erst indiziert, wenn Sie es hier eintragen. Felder mit Anmeldedaten und interne Felder werden nie indiziert, auch wenn sie aufgeführt sind."
+        helpText: "Die Felder, deren Text indiziert wird, der Reihe nach. Jedes Feld wird einzeln genannt, es gibt keinen Platzhalter. Beim Embedding verlassen Daten das System, und ein Aufbau kostet Geld: Der erste liest jeden Datensatz, den der Filter trifft, und sendet den Text jedes aufgeführten Feldes an Ihren Embedding-Anbieter, der dafür Kosten berechnet; der Text bleibt in einem Index außerhalb des Datensatzspeichers. Ein Neuaufbau nach einem Wechsel des Embedding-Modells oder des Verfahrens sendet alles erneut. Ein später zum Objekt hinzugefügtes Feld wird erst indiziert, wenn Sie es hier eintragen. Felder mit Anmeldedaten und interne Felder werden nie indiziert, auch wenn sie aufgeführt sind."
       },
       "source.metadataFields": {
         label: "Filterfelder",
@@ -4304,11 +4353,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.retrieval": {
         label: "Suche",
-        helpText: "Wie eine Suche in dieser Quelle Passagen findet. Leer lassen für den Standard des Speichers. Eine Änderung löst keinen Neuaufbau aus."
+        helpText: "Wie eine Suche in dieser Quelle Abschnitte findet. Leer lassen für den Standard des Speichers. Eine Änderung löst keinen Neuaufbau aus."
       },
       "source.retrieval.mode": {
         label: "Abrufmodus",
-        helpText: "Leer: der Standard des Speichers (hybrid bei turso und pgvector). Vektor ordnet Passagen nach Bedeutung; Stichwort nach den enthaltenen Wörtern, ohne Aufruf des Embedding-Anbieters, was zu Dokument- oder Klauselnummern passt; hybrid führt beides zusammen. Ein Modus, den der Speicher nicht ausführt, wird beim Speichern abgelehnt.",
+        helpText: "Leer: der Standard des Speichers (hybrid bei turso und pgvector). Vektor ordnet Abschnitte nach Bedeutung; Stichwort nach den enthaltenen Wörtern, ohne Aufruf des Embedding-Anbieters, was zu Dokument- oder Klauselnummern passt; hybrid führt beides zusammen. Ein Modus, den der Speicher nicht ausführt, wird beim Speichern abgelehnt.",
         options: {
           vector: "Nur Vektor (nach Bedeutung)",
           keyword: "Nur Stichwort (nach Wörtern)",
@@ -4321,7 +4370,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.expand.window": {
         label: "Benachbarte Abschnitte",
-        helpText: "Optional. Wie viele Abschnitte vor und nach dem Treffer im selben Dokument er mitbringt (1 bis 9). Sie zählen nicht zur Trefferzahl, und ein Abschnitt, der schon in der Antwort steht, wird nicht doppelt geliefert. Nicht möglich bei der Aufteilung Ganz, bei der ein Dokument ein einziger Abschnitt ist."
+        helpText: "Optional. Wie viele Abschnitte vor und nach dem Treffer im selben Dokument er mitbringt (1 bis 9). Sie zählen nicht zur Trefferzahl, und ein Abschnitt, der schon in der Antwort steht, wird nicht doppelt geliefert. Nicht möglich beim Verfahren Ganz, bei dem ein Dokument ein einziger Abschnitt ist."
       },
       "source.expand.follow": {
         label: "Verknüpfte Datensätze",

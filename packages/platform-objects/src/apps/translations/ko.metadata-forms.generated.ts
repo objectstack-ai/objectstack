@@ -3537,15 +3537,24 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "번역",
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "이 번역의 이름과 언어입니다. 저장하면 번역할 텍스트 목록이 이 페이지에 나타납니다."
+      }
+    },
     fields: {
-      name: {
-        label: "이름"
-      },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "목록에 표시할 이름입니다. 예: 영업 앱 일본어."
+      },
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 예: sales_ja_jp. 만든 뒤에는 바꿀 수 없습니다."
       },
       locale: {
-        label: "로캘"
+        label: "로캘",
+        helpText: "번역할 언어의 코드입니다. 예: zh-CN, ja-JP."
       }
     }
   },
@@ -3570,7 +3579,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "변수",
-        description: "선언된 변수입니다. App Studio에서 힌트로 표시되며, 필수인 경우 sendTemplate()이 검증합니다."
+        description: "이 템플릿에 필요한 값입니다. 필수 값이 빠지면 메일을 보내지 않습니다."
       },
       delivery_overrides: {
         label: "전송 재정의",
@@ -3586,31 +3595,69 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "점으로 구분한 snake_case(예: auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "목록에 표시할 이름입니다."
       },
       locale: {
         label: "로캘",
         helpText: "BCP-47 태그(예: en-US, zh-CN)"
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 메일의 용도입니다. 받는 사람에게는 보이지 않습니다."
       },
       subject: {
-        label: "제목"
+        label: "제목",
+        helpText: "한 줄로 적습니다. 값이 들어갈 자리에 {{user.name}}을 쓰고, 서식을 지정하려면 {{amount | currency:EUR}}을 씁니다."
       },
       bodyHtml: {
-        label: "HTML 본문"
+        label: "HTML 본문",
+        helpText: "값이 들어갈 자리에 {{user.name}}을 쓰고, 서식을 지정하려면 {{amount | currency:EUR}}을 씁니다."
       },
       bodyText: {
-        label: "텍스트 본문"
+        label: "텍스트 본문",
+        helpText: "HTML을 표시하지 않는 메일 프로그램용입니다. 비워 두면 HTML 본문에서 만듭니다."
       },
       variables: {
         label: "변수",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "예: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+      },
+      "variables.name": {
+        label: "이름",
+        helpText: "중괄호 안과 똑같이 적습니다. 예: user.name."
+      },
+      "variables.type": {
+        label: "유형",
+        helpText: "값의 종류입니다. 비워 두면 텍스트입니다.",
+        options: {
+          string: "텍스트",
+          number: "숫자",
+          boolean: "예 또는 아니요",
+          date: "날짜",
+          url: "웹 주소",
+          user: "사용자",
+          record: "레코드"
+        }
+      },
+      "variables.required": {
+        label: "필수",
+        helpText: "이 값이 없으면 메일을 보내지 않습니다."
+      },
+      "variables.description": {
+        label: "설명",
+        helpText: "이 템플릿을 편집하는 사람을 위한 메모입니다."
       },
       fromOverride: {
         label: "보내는 사람 재정의",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "예: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+      },
+      "fromOverride.name": {
+        label: "발신자 이름",
+        helpText: "주소 옆에 표시할 이름입니다."
+      },
+      "fromOverride.address": {
+        label: "이메일 주소",
+        helpText: "메일을 보내는 주소입니다."
       },
       replyTo: {
         label: "회신 주소",
@@ -3618,7 +3665,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "활성",
-        helpText: "선택하지 않으면 sendTemplate()이 TEMPLATE_INACTIVE를 반환합니다."
+        helpText: "끄면 이 템플릿으로 보내는 요청이 거부됩니다."
       }
     }
   },
@@ -3746,7 +3793,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "이 순서로 표시할 페이지",
-        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다."
+        helpText: "표시할 순서대로 페이지 이름을 입력합니다. 입력하면 위의 이름 조건은 쓰지 않습니다. 비우면 위의 이름 조건을 다시 씁니다."
       },
       "groups.order": {
         label: "순서",
@@ -3836,13 +3883,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "이름",
-        helpText: "snake_case"
+        helpText: "snake_case로 쓰는 고유 식별자입니다. 예: sales_manager."
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "사람들에게 보이는 이름입니다. 예: 영업 관리자."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 직위의 용도입니다."
       },
       permissionSets: {
         label: "권한 세트",
@@ -3850,7 +3899,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "위임 가능",
-        helpText: "보유자가 기한과 사유를 정해 이 직위를 직접 위임할 수 있습니다. 기본값은 false이며, 위임은 관리자만 할 수 있습니다."
+        helpText: "보유자가 기한과 사유를 정해 이 직위를 직접 위임할 수 있습니다. 끄면 관리자만 위임할 수 있습니다."
       }
     }
   },

@@ -3537,15 +3537,24 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "翻訳",
+    sections: {
+      basics: {
+        label: "基本",
+        description: "この翻訳の名前と言語です。保存すると、翻訳するテキストの一覧がこのページに表示されます。"
+      }
+    },
     fields: {
-      name: {
-        label: "名前"
-      },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。例：営業アプリ（日本語）。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子です。例：sales_ja_jp。作成後は変更できません。"
       },
       locale: {
-        label: "ロケール"
+        label: "ロケール",
+        helpText: "翻訳先の言語のコードです。例：zh-CN、ja-JP。"
       }
     }
   },
@@ -3570,7 +3579,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "変数",
-        description: "宣言済み変数。App Studio ではヒントとして表示され、必須時は sendTemplate() で検証されます。"
+        description: "このテンプレートに必要な値です。必須の値が足りないと、メールは送信されません。"
       },
       delivery_overrides: {
         label: "配信オーバーライド",
@@ -3586,31 +3595,69 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "ドット区切りの snake_case（例: auth.password_reset, crm.welcome）"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "一覧に表示する名前です。"
       },
       locale: {
         label: "ロケール",
         helpText: "BCP-47 タグ（例: en-US, zh-CN）"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このメールの用途です。受信者には表示されません。"
       },
       subject: {
-        label: "件名"
+        label: "件名",
+        helpText: "1 行で入力します。値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyHtml: {
-        label: "HTML 本文"
+        label: "HTML 本文",
+        helpText: "値を入れる場所に {{user.name}} と書きます。書式を付けるときは {{amount | currency:EUR}} と書きます。"
       },
       bodyText: {
-        label: "テキスト本文"
+        label: "テキスト本文",
+        helpText: "HTML を表示しないメールソフト用です。空欄なら HTML 本文から作成します。"
       },
       variables: {
         label: "変数",
         helpText: "例: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
       },
+      "variables.name": {
+        label: "名前",
+        helpText: "波かっこの中と同じ書き方です。例：user.name。"
+      },
+      "variables.type": {
+        label: "種類",
+        helpText: "値の種類です。空欄ならテキストです。",
+        options: {
+          string: "テキスト",
+          number: "数値",
+          boolean: "はい／いいえ",
+          date: "日付",
+          url: "Web アドレス",
+          user: "ユーザー",
+          record: "レコード"
+        }
+      },
+      "variables.required": {
+        label: "必須",
+        helpText: "この値がないと、メールを送信しません。"
+      },
+      "variables.description": {
+        label: "説明",
+        helpText: "このテンプレートを編集する人へのメモです。"
+      },
       fromOverride: {
         label: "送信者オーバーライド",
         helpText: "例: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+      },
+      "fromOverride.name": {
+        label: "差出人名",
+        helpText: "アドレスの横に表示する名前です。"
+      },
+      "fromOverride.address": {
+        label: "メールアドレス",
+        helpText: "このメールの送信元アドレスです。"
       },
       replyTo: {
         label: "返信先",
@@ -3618,7 +3665,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "有効",
-        helpText: "未チェックの場合、sendTemplate() は TEMPLATE_INACTIVE を返します。"
+        helpText: "オフにすると、このテンプレートでの送信は拒否されます。"
       }
     }
   },
@@ -3746,7 +3793,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "この順に並べるドキュメント",
-        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。"
+        helpText: "表示する順にドキュメントの名前を入力します。入力すると、上の名前による指定は使われません。空にすると、上の名前による指定に戻ります。"
       },
       "groups.order": {
         label: "順序",
@@ -3836,13 +3883,15 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "名前",
-        helpText: "snake_case 形式"
+        helpText: "snake_case の一意の識別子です。例：sales_manager。"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "利用者に表示する名前です。例：営業マネージャー。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このポジションの用途です。"
       },
       permissionSets: {
         label: "権限セット",
@@ -3850,7 +3899,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "セルフ委任を許可",
-        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。既定は false で、委任は管理者のみです。"
+        helpText: "保有者が自分でこのポジションを委任できるようにします。期間を区切り、理由の記入が必要です。オフのときは管理者だけが委任できます。"
       }
     }
   },

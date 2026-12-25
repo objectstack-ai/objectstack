@@ -33,8 +33,8 @@ const LOCALES: Readonly<Record<string, Record<string, any>>> = {
   'zh-Hant': zhHantMetadataForms,
 };
 
-/** The types that got their form under #44830. */
-const TYPES = ['job', 'doc', 'book', 'connector'] as const;
+/** The types that got their form, or the help it lacked, under #44830. */
+const TYPES = ['job', 'doc', 'book', 'connector', 'translation', 'position', 'email_template'] as const;
 
 /** Leaves whose rendering in one locale is spelled as the English is. */
 const SAME_WORD: ReadonlySet<string> = new Set([
@@ -47,6 +47,21 @@ const SAME_WORD: ReadonlySet<string> = new Set([
   'de:connector.name.label',
   'fr:connector.description.label',
   'fr:connector.actions.description.label',
+  'de:translation.name.label',
+  'de:position.section.position.label',
+  'de:position.name.label',
+  'fr:position.description.label',
+  'de:email_template.name.label',
+  'de:email_template.section.status.label',
+  'pt-BR:email_template.section.status.label',
+  'fr:email_template.description.label',
+  'fr:email_template.section.variables.label',
+  'fr:email_template.variables.label',
+  'de:email_template.variables.name.label',
+  'de:email_template.variables.type.options.string',
+  'fr:email_template.variables.type.label',
+  'fr:email_template.variables.type.options.date',
+  'fr:email_template.variables.description.label',
 ]);
 
 /** Every string leaf of one type's sections and fields, by path. */
@@ -76,7 +91,7 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
   it('the source gives every row a label and a help line', () => {
     const form = METADATA_FORM_REGISTRY[type] as { sections?: Array<{ fields?: unknown[] }> };
     const declared = (form.sections ?? []).flatMap((s) => rows(s.fields));
-    expect(declared.length).toBeGreaterThan(5);
+    expect(declared.length).toBeGreaterThan(2);
     const missing = declared.flatMap((path) => ['label', 'helpText'].map((leaf) => `${type}.${path}.${leaf}`))
       .filter((path) => !source.get(path));
     expect(missing).toEqual([]);

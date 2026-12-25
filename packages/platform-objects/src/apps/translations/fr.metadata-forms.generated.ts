@@ -3537,15 +3537,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Traduction",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de cette traduction et sa langue. Une fois enregistrée, sa page liste les textes à traduire."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes, par exemple Application Ventes, japonais."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, par exemple sales_ja_jp. Il ne peut plus être modifié après la création."
       },
       locale: {
-        label: "Langue"
+        label: "Langue",
+        helpText: "Code de la langue de traduction, par exemple zh-CN ou ja-JP."
       }
     }
   },
@@ -3570,7 +3579,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Variables déclarées. Affichées comme indications dans App Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
+        description: "Les valeurs dont ce modèle a besoin. L’envoi est refusé tant qu’une valeur obligatoire manque."
       },
       delivery_overrides: {
         label: "Remplacements d’envoi",
@@ -3586,31 +3595,69 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case à points (par ex. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes."
       },
       locale: {
         label: "Langue",
         helpText: "Étiquette BCP-47 — par ex. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert l’e-mail. Les destinataires ne le voient pas."
       },
       subject: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "Une seule ligne. Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyHtml: {
-        label: "Corps HTML"
+        label: "Corps HTML",
+        helpText: "Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyText: {
-        label: "Corps texte"
+        label: "Corps texte",
+        helpText: "Pour les logiciels de messagerie qui n’affichent pas le HTML. Vide : créé à partir du corps HTML."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Exemple : [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+      },
+      "variables.name": {
+        label: "Nom",
+        helpText: "Écrit comme entre les accolades, par exemple user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Nature de la valeur. Vide : texte.",
+        options: {
+          string: "Texte",
+          number: "Nombre",
+          boolean: "Oui ou non",
+          date: "Date",
+          url: "Adresse web",
+          user: "Utilisateur",
+          record: "Enregistrement"
+        }
+      },
+      "variables.required": {
+        label: "Obligatoire",
+        helpText: "Refuser l’envoi tant que cette valeur manque."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Remarque pour les personnes qui modifient ce modèle."
       },
       fromOverride: {
         label: "Remplacement de l’expéditeur",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Exemple : { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+      },
+      "fromOverride.name": {
+        label: "Nom de l’expéditeur",
+        helpText: "Nom affiché à côté de l’adresse."
+      },
+      "fromOverride.address": {
+        label: "Adresse e-mail",
+        helpText: "Adresse d’où part l’e-mail."
       },
       replyTo: {
         label: "Répondre à",
@@ -3618,7 +3665,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Actif",
-        helpText: "Lorsque la case est décochée, sendTemplate() renvoie TEMPLATE_INACTIVE."
+        helpText: "Désactivé, l’envoi avec ce modèle est refusé."
       }
     }
   },
@@ -3746,7 +3793,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages dans cet ordre",
-        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas."
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas. Si elle est vidée, ils servent à nouveau."
       },
       "groups.order": {
         label: "Ordre",
@@ -3836,13 +3883,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case"
+        helpText: "Identifiant unique en snake_case, par exemple sales_manager."
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom que les utilisateurs voient, par exemple Responsable des ventes."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert ce poste."
       },
       permissionSets: {
         label: "Ensembles d’autorisations",
@@ -3850,7 +3899,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Délégable",
-        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Par défaut : false — la délégation est réservée aux administrateurs."
+        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Désactivé, seuls les administrateurs le peuvent."
       }
     }
   },
@@ -4304,11 +4353,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.retrieval": {
         label: "Recherche",
-        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du magasin. Le modifier ne reconstruit rien."
+        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du stockage. Le modifier ne reconstruit rien."
       },
       "source.retrieval.mode": {
         label: "Mode de recherche",
-        helpText: "Vide : le mode par défaut du magasin (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le magasin n'exécute pas est refusé à l'enregistrement.",
+        helpText: "Vide : le mode par défaut du stockage (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le stockage n'exécute pas est refusé à l'enregistrement.",
         options: {
           vector: "Vectoriel seul (par le sens)",
           keyword: "Mot-clé seul (par les mots)",
@@ -4577,7 +4626,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Codes de statut à réessayer",
-        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli pour les tentatives."
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli sous « Nouvelles tentatives »."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Réessayer après une erreur réseau",
