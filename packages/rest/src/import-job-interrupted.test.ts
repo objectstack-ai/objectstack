@@ -558,6 +558,19 @@ describe('an undo that outlasts its request', () => {
     expect(ended.revertedAt).toBeTruthy();
   });
 
+  it('⭐ lets the server answer others between two rows, on a driver that never waits', async () => {
+    const { first, jobId } = await imported(Infinity);
+    // What better-sqlite3 does: every write is over before its promise is awaited.
+    first.protocol.deleteData = async () => ({ success: true });
+    let turns = 0;
+    let over = false;
+    const turn = () => { if (!over) { turns++; setImmediate(turn); } };
+    setImmediate(turn);
+    expect((await first.undo(jobId))._json).toMatchObject({ success: true, deleted: ROWS });
+    over = true;
+    expect(turns).toBeGreaterThanOrEqual(ROWS);
+  });
+
   it('⭐ two requests at once start one undo', async () => {
     const { first, jobId } = await imported(Infinity);
     const other = await serve();

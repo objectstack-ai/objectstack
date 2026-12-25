@@ -63,6 +63,17 @@ export interface ImportUndoStore {
     onWriteError(error: unknown): void;
 }
 
+/**
+ * Let the event loop turn once. A synchronous driver (better-sqlite3, wasm)
+ * resolves every `await` as a microtask: without this the undo holds the whole
+ * server, its own route's answer included, until the last row.
+ */
+const yieldToEventLoop = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+        if (typeof setImmediate === 'function') setImmediate(resolve);
+        else setTimeout(resolve, 0);
+    });
+
 /** One undo of one job: what is left to revert, and what became of the rest. */
 export class ImportUndoRun {
     readonly failures: ImportUndoFailure[] = [];
@@ -122,6 +133,7 @@ export class ImportUndoRun {
             while (this.processed < this.total) {
                 if (job.lost) return;
                 await this.revertNext(store);
+                await yieldToEventLoop();
                 if (this.processed === this.total) break;
                 if (this.processed - storedRows < IMPORT_UNDO_PROGRESS_EVERY && performance.now() - storedAt < IMPORT_UNDO_PROGRESS_MS) continue;
                 if (!await job.patch({})) return;
