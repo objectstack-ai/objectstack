@@ -238,6 +238,7 @@ export const ru: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Показатели пользователей',
       measures: {
         user_count: {
           label: 'Число пользователей',
@@ -246,6 +247,7 @@ export const ru: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Показатели организаций',
       measures: {
         org_count: {
           label: 'Число организаций',
@@ -254,6 +256,7 @@ export const ru: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Показатели сеансов',
       measures: {
         session_count: {
           label: 'Число сеансов',
@@ -262,6 +265,7 @@ export const ru: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Показатели установок пакетов',
       measures: {
         package_count: {
           label: 'Число установок',
@@ -270,6 +274,7 @@ export const ru: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Показатели журнала аудита',
       dimensions: {
         action: {
           label: 'Тип действия',

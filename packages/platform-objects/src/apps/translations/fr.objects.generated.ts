@@ -1398,7 +1398,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Affectation principale",
-        help: "Lorsque l’utilisateur appartient à plusieurs unités commerciales, indique celle qui fait référence pour le reporting."
+        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -4985,6 +4985,37 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Chargée le",
         help: "Date à laquelle le chargeur d’amorçage a enregistré cette clé pour la première fois dans cette organisation."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Reçu d'enregistrement",
+    pluralLabel: "Reçus d'enregistrement",
+    description: "Indique si un enregistrement a été conservé, une ligne par opération : une opération renvoyée avec la même clé reçoit sa réponse d'ici et n'est pas conservée deux fois. L'utilisateur contenu dans la clé est celui dont les droits autorisent l'écriture : le propriétaire d'une clé d'API ou la personne pour laquelle agit un agent.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Empreinte de l'organisation, de l'utilisateur et de la clé de l'opération."
+      },
+      state: {
+        label: "État",
+        help: "Indique si l'opération a été conservée.",
+        options: {
+          done: "Conservé",
+          void: "Non conservé"
+        }
+      },
+      fingerprint: {
+        label: "Empreinte du contenu",
+        help: "Empreinte de ce qui a été envoyé. La même clé avec un autre contenu est refusée."
+      },
+      result: {
+        label: "Résultat",
+        help: "Les enregistrements écrits, par objet, ID et action, au format JSON. Aucune valeur de champ."
+      },
+      created_at: {
+        label: "Créé le",
+        help: "Moment où l'opération a commencé."
       }
     }
   },

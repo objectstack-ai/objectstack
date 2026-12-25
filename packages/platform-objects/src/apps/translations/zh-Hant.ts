@@ -237,6 +237,7 @@ export const zhHant: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: '使用者指標',
       measures: {
         user_count: {
           label: '使用者',
@@ -245,6 +246,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '組織指標',
       measures: {
         org_count: {
           label: '組織',
@@ -253,6 +255,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: '工作階段指標',
       measures: {
         session_count: {
           label: '工作階段',
@@ -261,6 +264,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: '套件安裝指標',
       measures: {
         package_count: {
           label: '安裝',
@@ -269,6 +273,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '稽核日誌指標',
       dimensions: {
         action: {
           label: '操作',

@@ -1398,7 +1398,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "주 할당",
-        help: "사용자가 여러 사업부에 속한 경우, 보고용 기준 사업부를 표시합니다."
+        help: "이 사람의 주 사업부이며, 조직마다 한 사람당 최대 하나입니다. 그 조직에서 처음 소속된 사업부가 주 사업부가 됩니다. 여기에서 켜면 같은 조직에 있는 이 사람의 다른 사업부에서는 꺼집니다."
       },
       effective_from: {
         label: "유효 시작일",
@@ -4985,6 +4985,37 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "반영 시각",
         help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "저장 접수 기록",
+    pluralLabel: "저장 접수 기록",
+    description: "저장이 반영되었는지를 저장마다 한 행으로 나타냅니다. 같은 키로 다시 보낸 저장은 이 행으로 응답하며 두 번 저장되지 않습니다. 키의 사용자는 쓰기 권한의 기준이 되는 사용자입니다. API 키라면 소유자, 에이전트라면 대신하는 사람입니다.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "조직, 사용자, 저장 키의 해시."
+      },
+      state: {
+        label: "상태",
+        help: "저장이 반영되었는지 여부.",
+        options: {
+          done: "저장됨",
+          void: "저장되지 않음"
+        }
+      },
+      fingerprint: {
+        label: "지문",
+        help: "보낸 내용의 해시. 같은 키에 다른 내용은 거부됩니다."
+      },
+      result: {
+        label: "결과",
+        help: "저장으로 기록된 레코드를 개체, ID, 작업별로 JSON으로 나타냅니다. 필드 값은 없습니다."
+      },
+      created_at: {
+        label: "생성 일시",
+        help: "저장이 시작된 시각."
       }
     }
   },

@@ -109,7 +109,7 @@ import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
-import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { membershipRolesOf } from './team-graph.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -412,7 +412,7 @@ export function bindRecipientMembershipRecompute(
             reportError(
               logger,
               `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming its recipient could ` +
-                `not be re-evaluated, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+                `not be re-evaluated, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
               { object: source.object, event, recipients: [...recipients], error: err?.message },
             );
           }

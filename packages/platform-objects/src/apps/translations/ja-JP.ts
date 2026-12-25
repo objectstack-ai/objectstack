@@ -227,6 +227,7 @@ export const jaJP: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'ユーザーの指標',
       measures: {
         user_count: {
           label: 'ユーザー',
@@ -235,6 +236,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '組織の指標',
       measures: {
         org_count: {
           label: '組織',
@@ -243,6 +245,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'セッションの指標',
       measures: {
         session_count: {
           label: 'セッション',
@@ -251,6 +254,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'パッケージインストールの指標',
       measures: {
         package_count: {
           label: 'インストール',
@@ -259,6 +263,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '監査ログの指標',
       dimensions: {
         action: {
           label: 'アクション',
