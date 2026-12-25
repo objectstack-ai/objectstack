@@ -16,8 +16,8 @@
  * - no transaction reaches the driver for the call: `PRECONDITION_REQUIRED`,
  *   428 — the lock needs a unit of work, and the request carries none;
  * - the object lives on a datasource no engine transaction covers (any but the
- *   default one, or an external table): the same answer, with its own sentence,
- *   since opening a transaction would not help.
+ *   default one, or an external table): `NOT_IMPLEMENTED`, 501, with its own
+ *   sentence. Not the 428: opening a transaction would not help.
  *
  * The engine's own senders check before they ask, so this is the answer only a
  * caller's held read (`held-read.ts`) can draw. `@objectstack/types`' error
@@ -54,8 +54,8 @@ export class LockRowsRefusedError extends Error {
             '(ctx.api.transaction() in an action body), or drop lockRows.',
     );
     this.name = 'LockRowsRefusedError';
-    this.code = reason === 'driver-cannot-lock' ? 'NOT_IMPLEMENTED' : 'PRECONDITION_REQUIRED';
-    this.status = reason === 'driver-cannot-lock' ? 501 : 428;
+    this.code = reason === 'no-transaction' ? 'PRECONDITION_REQUIRED' : 'NOT_IMPLEMENTED';
+    this.status = reason === 'no-transaction' ? 428 : 501;
     this.httpStatus = this.status;
   }
 }

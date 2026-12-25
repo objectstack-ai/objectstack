@@ -613,7 +613,9 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // A read that holds its records (`lockRows: true` in the query of `find` /
   // `findOne`) makes other writers wait, so the sandbox asks for `api.write`
   // beside `api.read`. The option may be built apart from the call, so the
-  // name alone counts, anywhere in the body but spelled `false`.
+  // name alone counts, anywhere in the body but spelled `false`. That includes a
+  // string: reading quoted keys and missing one would lower a body the sandbox
+  // refuses, and the extra grant opens nothing the body does not call.
   { rx: /\blockRows\b(?!['"]?\s*:\s*false\b)/, cap: 'api.write' },
   // [#38653] `ctx.api.transaction(fn)`, the body's one transaction route: the
   // sandbox installs it on `ctx.api` and gates it behind `api.transaction`

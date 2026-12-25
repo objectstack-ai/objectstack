@@ -116,7 +116,7 @@ describe('a read that holds its records', () => {
   });
 
   it('is refused on an object no transaction covers', async () => {
-    await refusedWith(inTransaction((api) => api.object(REMOTE).find({ lockRows: true })), 'PRECONDITION_REQUIRED', 428);
+    await refusedWith(inTransaction((api) => api.object(REMOTE).find({ lockRows: true })), 'NOT_IMPLEMENTED', 501);
   });
 
   it('is refused on a driver that cannot lock', async () => {

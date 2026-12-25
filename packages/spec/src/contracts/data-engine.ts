@@ -482,22 +482,27 @@ export interface UpdateIncrementOptions {
  * kept and no audit column moves. Readers are not stopped.
  *
  * - **A transaction is needed.** Without one the read is refused,
- *   `428 PRECONDITION_REQUIRED`: there is nothing to hold the records to. So is
- *   a read of an object on a datasource the open transaction does not cover.
- * - **A driver without row locks** (`supports.lockRows`) is refused,
- *   `501 NOT_IMPLEMENTED`, never answered unlocked. SQLite declares the bit: it
- *   has one writer at a time, so the same code runs there.
+ *   `428 PRECONDITION_REQUIRED`: there is nothing to hold the records to.
+ * - **An object that cannot be held** is refused, `501 NOT_IMPLEMENTED`, never
+ *   answered unlocked: its driver has no row locks (`supports.lockRows`), or it
+ *   is on a datasource no engine transaction covers (any but the default one).
+ *   SQLite declares the bit: it has one writer at a time, so the same code runs
+ *   there.
  * - **Order.** Several records are held in id order, whatever order the query
  *   asks for, so two transactions that hold the same records queue instead of
  *   deadlocking. The answer keeps the query's order.
  * - **Which records.** Those the query selects when the call starts. One that
  *   stopped matching while the read waited is left out of the answer; one that
  *   came to match is not added. Above 500 records the read is refused,
- *   `400 VALIDATION_ERROR`, with none held.
+ *   `400 VALIDATION_ERROR`, with none held. A query that does not name its
+ *   records by `id` is read twice, first for the ids, so the object's
+ *   `beforeFind` and `afterFind` hooks run twice.
  * - **Who.** A caller may hold a record they may edit. A record they can read
  *   and not edit is refused, `403 PERMISSION_DENIED`, with none held; one they cannot
  *   read is not answered, as on any read. A platform system context is not
- *   asked; app automation that runs as system may hold what it may write.
+ *   asked; app automation that runs as system may hold what it may write. The
+ *   question is asked once per record, before any is held, and of every `id` the
+ *   condition names, also one its other terms leave out.
  *
  * Records reached through `expand` or a formula are read, not held.
  *

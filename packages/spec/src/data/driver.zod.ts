@@ -125,7 +125,8 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * asks through a read's trailing options, `ReadLockOptions`), and a bag that
    * carries it to the engine -> driver hop where it cannot hold is refused
    * there, before any driver runs:
-   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit,
+   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
+   * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
    * The engine sends it for a caller's held read, and on its own account for

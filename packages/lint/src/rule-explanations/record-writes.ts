@@ -231,6 +231,9 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
       '`updateById`, `updateEach`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
+    'A `find` or `findOne` with `lockRows: true` holds its records against other writers, so the sandbox asks for ' +
+      '`api.write` on it too. That finding is a warning and does not block a build: the rule reads ' +
+      '`lockRows: true` anywhere in the body\'s code and does not trace it to the call.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
@@ -255,7 +258,8 @@ const BODY_GATES_PARAGRAPH =
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
   '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
   '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
-  'records against other writers, so it needs `api.write` beside `api.read`; without it this rule warns. A ' +
+  'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
+  'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
   'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
 const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +

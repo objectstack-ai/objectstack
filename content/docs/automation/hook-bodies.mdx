@@ -715,7 +715,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 | `*.object(…).find / findOne / count / aggregate / get / list` | `api.read` |
 | The same read leaves on a bound handle — `const h = ctx.api.object('x'); h.find(…)` | `api.read` |
 | `*.object(…).insert / update / updateById / updateEach / delete`, and the names a body cannot run (`upsert`, `updateMany`, `deleteMany`, `create`, `patch`, `remove`), which the grant does not make work | `api.write` |
-| `lockRows` anywhere in the source, unless it is spelled `lockRows: false` | `api.write` |
+| `lockRows` anywhere in the code, in a string too, unless it is spelled `lockRows: false`. A body that only mentions the name gets the grant and does nothing with it | `api.write` |
 | `*.transaction(…)` — `ctx.api.transaction(…)`, the same call on an alias of `ctx.api` (`const api = ctx.api; api.transaction(…)`), `?.` allowed on either side, or the member destructured off it (`const { transaction } = ctx.api; transaction(…)`) | `api.transaction` |
 | `ctx.crypto.randomUUID`, or a `randomUUID()` call on a local alias of `ctx.crypto` (`const c = ctx.crypto; c.randomUUID()`, `const { crypto } = ctx; crypto.randomUUID()`) | `crypto.uuid` |
 | `ctx.log.info / warn / error / debug`, or the same calls on a local alias of `ctx.log` (`const l = ctx.log; l.info(…)`, `const { log } = ctx; log.warn(…)`) | `log` |

@@ -149,9 +149,10 @@ export type HookDriverPassthroughOptions = Pick<
  * `orderBy`; when any row will do, that is `find({ limit: 1 })`.
  *
  * `lockRows: true` holds the records the read answers until the body's
- * transaction ends, and writes nothing. A hook body runs in the transaction of
- * the write that fired it; an action body opens one with
- * `ctx.api.transaction()`. A sandboxed body needs `api.write` beside
+ * transaction ends, and writes nothing. A `before*` write hook, and an `after*`
+ * hook that can abort its write, run in the transaction of that write. Any other
+ * hook, and an action body, open one with `ctx.api.transaction()`; without one
+ * the read is refused (428). A sandboxed body needs `api.write` beside
  * `api.read` for it, because a held record makes every other writer of it wait.
  */
 export type HookQuery = Omit<EngineQueryOptions, 'context' | 'top' | 'cursor' | 'distinct'> &

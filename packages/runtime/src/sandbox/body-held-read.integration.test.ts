@@ -21,11 +21,13 @@ import { QuickJSScriptRunner } from './quickjs-runner.js';
 const ORDER = 'bhr_order';
 const LINE = 'bhr_line';
 const GATE = 'bhr_gate';
+const SEEN = 'bhr_seen';
 const OBJECTS = [
   { name: ORDER, fields: { state: { type: 'text', name: 'state' }, rank: { type: 'number', name: 'rank' } } },
   { name: LINE, fields: { order: { type: 'text', name: 'order' } } },
   /** An insert here waits until the test lets it go: a body stops inside its transaction. */
   { name: GATE, fields: { name: { type: 'text', name: 'name' } } },
+  { name: SEEN, fields: { answer: { type: 'text', name: 'answer' } } },
 ];
 const SYS = { context: { isSystem: true } } as const;
 const ALL = ['api.read', 'api.write', 'api.transaction'];
@@ -40,6 +42,14 @@ const CELLS = [
 const LINE_HOOK = `
   const order = await ctx.api.object('${ORDER}').findOne({ where: { id: ctx.input.order }, lockRows: true });
   if (!order || order.state !== 'draft') throw new Error('Order is ' + (order && order.state));`;
+
+/** An after hook that cannot abort its write runs in no transaction, unless it opens one. */
+const LOG_HOOK = `
+  const hold = () => ctx.api.object('${ORDER}').findOne({ where: { id: 'a' }, lockRows: true });
+  let answer;
+  try { answer = (await hold()).state; } catch (e) { answer = e.status + ' ' + e.code; }
+  const own = await ctx.api.transaction(hold);
+  await ctx.api.object('${SEEN}').insert({ answer: answer + ', then ' + own.state });`;
 
 /** Hold the orders of `query`, then stop at the gate while holding them. */
 const holdAtGate = (query: string) => `
@@ -73,7 +83,10 @@ function serverOn(driver: any) {
     bindHooksToEngine(engine, [{
       name: 'bhr_line_needs_draft', object: LINE, events: ['beforeInsert'], onError: 'abort',
       body: { language: 'js', source: LINE_HOOK, capabilities: ALL },
-    } as any], { packageId: 'bhr', bodyRunner });
+    }, {
+      name: 'bhr_gate_logs', object: GATE, events: ['afterDelete'], onError: 'log',
+      body: { language: 'js', source: LOG_HOOK, capabilities: ALL },
+    }] as any, { packageId: 'bhr', bodyRunner });
   };
   const context = { userId: 'u_bhr', isSystem: true };
   const run = (source: string, capabilities = ALL): Promise<any> =>
@@ -146,6 +159,14 @@ for (const cell of CELLS) {
         await server!.engine.update(ORDER, { id: 'b', state: 'confirmed' }, SYS);
         await expect(server!.addLine('b')).rejects.toThrow(/Order is confirmed/);
         await expect(server!.addLine('none')).rejects.toThrow(/Order is null/);
+      }, 30_000);
+
+      it('a hook that cannot abort its write opens the transaction itself', async () => {
+        const [server] = await boot();
+        server!.gate.open();
+        const { id } = (await server!.engine.insert(GATE, { name: 'x' }, SYS)) as any;
+        await server!.engine.delete(GATE, { where: { id }, ...SYS });
+        expect(await server!.engine.find(SEEN, {}, SYS)).toMatchObject([{ answer: '428 PRECONDITION_REQUIRED, then draft' }]);
       }, 30_000);
 
       it('is refused outside a transaction, with the code a body can branch on', async () => {

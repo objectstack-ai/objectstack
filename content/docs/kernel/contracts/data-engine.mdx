@@ -304,15 +304,16 @@ The read is refused, with no record held, in these cases:
 
 | Case | Answer |
 |:--|:--|
-| No transaction is open, or it does not cover the object's datasource | `428 PRECONDITION_REQUIRED` |
-| The driver has no row locks | `501 NOT_IMPLEMENTED` |
+| No transaction is open | `428 PRECONDITION_REQUIRED` |
+| The driver has no row locks, or the object is outside the default datasource | `501 NOT_IMPLEMENTED` |
 | The query selects more than 500 records | `400 VALIDATION_ERROR` |
 | The caller can read one of the records and not edit it | `403 PERMISSION_DENIED` |
 
 `lockRows` is in-process only: no REST query can set it, and it is refused inside the query
 argument. A hook or action body writes it in the query it hands `ctx.api`, which moves it
 here. [Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it)
-covers the order of the locks and what each database does.
+covers the order of the locks and what each database does. A query that does not name its
+records by `id` is read twice, so the object's find hooks run twice.
 
 ### count
 
