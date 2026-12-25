@@ -131,7 +131,9 @@ async function settle(fn: () => void) {
 
 const answerLines = (read: LinesRead, ...lines: Array<{ id: string; label: string }>) =>
   settle(() => read.resolve({ data: lines }));
-const fail = (read: Deferred<any>, message: string) => settle(() => read.reject(new Error(message)));
+/** The server answered: its words are shown (a request without an answer has none to show). */
+const fail = (read: Deferred<any>, message: string) =>
+  settle(() => read.reject(Object.assign(new Error(message), { httpStatus: 503 })));
 const landSave = (save: Save) => settle(() => save.resolve({ results: [] }));
 
 /** The grid's line inputs; the grid always trails one blank entry row. */
@@ -145,8 +147,10 @@ const saveButton = () =>
     | undefined;
 /** Whether the panel's banner reports `message` (the text the adapter threw). */
 const bannerShows = (message: string) =>
-  Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === message);
-const placeholder = () => document.body.querySelector('[data-testid="line-items-held-for-another-parent"]');
+  Array.from(document.body.querySelectorAll('p, [data-testid="md-lines-load-failed"] span')).some((el) => el.textContent === message);
+/** What stands in the grid's place: the failed read's notice, or the placeholder when no read was sent. */
+const placeholder = () =>
+  document.body.querySelector('[data-testid="md-lines-load-failed"], [data-testid="line-items-held-for-another-parent"]');
 /** The panel's own loading paragraph, drawn while no grid is. */
 const loadingShown = () => Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === 'Loading…');
 
@@ -335,7 +339,7 @@ describe('LineItemsPanel’s save commits only to the parent it was issued for (
     const second = await nth(lineReads, 2);
     await fail(second, 'p2 load failed');
     await waitFor(() => expect(bannerShows('p2 load failed')).toBe(true));
-    // The rows are still p1's, held for p1: the objectui#10740 placeholder.
+    // The rows are still p1's, held for p1 (objectui#10740): none is drawn here.
     expect(placeholder()).toBeTruthy();
 
     await landSave(save);

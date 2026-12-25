@@ -222,7 +222,8 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  *
  * Deleting a record that a ledger row references makes the engine clear that
  * reference on the ledger row (the `set_null` leg), under the deleting
- * context and marked `__referentialFieldClear`. That leg is a change to an
+ * context and marked on the operation (`OperationContext.referentialClear`).
+ * That leg is a change to an
  * append-only object made under the automation's elevation, so it is refused,
  * and the delete it serves is refused whole: nothing is written. The refusal
  * then names the delete, not the ledger write the author never wrote, and its
@@ -270,6 +271,7 @@ export function assertAppAutomationAppendOnlyWriteAllowed(
     object?: unknown;
     operation?: unknown;
     context?: { isSystem?: unknown; flowRunId?: unknown } | null;
+    referentialClear?: { kind?: unknown; field?: unknown };
   },
   schemaOf: (object: string) => { managedBy?: unknown } | null | undefined,
 ): void {
@@ -357,22 +359,26 @@ const APPEND_ONLY_SCOPE =
   'This check covers the update, transfer, delete, purge and restore of an append-only object; an insert is not judged by it.';
 
 /**
- * When the judged write is the engine's reference clean-up for a delete (an
- * `update` marked `__referentialFieldClear`, the marker the data middleware
- * already reads for that leg), the object whose delete it serves and the
- * referencing field; `undefined` for every other write. The cause's ids never
- * reach the answer.
+ * When the judged write is the engine's reference clean-up for a delete, the
+ * object whose delete it serves and the referencing field; `undefined` for
+ * every other write. The cause's ids never reach the answer.
+ *
+ * Read off the OPERATION (`OperationContext.referentialClear`, kind `clear`),
+ * the mark the data middleware reads for that leg. ⛔ Not off the
+ * `__referentialFieldClear` context key: a write that a hook makes during the
+ * clean-up inherits the key, and it is that hook's write, to be named as one.
+ * The context says only whose delete it is, once the operation is the leg's.
  */
 function referenceCleanupOf(opCtx: {
   operation?: unknown;
   context?: unknown;
+  referentialClear?: { kind?: unknown; field?: unknown };
 }): { deleted?: string; field?: string } | undefined {
-  if (opCtx.operation !== 'update') return undefined;
-  const context = opCtx.context as { __referentialFieldClear?: unknown; __referentialFieldClearCause?: unknown } | null | undefined;
-  if (context?.__referentialFieldClear !== true) return undefined;
-  const cause = (context.__referentialFieldClearCause ?? {}) as { object?: unknown; field?: unknown };
+  const clear = opCtx.referentialClear;
+  if (opCtx.operation !== 'update' || clear?.kind !== 'clear') return undefined;
+  const cause = ((opCtx.context as { __referentialFieldClearCause?: unknown } | null | undefined)?.__referentialFieldClearCause ?? {}) as { object?: unknown };
   return {
     ...(typeof cause.object === 'string' && cause.object ? { deleted: cause.object } : {}),
-    ...(typeof cause.field === 'string' && cause.field ? { field: cause.field } : {}),
+    ...(typeof clear.field === 'string' && clear.field ? { field: clear.field } : {}),
   };
 }
