@@ -8,8 +8,8 @@
 // The handler is asserted as the trigger registered it: rejecting is how the
 // `JobHandler` contract says `failed`. What a job service makes of a rejection
 // (`sys_job_run.status`, `failure_count`, the next tick) is pinned in
-// `packages/services/service-job/src/db-job-adapter.test.ts`, where
-// `DbJobAdapter` is in-package source.
+// `packages/services/service-job/src/rejecting-handler-keeps-ticking-45515.test.ts`,
+// where `DbJobAdapter` is in-package source.
 
 import { describe, it, expect } from 'vitest';
 import { AutomationEngine, InMemoryFlowDispatchStore } from '@objectstack/service-automation';

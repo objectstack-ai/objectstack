@@ -7077,6 +7077,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-job/src/rejecting-handler-keeps-ticking-45515.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-job/src/shutdown-drain-34046.test.ts",
       "verb": "update",
       "pinned": 1
