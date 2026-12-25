@@ -150,7 +150,6 @@ import {
   inferColumnType,
   parseSpreadsheetFile,
   parseClipboardTable,
-  useCellClipboard,
   useColumnSummary,
   useGradientColor,
   useGroupReorder,

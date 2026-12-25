@@ -485,6 +485,8 @@ export type {
   HeldListReads,
   BulkWriteRowError,
   BulkWriteResult,
+  RecordUpdate,
+  RecordUpdateOutcome,
   ImportWriteMode,
   ImportFieldMappingEntry,
   ImportRequestOptions,

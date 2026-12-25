@@ -680,6 +680,25 @@ export interface DataSource<T = any> {
   ): Promise<number | BulkWriteResult>;
 
   /**
+   * Update many records, each with its OWN patch, in as few requests as the
+   * server takes (objectstack#45404): a block of cells pasted into a list.
+   * {@link bulkUpdate} is the same patch for every id and answers no record.
+   *
+   * Each record stands alone: one that is refused leaves the others written.
+   * A record with an `ifMatch` is written only while it is still at that
+   * version, as {@link update}'s is.
+   *
+   * @param resource - Object/table name
+   * @param records - The records to update, each with its fields
+   * @returns One {@link RecordUpdateOutcome} per record, in the order asked; a
+   *   request that failed is the outcome of each record it carried.
+   */
+  updateRecords?(
+    resource: string,
+    records: ReadonlyArray<RecordUpdate<T>>,
+  ): Promise<RecordUpdateOutcome<T>[]>;
+
+  /**
    * Bulk delete multiple records by id in a single server call.
    *
    * Symmetric counterpart to `bulkUpdate` — collapses a "delete N rows"
@@ -1674,6 +1693,40 @@ export interface BulkWriteResult {
   /** One entry per failed record, with its id and the server's reason. */
   errors: BulkWriteRowError[];
 }
+
+/** One record of {@link DataSource.updateRecords}. */
+export interface RecordUpdate<T = any> {
+  /** The record's id, a `string` per the record-id rule on {@link DataSource}. */
+  id: string;
+  /** The fields to write. */
+  data: Partial<T>;
+  /** The version the change was made on; the record is refused when it has moved on. */
+  ifMatch?: string;
+}
+
+/** What became of one record of {@link DataSource.updateRecords}. */
+export type RecordUpdateOutcome<T = any> =
+  | {
+      id: string;
+      ok: true;
+      /** The record as the server answered it, absent when it answered none. */
+      record?: T;
+      /** Fields the server left as they were though the record was written (a field locked by a rule). */
+      dropped?: string[];
+    }
+  | {
+      id: string;
+      ok: false;
+      /** The server's code for the refusal, when it gave one. */
+      code?: string;
+      /** Why, as the server reported it, in human-readable form. */
+      error: string;
+      /**
+       * Whether the record is known not to have been written. `false` when the
+       * request failed in a way that does not say (the connection dropped).
+       */
+      written: 'no' | 'unknown';
+    };
 
 /**
  * Parameters for server-side aggregation.
