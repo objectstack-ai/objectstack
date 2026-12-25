@@ -910,6 +910,12 @@ export interface MetadataValidationIssue {
   message: string;
   code?: string;
   /**
+   * The runtime authoring gate's stable rule id (`RuntimeAuthoringIssueSchema.rule`):
+   * what a surface tells one refusal from another by, never the `message`.
+   * Absent on spec-validation issues.
+   */
+  rule?: RuntimeAuthoringIssue['rule'];
+  /**
    * The producer's sentence for the person who saved, in the request's
    * language — `RuntimeAuthoringIssueSchema.userMessage`, which the runtime
    * authoring gate's 422 `issues[]` carry. Typed from the spec row, so a

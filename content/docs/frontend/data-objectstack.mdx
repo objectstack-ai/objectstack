@@ -214,7 +214,7 @@ adapter):
 - `delete(resource, id, opts?)` - Delete a record
 - `getObjectSchema(objectName)` - Fetch schema metadata (cached)
 - `bulk?(resource, operation, data)` - Batch create/update/delete on one object
-- `batchTransaction?(operations)` - Cross-object atomic batch (master-detail)
+- `batchTransaction?(operations, options?)` - Cross-object atomic batch (master-detail)
 - `onMutation?(listener)` - Subscribe to create/update/delete events
 - `queryGroupHeaders?(resource, query)` - Answer a grouped list view's group
   header query (`compileListViewGroupQuery`), one row per group with its true

@@ -1300,9 +1300,11 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
   force: z.boolean().optional().describe(
     'Destructive-change acknowledgement (`?force=true` on the REST door): '
     + 'skips the safety diff that refuses an `object` save whose body drops '
-    + 'fields or narrows types the stored item still carries (409 with the '
-    + 'findings otherwise). Only `object` saves reach that diff, so the '
-    + 'flag is inert for every other type. Absent = the guard runs.',
+    + 'fields or narrows types the stored item still carries, and an '
+    + '`object_extension` save whose body drops or retypes a live field of '
+    + 'the same package\'s extension (409 with the findings otherwise). Only '
+    + 'those two types reach that diff, so the flag is inert for every other '
+    + 'type. Absent = the guard runs.',
   ),
   mode: z.enum(['draft', 'publish']).optional().describe(
     'Per-item lifecycle (ADR-0005 drafts): `draft` stages the body as a '
@@ -1520,7 +1522,8 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
 
 /**
  * One metadata item that still shows (or, after a type change, still filters
- * by) a field a refused `object` save would remove or retype — an entry of
+ * by) a field a refused `object` or `object_extension` save would remove or
+ * retype — an entry of
  * {@link DestructiveChangeIssueSchema}'s `stillShownBy`.
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
@@ -1555,8 +1558,10 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 }));
 
 /**
- * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` save (the
- * save door's destructive-change diff): an entry of the refusal's `issues[]`,
+ * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
+ * `object_extension` save (the save door's destructive-change diff; an
+ * extension save raises `field_removed` and `field_type_change` alone): an
+ * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
  * draft door as `error.issues` on its refusal.
