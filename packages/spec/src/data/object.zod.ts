@@ -3002,7 +3002,7 @@ function refuseDishonestHomeAmount(
       ctx.addIssue({
         code: 'custom',
         path: [...base, key],
-        message: `${at}.${key}\` names \`${target}\`, ${resultNotAdded(objectName, name, 'an amount', example)}`,
+        message: `${at}.${key}\` names \`${target}\`, ${resultNotAdded(objectName, name, target, 'an amount', example)}`,
       });
       return true;
     };

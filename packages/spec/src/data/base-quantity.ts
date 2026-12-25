@@ -133,7 +133,7 @@ export function refuseDishonestBaseQuantity(
       }
       if (extension && target !== name && !has(target)) {
         if (key !== 'factorField') {
-          refuse(key, resultNotAdded(objectName, name, 'a quantity', declare.replace(/^base/, name)));
+          refuse(key, resultNotAdded(objectName, name, target, 'a quantity', declare.replace(/^base/, name)));
         }
         return undefined;
       }

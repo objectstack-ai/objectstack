@@ -328,9 +328,9 @@ describe('an object extension judges `homeAmount` over the fields it adds', () =
   });
 
   it.each([
-    ['fee_home', 'field', /`fee_home: Field\.currency\(\{ readonly: true \}\)`/],
-    ['fee_rate', 'rateField', /`fee_rate: Field\.number\(\{ readonly: true \}\)`/],
-  ])('refuses a result it does not add, `%s`, with the remedy', (name, key, example) => {
+    ['fee_home', 'field', /`ext_fee_home: Field\.currency\(\{ readonly: true \}\)`/],
+    ['fee_rate', 'rateField', /`ext_fee_rate: Field\.number\(\{ readonly: true \}\)`/],
+  ])('refuses a result it does not add, `%s`, with a remedy under another name', (name, key, example) => {
     const { [name as 'fee_home']: _left, ...rest } = FEE;
     const [issue, ...more] = issues(rest);
     expect(more).toEqual([]);
@@ -345,5 +345,12 @@ describe('an object extension judges `homeAmount` over the fields it adds', () =
     expect(refused({ fee_home: { ...FEE.fee_home, readonly: false } })).toEqual([expect.stringContaining('does not declare `readonly: true`')]);
     expect(refused({ fee_rate: { ...FEE.fee_rate, scale: 4 } })).toEqual([expect.stringContaining('below the 12 decimal places')]);
     expect(refused({ invoice_date: { type: 'text' } })).toEqual([expect.stringContaining('a `text` field on object `invoice`')]);
+    expect(issues({ ...FEE, fee: { ...FEE.fee, type: 'number' } })).toEqual([{ path: 'fields.fee.currencyConfig.homeAmount', message: expect.any(String) }]);
+  });
+
+  it('names the plain example where the refused name is another one', () => {
+    const homeAmount = { ...FEE.fee.currencyConfig.homeAmount, field: 'amount_home' };
+    expect(issues({ ...FEE, fee: { ...FEE.fee, currencyConfig: { ...FEE.fee.currencyConfig, homeAmount } } }).map((i) => i.message))
+      .toEqual([expect.stringContaining('`fee_home: Field.currency({ readonly: true })`')]);
   });
 });

@@ -2193,7 +2193,9 @@ each in its own home currency, and is never refused for that (it writes no value
 chose). A malformed `--since` is refused with `VALIDATION_FAILED` /
 400 before the database is opened; an object the deployment does not declare
 (`OBJECT_NOT_FOUND`), or one or a `--field` that declares no home amount (`INVALID_FIELD`),
-is refused after the boot and before any row is read.
+is refused after the boot and before any row is read. So is an object with an amount whose
+declaration in an object extension is refused at the write (`INVALID_FIELD`, naming the
+amount): correct it first, or give `--field` another amount of the object.
 
 **Rows it cannot convert are listed and skipped**, each with its reason, and never written:
 

@@ -907,7 +907,7 @@ describe('an object extension stores a result in a field it adds itself', () => 
       expect(await refusalOf(write())).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'fee', code: 'invalid_value' }], message: expect.stringContaining(says) });
     }
     const preview = await t.engine.validate('fx_invoice', { ...row, fee: 3 });
-    expect(preview).toMatchObject({ valid: false });
+    expect(preview).toMatchObject({ valid: false, results: [{ valid: false, errors: [{ field: 'fee', code: 'invalid_value' }] }] });
     // A blank one has nothing to convert, by id and by filter, and the object's amount goes on converting.
     await t.engine.update('fx_invoice', { id, fee: null, amount: 20 });
     await t.engine.update('fx_invoice', { fee: null, amount: 30 }, { where: { title: 'i1' }, multi: true } as EngineUpdateOptions);
@@ -920,6 +920,26 @@ describe('an object extension stores a result in a field it adds itself', () => 
     expect(named()).toEqual([expect.stringMatching(/"fx_invoice" from package "com\.example\.freight" declares `homeAmount` on "fee"/)]);
     const served = t.engine.registry.getObject('fx_invoice') as any;
     expect(Object.keys(served).concat(JSON.stringify(served), Object.getOwnPropertySymbols({ ...served }).map(String)).join()).not.toMatch(/declares itself|ResultFaults/);
+  });
+
+  it('a `rateDate` in which the object stores a result refuses the write of that amount', async () => {
+    extend({ fee: amount({ ...FEE, rateDate: 'amount_home' }), fee_home: HOME, fee_rate: RATE });
+    expect(await refusalOf(t.engine.insert('fx_invoice', { ...row, fee: 3 }))).toMatchObject({
+      code: 'VALIDATION_FAILED', fields: [{ field: 'fee' }], message: expect.stringContaining("`rateDate` names 'amount_home', in which the object stores a result"),
+    });
+  });
+
+  it('while a declaration is refused, a change of the currency or the date alone, or a clear, is stored and leaves the home amount and the rate', async () => {
+    t.rate('EUR', '2026-01-01', 0.25);
+    t.rate('USD', '2026-06-01', 0.1);
+    const { id } = await t.engine.insert('fx_invoice', { ...row, amount: 10 });
+    const before = { amount_home: 20, amount_rate: 0.5 };
+    expect(stored(id)).toMatchObject(before);
+    extend({ amount: amount() });
+    for (const write of [{ currency_code: 'EUR' }, { invoice_date: '2026-07-01' }, { amount: null }]) {
+      await t.engine.update('fx_invoice', { id, ...write });
+      expect(stored(id)).toMatchObject({ ...write, ...before });
+    }
   });
 
   const FAULTED_FEE = { fee: amount({ ...FEE, field: 'amount_home' }), fee_rate: RATE };

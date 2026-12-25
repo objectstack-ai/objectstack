@@ -10,11 +10,11 @@
  *
  * `declaring` is the field that carries the declaration, `what` it is
  * ("a quantity", "an amount"), and `example` a field to add, under a name
- * derived from it. Follows "`… names `x`, ".
+ * derived from it and never the refused `target`. Follows "`… names `x`, ".
  */
-export function resultNotAdded(objectName: string, declaring: string, what: string, example: string): string {
+export function resultNotAdded(objectName: string, declaring: string, target: string, what: string, example: string): string {
   return `which this extension of \`${objectName}\` does not add. The engine writes that column for \`${declaring}\` alone, so `
     + `the extension declares it too. If \`${declaring}\` is ${what} of the object, declare both result fields of the object again `
     + `in \`fields\`, as the object does. If the extension adds \`${declaring}\`, add a field under a name the object does not have, `
-    + `e.g. \`${example}\`, and point at it.`;
+    + `e.g. \`${example.startsWith(`${target}:`) ? `ext_${example}` : example}\`, and point at it.`;
 }
