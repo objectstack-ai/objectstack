@@ -372,6 +372,15 @@ interface CellText {
   booleanWord: (value: boolean) => string;
 }
 
+/** The {@link CellText} of a session: `t` and the two words of a check cell. */
+function cellTextOf(t: ReturnType<typeof useFieldTranslation>['t'], booleanWord: CellText['booleanWord']): CellText {
+  return {
+    count: (count) => t('detail.fileCount', { count, defaultValue: '{{count}} files' }),
+    nameless: t('fields.file.fileFallback', { defaultValue: 'File' }),
+    booleanWord,
+  };
+}
+
 /** Read-only display text for a cell in list mode (select → option label,
  *  currency/number → formatted, date/datetime/time → localized, file → its
  *  name or a count of its files, empty → em dash). Lookups render separately.
@@ -460,6 +469,55 @@ function ruleRecordOf(booleanColumns: readonly string[], row: Row | undefined): 
     if (judged !== undefined) (out ??= { ...base })[name] = judged;
   }
   return out ?? base;
+}
+
+/**
+ * Per-cell CEL rule state (B2 in grids). A column with no readonlyWhen/
+ * requiredWhen resolves to its static flags (cheap fast-path — no engine
+ * call). Otherwise evaluate against the row (`record`) + header (`parent`),
+ * the row's boolean cells read as booleans (`ruleRecordOf`). Every column,
+ * shown or not, since a predicate may read any cell of the row.
+ */
+function cellRulesOf(
+  c: GridColumn,
+  row: Row,
+  booleanColumns: readonly string[],
+  contextRecord: Record<string, unknown> | undefined,
+): { readonly: boolean; required: boolean } {
+  // The child FIELD's hand-lock predicate, carried onto the column in memory
+  // by `@object-ui/plugin-form`'s column derivation (never an authored
+  // `formColumns` key), folds into the same per-row verdict.
+  // A child field's static `uiReadonly` rides the same in-memory carry
+  // when an AUTHORED column names it (objectstack#36806): locked on every
+  // row, no predicate to judge.
+  const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
+  if (uiReadonly) return { readonly: true, required: !!c.required };
+  // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
+  // permission pass: locked on every row, a new one too, for the server
+  // refuses the whole save over it. `requiredWhen` is still judged.
+  const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
+  // The two predicates below judge a STORED line only. The server exempts an insert from
+  // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
+  // fixed", and the record form does not judge it on a create either
+  // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
+  // a new line seeds only the grid's columns, so an operand that is not a
+  // column is an absent key the fail-closed verdict would lock on.
+  const stored = rowHasId(row);
+  const readonlyWhen = stored ? c.readonlyWhen : undefined;
+  const uiReadonlyWhen = stored
+    ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
+    : undefined;
+  if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
+    return { readonly: writeDenied, required: !!c.required };
+  }
+  const s = resolveFieldRuleState(
+    { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
+    ruleRecordOf(booleanColumns, row),
+    { required: !!c.required, readonly: writeDenied },
+    undefined,
+    contextRecord ? { parent: contextRecord } : undefined,
+  );
+  return { readonly: s.readonly, required: s.required };
 }
 
 function coerce(type: string | undefined, raw: string): any {
@@ -746,6 +804,26 @@ function rowHasId(row: Row): boolean {
 }
 
 /**
+ * The read-only face of a cell that is not text (objectstack#36043): people
+ * by name, a rating as its stars, a unit code by its unit's name
+ * (objectstack#44333; `row` picks the organization's own unit); `null` for
+ * every other cell, which reads through `displayText`. Shared by the
+ * read-only table and list mode.
+ */
+function readOnlyFace(c: GridColumn, value: any, row: Row, cellSource: unknown): React.ReactNode | null {
+  if (isEmptyCell(value)) return null;
+  const unitField = unitCodeFieldOf(c);
+  if (unitField) return <UnitCodeField value={value} onChange={() => {}} readonly field={unitField as any} dependentValues={row} />;
+  if (c.type === 'user') {
+    return <UserField value={value} onChange={() => {}} readonly field={{ type: 'user', multiple: c.multiple } as any} dataSource={cellSource} />;
+  }
+  if (c.type === 'rating') {
+    return <RatingField value={Number(value)} onChange={() => {}} readonly field={{ type: 'rating', max: ratingMax(c) } as any} />;
+  }
+  return null;
+}
+
+/**
  * The `grid` field widget. A field whose metadata carries one of the retired
  * snake_case keys is refused by name ({@link RetiredGridFieldKeys}); any other
  * field draws the grid.
@@ -792,7 +870,7 @@ function GridFieldBody({
   const displayLocale = useDisplayLocale();
   // A `datetime` cell is drawn on the display zone's clock, so the grid draws
   // again when the host declares another zone (objectstack#42896).
-  React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
+  const timeZone = React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   // The editable `date` / `datetime` cell's notice for a stored nonexistent
   // day (objectui#10474, objectui#10567) — the sentences `DateField` and
   // `DateTimeField` show for it too. Since objectui#11131 also the grid's own
@@ -802,31 +880,13 @@ function GridFieldBody({
   // Since objectui#11145 the rest of the chrome too: the column chooser, the
   // footer total, the computed cell's tooltip and the row actions.
   const { t } = useFieldTranslation();
-  // One key per row action, read by both its `aria-label` and its `title`
-  // (objectui#11145). The two used to disagree for two of them (`Open row` /
-  // `Open full form`, `Duplicate row` / `Duplicate line`); the accessible
-  // name is the text kept.
-  const dragLabel = t('view.dragToReorder', { defaultValue: 'Drag to reorder' });
-  const openRowLabel = t('fields.grid.openRow', { defaultValue: 'Open row' });
-  const duplicateRowLabel = t('fields.grid.duplicateRow', { defaultValue: 'Duplicate row' });
-  const removeRowLabel = t('fields.grid.removeRow', { defaultValue: 'Remove row' });
   const totalLabel = t('form.masterDetail.total', { defaultValue: 'Total' });
-  // A required, empty cell's text (objectui#11160): the plain cell's `title`,
-  // and the `error` the lookup and file cells take. One expression for all
-  // three, reading the pack's `validation.required` with the column's label
-  // in `{{field}}`: the sentence the form renderer shows for a required field.
-  const requiredCellText = (c: GridColumn) =>
-    t('validation.required', { field: c.label || c.name, defaultValue: '{{field}} is required' });
   // A file cell's text in the session language (objectui#12924): the count of
   // several files and the name of a nameless one. Bound into `displayText`
   // here, so every cell that draws its text through it — the list-mode cell,
   // the computed cell and the read-only table — takes the same words.
   const booleanWord = useBooleanValueLabel();
-  const fileText: CellText = {
-    count: (count) => t('detail.fileCount', { count, defaultValue: '{{count}} files' }),
-    nameless: t('fields.file.fileFallback', { defaultValue: 'File' }),
-    booleanWord,
-  };
+  const fileText = cellTextOf(t, booleanWord);
   const displayText = (c: GridColumn, value: any, locale: string, cellCurrency?: string) =>
     cellDisplayText(c, value, locale, fileText, cellCurrency);
   // The data source every people and lookup cell reads its records through
@@ -837,25 +897,6 @@ function GridFieldBody({
   // as before. The same object on every render (`lineReferenceSource` keeps
   // one per page source), so no cell sees a new source it would re-read for.
   const cellSource = lineReferenceSource(React.useContext(SchemaRendererContext)?.dataSource);
-  /**
-   * The read-only face of a cell that is not text (objectstack#36043): people
-   * by name, a rating as its stars, a unit code by its unit's name
-   * (objectstack#44333; `row` picks the organization's own unit); `null` for
-   * every other cell, which reads through `displayText`. Shared by the
-   * read-only table and list mode.
-   */
-  const readOnlyFace = (c: GridColumn, value: any, row: Row): React.ReactNode | null => {
-    if (isEmptyCell(value)) return null;
-    const unitField = unitCodeFieldOf(c);
-    if (unitField) return <UnitCodeField value={value} onChange={() => {}} readonly field={unitField as any} dependentValues={row} />;
-    if (c.type === 'user') {
-      return <UserField value={value} onChange={() => {}} readonly field={{ type: 'user', multiple: c.multiple } as any} dataSource={cellSource} />;
-    }
-    if (c.type === 'rating') {
-      return <RatingField value={Number(value)} onChange={() => {}} readonly field={{ type: 'rating', max: ratingMax(c) } as any} />;
-    }
-    return null;
-  };
   const cellIdBase = React.useId();
   const onPaper = usePrintPage() !== null;
   // The tenant default currency (ADR-0053) — the resolver's last step, and in
@@ -867,53 +908,9 @@ function GridFieldBody({
   // Per column: the host's answer for a column it resolved, else the above.
   const currencyOf = (c: GridColumn) => currencyOfColumn(c, tenantCurrency, columnCurrencies);
 
-  // Per-cell CEL rule state (B2 in grids). A column with no readonlyWhen/
-  // requiredWhen resolves to its static flags (cheap fast-path — no engine
-  // call). Otherwise evaluate against the row (`record`) + header (`parent`),
-  // the row's boolean cells read as booleans (`ruleRecordOf`). Every column,
-  // shown or not, since a predicate may read any cell of the row.
   const booleanColumns = React.useMemo(
     () => allColumns.filter((c) => c.type === 'boolean' || isBooleanSelectColumn(c)).map((c) => c.name),
     [allColumns],
-  );
-  const cellRules = useCallback(
-    (c: GridColumn, row: Row): { readonly: boolean; required: boolean } => {
-      // The child FIELD's hand-lock predicate, carried onto the column in memory
-      // by `@object-ui/plugin-form`'s column derivation (never an authored
-      // `formColumns` key), folds into the same per-row verdict.
-      // A child field's static `uiReadonly` rides the same in-memory carry
-      // when an AUTHORED column names it (objectstack#36806): locked on every
-      // row, no predicate to judge.
-      const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
-      if (uiReadonly) return { readonly: true, required: !!c.required };
-      // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
-      // permission pass: locked on every row, a new one too, for the server
-      // refuses the whole save over it. `requiredWhen` is still judged.
-      const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
-      // The two predicates below judge a STORED line only. The server exempts an insert from
-      // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
-      // fixed", and the record form does not judge it on a create either
-      // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
-      // a new line seeds only the grid's columns, so an operand that is not a
-      // column is an absent key the fail-closed verdict would lock on.
-      const stored = rowHasId(row);
-      const readonlyWhen = stored ? c.readonlyWhen : undefined;
-      const uiReadonlyWhen = stored
-        ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
-        : undefined;
-      if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
-        return { readonly: writeDenied, required: !!c.required };
-      }
-      const s = resolveFieldRuleState(
-        { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
-        ruleRecordOf(booleanColumns, row),
-        { required: !!c.required, readonly: writeDenied },
-        undefined,
-        contextRecord ? { parent: contextRecord } : undefined,
-      );
-      return { readonly: s.readonly, required: s.required };
-    },
-    [contextRecord, booleanColumns],
   );
   // List mode: rows are read-only at-a-glance; editing happens in the full form.
   const isList = displayMode === 'list' && !readonly;
@@ -1265,7 +1262,26 @@ function GridFieldBody({
     },
     [rows, emit],
   );
-  const dragIndex = useRef<number | null>(null);
+  const dragRef = useRef<number | null>(null);
+
+  // The handlers of the grid as last drawn, behind functions that never
+  // change: a line that was not drawn again still writes over today's rows.
+  const handlers: LineActions = {
+    setCell, setCellValue, applyLookupSelection, onCellKeyDown, duplicateRow, removeRow, moveRow,
+    openRow: (rowIdx) => onRowExpand?.(rowIdx),
+  };
+  const handlersRef = useRef(handlers);
+  React.useLayoutEffect(() => { handlersRef.current = handlers; });
+  const [act] = React.useState<LineActions>(() => ({
+    setCell: (...args) => handlersRef.current.setCell(...args),
+    setCellValue: (...args) => handlersRef.current.setCellValue(...args),
+    applyLookupSelection: (...args) => handlersRef.current.applyLookupSelection(...args),
+    onCellKeyDown: (...args) => handlersRef.current.onCellKeyDown(...args),
+    duplicateRow: (...args) => handlersRef.current.duplicateRow(...args),
+    removeRow: (...args) => handlersRef.current.removeRow(...args),
+    moveRow: (...args) => handlersRef.current.moveRow(...args),
+    openRow: (...args) => handlersRef.current.openRow(...args),
+  }));
 
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
   const actionColWidth = ((showExpand ? 1 : 0) + (allowDuplicate ? 1 : 0) + (allowDelete ? 1 : 0)) * 34 + 12;
@@ -1417,7 +1433,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name], row) ?? cellText(c, row[c.name])
+                        readOnlyFace(c, row[c.name], row, cellSource) ?? cellText(c, row[c.name])
                       )}
                     </td>
                   ))}
@@ -1495,330 +1511,12 @@ function GridFieldBody({
    * (`hostFailedEmpty` itself is computed above, beside `hasGhost`.)
    */
 
-  /** Cell content: read-only display (list mode / computed columns) or an
-   *  editable borderless control (spreadsheet feel).
-   *
-   *  `invalid` is the cell's validity, and it lands on the CONTROL this
-   *  renders — the focusable element a keyboard user edits and the only one
-   *  assistive tech reads a control state from (objectui#3318). The read-only
-   *  branches below ignore it: list-mode and computed cells cannot be invalid
-   *  (the caller's `invalid` is false for both), and a text span is exactly
-   *  the wrapper the sweep forbids marking. */
-  const renderCellInput = (
-    c: GridColumn,
-    colIdx: number,
-    rowIdx: number,
-    row: Row,
-    invalid = false,
-  ) => {
-    const val = row?.[c.name];
-    // A readonlyWhen-TRUE cell is locked: treat like the form-wide `disabled`.
-    const locked = disabled || cellRules(c, row).readonly;
-    // List (form-factor) mode → read-only at-a-glance display.
-    if (isList) {
-      if (c.type === 'lookup' && val != null && val !== '') {
-        return (
-          <LookupField value={val} onChange={() => {}} readonly
-            // `multiple` from the column, as in the read-only table (objectstack#36618).
-            field={{ reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple } as any}
-            dataSource={cellSource} />
-        );
-      }
-      const face = readOnlyFace(c, val, row);
-      if (face) return face;
-      return (
-        // Muted exactly when the text is the em dash an empty cell reads as,
-        // a stored empty list included (objectstack#36552).
-        <span className={cn('px-2 text-sm text-foreground', isNumeric(c.type) && 'tabular-nums', isEmptyCell(val) && 'text-muted-foreground')}>
-          {displayText(c, val, displayLocale, currencyOf(c))}
-        </span>
-      );
-    }
-    // Computed column → read-only, recomputed live, formatted.
-    if (c.computed) {
-      return (
-        <span
-          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-start', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
-          title={t('fields.grid.computed', { defaultValue: 'Computed' })}
-          data-computed={c.name}
-        >
-          {displayText(c, val, displayLocale, currencyOf(c))}
-        </span>
-      );
-    }
-    if (c.type === 'lookup') {
-      // The child field's picker keys, carried onto the column in memory by
-      // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
-      // spec's inline column declares neither): the cell's candidates and its
-      // "+ New" follow the field's declaration, as on the record form. A
-      // `{ $record }` entry is left out by the picker: this cell carries no
-      // record-form stamp.
-      const picker = c as GridColumn & { lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean };
-      return (
-        <LookupField
-          value={val}
-          // A multi-record lookup emptied by the user writes `null`, as the
-          // multi-select, tags and people cells do (objectstack#36552).
-          onChange={(v: any) => setCellValue(rowIdx, c.name, emptyListAsNull(v))}
-          dataSource={cellSource}
-          onSelectRecord={(option, picked) => applyLookupSelection(rowIdx, c, option, picked)}
-          compact
-          field={{
-            reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
-            lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
-          } as any}
-          disabled={locked}
-          // The published `error` slot, not a hand-rolled attribute: LookupField
-          // already puts `aria-invalid` on its own focusable trigger from it.
-          error={invalid ? requiredCellText(c) : undefined}
-        />
-      );
-    }
-    // File / image column → a real upload control in the cell (objectui#2360),
-    // not a text input: chips for uploaded files + a compact picker button.
-    if (c.type === 'file') {
-      return (
-        <FileCell
-          value={val}
-          onChange={(v: any) => setCellValue(rowIdx, c.name, v)}
-          multiple={c.multiple}
-          accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
-          disabled={locked}
-          aria-label={c.label || c.name}
-          data-cell={`${rowIdx}-${colIdx}`}
-          // The published `error` slot, not a hand-rolled attribute — same
-          // wiring as the lookup branch above: FileCell puts `aria-invalid` on
-          // its own focusable picker button from it (objectui#5431, closing
-          // the one cell type #3318 left out).
-          error={invalid ? requiredCellText(c) : undefined}
-        />
-      );
-    }
-    // objectstack#36023 — the option list opens under the cell, searchable,
-    // and a pick writes the value; the cell keeps showing the label meanwhile.
-    if (c.type === 'select') {
-      return (
-        <GridSelectCell
-          options={(c.options || []).map((o) => ({ value: String(o.value), label: o.label }))}
-          value={val}
-          onPick={(v) => setCell(rowIdx, c, v)}
-          disabled={locked}
-          invalid={invalid}
-          label={c.label || c.name}
-          onNavKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-          data-cell={`${rowIdx}-${colIdx}`}
-        />
-      );
-    }
-    // objectstack#36043 — multi-select, tags and people open the face the
-    // main list's cell editor draws, in a panel under the cell; the cell keeps
-    // drawing its value meanwhile.
-    if (c.type === 'multiselect' || c.type === 'tags') {
-      const held: string[] = Array.isArray(val) ? val.map(String) : isEmptyCell(val) ? [] : [String(val)];
-      const Face = c.type === 'multiselect' ? MultiSelectField : TagsField;
-      return (
-        <GridPanelCell<string[]>
-          value={held}
-          onWrite={(next) => setCellValue(rowIdx, c.name, emptyListAsNull(next))}
-          display={
-            <span className={cn('truncate', held.length === 0 && 'text-muted-foreground')}>
-              {displayText(c, held, displayLocale)}
-            </span>
-          }
-          disabled={locked}
-          invalid={invalid}
-          label={c.label || c.name}
-          onNavKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-          data-cell={`${rowIdx}-${colIdx}`}
-          panelTestId={`line-items-${c.type}-panel`}
-        >
-          {({ draft, setDraft }) => (
-            <Face
-              inCell
-              value={draft}
-              onChange={(next: string[]) => setDraft(next)}
-              field={{ name: c.name, type: c.type, options: c.options } as any}
-            />
-          )}
-        </GridPanelCell>
-      );
-    }
-    if (c.type === 'user') {
-      const field = { name: c.name, type: 'user', label: c.label, multiple: c.multiple } as any;
-      return (
-        <GridPanelCell<any>
-          value={val ?? null}
-          onWrite={(next) => setCellValue(rowIdx, c.name, emptyListAsNull(next))}
-          display={readOnlyFace(c, val, row) ?? <span className="text-muted-foreground">—</span>}
-          disabled={locked}
-          invalid={invalid}
-          label={c.label || c.name}
-          onNavKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-          data-cell={`${rowIdx}-${colIdx}`}
-          panelTestId="line-items-user-panel"
-        >
-          {({ draft, setDraft, commit }) => (
-            <UserField inCell value={draft} onChange={(next: any) => setDraft(next)} onCommit={commit} field={field} dataSource={cellSource} />
-          )}
-        </GridPanelCell>
-      );
-    }
-    // A unit code is chosen, not typed: the record form's unit list, in a panel
-    // under the cell (objectstack#44333).
-    const unitField = unitCodeFieldOf(c);
-    if (unitField) {
-      return (
-        <GridUnitCell
-          field={unitField}
-          value={val}
-          row={row}
-          onWrite={(code) => setCellValue(rowIdx, c.name, code)}
-          disabled={locked}
-          invalid={invalid}
-          label={c.label || c.name}
-          onNavKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-          data-cell={`${rowIdx}-${colIdx}`}
-        />
-      );
-    }
-    // A check cell is a checkbox: a click or Space toggles it (objectstack#36043).
-    if (c.type === 'boolean') {
-      return (
-        <div className="flex h-8 items-center justify-center">
-          <Checkbox
-            data-cell={`${rowIdx}-${colIdx}`}
-            aria-label={c.label || c.name}
-            aria-invalid={invalid || undefined}
-            checked={val === true || BOOLEAN_READINGS.get(val) === true}
-            onCheckedChange={(checked) => setCellValue(rowIdx, c.name, checked === true)}
-            onKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-            disabled={locked}
-          />
-        </div>
-      );
-    }
-    // A rating is set in place: a click on a star, or a digit key on the
-    // cell (0 clears), as in the main list (objectstack#36023, #36043).
-    if (c.type === 'rating') {
-      const max = ratingMax(c);
-      return (
-        <div
-          data-cell={`${rowIdx}-${colIdx}`}
-          tabIndex={-1}
-          aria-label={c.label || c.name}
-          aria-invalid={invalid || undefined}
-          className="flex h-8 items-center outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-          onKeyDown={(e) => {
-            if (!locked && /^[0-9]$/.test(e.key) && Number(e.key) <= max) {
-              e.preventDefault();
-              setCellValue(rowIdx, c.name, e.key === '0' ? null : Number(e.key));
-              return;
-            }
-            onCellKeyDown(e, rowIdx, colIdx);
-          }}
-        >
-          <RatingField
-            inCell
-            value={isEmptyCell(val) ? 0 : Number(val)}
-            onChange={(next: number) => setCellValue(rowIdx, c.name, next)}
-            field={{ type: 'rating', max } as any}
-            disabled={locked}
-            error={invalid ? requiredCellText(c) : undefined}
-          />
-        </div>
-      );
-    }
-    // The editable currency cell shows the SAME symbol its display face does
-    // (objectui#10355) — `currencyAdornment`, never a default `¥`.
-    const adornment = c.type === 'currency' ? currencyAdornment(c, currencyOf(c), displayLocale) : '';
-    // A `date` or `datetime` cell holding a value written on a day that does
-    // not exist (objectui#10474, objectui#10567): its control can paint that
-    // only blank — the `date` control sanitises the verbatim day
-    // `toDateInputValue` keeps, so it is handed `""` below, as the `datetime`
-    // adapter already does — so the
-    // control is marked invalid, its description naming the stored string.
-    // Nothing is written until the user picks a new value — the same face
-    // `DateField` / `DateTimeField` give it.
-    const impossibleDay = (c.type === 'date' || c.type === 'datetime') && isImpossibleStoredDay(val);
-    const noticeId = impossibleDay ? `${cellIdBase}-impossible-${rowIdx}-${colIdx}` : undefined;
-    const impossibleText = impossibleDay
-      ? t(c.type === 'date' ? 'fields.date.impossibleDay' : 'fields.dateTime.impossibleDay', { value: String(val) })
-      : null;
-    // objectstack#36023 — a date or date-time cell is still typed into, and
-    // its calendar opens under the cell on arrival. The stored-day notice
-    // reads at the top of that calendar, and stays the control's description
-    // (out of sight in the cell, so the row keeps its height).
-    if (c.type === 'date' || c.type === 'datetime') {
-      return (
-        <>
-          <GridDateCell
-            kind={c.type}
-            data-cell={`${rowIdx}-${colIdx}`}
-            aria-label={c.label || c.name}
-            aria-invalid={invalid || impossibleDay || undefined}
-            aria-describedby={noticeId}
-            title={impossibleText ?? undefined}
-            onKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-            className={cn(GRID_CELL_CONTROL_CLASS, PHONE_TOUCH_HEIGHT)}
-            nativeValue={c.type === 'date' ? (impossibleDay ? '' : toDateInputValue(val)) : toDateTimeInputValue(val)}
-            onNativeChange={(next) => setCell(rowIdx, c, next)}
-            notice={impossibleText}
-            disabled={locked}
-          />
-          {impossibleDay && (
-            <span id={noticeId} className="sr-only" data-testid={`line-items-impossible-day-${rowIdx}-${c.name}`}>
-              {impossibleText}
-            </span>
-          )}
-        </>
-      );
-    }
-    // A text cell floats right over its neighbours while its text is longer
-    // than the column (objectstack#36023); numbers and times keep their box.
-    const CellInput = !c.type || c.type === 'text' ? GrowingCellInput : Input;
-    // objectstack#44864: while a number is not typed in, its cell shows the
-    // text every read-only face shows, drawn over the box. The box keeps the
-    // number itself, which is what is typed over and what assistive
-    // technology reads; a share of 1 is typed in points, as in the record form.
-    const typed = isNumeric(c.type) ? gridNumberTyped(c, val) : val != null ? String(val) : '';
-    const restText = c.type === 'number' && typeof typed === 'number' ? displayText(c, val, displayLocale) : null;
-    return (
-      <CellAdornment adornment={adornment}>
-        {(insetClass) => (<>
-          <CellInput
-            data-cell={`${rowIdx}-${colIdx}`}
-            aria-invalid={invalid || undefined}
-            onKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
-            className={cn(
-              GRID_CELL_CONTROL_CLASS,
-              PHONE_TOUCH_HEIGHT,
-              insetClass,
-              isNumeric(c.type) && 'text-right tabular-nums',
-              // No spinner, as in a list's cell: it would lie on the number.
-              c.type === 'number' && '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
-              restText !== null && 'peer [&:not(:focus)]:text-transparent',
-            )}
-            type={c.type === 'time' ? 'time' : isNumeric(c.type) ? 'number' : 'text'}
-            step={isNumeric(c.type) ? c.step ?? 'any' : undefined}
-            aria-label={c.label || c.name}
-            // `time` reads and writes `HH:mm[:ss]`, the stored shape, both ways;
-            // the date types read through their adapters above (objectui#3566).
-            value={typed}
-            onChange={(e) => setCell(rowIdx, c, c.type === 'number' ? gridNumberStored(c, e.target.value) : e.target.value)}
-            disabled={locked}
-          />
-          {restText !== null && (
-            <span
-              aria-hidden="true"
-              data-testid={`line-items-number-${rowIdx}-${c.name}`}
-              className="pointer-events-none absolute inset-0 flex items-center justify-end truncate px-2 pt-0.5 text-sm tabular-nums peer-focus:hidden peer-disabled:opacity-50"
-            >
-              {restText}
-            </span>
-          )}
-        </>)}
-      </CellAdornment>
-    );
+  const face: LineFace = {
+    columns, booleanColumns, contextRecord, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
+    cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
+    canDuplicate: maxRows == null || rows.length < maxRows,
+    canRemove: rows.length > minRows,
+    hostFailedEmpty, newRowRequiredShown, dragRef, act,
   };
 
   // DOM pass-through (objectui#4857): the container carries the form renderer's
@@ -1895,213 +1593,16 @@ function GridFieldBody({
                 </td>
               </tr>
             ) : (
-              displayRows.map((row, rowIdx) => {
-                const isGhost = hasGhost && rowIdx === rows.length;
-                const reorderable = allowReorder && !isGhost && !isList;
-                // objectstack#36249 — the values this line's pick did not copy,
-                // while the pick stands and the cell still holds what it held.
-                // objectstack#36412 (ruling 「保留金额并提示」) — each judged
-                // against the line's currency now, and each amount the pick
-                // copied, still held, named with the code it was copied under
-                // once the line's differs. A currency change writes no amount.
-                const withheldPick = withheldFills.get(rowIdx);
-                // objectstack#41552 — a line started on its defaults and not
-                // edited yet is left out of the total and the save
-                // (`isUntouchedNewRow`), so its cells read muted until its
-                // first edit takes the mark off; the hint under the grid
-                // says why. What is counted or stored does not change here.
-                const untouched = !isGhost && !isList && isUntouchedNewRow(row);
-                const pickStands =
-                  !!withheldPick && !isList && String(row[withheldPick.lookup] ?? '') === String(withheldPick.picked ?? '');
-                const lineCurrencyNow = pickStands
-                  ? gridAutofillCurrency(columns, undefined, undefined, columnCurrencies, tenantCurrency, columnFields, row)
-                  : undefined;
-                const withheldShown = pickStands
-                  ? withheldPick.items
-                      .filter((w) => withheldStillStands(w, row[w.target]))
-                      .map((w) => withheldAutofillNow(w, lineCurrencyNow?.targetCurrency(w.target), tenantCurrency))
-                  : [];
-                const copiedShown = pickStands
-                  ? withheldPick.copied.flatMap((c) => {
-                      const now = copiedAutofillNow(c, row[c.target], lineCurrencyNow?.targetCurrency(c.target), tenantCurrency);
-                      return now ? [{ item: c, now }] : [];
-                    })
-                  : [];
-                return (
-                  <React.Fragment key={rowIdx}>
-                  <tr
-                    className={cn('group', !isGhost && 'hover:bg-muted/30')}
-                    data-untouched={untouched ? '' : undefined}
-                    {...(allowReorder && !isGhost
-                      ? {
-                          onDragOver: (e: React.DragEvent) => { if (dragIndex.current != null) e.preventDefault(); },
-                          onDrop: (e: React.DragEvent) => {
-                            e.preventDefault();
-                            if (dragIndex.current != null) { moveRow(dragIndex.current, rowIdx); dragIndex.current = null; }
-                          },
-                        }
-                      : {})}
-                  >
-                    <td className="px-1 py-1 text-right align-middle text-xs text-muted-foreground tabular-nums">
-                      <span className="inline-flex items-center justify-end gap-0.5">
-                        {reorderable && (
-                          <span
-                            draggable
-                            onDragStart={() => { dragIndex.current = rowIdx; }}
-                            onDragEnd={() => { dragIndex.current = null; }}
-                            className="cursor-grab text-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100"
-                            title={dragLabel}
-                            aria-label={dragLabel}
-                            data-testid={`line-items-drag-${rowIdx}`}
-                          >
-                            <GripVertical className="h-3.5 w-3.5" />
-                          </span>
-                        )}
-                        <span className={cn(isGhost && 'opacity-30', untouched && 'opacity-60')}>{rowIdx + 1}</span>
-                      </span>
-                    </td>
-                    {columns.map((c, colIdx) => {
-                      // Inline validation: a required, non-computed cell that's
-                      // empty flags red in place. The "required" verdict honors
-                      // a column's `requiredWhen` CEL rule (B2), evaluated
-                      // against the row + parent header.
-                      //
-                      // The ghost row joins in only when the FORM said this
-                      // grid failed while empty (objectui#3318) — see
-                      // `hostFailedEmpty`.
-                      const required = cellRules(c, row).required;
-                      // objectstack#35816 — a new line waits for the host's
-                      // word before it reads red; a stored line does not.
-                      // objectstack#35940 — a line Add started on its defaults
-                      // and nobody edited never reads red: the save skips it
-                      // and says so, so there is nothing in it to fix.
-                      const newRowWaits =
-                        (newRowRequiredShown === false && !isGhost && !rowHasId(row)) ||
-                        isUntouchedNewRow(row);
-                      const invalid =
-                        (!isGhost || hostFailedEmpty) &&
-                        !newRowWaits &&
-                        !isList &&
-                        required &&
-                        !c.computed &&
-                        isEmptyCell(row[c.name]);
-                      return (
-                        <td
-                          key={c.name}
-                          // NOTE: `aria-invalid` belongs on the cell's CONTROL,
-                          // not here. A `td` is not focusable, and assistive
-                          // tech reads a control's validity from the control —
-                          // marking the wrapper is the move the registry sweep
-                          // exists to forbid (objectui#3318 / #5223). The td
-                          // keeps the VISUAL ring and the test hook; the state
-                          // travels with `invalid` into `renderCellInput`.
-                          title={invalid ? requiredCellText(c) : undefined}
-                          data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
-                          data-grid-cell={`${rowIdx}:${c.name}`}
-                          className={cn(
-                            'border-r border-border/40 px-1 py-0.5 align-middle last:border-r-0',
-                            isList && 'px-2 py-1.5',
-                            invalid && 'bg-destructive/5 ring-1 ring-inset ring-destructive/50',
-                            untouched && 'opacity-60',
-                          )}
-                        >
-                          {renderCellInput(c, colIdx, rowIdx, row, invalid)}
-                        </td>
-                      );
-                    })}
-                    {hasRowActions && (
-                      <td className="px-1 py-0.5 align-middle whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-0.5">
-                          {!isGhost && showExpand && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className={cn('h-8 w-8 text-muted-foreground hover:text-foreground', PHONE_TOUCH_SQUARE)}
-                              aria-label={openRowLabel}
-                              title={openRowLabel}
-                              data-testid={`line-items-expand-${rowIdx}`}
-                              onClick={() => onRowExpand!(rowIdx)}
-                            >
-                              <Maximize2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {!isGhost && allowDuplicate && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              // Always visible (not hover-revealed): row actions must be
-                              // discoverable and reachable on touch/coarse-pointer devices,
-                              // which have no hover. The action column width is reserved
-                              // regardless, so this adds no layout shift.
-                              className={cn('h-8 w-8 text-muted-foreground hover:text-foreground', PHONE_TOUCH_SQUARE)}
-                              aria-label={duplicateRowLabel}
-                              title={duplicateRowLabel}
-                              data-testid={`line-items-duplicate-${rowIdx}`}
-                              onClick={() => duplicateRow(rowIdx)}
-                              disabled={disabled || (maxRows != null && rows.length >= maxRows)}
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {!isGhost && allowDelete && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              // Always visible — see the duplicate button above.
-                              className={cn('h-8 w-8 text-muted-foreground hover:text-destructive', PHONE_TOUCH_SQUARE)}
-                              aria-label={removeRowLabel}
-                              data-testid={`line-items-remove-${rowIdx}`}
-                              onClick={() => removeRow(rowIdx)}
-                              disabled={disabled || rows.length <= minRows}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                  {withheldShown.length > 0 && (
-                    <tr data-testid={`line-items-autofill-withheld-${rowIdx}`}>
-                      <td />
-                      <td
-                        colSpan={columns.length + (hasRowActions ? 1 : 0)}
-                        className="px-2 pb-1.5 pt-0 text-xs text-muted-foreground"
-                        role="status"
-                      >
-                        {withheldShown.map((w) => {
-                          const target = columns.find((x) => x.name === w.target);
-                          return (
-                            <p key={w.target} data-withheld-target={w.target}>
-                              {withheldAutofillMessage(w, target?.label || w.target, t, displayLocale)}
-                            </p>
-                          );
-                        })}
-                      </td>
-                    </tr>
-                  )}
-                  {copiedShown.length > 0 && (
-                    <tr data-testid={`line-items-autofill-copied-${rowIdx}`}>
-                      <td />
-                      <td
-                        colSpan={columns.length + (hasRowActions ? 1 : 0)}
-                        className="px-2 pb-1.5 pt-0 text-xs text-muted-foreground"
-                        role="status"
-                      >
-                        {copiedShown.map(({ item, now }) => (
-                          <p key={item.target} data-copied-target={item.target}>
-                            {copiedAutofillMessage(item, now, columns.find((x) => x.name === item.target)?.label || item.target, t, displayLocale)}
-                          </p>
-                        ))}
-                      </td>
-                    </tr>
-                  )}
-                  </React.Fragment>
-                );
-              })
+              displayRows.map((row, rowIdx) => (
+                <GridLine
+                  key={rowIdx}
+                  row={row}
+                  rowIdx={rowIdx}
+                  isGhost={hasGhost && rowIdx === rows.length}
+                  withheldPick={withheldFills.get(rowIdx)}
+                  face={face}
+                />
+              ))
             )}
           </tbody>
           {showTotal && (
@@ -2150,3 +1651,642 @@ function GridFieldBody({
     </div>
   );
 }
+
+/** What a drawn line asks of the grid. Its members never change; each runs the grid's handler as last drawn. */
+interface LineActions {
+  setCell: (rowIdx: number, col: GridColumn, raw: string) => void;
+  setCellValue: (rowIdx: number, columnName: string, value: any) => void;
+  applyLookupSelection: (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => void;
+  onCellKeyDown: (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => void;
+  duplicateRow: (rowIdx: number) => void;
+  removeRow: (rowIdx: number) => void;
+  moveRow: (from: number, to: number) => void;
+  openRow: (rowIdx: number) => void;
+}
+
+/** What every drawn line reads beside its own row: the grid's columns, words, currencies and switches. */
+interface LineFace {
+  columns: GridColumn[];
+  booleanColumns: readonly string[];
+  contextRecord: Record<string, unknown> | undefined;
+  columnCurrencies: ColumnCurrencies | undefined;
+  columnFields: Readonly<Record<string, unknown>> | undefined;
+  tenantCurrency: string | undefined;
+  displayLocale: string;
+  /** Read by the date formatters rather than by the line: another zone draws every line again. */
+  timeZone: string | undefined;
+  t: ReturnType<typeof useFieldTranslation>['t'];
+  cellSource: unknown;
+  cellIdBase: string;
+  disabled: boolean | undefined;
+  isList: boolean;
+  allowReorder: boolean;
+  allowDelete: boolean;
+  allowDuplicate: boolean;
+  showExpand: boolean;
+  canDuplicate: boolean;
+  canRemove: boolean;
+  hostFailedEmpty: boolean;
+  newRowRequiredShown: boolean | undefined;
+  dragRef: React.RefObject<number | null>;
+  act: LineActions;
+}
+
+interface GridLineProps {
+  row: Row;
+  rowIdx: number;
+  /** The entry line of an empty grid the form refused (`hasGhost`). */
+  isGhost: boolean;
+  withheldPick: WithheldPick | undefined;
+  face: LineFace;
+}
+
+/** Equal, or arrays / plain objects whose members are, down to `depth`: a host may build its columns again on every render. */
+function sameContent(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (depth === 0 || a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false;
+  const proto = Object.getPrototypeOf(a);
+  if (proto !== Object.getPrototypeOf(b) || (proto !== Object.prototype && proto !== Array.prototype)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k)
+      && sameContent((a as Row)[k], (b as Row)[k], depth - 1));
+}
+
+/** The face, its columns, one column, and what that column holds. */
+const FACE_DEPTH = 4;
+
+const sameLine = (a: GridLineProps, b: GridLineProps): boolean =>
+  a.row === b.row && a.rowIdx === b.rowIdx && a.isGhost === b.isGhost && a.withheldPick === b.withheldPick
+  && sameContent(a.face, b.face, FACE_DEPTH);
+
+/**
+ * One line of the editable grid (list mode too). A key typed in one line draws
+ * that line alone, however many lines the grid holds (objectstack#44856): an
+ * edit hands every other line back as the same row object, and a line whose
+ * row and {@link LineFace} are unchanged is not drawn again.
+ *
+ * It stands outside the grid's body so that all it can read is its props:
+ * whatever a cell's drawing comes to depend on has to be in {@link LineFace},
+ * or it does not compile. ⛔ A handler from the grid goes through
+ * {@link LineActions}, never as a function closed over `rows`: a line not drawn
+ * again would write over the lines as they were when it was.
+ */
+const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPick, face }: GridLineProps) {
+  const {
+    columns, booleanColumns, contextRecord, columnCurrencies, columnFields, tenantCurrency, displayLocale, t,
+    cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
+    canDuplicate, canRemove, hostFailedEmpty, newRowRequiredShown, dragRef, act,
+  } = face;
+  const booleanWord = useBooleanValueLabel();
+  const fileText = cellTextOf(t, booleanWord);
+  const displayText = (c: GridColumn, value: any, locale: string, cellCurrency?: string) =>
+    cellDisplayText(c, value, locale, fileText, cellCurrency);
+  const currencyOf = (c: GridColumn) => currencyOfColumn(c, tenantCurrency, columnCurrencies);
+  const cellRules = (c: GridColumn, line: Row) => cellRulesOf(c, line, booleanColumns, contextRecord);
+  const hasRowActions = showExpand || allowDelete || allowDuplicate;
+  // One key per row action, read by both its `aria-label` and its `title`
+  // (objectui#11145). The two used to disagree for two of them (`Open row` /
+  // `Open full form`, `Duplicate row` / `Duplicate line`); the accessible
+  // name is the text kept.
+  const dragLabel = t('view.dragToReorder', { defaultValue: 'Drag to reorder' });
+  const openRowLabel = t('fields.grid.openRow', { defaultValue: 'Open row' });
+  const duplicateRowLabel = t('fields.grid.duplicateRow', { defaultValue: 'Duplicate row' });
+  const removeRowLabel = t('fields.grid.removeRow', { defaultValue: 'Remove row' });
+  // A required, empty cell's text (objectui#11160): the plain cell's `title`,
+  // and the `error` the lookup and file cells take. One expression for all
+  // three, reading the pack's `validation.required` with the column's label
+  // in `{{field}}`: the sentence the form renderer shows for a required field.
+  const requiredCellText = (c: GridColumn) =>
+    t('validation.required', { field: c.label || c.name, defaultValue: '{{field}} is required' });
+
+  /** Cell content: read-only display (list mode / computed columns) or an
+   *  editable borderless control (spreadsheet feel).
+   *
+   *  `invalid` is the cell's validity, and it lands on the CONTROL this
+   *  renders — the focusable element a keyboard user edits and the only one
+   *  assistive tech reads a control state from (objectui#3318). The read-only
+   *  branches below ignore it: list-mode and computed cells cannot be invalid
+   *  (the caller's `invalid` is false for both), and a text span is exactly
+   *  the wrapper the sweep forbids marking. */
+  const renderCellInput = (
+    c: GridColumn,
+    colIdx: number,
+    rowIdx: number,
+    row: Row,
+    invalid = false,
+  ) => {
+    const val = row?.[c.name];
+    // A readonlyWhen-TRUE cell is locked: treat like the form-wide `disabled`.
+    const locked = disabled || cellRules(c, row).readonly;
+    // List (form-factor) mode → read-only at-a-glance display.
+    if (isList) {
+      if (c.type === 'lookup' && val != null && val !== '') {
+        return (
+          <LookupField value={val} onChange={() => {}} readonly
+            // `multiple` from the column, as in the read-only table (objectstack#36618).
+            field={{ reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple } as any}
+            dataSource={cellSource} />
+        );
+      }
+      const face = readOnlyFace(c, val, row, cellSource);
+      if (face) return face;
+      return (
+        // Muted exactly when the text is the em dash an empty cell reads as,
+        // a stored empty list included (objectstack#36552).
+        <span className={cn('px-2 text-sm text-foreground', isNumeric(c.type) && 'tabular-nums', isEmptyCell(val) && 'text-muted-foreground')}>
+          {displayText(c, val, displayLocale, currencyOf(c))}
+        </span>
+      );
+    }
+    // Computed column → read-only, recomputed live, formatted.
+    if (c.computed) {
+      return (
+        <span
+          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-start', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
+          title={t('fields.grid.computed', { defaultValue: 'Computed' })}
+          data-computed={c.name}
+        >
+          {displayText(c, val, displayLocale, currencyOf(c))}
+        </span>
+      );
+    }
+    if (c.type === 'lookup') {
+      // The child field's picker keys, carried onto the column in memory by
+      // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
+      // spec's inline column declares neither): the cell's candidates and its
+      // "+ New" follow the field's declaration, as on the record form. A
+      // `{ $record }` entry is left out by the picker: this cell carries no
+      // record-form stamp.
+      const picker = c as GridColumn & { lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean };
+      return (
+        <LookupField
+          value={val}
+          // A multi-record lookup emptied by the user writes `null`, as the
+          // multi-select, tags and people cells do (objectstack#36552).
+          onChange={(v: any) => act.setCellValue(rowIdx, c.name, emptyListAsNull(v))}
+          dataSource={cellSource}
+          onSelectRecord={(option, picked) => act.applyLookupSelection(rowIdx, c, option, picked)}
+          compact
+          field={{
+            reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
+            lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
+          } as any}
+          disabled={locked}
+          // The published `error` slot, not a hand-rolled attribute: LookupField
+          // already puts `aria-invalid` on its own focusable trigger from it.
+          error={invalid ? requiredCellText(c) : undefined}
+        />
+      );
+    }
+    // File / image column → a real upload control in the cell (objectui#2360),
+    // not a text input: chips for uploaded files + a compact picker button.
+    if (c.type === 'file') {
+      return (
+        <FileCell
+          value={val}
+          onChange={(v: any) => act.setCellValue(rowIdx, c.name, v)}
+          multiple={c.multiple}
+          accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
+          disabled={locked}
+          aria-label={c.label || c.name}
+          data-cell={`${rowIdx}-${colIdx}`}
+          // The published `error` slot, not a hand-rolled attribute — same
+          // wiring as the lookup branch above: FileCell puts `aria-invalid` on
+          // its own focusable picker button from it (objectui#5431, closing
+          // the one cell type #3318 left out).
+          error={invalid ? requiredCellText(c) : undefined}
+        />
+      );
+    }
+    // objectstack#36023 — the option list opens under the cell, searchable,
+    // and a pick writes the value; the cell keeps showing the label meanwhile.
+    if (c.type === 'select') {
+      return (
+        <GridSelectCell
+          options={(c.options || []).map((o) => ({ value: String(o.value), label: o.label }))}
+          value={val}
+          onPick={(v) => act.setCell(rowIdx, c, v)}
+          disabled={locked}
+          invalid={invalid}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+        />
+      );
+    }
+    // objectstack#36043 — multi-select, tags and people open the face the
+    // main list's cell editor draws, in a panel under the cell; the cell keeps
+    // drawing its value meanwhile.
+    if (c.type === 'multiselect' || c.type === 'tags') {
+      const held: string[] = Array.isArray(val) ? val.map(String) : isEmptyCell(val) ? [] : [String(val)];
+      const Face = c.type === 'multiselect' ? MultiSelectField : TagsField;
+      return (
+        <GridPanelCell<string[]>
+          value={held}
+          onWrite={(next) => act.setCellValue(rowIdx, c.name, emptyListAsNull(next))}
+          display={
+            <span className={cn('truncate', held.length === 0 && 'text-muted-foreground')}>
+              {displayText(c, held, displayLocale)}
+            </span>
+          }
+          disabled={locked}
+          invalid={invalid}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+          panelTestId={`line-items-${c.type}-panel`}
+        >
+          {({ draft, setDraft }) => (
+            <Face
+              inCell
+              value={draft}
+              onChange={(next: string[]) => setDraft(next)}
+              field={{ name: c.name, type: c.type, options: c.options } as any}
+            />
+          )}
+        </GridPanelCell>
+      );
+    }
+    if (c.type === 'user') {
+      const field = { name: c.name, type: 'user', label: c.label, multiple: c.multiple } as any;
+      return (
+        <GridPanelCell<any>
+          value={val ?? null}
+          onWrite={(next) => act.setCellValue(rowIdx, c.name, emptyListAsNull(next))}
+          display={readOnlyFace(c, val, row, cellSource) ?? <span className="text-muted-foreground">—</span>}
+          disabled={locked}
+          invalid={invalid}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+          panelTestId="line-items-user-panel"
+        >
+          {({ draft, setDraft, commit }) => (
+            <UserField inCell value={draft} onChange={(next: any) => setDraft(next)} onCommit={commit} field={field} dataSource={cellSource} />
+          )}
+        </GridPanelCell>
+      );
+    }
+    // A unit code is chosen, not typed: the record form's unit list, in a panel
+    // under the cell (objectstack#44333).
+    const unitField = unitCodeFieldOf(c);
+    if (unitField) {
+      return (
+        <GridUnitCell
+          field={unitField}
+          value={val}
+          row={row}
+          onWrite={(code) => act.setCellValue(rowIdx, c.name, code)}
+          disabled={locked}
+          invalid={invalid}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+        />
+      );
+    }
+    // A check cell is a checkbox: a click or Space toggles it (objectstack#36043).
+    if (c.type === 'boolean') {
+      return (
+        <div className="flex h-8 items-center justify-center">
+          <Checkbox
+            data-cell={`${rowIdx}-${colIdx}`}
+            aria-label={c.label || c.name}
+            aria-invalid={invalid || undefined}
+            checked={val === true || BOOLEAN_READINGS.get(val) === true}
+            onCheckedChange={(checked) => act.setCellValue(rowIdx, c.name, checked === true)}
+            onKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+            disabled={locked}
+          />
+        </div>
+      );
+    }
+    // A rating is set in place: a click on a star, or a digit key on the
+    // cell (0 clears), as in the main list (objectstack#36023, #36043).
+    if (c.type === 'rating') {
+      const max = ratingMax(c);
+      return (
+        <div
+          data-cell={`${rowIdx}-${colIdx}`}
+          tabIndex={-1}
+          aria-label={c.label || c.name}
+          aria-invalid={invalid || undefined}
+          className="flex h-8 items-center outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+          onKeyDown={(e) => {
+            if (!locked && /^[0-9]$/.test(e.key) && Number(e.key) <= max) {
+              e.preventDefault();
+              act.setCellValue(rowIdx, c.name, e.key === '0' ? null : Number(e.key));
+              return;
+            }
+            act.onCellKeyDown(e, rowIdx, colIdx);
+          }}
+        >
+          <RatingField
+            inCell
+            value={isEmptyCell(val) ? 0 : Number(val)}
+            onChange={(next: number) => act.setCellValue(rowIdx, c.name, next)}
+            field={{ type: 'rating', max } as any}
+            disabled={locked}
+            error={invalid ? requiredCellText(c) : undefined}
+          />
+        </div>
+      );
+    }
+    // The editable currency cell shows the SAME symbol its display face does
+    // (objectui#10355) — `currencyAdornment`, never a default `¥`.
+    const adornment = c.type === 'currency' ? currencyAdornment(c, currencyOf(c), displayLocale) : '';
+    // A `date` or `datetime` cell holding a value written on a day that does
+    // not exist (objectui#10474, objectui#10567): its control can paint that
+    // only blank — the `date` control sanitises the verbatim day
+    // `toDateInputValue` keeps, so it is handed `""` below, as the `datetime`
+    // adapter already does — so the
+    // control is marked invalid, its description naming the stored string.
+    // Nothing is written until the user picks a new value — the same face
+    // `DateField` / `DateTimeField` give it.
+    const impossibleDay = (c.type === 'date' || c.type === 'datetime') && isImpossibleStoredDay(val);
+    const noticeId = impossibleDay ? `${cellIdBase}-impossible-${rowIdx}-${colIdx}` : undefined;
+    const impossibleText = impossibleDay
+      ? t(c.type === 'date' ? 'fields.date.impossibleDay' : 'fields.dateTime.impossibleDay', { value: String(val) })
+      : null;
+    // objectstack#36023 — a date or date-time cell is still typed into, and
+    // its calendar opens under the cell on arrival. The stored-day notice
+    // reads at the top of that calendar, and stays the control's description
+    // (out of sight in the cell, so the row keeps its height).
+    if (c.type === 'date' || c.type === 'datetime') {
+      return (
+        <>
+          <GridDateCell
+            kind={c.type}
+            data-cell={`${rowIdx}-${colIdx}`}
+            aria-label={c.label || c.name}
+            aria-invalid={invalid || impossibleDay || undefined}
+            aria-describedby={noticeId}
+            title={impossibleText ?? undefined}
+            onKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+            className={cn(GRID_CELL_CONTROL_CLASS, PHONE_TOUCH_HEIGHT)}
+            nativeValue={c.type === 'date' ? (impossibleDay ? '' : toDateInputValue(val)) : toDateTimeInputValue(val)}
+            onNativeChange={(next) => act.setCell(rowIdx, c, next)}
+            notice={impossibleText}
+            disabled={locked}
+          />
+          {impossibleDay && (
+            <span id={noticeId} className="sr-only" data-testid={`line-items-impossible-day-${rowIdx}-${c.name}`}>
+              {impossibleText}
+            </span>
+          )}
+        </>
+      );
+    }
+    // A text cell floats right over its neighbours while its text is longer
+    // than the column (objectstack#36023); numbers and times keep their box.
+    const CellInput = !c.type || c.type === 'text' ? GrowingCellInput : Input;
+    // objectstack#44864: while a number is not typed in, its cell shows the
+    // text every read-only face shows, drawn over the box. The box keeps the
+    // number itself, which is what is typed over and what assistive
+    // technology reads; a share of 1 is typed in points, as in the record form.
+    const typed = isNumeric(c.type) ? gridNumberTyped(c, val) : val != null ? String(val) : '';
+    const restText = c.type === 'number' && typeof typed === 'number' ? displayText(c, val, displayLocale) : null;
+    return (
+      <CellAdornment adornment={adornment}>
+        {(insetClass) => (<>
+          <CellInput
+            data-cell={`${rowIdx}-${colIdx}`}
+            aria-invalid={invalid || undefined}
+            onKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+            className={cn(
+              GRID_CELL_CONTROL_CLASS,
+              PHONE_TOUCH_HEIGHT,
+              insetClass,
+              isNumeric(c.type) && 'text-right tabular-nums',
+              // No spinner, as in a list's cell: it would lie on the number.
+              c.type === 'number' && '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+              restText !== null && 'peer [&:not(:focus)]:text-transparent',
+            )}
+            type={c.type === 'time' ? 'time' : isNumeric(c.type) ? 'number' : 'text'}
+            step={isNumeric(c.type) ? c.step ?? 'any' : undefined}
+            aria-label={c.label || c.name}
+            // `time` reads and writes `HH:mm[:ss]`, the stored shape, both ways;
+            // the date types read through their adapters above (objectui#3566).
+            value={typed}
+            onChange={(e) => act.setCell(rowIdx, c, c.type === 'number' ? gridNumberStored(c, e.target.value) : e.target.value)}
+            disabled={locked}
+          />
+          {restText !== null && (
+            <span
+              aria-hidden="true"
+              data-testid={`line-items-number-${rowIdx}-${c.name}`}
+              className="pointer-events-none absolute inset-0 flex items-center justify-end truncate px-2 pt-0.5 text-sm tabular-nums peer-focus:hidden peer-disabled:opacity-50"
+            >
+              {restText}
+            </span>
+          )}
+        </>)}
+      </CellAdornment>
+    );
+  };
+
+  const reorderable = allowReorder && !isGhost && !isList;
+  // objectstack#36249 — the values this line's pick did not copy,
+  // while the pick stands and the cell still holds what it held.
+  // objectstack#36412 (ruling 「保留金额并提示」) — each judged
+  // against the line's currency now, and each amount the pick
+  // copied, still held, named with the code it was copied under
+  // once the line's differs. A currency change writes no amount.
+  // objectstack#41552 — a line started on its defaults and not
+  // edited yet is left out of the total and the save
+  // (`isUntouchedNewRow`), so its cells read muted until its
+  // first edit takes the mark off; the hint under the grid
+  // says why. What is counted or stored does not change here.
+  const untouched = !isGhost && !isList && isUntouchedNewRow(row);
+  const pickStands =
+    !!withheldPick && !isList && String(row[withheldPick.lookup] ?? '') === String(withheldPick.picked ?? '');
+  const lineCurrencyNow = pickStands
+    ? gridAutofillCurrency(columns, undefined, undefined, columnCurrencies, tenantCurrency, columnFields, row)
+    : undefined;
+  const withheldShown = pickStands
+    ? withheldPick.items
+        .filter((w) => withheldStillStands(w, row[w.target]))
+        .map((w) => withheldAutofillNow(w, lineCurrencyNow?.targetCurrency(w.target), tenantCurrency))
+    : [];
+  const copiedShown = pickStands
+    ? withheldPick.copied.flatMap((c) => {
+        const now = copiedAutofillNow(c, row[c.target], lineCurrencyNow?.targetCurrency(c.target), tenantCurrency);
+        return now ? [{ item: c, now }] : [];
+      })
+    : [];
+  return (
+    <>
+    <tr
+      className={cn('group', !isGhost && 'hover:bg-muted/30')}
+      data-untouched={untouched ? '' : undefined}
+      {...(allowReorder && !isGhost
+        ? {
+            onDragOver: (e: React.DragEvent) => { if (dragRef.current != null) e.preventDefault(); },
+            onDrop: (e: React.DragEvent) => {
+              e.preventDefault();
+              if (dragRef.current != null) { act.moveRow(dragRef.current, rowIdx); dragRef.current = null; }
+            },
+          }
+        : {})}
+    >
+      <td className="px-1 py-1 text-right align-middle text-xs text-muted-foreground tabular-nums">
+        <span className="inline-flex items-center justify-end gap-0.5">
+          {reorderable && (
+            <span
+              draggable
+              onDragStart={() => { dragRef.current = rowIdx; }}
+              onDragEnd={() => { dragRef.current = null; }}
+              className="cursor-grab text-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100"
+              title={dragLabel}
+              aria-label={dragLabel}
+              data-testid={`line-items-drag-${rowIdx}`}
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
+          )}
+          <span className={cn(isGhost && 'opacity-30', untouched && 'opacity-60')}>{rowIdx + 1}</span>
+        </span>
+      </td>
+      {columns.map((c, colIdx) => {
+        // Inline validation: a required, non-computed cell that's
+        // empty flags red in place. The "required" verdict honors
+        // a column's `requiredWhen` CEL rule (B2), evaluated
+        // against the row + parent header.
+        //
+        // The ghost row joins in only when the FORM said this
+        // grid failed while empty (objectui#3318) — see
+        // `hostFailedEmpty`.
+        const required = cellRules(c, row).required;
+        // objectstack#35816 — a new line waits for the host's
+        // word before it reads red; a stored line does not.
+        // objectstack#35940 — a line Add started on its defaults
+        // and nobody edited never reads red: the save skips it
+        // and says so, so there is nothing in it to fix.
+        const newRowWaits =
+          (newRowRequiredShown === false && !isGhost && !rowHasId(row)) ||
+          isUntouchedNewRow(row);
+        const invalid =
+          (!isGhost || hostFailedEmpty) &&
+          !newRowWaits &&
+          !isList &&
+          required &&
+          !c.computed &&
+          isEmptyCell(row[c.name]);
+        return (
+          <td
+            key={c.name}
+            // NOTE: `aria-invalid` belongs on the cell's CONTROL,
+            // not here. A `td` is not focusable, and assistive
+            // tech reads a control's validity from the control —
+            // marking the wrapper is the move the registry sweep
+            // exists to forbid (objectui#3318 / #5223). The td
+            // keeps the VISUAL ring and the test hook; the state
+            // travels with `invalid` into `renderCellInput`.
+            title={invalid ? requiredCellText(c) : undefined}
+            data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
+            data-grid-cell={`${rowIdx}:${c.name}`}
+            className={cn(
+              'border-r border-border/40 px-1 py-0.5 align-middle last:border-r-0',
+              isList && 'px-2 py-1.5',
+              invalid && 'bg-destructive/5 ring-1 ring-inset ring-destructive/50',
+              untouched && 'opacity-60',
+            )}
+          >
+            {renderCellInput(c, colIdx, rowIdx, row, invalid)}
+          </td>
+        );
+      })}
+      {hasRowActions && (
+        <td className="px-1 py-0.5 align-middle whitespace-nowrap">
+          <div className="flex items-center justify-center gap-0.5">
+            {!isGhost && showExpand && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn('h-8 w-8 text-muted-foreground hover:text-foreground', PHONE_TOUCH_SQUARE)}
+                aria-label={openRowLabel}
+                title={openRowLabel}
+                data-testid={`line-items-expand-${rowIdx}`}
+                onClick={() => act.openRow(rowIdx)}
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {!isGhost && allowDuplicate && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                // Always visible (not hover-revealed): row actions must be
+                // discoverable and reachable on touch/coarse-pointer devices,
+                // which have no hover. The action column width is reserved
+                // regardless, so this adds no layout shift.
+                className={cn('h-8 w-8 text-muted-foreground hover:text-foreground', PHONE_TOUCH_SQUARE)}
+                aria-label={duplicateRowLabel}
+                title={duplicateRowLabel}
+                data-testid={`line-items-duplicate-${rowIdx}`}
+                onClick={() => act.duplicateRow(rowIdx)}
+                disabled={disabled || !canDuplicate}
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {!isGhost && allowDelete && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                // Always visible — see the duplicate button above.
+                className={cn('h-8 w-8 text-muted-foreground hover:text-destructive', PHONE_TOUCH_SQUARE)}
+                aria-label={removeRowLabel}
+                data-testid={`line-items-remove-${rowIdx}`}
+                onClick={() => act.removeRow(rowIdx)}
+                disabled={disabled || !canRemove}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </td>
+      )}
+    </tr>
+    {withheldShown.length > 0 && (
+      <tr data-testid={`line-items-autofill-withheld-${rowIdx}`}>
+        <td />
+        <td
+          colSpan={columns.length + (hasRowActions ? 1 : 0)}
+          className="px-2 pb-1.5 pt-0 text-xs text-muted-foreground"
+          role="status"
+        >
+          {withheldShown.map((w) => {
+            const target = columns.find((x) => x.name === w.target);
+            return (
+              <p key={w.target} data-withheld-target={w.target}>
+                {withheldAutofillMessage(w, target?.label || w.target, t, displayLocale)}
+              </p>
+            );
+          })}
+        </td>
+      </tr>
+    )}
+    {copiedShown.length > 0 && (
+      <tr data-testid={`line-items-autofill-copied-${rowIdx}`}>
+        <td />
+        <td
+          colSpan={columns.length + (hasRowActions ? 1 : 0)}
+          className="px-2 pb-1.5 pt-0 text-xs text-muted-foreground"
+          role="status"
+        >
+          {copiedShown.map(({ item, now }) => (
+            <p key={item.target} data-copied-target={item.target}>
+              {copiedAutofillMessage(item, now, columns.find((x) => x.name === item.target)?.label || item.target, t, displayLocale)}
+            </p>
+          ))}
+        </td>
+      </tr>
+    )}
+    </>
+  );
+}, sameLine);
