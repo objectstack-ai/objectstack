@@ -1009,6 +1009,9 @@ const fr = {
     groupBy: "Grouper par",
     export: "Exporter",
     exportAs: "Exporter en {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "L'exportation demande une autorisation à part. Vous pouvez l'activer dans un ensemble d'autorisations.",
+    openPermissionSets: "Ouvrir les ensembles d'autorisations",
     color: "Couleur",
     rowColor: "Couleur de ligne",
     colorByField: "Colorer par champ",
@@ -6233,6 +6236,7 @@ const fr = {
     saveAndContinue: 'Enregistrer et continuer',
     nextStep: 'Enregistré — étape suivante',
     completed: 'Flux « {{flow}} » terminé',
+    waiting: 'Le flux « {{flow}} » n’est pas encore terminé. Il est en attente et reprendra à la fin de l’attente.',
     alreadySubmitted: 'Votre envoi précédent a abouti. Le flux est passé à cette étape.',
     noLongerWaiting: 'Cette étape a peut-être déjà été traitée. Fermez cette boîte de dialogue et vérifiez l’enregistrement avant de réessayer.',
     savedRecordHidden: 'Votre enregistrement a été sauvegardé, mais vous n’y avez pas accès : le flux ne peut pas continuer. Contactez votre administrateur.',

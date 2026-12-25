@@ -1009,6 +1009,9 @@ const pt = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "A exportação precisa de uma permissão própria. Você pode ativá-la em um conjunto de permissões.",
+    openPermissionSets: "Abrir conjuntos de permissões",
     color: "Cor",
     rowColor: "Cor da linha",
     colorByField: "Colorir por campo",
@@ -6232,6 +6235,7 @@ const pt = {
     saveAndContinue: 'Salvar e continuar',
     nextStep: 'Salvo — próxima etapa',
     completed: 'Fluxo "{{flow}}" concluído',
+    waiting: 'O fluxo "{{flow}}" ainda não terminou. Ele está em espera e continuará quando a espera terminar.',
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',

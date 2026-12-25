@@ -1072,6 +1072,9 @@ const ar = {
     groupBy: "تجميع حسب",
     export: "تصدير",
     exportAs: "تصدير كـ {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "يحتاج التصدير إلى إذن خاص به. يمكنك تفعيله في مجموعة أذونات.",
+    openPermissionSets: "فتح مجموعات الأذونات",
     color: "لون",
     rowColor: "لون الصف",
     colorByField: "تلوين حسب الحقل",
@@ -6723,6 +6726,7 @@ const ar = {
     saveAndContinue: 'حفظ ومتابعة',
     nextStep: 'تم الحفظ — الخطوة التالية',
     completed: 'اكتمل التدفق «{{flow}}»',
+    waiting: 'لم ينتهِ التدفق «{{flow}}» بعد. إنه في حالة انتظار، وسيتابع عند انتهاء الانتظار.',
     alreadySubmitted: 'تم إرسال الخطوة السابقة بنجاح. انتقل التدفق إلى هذه الخطوة.',
     noLongerWaiting: 'ربما تمت معالجة هذه الخطوة بالفعل. أغلق مربع الحوار وتحقق من السجل قبل المحاولة مرة أخرى.',
     savedRecordHidden: 'تم حفظ السجل، لكن ليس لديك حق الوصول إليه، لذلك لا يمكن متابعة التدفق. تواصل مع المسؤول.',

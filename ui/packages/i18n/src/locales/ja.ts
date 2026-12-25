@@ -991,6 +991,9 @@ const ja = {
     groupBy: "グループ化",
     export: "エクスポート",
     exportAs: "{{format}}としてエクスポート",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "エクスポートには専用の権限が必要です。権限セットでオンにできます。",
+    openPermissionSets: "権限セットを開く",
     color: "色",
     rowColor: "行の色",
     colorByField: "フィールドで色分け",
@@ -6078,6 +6081,7 @@ const ja = {
     saveAndContinue: '保存して続行',
     nextStep: '保存しました — 次のステップ',
     completed: 'フロー「{{flow}}」が完了しました',
+    waiting: 'フロー「{{flow}}」はまだ完了していません。現在待機中で、待機が終わると続行します。',
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',

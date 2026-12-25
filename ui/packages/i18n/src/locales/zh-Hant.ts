@@ -950,6 +950,9 @@ const zhHant = {
     groupBy: '分組依據',
     export: '匯出',
     exportAs: '匯出為 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '匯出需要單獨授權，可在權限集裡開啟。',
+    openPermissionSets: '開啟權限集',
     color: '顏色',
     rowColor: '行顏色',
     colorByField: '按欄位著色',
@@ -6114,6 +6117,7 @@ const zhHant = {
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',

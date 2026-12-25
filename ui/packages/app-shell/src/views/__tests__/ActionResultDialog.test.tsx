@@ -1,11 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import type { ResultDialogSpec, ResultDialogFieldSpec } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { ActionResultDialog, ResultField } from '../ActionResultDialog';
+// Imported here so that the dialog's lazy `import()` of it resolves at once.
+import '@object-ui/plugin-report';
 
 /**
  * The display language the dialog resolves an `I18nLabel` against, mutable per
@@ -29,6 +31,14 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     language: i18nState.language,
   }),
 }));
+// The writer has its own tests (`ReportExport.drawnTables-45170`); here, what it is handed.
+const downloadDrawnTables = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
+vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/plugin-report')>()),
+  downloadDrawnTables,
+}));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
 // jsdom has no canvas; the qrcode path is not under test.
 vi.mock('qrcode', () => ({ toCanvas: vi.fn() }));
 
@@ -689,5 +699,175 @@ describe('ActionResultDialog — the cross and Escape close it, a click outside 
     fireEvent.click(document.body);
     expect(onAcknowledge).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'New key' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#45170 — an answer that draws a table can be printed and
+ * exported. `@media print` never applies here (see
+ * `print-stylesheet-4462.test.ts`), so these cases read the paper's DOM; that
+ * a browser prints it alone, headings on every sheet, is measured by hand.
+ */
+describe('ActionResultDialog — a table can be printed and exported (objectstack#45170)', () => {
+  const spec: ResultDialogSpec = {
+    title: 'Batch trail',
+    description: 'What went in and what came out.',
+    fields: [
+      {
+        path: 'inputs',
+        label: 'Went in',
+        format: 'table',
+        columns: [
+          { path: 'lot', label: 'Lot' },
+          { path: 'qty', label: 'Quantity' },
+          { path: 'at', label: 'Done at', format: 'datetime' },
+          { path: 'key', label: 'Door key', format: 'secret' },
+        ],
+      },
+      { path: 'outputs', label: 'Came out', format: 'table', columns: [{ path: 'lot' }] },
+      { path: 'password', label: 'Vault password', format: 'secret' },
+      { path: 'note', label: 'Note', format: 'text' },
+    ],
+  };
+  const AT = '2026-12-11T08:30:00Z';
+  const data = {
+    inputs: [
+      { lot: 'IN-1', qty: 3.5, at: AT, key: 'cell-secret' },
+      { lot: '=1+2', qty: 7, at: null, key: 'cell-secret' },
+    ],
+    outputs: Array.from({ length: 1000 }, (_, i) => ({ lot: `OUT-${i + 1}` })),
+    password: 'field-secret',
+    note: 'Kept in the vault',
+  };
+  const paper = () => document.querySelector('[data-action-result-paper]');
+  const shownAt = () => {
+    let text = '';
+    function Probe() {
+      text = formatDateTime(AT, { locale: useDisplayLocale(), style: 'compact' });
+      return null;
+    }
+    render(<Probe />);
+    return text;
+  };
+  const exportAs = async (format: 'CSV' | 'XLSX') => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'list.export' }), { key: 'Enter' });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('menuitem', { name: `list.exportAs(format=${format})` }));
+    });
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    downloadDrawnTables.mockReset();
+    toastError.mockReset();
+  });
+
+  it('offers both only when the answer draws a table with a column that is not a secret', () => {
+    const { rerender } = render(<ActionResultDialog state={{ open: true, spec, data }} onAcknowledge={() => {}} />);
+    expect(screen.getByRole('button', { name: 'list.print' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'list.export' })).toBeInTheDocument();
+
+    const none: Array<[ResultDialogFieldSpec, unknown]> = [
+      [{ path: 'v', format: 'text' }, 'plain'],
+      [{ path: 'v', format: 'table', columns: [{ path: 'a' }] }, 'not an array'],
+      [{ path: 'v', format: 'table', columns: [{ path: 'a', format: 'secret' }] }, [{ a: 's3cr3t' }]],
+    ];
+    for (const [field, v] of none) {
+      rerender(<ActionResultDialog state={{ open: true, spec: { fields: [field] }, data: { v } }} onAcknowledge={() => {}} />);
+      expect(screen.queryByRole('button', { name: 'list.print' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'list.export' })).not.toBeInTheDocument();
+    }
+  });
+
+  it('puts the title, the description, the plain fields and every row on paper, until the dialog closes', () => {
+    const printed = document.createElement('div');
+    vi.stubGlobal('print', vi.fn(() => { printed.append(paper()!.cloneNode(true)); }));
+    const state = { open: true, spec, data };
+    const { rerender } = render(<ActionResultDialog state={state} onAcknowledge={() => {}} />);
+    expect(paper()).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
+
+    const sheet = within(printed);
+    expect(sheet.getByRole('heading', { level: 2 })).toHaveTextContent('Batch trail');
+    expect(printed).toHaveTextContent('What went in and what came out.');
+    expect(printed).toHaveTextContent('Kept in the vault');
+    const tables = sheet.getAllByRole('table');
+    expect(tables.map((table) => table.querySelectorAll('tbody tr').length)).toEqual([2, 1000]);
+    expect([...tables[0]!.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Lot', 'Quantity', 'Done at']);
+    expect([...tables[0]!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))).toEqual([
+      ['IN-1', '3.5', shownAt()],
+      ['=1+2', '7', ''],
+    ]);
+    // The dialog in front of the page is not part of the paper, and nor are its buttons.
+    expect(sheet.queryByRole('button')).not.toBeInTheDocument();
+
+    // A phone's browser may send `afterprint` before it has read the page.
+    fireEvent(window, new Event('afterprint'));
+    expect(paper()).not.toBeNull();
+    expect(paper()).toHaveClass('hidden');
+
+    rerender(<ActionResultDialog state={{ ...state, open: false }} onAcknowledge={() => {}} />);
+    expect(paper()).toBeNull();
+    rerender(<ActionResultDialog state={{ ...state }} onAcknowledge={() => {}} />);
+    expect(paper()).toBeNull();
+  });
+
+  it('prints a `null` as the dialog draws it: empty for a text, the word for any other format', () => {
+    let texts: Array<string | null> = [];
+    vi.stubGlobal('print', vi.fn(() => { texts = [...paper()!.querySelectorAll('section > p')].map((p) => p.textContent); }));
+    const table: ResultDialogFieldSpec = { path: 'rows', format: 'table', columns: [{ path: 'a' }] };
+    open(
+      { fields: [table, { path: 'none', format: 'text' }, { path: 'none', format: 'json' }, { path: 'none', format: 'datetime' }] },
+      { rows: [{ a: '1' }], none: null },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
+    expect(texts).toEqual(['', 'null', 'null']);
+  });
+
+  it('leaves a secret field and a secret column off the paper, their labels included', () => {
+    let text = '';
+    vi.stubGlobal('print', vi.fn(() => { text = paper()!.textContent!; }));
+    open(spec, data);
+    // Shown in clear on screen, and still not printed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'actions.resultDialog.showValue' }).at(-1)!);
+    expect(screen.getByText('field-secret')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
+
+    expect(text).toContain('Kept in the vault');
+    for (const word of ['cell-secret', 'field-secret', 'Door key', 'Vault password']) expect(text).not.toContain(word);
+  });
+
+  it('hands the writer every table as drawn, numbers as numbers, and nothing shown as a secret', async () => {
+    open(spec, data);
+    await exportAs('XLSX');
+
+    await waitFor(() => expect(downloadDrawnTables).toHaveBeenCalledTimes(1));
+    const [format, tables, fileLabel] = downloadDrawnTables.mock.calls[0]! as [string, Array<Record<string, unknown>>, string];
+    expect(format).toBe('xlsx');
+    expect(fileLabel).toBe('Batch trail');
+    expect(tables[0]).toEqual({
+      label: 'Went in',
+      header: ['Lot', 'Quantity', 'Done at'],
+      rows: [
+        [{ text: 'IN-1', fromData: true }, { text: '3.5', value: 3.5 }, { text: shownAt(), fromData: true }],
+        [{ text: '=1+2', fromData: true }, { text: '7', value: 7 }, { text: '', fromData: true }],
+      ],
+    });
+    expect(tables[1]!.header).toEqual(['lot']);
+    expect(tables[1]!.rows).toHaveLength(1000);
+    for (const word of ['cell-secret', 'field-secret', 'Door key', 'Vault password']) {
+      expect(JSON.stringify(tables)).not.toContain(word);
+    }
+  });
+
+  it('says so when the file could not be written, and stays open', async () => {
+    downloadDrawnTables.mockRejectedValueOnce(new Error('disk full'));
+    open(spec, data);
+    await exportAs('CSV');
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('dashboardActions.exportFailed(message=disk full)'));
+    expect(screen.getByRole('button', { name: 'list.export' })).toHaveAttribute('aria-busy', 'false');
   });
 });

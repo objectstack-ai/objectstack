@@ -1259,6 +1259,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',
@@ -6980,6 +6983,9 @@ const en = {
     // Terminal success, used only when the flow declares no `successMessage`
     // of its own.
     completed: 'Flow "{{flow}}" completed',
+    // The run paused with no screen to answer (a timer, a signal, an approval):
+    // it is not completed, and no time or cause is promised (objectstack#44726).
+    waiting: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     // A resume whose answer was lost had already gone through: the dialog now
     // shows the step the run waits on (objectstack#36831).
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',

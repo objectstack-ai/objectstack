@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 
 import {
   collectPredicateRelationships,
@@ -8,6 +9,7 @@ import {
   referentialClearBinding,
 } from './rule-validator.js';
 import { ValidationError } from './record-validator.js';
+import { nameRowInRefusal } from './name-row-in-refusal.js';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at MODULE
 // LOAD, not inside a clocked `it()` body.
@@ -362,7 +364,7 @@ describe('#20006 — the reference-cleanup binding changes a text, never a verdi
   const cleanupOf = (field: string) => referentialClearBinding({
     object: 'crm_account', id: 'acc_1', referencingObject: 'crm_deal', field,
   });
-  /** The refusal message, or `null` when the write is accepted. */
+  /** What the author reads of the refusal ([#44987] `developerMessage`, where it is split off), or `null` when the write is accepted. */
   const refusal = (
     condition: string, data: Record<string, unknown>, field: string, fields: Record<string, unknown> = deal.fields,
   ): string | null => {
@@ -374,7 +376,7 @@ describe('#20006 — the reference-cleanup binding changes a text, never a verdi
       return null;
     } catch (e) {
       expect(e).toBeInstanceOf(ValidationError);
-      return (e as Error).message;
+      return (e as ValidationError).developerMessage ?? (e as Error).message;
     }
   };
 
@@ -423,6 +425,53 @@ describe('#20006 — the reference-cleanup binding changes a text, never a verdi
       .toBe(null);
     expect(refusal("record.amount > 100 && record.region.kind == 'secret'", { amount: 500, account: null, region: 'reg_1' }, 'account'))
       .toContain('Cannot delete crm_account (acc_1)');
+  });
+
+  // [#44987] Whoever deleted the record reads one sentence; each rule's
+  // diagnosis goes to the error's `developerMessage` and to no `fields[]` entry.
+  it('says one sentence to the person for two rules refusing one cleanup, beside another rule\'s own message', () => {
+    const rule = (name: string, condition: string, message = 'unused') => ({ name, type: 'script', severity: 'error', message, condition });
+    const related = referentialClearBinding({
+      object: 'crm_account', id: 'acc_1', referencingObject: 'crm_deal', referencingObjectLabel: 'Deal', field: 'account',
+    });
+    let refused: ValidationError | undefined;
+    try {
+      evaluateValidationRules(
+        { ...deal, validations: [
+          rule('a', "record.account.status == 'closed'"), rule('b', "record.region.kind == 'secret'"),
+          rule('c', 'record.amount > 1', 'Too much.'),
+        ] } as any,
+        { account: null, region: 'reg_1', amount: 5 }, 'update', { previous: { id: 'deal_1' }, related },
+      );
+    } catch (e) { refused = e as ValidationError; }
+    const sentence = BUILTIN_OPERATION_MESSAGES.en.delete_cleanup_refused.replace('{{dependentObject}}', 'Deal');
+    expect(refused?.code).toBe('VALIDATION_FAILED');
+    expect(refused?.message).toBe(`${sentence}; Too much.`);
+    expect(refused?.fields.map((f) => [f.message, f.code, 'developerMessage' in f])).toEqual([
+      [sentence, 'rule_violation', false], [sentence, 'rule_violation', false], ['Too much.', 'rule_violation', false],
+    ]);
+    const parts = refused!.developerMessage!.split('; ');
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toContain("validation rule 'a' on crm_deal");
+    expect(parts[1]).toContain("validation rule 'b' on crm_deal");
+    expect(parts[2]).toBe('Too much.');
+  });
+
+  it('CONTROL: a refusal that splits nothing carries no `developerMessage`', () => {
+    expect('developerMessage' in new ValidationError([{ field: 'a', code: 'required', message: 'a is required' }])).toBe(false);
+  });
+
+  it('names the row on the author\'s text of a split entry, and on the message of every other', () => {
+    const plain = { field: 'a', code: 'required' as const, message: 'A is required.' };
+    const split = { field: '_record', code: 'rule_violation' as const, message: 'Ask an administrator.', developerMessage: 'Rule b faulted' };
+    const both = nameRowInRefusal(new ValidationError([split, plain]), 'r1');
+    expect(both.message).toBe('Ask an administrator.; A is required. (record r1)');
+    expect(both.developerMessage).toBe('Rule b faulted (record r1); A is required. (record r1)');
+    // Named again one write further out, neither text is lost.
+    expect(nameRowInRefusal(both, 'r2').developerMessage).toBe('Rule b faulted (record r1) (record r2); A is required. (record r1) (record r2)');
+    const one = nameRowInRefusal(new ValidationError([plain]), 'r1');
+    expect(one.message).toBe('A is required. (record r1)');
+    expect('developerMessage' in one).toBe(false);
   });
 
   it('CONTROL: a plain empty binding carries no cleanup — the generic text', () => {
@@ -654,8 +703,10 @@ describe('[#24512] a `conditional` rule\'s `when` reads one hop through a refere
         }
       })();
       expect(refused).toBeInstanceOf(ValidationError);
-      expect(refused?.message).toContain('Cannot delete crm_account (acc_1): the delete clears `account`');
-      expect(refused?.message).toContain("validation rule 'partner_gate' on crm_deal could not be evaluated");
+      expect(refused?.developerMessage).toContain('Cannot delete crm_account (acc_1): the delete clears `account`');
+      expect(refused?.developerMessage).toContain("validation rule 'partner_gate' on crm_deal could not be evaluated");
+      // [#44987] The person reads the catalog's sentence, from this slot too.
+      expect(refused?.message).toBe(BUILTIN_OPERATION_MESSAGES.en.delete_cleanup_refused_opaque);
     });
   });
 });

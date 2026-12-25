@@ -991,6 +991,9 @@ const ko = {
     groupBy: "그룹 기준",
     export: "내보내기",
     exportAs: "{{format}}으로 내보내기",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "내보내기에는 별도의 권한이 필요합니다. 권한 세트에서 켤 수 있습니다.",
+    openPermissionSets: "권한 세트 열기",
     color: "색상",
     rowColor: "행 색상",
     colorByField: "필드별 색상",
@@ -6075,6 +6078,7 @@ const ko = {
     saveAndContinue: '저장 후 계속',
     nextStep: '저장됨 — 다음 단계',
     completed: '플로우 「{{flow}}」이(가) 완료되었습니다',
+    waiting: '플로우 「{{flow}}」이(가) 아직 끝나지 않았습니다. 지금 대기 중이며, 대기가 끝나면 계속됩니다.',
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',

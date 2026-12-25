@@ -35,6 +35,7 @@
     "@object-ui/i18n": "workspace:*",
     "@object-ui/types": "workspace:*",
     "@objectstack/spec": "workspace:^",
+    "@objectstack/types": "workspace:^",
     "pinyin-pro": "^3.29.4"
   },
   "peerDependencies": {

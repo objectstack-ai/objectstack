@@ -950,6 +950,9 @@ const zh = {
     groupBy: '分组依据',
     export: '导出',
     exportAs: '导出为 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '导出需要单独授权，可在权限集里开启。',
+    openPermissionSets: '打开权限集',
     color: '颜色',
     rowColor: '行颜色',
     colorByField: '按字段着色',
@@ -6114,6 +6117,7 @@ const zh = {
     saveAndContinue: '保存并继续',
     nextStep: '已保存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
