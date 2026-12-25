@@ -43,10 +43,10 @@ import '@testing-library/jest-dom';
 import React from 'react';
 
 import { I18nProvider } from '@object-ui/i18n';
+// Statically, so the wizard's own lazy load of its catalogue is already paid for.
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import zhHans from '@object-ui/i18n/locales/zh-Hans';
-// Statically, so the wizard's own lazy load of the catalogue is already paid for.
-import zhHansGridImport from '@object-ui/i18n/namespaces/grid-import/zh-Hans';
 import { ImportWizard, IMPORT_DEFAULT_TRANSLATIONS } from './ImportWizard';
 import type { ImportJobProgressInfo, ImportJobResultsInfo, ImportRecordsResult } from '@object-ui/types';
 
@@ -261,7 +261,7 @@ describe('ImportWizard: a background import that was interrupted (objectstack#45
   const sentence = (text: string) => text.replace('{{processed}}', '400').replace('{{total}}', '1000');
 
   it('says so in the language of the dialog, not in the English of the server', async () => {
-    const words = zhHansGridImport.grid.import;
+    const words = builtInLocales['zh-Hans'].grid.import;
     await runBackground(jobSource(interrupted), false, 'zh-Hans');
     expect(screen.getByTestId('import-result-headline')).toHaveTextContent(words.importFailed);
     expect(screen.getByTestId('import-interrupted')).toHaveTextContent(sentence(words.importInterrupted));
