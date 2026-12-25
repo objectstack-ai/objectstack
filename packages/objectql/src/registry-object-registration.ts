@@ -59,7 +59,7 @@ import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementCont
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
@@ -966,7 +966,7 @@ export class ObjectRegistrationFacet {
           : extension;
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
-        const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
+        const customerLayer = isCustomerLayerPackage(contrib.packageId) && packaged.size > 0;
         // [ADR-0146 D10] …and what protects an owner's field stays the owner's.
         const guarded = withOwnerFieldProtections(baseDefinition, owner, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), ownFields);
         merged = mergeObjectDefinitions(merged, guarded.extension, tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
@@ -1568,7 +1568,7 @@ export class ObjectRegistrationFacet {
     }
     for (const contrib of contributors) {
       if (contrib.ownership !== 'extend' || !isCodeArtifactBody(contrib.definition)) continue;
-      if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
+      if (typeof contrib.packageId === 'string' && isCustomerLayerPackage(contrib.packageId)) continue;
       const list = contrib.definition.validations;
       if (!Array.isArray(list) || list.length === 0) continue;
       rules = mergeValidationsByName(rules, list, undefined);

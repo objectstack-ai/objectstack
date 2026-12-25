@@ -861,7 +861,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Organisation verlassen",
-        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder.",
+        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder. Ihre API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wenn Sie wieder beitreten, müssen Sie sie neu einrichten.",
         successMessage: "Sie haben die Organisation verlassen"
       }
     },
@@ -982,7 +982,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Mitglied entfernen",
-        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation.",
+        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation. Seine API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wird das Mitglied wieder hinzugefügt, muss es sie neu einrichten.",
         successMessage: "Mitglied entfernt"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Fehlerursache"
+      },
+      error_code: {
+        label: "Fehlercode",
+        help: "Code neben der Fehlerursache, gesetzt, wenn der Import unterbrochen wurde (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Zeilenergebnisse (Stichprobe)",

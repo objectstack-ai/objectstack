@@ -95,6 +95,7 @@ import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js
 import MigrateOrganizationOwnership from '../commands/migrate/organization-ownership.js';
 import MigratePackagelessOverlays from '../commands/migrate/packageless-overlays.js';
 import MigratePlan from '../commands/migrate/plan.js';
+import MigrateRecomputeBaseQuantities from '../commands/migrate/recompute-base-quantities.js';
 import MigrateRecomputeHomeAmounts from '../commands/migrate/recompute-home-amounts.js';
 import MigrateRecordDepth from '../commands/migrate/record-depth.js';
 import MigrateRecordCurrencyCodes from '../commands/migrate/record-currency-codes.js';
@@ -363,6 +364,16 @@ const CALLERS: Record<string, Caller> = {
     run: invoke(MigrateRecordedBy),
     noWrite: [{ label: 'migrate recorded-by', argv: ['--database-url', '@DB@', '--json'] }],
     write: [{ label: 'migrate recorded-by --apply', argv: ['--apply', '--yes', '--database-url', '@DB@', '--json'] }],
+  },
+  'commands/migrate/recompute-base-quantities.ts': {
+    run: invoke(MigrateRecomputeBaseQuantities),
+    // As its home-amount sibling below: the fixture's app declares no base
+    // quantity, so the run refuses `osf_lead` after the boot and writes nothing.
+    noWrite: [{ label: 'migrate recompute-base-quantities', argv: ['--object', 'osf_lead', '--database-url', '@DB@', '--json'] }],
+    write: [{
+      label: 'migrate recompute-base-quantities --apply',
+      argv: ['--apply', '--yes', '--object', 'osf_lead', '--database-url', '@DB@', '--json'],
+    }],
   },
   'commands/migrate/recompute-home-amounts.ts': {
     run: invoke(MigrateRecomputeHomeAmounts),

@@ -8,7 +8,7 @@
  * table the platform makes keys on `varchar(255)`. An imported table
  * (ADR-0015 `external`) keys as its own system decided, and two common shapes
  * refuse a nanoid outright: a uuid column (`uuid`, `uniqueidentifier`,
- * `RAW(16)`) and a number the database hands out (`IDENTITY`, `AUTO_INCREMENT`,
+ * `RAW(16)`, MySQL's `BINARY(16)`) and a number the database hands out (`IDENTITY`, `AUTO_INCREMENT`,
  * SQLite's `INTEGER PRIMARY KEY`, a sequence default, a trigger).
  *
  * So the column's type is read from the database's catalog and decides
@@ -33,9 +33,13 @@
  * [#43139] A key column that is not declared a key may be NULL. When nothing
  * fills such a number, SQL Server and Oracle store the row with no key, where
  * no id reaches it again, so the insert is refused before it is sent
- * ({@link missingKeyError}). Two cases are left to the database as before,
- * because the catalog does not say what the row gets: a view, and a table with
- * a trigger that may set the key.
+ * ({@link missingKeyError}). Three cases are left to the database as before,
+ * because the catalog does not say what the row gets: a view, a table with a
+ * trigger that may set the key, and on Oracle a table the login holds no
+ * `INSERT` grant on, whose triggers it may not be shown.
+ *
+ * An id sent as `null` or as an empty text is no key either, so a row of an
+ * external table carrying one is a row without a key ({@link dropEmptyKey}).
  *
  * The module imports `sql-driver.ts` for types only, so the two modules form no
  * evaluation cycle. `index.ts` re-exports nothing from this module.
@@ -72,7 +76,7 @@ export interface InsertKeyHost {
 }
 
 /** A catalog's answer: a source, or a number that may be NULL and that nothing fills in. */
-type KeyReading = InsertKeySource | 'unfilled';
+export type KeyReading = InsertKeySource | 'unfilled';
 type KeyReader = (runner: Pick<Knex, 'raw'>, path: string[], column: string) => Promise<KeyReading | undefined>;
 
 /** By the dialect knex compiles for; one that is not listed keeps the nanoid. */
@@ -92,8 +96,15 @@ const ORACLE_NUMERIC = new Set(['NUMBER', 'FLOAT', 'BINARY_FLOAT', 'BINARY_DOUBL
 /** The readings, per root knex client: a reconnect starts with none. */
 const readings = new WeakMap<object, Map<string, InsertKeySource>>();
 
-/** What makes the key of a row `object` is given without one. See the module docblock. */
+/** What makes the key of a row `object` is given without one: refused where nothing does. See the module docblock. */
 export async function insertKeySource(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<InsertKeySource> {
+  const read = await insertKeyReading(host, object, options);
+  if (read === 'unfilled') throw missingKeyError(object, host.remoteColumn(object, 'id', 'id'));
+  return read;
+}
+
+/** {@link insertKeySource} for a caller that has a key to write, which a number nothing fills in takes like any other. */
+export async function insertKeyReading(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<KeyReading> {
   if (host.physicalTableByObject[object] === undefined) return 'nanoid';
   // No options: the root client is the cache's key. The builder is where the
   // object's physical table and schema are resolved, as its INSERT gets them.
@@ -127,7 +138,7 @@ export async function insertKeySource(host: InsertKeyHost, object: string, optio
   }
   if (read === undefined) return 'nanoid';
   // Not held: a default or an identity added later is seen by the next insert.
-  if (read === 'unfilled') throw missingKeyError(object, column);
+  if (read === 'unfilled') return read;
   known.set(key, read);
   return read;
 }
@@ -168,17 +179,19 @@ async function postgresKeySource(runner: Pick<Knex, 'raw'>, path: string[], colu
 /**
  * `AUTO_INCREMENT` alone is the database's: MySQL answers no other key it
  * makes, so the row could not be read back. MySQL has no uuid type (a
- * `char(36)` column holds a nanoid); MariaDB has one.
+ * `char(36)` column holds a nanoid); MariaDB has one. A `BINARY(16)` column is
+ * a uuid kept as bytes (#43139): the 16 characters a nanoid has fit it, but no
+ * id a read answers would be the one written.
  */
 async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
   const [rows] = (await runner.raw(
-    'SELECT DATA_TYPE AS type, EXTRA AS extra FROM information_schema.COLUMNS ' +
+    'SELECT DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length, EXTRA AS extra FROM information_schema.COLUMNS ' +
       'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!, column],
-  )) as unknown as [Array<{ type: string; extra: string }>];
+  )) as unknown as [Array<{ type: string; length: number | string | null; extra: string }>];
   const found = rows[0];
   if (found === undefined) return undefined;
-  if (found.type === 'uuid') return 'uuid';
+  if (found.type === 'uuid' || (found.type === 'binary' && Number(found.length) === 16)) return 'uuid';
   return found.extra.includes('auto_increment') ? 'database' : 'nanoid';
 }
 
@@ -233,7 +246,10 @@ async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
 /**
  * The owner is resolved as `oracleRawUuidColumns` resolves it.
  *
- * Only a trigger that runs before the row is stored can set its key. A default
+ * Only a trigger that runs before the row is stored can set its key. One can
+ * be hidden from a login whose right to insert is `INSERT ANY TABLE` and no
+ * `INSERT` grant on the table, so for such a login nothing is said to be
+ * unfilled. A default
  * once given can only be taken back as `DEFAULT NULL`, which fills nothing.
  */
 async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
@@ -243,6 +259,8 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
     `SELECT c.DATA_TYPE, c.DATA_LENGTH, c.DATA_DEFAULT,
             CASE WHEN c.NULLABLE = 'Y'
                   AND EXISTS (SELECT 1 FROM ALL_TABLES t WHERE t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME)
+                  AND (c.OWNER = USER OR EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p
+                                                  WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT'))
                   AND NOT EXISTS (SELECT 1 FROM ALL_TRIGGERS g
                                    WHERE g.TABLE_OWNER = c.OWNER AND g.TABLE_NAME = c.TABLE_NAME AND g.STATUS = 'ENABLED'
                                      AND g.TRIGGERING_EVENT LIKE '%INSERT%' AND g.TRIGGER_TYPE IN ('BEFORE EACH ROW', 'COMPOUND'))
@@ -257,6 +275,17 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
   if (!ORACLE_NUMERIC.has(found.DATA_TYPE)) return 'nanoid';
   const noDefault = /^\s*(?:null\s*)?$/i.test(found.DATA_DEFAULT ?? '');
   return found.UNFILLED === 1 && noDefault ? 'unfilled' : 'database';
+}
+
+/**
+ * Take an empty `id` off a row of an external table, so the row counts as one
+ * without a key: `null`, or an empty text. The database would store the row
+ * with no key where the column allows it, under an empty text, or as row 0 on a
+ * number key.
+ */
+export function dropEmptyKey(host: InsertKeyHost, object: string, row: Record<string, any>): void {
+  if (row.id !== null && row.id !== '') return;
+  if (host.physicalTableByObject[object] !== undefined) delete row.id;
 }
 
 /** Give `row` the key `source` makes, or none at all where the database makes it. */

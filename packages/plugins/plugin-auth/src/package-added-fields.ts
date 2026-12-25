@@ -16,13 +16,7 @@
  */
 
 import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/data';
-import { SystemFieldName, SystemObjectName } from '@objectstack/spec/system';
-
-/** The better-auth-managed objects whose added fields open to standard permissions. */
-const EXTENSIBLE_IDENTITY_OBJECTS: ReadonlySet<string> = new Set<string>([
-  SystemObjectName.USER,
-  SystemObjectName.ORGANIZATION,
-]);
+import { SystemFieldName, isExtensibleIdentityObject } from '@objectstack/spec/system';
 
 /**
  * The platform's own column names. The registry injects none of them on a
@@ -61,7 +55,7 @@ interface PackagedObjectSource {
  */
 export function packageAddedFields(engine: unknown, object: string): ReadonlySet<string> {
   const added = new Set<string>();
-  if (!EXTENSIBLE_IDENTITY_OBJECTS.has(object)) return added;
+  if (!isExtensibleIdentityObject(object)) return added;
 
   const registry = (engine as PackagedObjectSource | undefined)?.registry;
   const ownerFields = registry?.getPackagedObjectOwner?.(object)?.definition?.fields;

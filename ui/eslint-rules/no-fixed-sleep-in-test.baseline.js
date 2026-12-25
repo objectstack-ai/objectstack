@@ -751,7 +751,7 @@ export default {
   "packages/plugin-grid/src/__tests__/ObjectGrid.recordIdFilterToken-7297.test.tsx": ["6bd92055ce"],
   "packages/plugin-grid/src/__tests__/ObjectGrid.unmaterializedSort.test.tsx": ["cc501dc96f"],
   "packages/plugin-grid/src/__tests__/authoredGridPerCellSave-36270.test.tsx": ["88cb7f34bc"],
-  "packages/plugin-grid/src/__tests__/bulkActionRefresh.test.tsx": ["88cb7f34bc","88cb7f34bc","88cb7f34bc"],
+  "packages/plugin-grid/src/__tests__/bulkActionRefresh.test.tsx": ["88cb7f34bc","88cb7f34bc"],
   "packages/plugin-grid/src/__tests__/bulkRunPerRowResults-13442.test.tsx": ["a10118eac9","a6d6d3cad5"],
   "packages/plugin-grid/src/__tests__/cardSelection-35883.test.tsx": ["34c90b8866","61d0c3810d","61d0c3810d","61d0c3810d","61d0c3810d","61d0c3810d","61d0c3810d"],
   "packages/plugin-grid/src/__tests__/cellContextMenu-36289.test.tsx": ["72bef412f0","92047eea14","92047eea14","92047eea14","b87dbe8613"],

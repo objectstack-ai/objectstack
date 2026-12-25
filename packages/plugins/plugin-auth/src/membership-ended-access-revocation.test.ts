@@ -157,8 +157,8 @@ describe('which links and connections the end of a membership ends', () => {
     await link(engine, 'ann_a', 'usr_ann', ORG_A);
     await connect(engine, 'ann_a', 'claude', 'usr_ann', ORG_A);
     const ended = { userId: 'usr_ann', organizationId: ORG_A };
-    expect(await endLinksAndConnectionsOfEndedMembership(engine as never, ended)).toEqual({ calendarLinks: 1, connections: 1, complete: true });
-    expect(await endLinksAndConnectionsOfEndedMembership(engine as never, ended)).toEqual({ calendarLinks: 0, connections: 0, complete: true });
+    expect(await endLinksAndConnectionsOfEndedMembership(engine, ended)).toEqual({ calendarLinks: 1, connections: 1, complete: true });
+    expect(await endLinksAndConnectionsOfEndedMembership(engine, ended)).toEqual({ calendarLinks: 0, connections: 0, complete: true });
   });
 });
 
@@ -192,6 +192,36 @@ describe('links or connections that could not be ended', () => {
     expect(await idsOf(engine, reported === LINK ? CONSENT : LINK), 'the other half ran').toEqual([]);
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(logger.error.mock.calls[0]![2]).toMatchObject({ object: reported, userId: 'usr_ann', organizationId: ORG_A, complete: false });
+  });
+
+  it('a refused read of the memberships left keeps only the connection that names no organization', async () => {
+    const engine = await pool.take();
+    await person(engine, 'usr_ann', ORG_A);
+    for (const id of ['claude', 'cursor']) await client(engine, id);
+    await connect(engine, 'ann_a', 'claude', 'usr_ann', ORG_A);
+    await connect(engine, 'none', 'cursor', 'usr_ann');
+    refuse(engine, 'find', 'sys_member');
+
+    await endMembership(engine, 'usr_ann', ORG_A);
+    vi.restoreAllMocks();
+    expect(await grantIds(engine)).toEqual(['none_consent', 'none_refresh']);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error.mock.calls[0]![1]).toMatchObject({ message: 'sys_member find refused' });
+    expect(logger.error.mock.calls[0]![2]).toMatchObject({ connections: 1, complete: false });
+  });
+
+  it('an engine that cannot delete ends neither, and says so once for each', async () => {
+    const engine = await pool.take();
+    await person(engine, 'usr_ann', ORG_B);
+    await client(engine, 'claude');
+    await link(engine, 'ann_a', 'usr_ann', ORG_A);
+    await connect(engine, 'ann_a', 'claude', 'usr_ann', ORG_A);
+    const readOnly = { find: (object: string, query: unknown, options?: unknown) => engine.find(object, query as never, options as never) };
+
+    expect(await endLinksAndConnectionsOfEndedMembership(readOnly, { userId: 'usr_ann', organizationId: ORG_A }, { logger }))
+      .toEqual({ calendarLinks: 0, connections: 0, complete: false });
+    expect([...(await idsOf(engine, LINK)), ...(await grantIds(engine))]).toEqual(['ann_a', 'ann_a_consent', 'ann_a_refresh']);
+    expect(logger.error.mock.calls.map((call) => call[2].object)).toEqual([LINK, CONSENT]);
   });
 
   it('one client that cannot be ended does not keep the next one connected', async () => {

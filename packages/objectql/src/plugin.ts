@@ -54,6 +54,7 @@ import { announceUnservedKnowledgeSources } from './knowledge-source-unserved.js
 import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
+import { installExchangeRateHooks } from './exchange-rate-hooks.js';
 import { readRecycleBinRetentionEnv, type RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { lifecycleSettingsManifest } from './lifecycle/lifecycle-settings.js';
 import {
@@ -1790,6 +1791,8 @@ export class ObjectQLPlugin implements Plugin {
             return { currency: await one('currency'), timezone: await one('timezone') };
         };
         this.ql.setHomeLocalizationResolver(readLocalization);
+        // [#44741] The same reading refuses an exchange rate for the home currency.
+        installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
         // the calendar cache on every calendar or exception write. A create
         // that leaves `timezone` out takes the organization's

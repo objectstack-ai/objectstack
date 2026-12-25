@@ -367,6 +367,12 @@ row stored before that rule can still read back `[]`, so a client treats `null` 
 block in `packages/spec/src/data/field.zod.ts`, rendered in the
 [Field reference](/docs/references/data/field)).
 
+A `set_null` asks the caller for no permission on the record that holds the
+reference: a caller who may delete the account deletes it, whether or not they
+may read or edit the records that point at it. `cascade` still needs the
+caller's right to delete each record it removes (see
+[Whose rights `set_null` asks for](/docs/protocol/objectql/types#lookup)).
+
 A record that the same delete removes never blocks it. Before any refusal is
 judged, the delete collects every record its cascade reaches, the deleted
 record included. A `restrict` held by a record in that set is not a refusal,

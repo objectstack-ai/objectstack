@@ -164,7 +164,7 @@ export function HeldDeleteDialog({ testId, title, body, confirm, object, readRow
       const page = await readRows(source);
       const outside = await countOutside(source, readRows, page, writable);
       if (outside.count > 0) {
-        return { offer: null, elsewhere: c('delete.heldElsewhere', { n: outside.count, more: outside.more ? '+' : '' }) };
+        return { offer: null, elsewhere: c('delete.heldElsewhere', { count: outside.count, more: outside.more ? '+' : '' }) };
       }
       if (!canRemove || page.rows.length === 0 || (await heldOtherwise(source))) return nothing;
       return { offer: page, elsewhere: '' };

@@ -522,6 +522,9 @@ export const DataTableSchema = BaseSchema.extend({
   // supplier is `ObjectGrid` (`@object-ui/plugin-grid`). A function is not
   // JSON, so authored data is refused by name.
   onColumnHide: handlerKeyRefusal('onColumnHide', 'runtime-slot', 'Column hide handler'),
+  // RUNTIME SLOT (objectstack#43834): the column menu's "Filter by this column",
+  // supplied by `ObjectGrid` as `onColumnHide` is.
+  onColumnFilter: handlerKeyRefusal('onColumnFilter', 'runtime-slot', 'Column filter handler'),
   // ⭐ `75fca9669` — seven keys the REGISTERED `data-table` renderer reads off
   // the authored document while this arm declared none of them. `BaseSchema` is
   // `.passthrough()`, so an undeclared key is NOT refused: it stops being judged
