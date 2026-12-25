@@ -589,7 +589,7 @@ describe('a platform object extended in the organization customization package (
     await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
     expect(extensionSaves()[0][2]).toStrictEqual({ extend: OBJECT, fields: { region__c: { type: 'text', label: 'Region' } } });
     expect(extensionSaves()[0][3]).toMatchObject({ mode: 'draft', packageId: PAIR });
-    expect(await screen.findByTestId('data-object-saved-to-environment')).toHaveTextContent(PAIR);
+    await waitFor(() => expect(screen.getByTestId('data-object-saved-to-environment')).toHaveTextContent(PAIR));
     expect(screen.queryByTestId('data-object-saved-to')).toBeNull();
   });
 
