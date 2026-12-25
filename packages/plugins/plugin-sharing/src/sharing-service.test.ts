@@ -1260,12 +1260,11 @@ describe('[ADR-0111 D7] no inert grants', () => {
     // Every non-`user` member of RecordShareRecipientType — no `as any`
     // needed since #4539 aligned the contract type to the storage select.
     for (const recipientType of ['group', 'position', 'unit_and_subordinates', 'business_unit'] as const) {
-      await expect(
-        svc.grant(
-          { object: 'account', recordId: 'a1', recipientId: 'g1', recipientType },
-          { userId: 'alice' },
-        ),
-      ).rejects.toThrow(/VALIDATION_FAILED/);
+      for (const caller of [{ userId: 'alice' }, { isSystem: true }]) {
+        await expect(
+          svc.grant({ object: 'account', recordId: 'a1', recipientId: 'g1', recipientType }, caller),
+        ).rejects.toThrow(/VALIDATION_FAILED/);
+      }
     }
     expect(engine._tables.sys_record_share ?? []).toHaveLength(0);
   });

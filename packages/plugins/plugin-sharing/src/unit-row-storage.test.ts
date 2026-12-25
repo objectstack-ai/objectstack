@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
-import { ObjectQL } from '@objectstack/objectql';
+import { driverEvaluatesFixedReadLeaf, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
 import { SysRecordShare } from './objects/sys-record-share.object.js';
@@ -44,6 +44,12 @@ async function engineWith(driver: unknown): Promise<ObjectQL> {
   return ql;
 }
 const sqlite = (filename = ':memory:') => new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true } as never);
+/** What the shipped SQLite driver leaves unmet. Whether it finds unit grants is its own declaration, read from it. */
+const sqliteUnmet = () => [
+  'lockWithoutWaiting',
+  ...(driverEvaluatesFixedReadLeaf(sqlite() as never, 'UnitSharedRecordIds') ? [] : ['unitLeaf']),
+  'provedDialect',
+];
 
 describe('[ADR-0170 P3] the decision', () => {
   it('is unit rows only when every condition holds', () => {
@@ -95,7 +101,7 @@ describe('[ADR-0170 P3] the shipped drivers', () => {
     try {
       const [one, two] = engines.map((engine) => decideUnitRowStorage(readUnitRowFacts(engine as never)));
       expect(one!.storage).toBe('person rows');
-      expect(one!.unmet.map((u) => u.condition)).toEqual(['lockWithoutWaiting', 'unitLeaf', 'provedDialect']);
+      expect(one!.unmet.map((u) => u.condition)).toEqual(sqliteUnmet());
       expect(two).toEqual(one);
     } finally {
       for (const engine of engines) await engine.destroy();
@@ -132,7 +138,7 @@ describe('[ADR-0170 P3] it says so at boot', () => {
 
     const lines = info.mock.calls.filter(([, meta]) => meta?.storage !== undefined);
     expect(lines).toHaveLength(1);
-    expect(lines[0]![1]).toEqual({ storage: 'person rows', unmet: ['lockWithoutWaiting', 'unitLeaf', 'provedDialect'] });
+    expect(lines[0]![1]).toEqual({ storage: 'person rows', unmet: sqliteUnmet() });
     for (const { reason } of decideUnitRowStorage(readUnitRowFacts(ql as never)).unmet) expect(lines[0]![0]).toContain(reason);
     await ql.destroy();
   });
