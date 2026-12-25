@@ -38,6 +38,10 @@
  * used up the field's one report. The `what an insert logs` block pins that
  * only a fault of the value the row stores is reported.
  *
+ * #45535: a `required` reader. `required` was judged before the number
+ * existed, so the reader was empty and every create was refused. The
+ * `a required reader` block pins that it is judged on the value the row stores.
+ *
  * NOTE this file imports no driver package (hand-rolled drivers below), so it
  * adds no `driver-memory` consumer for `check:driver-memory-census`.
  */
@@ -80,11 +84,64 @@ const NOTE = {
   },
 };
 
+const cel = (source: string) => ({ dialect: 'cel', source });
+
+/** [#45535] `title` is required and exists only once the number does. */
+const QUOTE = {
+  name: 'aquote',
+  fields: {
+    subject: { type: 'text' },
+    n: { type: 'autonumber', format: 'Q-{000}', unique: true },
+    title: { type: 'text', label: 'Title', required: true, expression: cel('record.n + " " + record.subject') },
+    must: { type: 'text', required: true },
+  },
+};
+
+/** [#45535] The same reader, required on a condition: its own `visibleWhen`, and `requiredWhen`. */
+const CONDITIONAL = {
+  name: 'aconditional',
+  fields: {
+    subject: { type: 'text' },
+    kind: { type: 'text' },
+    n: { type: 'autonumber', format: 'K-{000}' },
+    shown: { type: 'text', required: true, visibleWhen: cel('record.kind == "a"'), expression: cel('record.n + " " + record.subject') },
+    when: { type: 'text', requiredWhen: cel('record.kind == "a"'), expression: cel('record.n + "/" + record.subject') },
+  },
+  validations: [
+    { name: 'kind_known', type: 'script', severity: 'warning', message: 'kind is empty', condition: 'record.kind == null' },
+  ],
+};
+
+/** [#45535] A required reader the number `G-003` leaves empty. */
+const GATE = {
+  name: 'agate',
+  fields: {
+    subject: { type: 'text' },
+    n: { type: 'autonumber', format: 'G-{000}', unique: true },
+    verdict: { type: 'text', required: true, expression: cel('record.n == "G-003" ? null : "ok " + record.n') },
+  },
+};
+
+/** [#45535] Control: a required stored field that reads no record number. */
+const PLAIN = {
+  name: 'aplain',
+  fields: {
+    subject: { type: 'text' },
+    n: { type: 'autonumber', format: 'P-{000}' },
+    title: { type: 'text', required: true, expression: cel('"T:" + record.subject') },
+    reader: { type: 'text', expression: cel('record.n + "!"') },
+  },
+};
+
 /** `prefix`, zero-padded width — the formats above, as a driver that owns its counter renders them. */
 const AUTONUMBERS: Record<string, Record<string, [string, number]>> = {
   acase: { case_number: ['CASE-', 5] },
   aproduct: { product_code: ['PRD-', 4] },
   anote: { code: ['N-', 3] },
+  aquote: { n: ['Q-', 3] },
+  aconditional: { n: ['K-', 3] },
+  agate: { n: ['G-', 3] },
+  aplain: { n: ['P-', 3] },
 };
 
 function cond(value: unknown, c: unknown): boolean {
@@ -266,7 +323,7 @@ async function boot(issuer: Issuer, opts: DriverOpts = {}) {
   const { driver, storeFor } = makeDriver(issuer, opts);
   engine.registerDriver(driver, true);
   await engine.init();
-  for (const schema of [CASE, PRODUCT, NOTE]) engine.registry.registerObject(schema as any);
+  for (const schema of [CASE, PRODUCT, NOTE, QUOTE, CONDITIONAL, GATE, PLAIN]) engine.registry.registerObject(schema as any);
   return { engine, driver, storeFor };
 }
 
@@ -277,6 +334,13 @@ function faultsOf(engine: ObjectQL) {
     .filter((call) => String(call[0]).includes('could not be evaluated, so it reads null'))
     .map((call: any[]) => `${call[1].field}: ${String(call[1].error).split('\n', 1)[0]}`);
 }
+
+/** A refused write's error as the caller reads it, or `null` when the write was accepted. */
+const refusal = (write: Promise<unknown>) => write.then(
+  () => null,
+  (e: any) => ({ code: e.code, message: e.message, fields: e.fields?.map((f: any) => `${f.field}:${f.code}`) }),
+);
+const TITLE_REQUIRED = { code: 'VALIDATION_FAILED', message: 'Title is required', fields: ['title:required'] };
 
 const stored = (storeFor: (o: string) => Row[], object: string) => storeFor(object).map((r) => ({ ...r }));
 
@@ -401,6 +465,78 @@ describe.each<Issuer>(['engine', 'driver'])('a stored expression reading the rec
     });
   });
 
+  describe('a required reader (#45535)', () => {
+    it('accepts one row and stores the value with the number', async () => {
+      const one: any = await engine.insert('aquote', { subject: 's', must: 'x' }, SYSTEM);
+      expect(one).toMatchObject({ n: 'Q-001', title: 'Q-001 s' });
+      expect(stored(storeFor, 'aquote')).toMatchObject([{ n: 'Q-001', title: 'Q-001 s' }]);
+      expect(driver.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts a batch, each row with its own number', async () => {
+      await engine.insert('aquote', [{ subject: 'b1', must: 'x' }, { subject: 'b2', must: 'x' }], SYSTEM);
+      expect(stored(storeFor, 'aquote').map((r) => r.title)).toEqual(['Q-001 b1', 'Q-002 b2']);
+    });
+
+    it('refuses a row still empty once numbered, with the same error, writing nothing', async () => {
+      expect(await refusal(engine.insert('aquote', { must: 'x' }, SYSTEM))).toEqual(TITLE_REQUIRED);
+      expect(await refusal(engine.insert('aquote', [{ subject: 'ok', must: 'x' }, { must: 'x' }], SYSTEM))).toEqual(TITLE_REQUIRED);
+      expect(stored(storeFor, 'aquote')).toEqual([]);
+      expect(driver.create).not.toHaveBeenCalled();
+      expect(driver.bulkCreate).not.toHaveBeenCalled();
+    });
+
+    it('fails only the bad row in partial mode', async () => {
+      const outcomes: any[] = await engine.insertMany(
+        'aquote', [{ subject: 'p1', must: 'x' }, { must: 'x' }, { subject: 'p3', must: 'x' }], SYSTEM,
+      );
+      expect(outcomes.map((o) => o.ok)).toEqual([true, false, true]);
+      expect(outcomes[1].error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'title', code: 'required' }] });
+      expect(stored(storeFor, 'aquote').map((r) => r.subject)).toEqual(['p1', 'p3']);
+      expect(stored(storeFor, 'aquote').every((r) => r.title === `${r.n} ${r.subject}`)).toBe(true);
+    });
+
+    it('a refusal known without the number draws none, and does not name the reader', async () => {
+      expect((await refusal(engine.insert('aquote', { subject: 's' }, SYSTEM)))?.fields).toEqual(['must:required']);
+      // A row that brings its number is judged where it always was.
+      expect(await refusal(engine.insert('aquote', { must: 'x', n: 'Q-050' }, SYSTEM))).toEqual(TITLE_REQUIRED);
+      const next: any = await engine.insert('aquote', { subject: 's', must: 'x' }, SYSTEM);
+      expect(next.title).toBe('Q-001 s');
+    });
+
+    it('accepts a row that brings its own number', async () => {
+      const own: any = await engine.insert('aquote', { subject: 'own', must: 'x', n: 'Q-077' }, SYSTEM);
+      expect(own.title).toBe('Q-077 own');
+    });
+
+    it('is judged again on the number a collision re-issues', async () => {
+      await engine.insert('agate', { subject: 'seed' }, SYSTEM);
+      storeFor('agate').push({ id: 'oob', subject: 'oob', n: 'G-002', verdict: 'ok G-002' });
+      expect((await refusal(engine.insert('agate', { subject: 'collide' }, SYSTEM)))?.fields).toEqual(['verdict:required']);
+      expect(stored(storeFor, 'agate').map((r) => r.subject)).toEqual(['seed', 'oob']);
+      // The next number fills it again.
+      const next: any = await engine.insert('agate', { subject: 'next' }, SYSTEM);
+      expect(next.verdict).toBe('ok G-004');
+    });
+
+    it('required when shown, or by `requiredWhen`: accepted with the number, refused when still empty', async () => {
+      const one: any = await engine.insert('aconditional', { kind: 'a', subject: 's' }, SYSTEM);
+      expect(one).toMatchObject({ shown: 'K-001 s', when: 'K-001/s' });
+      expect((await refusal(engine.insert('aconditional', { kind: 'a' }, SYSTEM)))?.fields?.sort()).toEqual(['shown:required', 'when:required']);
+      // The condition does not hold: neither is required, and the row's warnings are reported as before.
+      const advisories: string[] = [];
+      const free: any = await engine.insert('aconditional', {}, { ...SYSTEM, onValidationAdvisory: (e: any) => advisories.push(e.rule) });
+      expect(free).toMatchObject({ shown: null, when: null });
+      expect(advisories).toEqual(['kind_known']);
+    });
+
+    it('CONTROL: a required stored field that reads no number is refused before any number is drawn', async () => {
+      expect((await refusal(engine.insert('aplain', {}, SYSTEM)))?.fields).toEqual(['title:required']);
+      const next: any = await engine.insert('aplain', { subject: 's' }, SYSTEM);
+      expect(next).toMatchObject({ n: 'P-001', title: 'T:s' });
+    });
+  });
+
   describe('controls', () => {
     it('an expression that reads no record number is computed as before', async () => {
       const one: any = await engine.insert('acase', { subject: 'one', must: 'x' }, SYSTEM);
@@ -472,5 +608,15 @@ describe('a driver that owns the counter (#25073)', () => {
       ['CASE-00001', null],
       ['CASE-00002', null],
     ]);
+  });
+
+  it('without the member, refuses a required reader: the row would store it empty (#45535)', async () => {
+    const { engine, storeFor } = await boot('driver', { withoutMember: true });
+    const error = vi.spyOn((engine as any).logger, 'error');
+    expect(await refusal(engine.insert('aquote', { subject: 's', must: 'x' }, SYSTEM))).toEqual(TITLE_REQUIRED);
+    // Judged with the row's other fields, so nothing says the row was stored without the number.
+    expect((await refusal(engine.insert('aquote', { subject: 's' }, SYSTEM)))?.fields).toEqual(['title:required', 'must:required']);
+    expect(error.mock.calls.filter((call) => String(call[0]).includes('read a record number'))).toEqual([]);
+    expect(stored(storeFor, 'aquote')).toEqual([]);
   });
 });
