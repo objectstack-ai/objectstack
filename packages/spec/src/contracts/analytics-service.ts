@@ -221,8 +221,9 @@ export interface AnalyticsResult {
 
     // ── Drill-through sidecars (ADR-0021 D2) ────────────────────────────────
     // Six keys a `queryDataset` answer carries so a host can drill a clicked
-    // number back to the records behind it: four for the bucket, and
-    // `drillScopes` for the measure. Each is set only on a drillable
+    // number back to the records behind it: four for the bucket,
+    // `compareDrillRanges` for the bucket's comparison, and `drillScopes` for
+    // the measure. Each is set only on a drillable
     // answer, by the conditions stated per member; none is set on a `query`
     // (cube) answer, on an answer with no rows, or on a draft-preview answer
     // computed over pending seed rows (`previewDrafts`).

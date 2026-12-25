@@ -266,7 +266,8 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'dimensions AND the base measure\'s `drillScopes` entry; `{}` on a row the '
       + 'comparison counted nothing for. Set only on a dataset answer that has rows and a '
       + '`compareTo`, when every window the comparison ran in has an exact range and the '
-      + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer and on a draft-preview answer.',
+      + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer '
+      + 'and on a draft-preview answer.',
     ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(
       'Drill-through sidecar per measure: each selected measure name to the list filter, on '
@@ -279,9 +280,9 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
       + '(a derived measure; a scope that names a relationship path such as `account.region`, '
       + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
-      + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on every dataset answer '
-      + '(`POST /analytics/dataset/query`) that has rows; absent on a cube query answer and '
-      + 'on a draft-preview answer.',
+      + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
+      + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
+      + 'query answer and on a draft-preview answer.',
     ),
   }),
 }));
