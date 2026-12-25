@@ -159,7 +159,8 @@ export function describeHighPrivilegeBits(def: any, context?: AnchorBindingConte
  *   excuse; `tokens` lists the unexcused entries that are names.
  * - `view_modify_all` — `viewAllRecords` or `modifyAllRecords` on `object`.
  * - `view_all_fields` — `viewAllFields` on `object`.
- * - `delete_transfer` — `allowDelete` or `allowTransfer` on `object`.
+ * - `delete_transfer` — `allowDelete`, `allowTransfer` or `manageRecycleBin`
+ *   (the purge grant) on `object`.
  * - `export` — `allowExport` on `object`.
  *
  * The guest tier adds two ({@link anchorForbiddenBitOf}):
@@ -206,15 +207,10 @@ export function highPrivilegeBitOf(def: any, context?: AnchorBindingContext): An
       // with the super-user bits ("every reader of the superuser bits learns
       // the new one, or it becomes an over-grant").
       if (p.viewAllFields) return { kind: 'view_all_fields', object: objName };
-      // The class message keeps the D5 name "delete/purge/transfer", but the
-      // `allowPurge` READ is gone (#12497): the bit is a retiredKey tombstone —
-      // no authored or freshly-parsed set can carry it, and a legacy stored row
-      // that still does grants nothing (no `purge` operation exists, and the
-      // evaluator's mapping row retired with the bit), so flagging it guarded
-      // nothing real. When the M2 batch restores the bit and its gate row,
-      // restore the read here in the same PR — anchor bindings are re-checked
-      // at boot, so a legacy value regains no privilege silently.
-      if (p.allowDelete || p.allowTransfer) return { kind: 'delete_transfer', object: objName };
+      // The D5 delete/purge/transfer class. `manageRecycleBin` is the purge grant
+      // (ADR-0148 D5) and is read; the retired key `allowPurge` is not read,
+      // because it grants nothing.
+      if (p.allowDelete || p.allowTransfer || p.manageRecycleBin) return { kind: 'delete_transfer', object: objName };
       if (p.allowExport) return { kind: 'export', object: objName };
     }
   }

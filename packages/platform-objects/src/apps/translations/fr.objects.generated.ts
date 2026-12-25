@@ -5019,7 +5019,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Empreinte de l'organisation, de l'utilisateur et de la clé de l'opération."
+        help: "Avec une clé de l'appelant : empreinte de l'organisation, de l'utilisateur et de cette clé. Sinon, un ID aléatoire."
       },
       state: {
         label: "État",
@@ -5039,7 +5039,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le",
-        help: "Moment où l'opération a commencé."
+        help: "Moment où cette ligne a été écrite."
       }
     }
   },

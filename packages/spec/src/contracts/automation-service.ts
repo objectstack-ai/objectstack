@@ -657,15 +657,19 @@ export interface AutomationResult {
      *  - `'PERMISSION_DENIED'` — {@link IAutomationService.resume} refused
      *    because the run is parked on a node whose descriptor declares
      *    `resumeAuthority: 'service'` — or declares no `resumeAuthority` at all,
-     *    which resolves the same way (#3801, #5561). A transport maps it to
-     *    **403**.
+     *    which resolves the same way (#3801, #5561) — or because it is parked
+     *    on a `wait` node of the timer kind whose time has not come, and the
+     *    caller is no operator ({@link RESUME_OPERATOR_ADMISSION}). A transport
+     *    maps it to **403**.
      *  - `'INVALID_SIGNAL'` — the resume signal tried to write variables the
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
-     *    is `__proto__`, `constructor` or `prototype`; or it names a
-     *    {@link ResumeSignal.branchLabel} the suspended node does not have.
-     *    Nothing is applied and the run stays suspended. A transport maps it
+     *    is `__proto__`, `constructor` or `prototype`; or it sets a variable at
+     *    a step that asks for none and shows no screen; or it names a
+     *    {@link ResumeSignal.branchLabel} the suspended node does not have, or
+     *    one at a node whose out-edges carry conditions, which decide the
+     *    branch. Nothing is applied and the run stays suspended. A transport maps it
      *    to **400**.
      *  - `'RUN_NOT_FOUND'` — no suspension exists for the run id, in the hot
      *    cache or the durable store. The run is unresumable *for good*: it
@@ -722,10 +726,11 @@ export interface AutomationResult {
      *  - `'INVALID_SCREEN_INPUT'` — the run is parked on a `screen` node and
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
-     *    screen never declared was sent (#4477). A transport maps it to
-     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the names
-     *    the signal uses (a variable key, a branch) rather than the author's
-     *    field declarations. `visibleWhen` is evaluated against the submitted values
+     *    screen never declared was sent (#4477) — at an object-form screen any
+     *    key but its `idVariable`, at a message-only screen any key. A
+     *    transport maps it to **400**. Distinct from `'INVALID_SIGNAL'`, which
+     *    is about the names the signal uses (a variable key, a branch) rather
+     *    than what the screen declares. `visibleWhen` is evaluated against the submitted values
      *    first, so a HIDDEN field's `required` never fires — enforcing it would
      *    dead-end the run at a field the user was never shown (#3528).
      *
@@ -1004,12 +1009,76 @@ export const RESUME_AUTHORITY_SERVICE: unique symbol = Symbol.for(
  */
 export type DeciderCredential = 'session' | 'action_link' | 'api_key';
 
-/** Signal payload used to resume a paused run (ADR-0019). */
+/**
+ * Marks the check a door that serves a caller hands along with the resume
+ * signal: may this caller supply these values to the step the
+ * resume takes? The {@link ResumeSignal} member of this name says when it is
+ * asked.
+ *
+ * Symbol-keyed for the reason {@link RESUME_AUTHORITY_SERVICE} is: no JSON
+ * body produces one. Registered via `Symbol.for`, so duplicate copies of this
+ * package in one process agree on it.
+ */
+export const RESUME_SUPPLIED_ADMISSION: unique symbol = Symbol.for(
+    'objectstack.automation.resume.suppliedAdmission',
+);
+
+/**
+ * Marks the question a door that serves a caller hands along with the resume
+ * signal: is this caller an operator of runs, who may continue one that waits
+ * for its time? The {@link ResumeSignal} member of this name says when it is
+ * asked. Symbol-keyed, as {@link RESUME_SUPPLIED_ADMISSION} is.
+ */
+export const RESUME_OPERATOR_ADMISSION: unique symbol = Symbol.for(
+    'objectstack.automation.resume.operatorAdmission',
+);
+
+/**
+ * The paused step a resume takes and the values it supplies there: what
+ * {@link RESUME_SUPPLIED_ADMISSION} judges. For a run that waits for a run it
+ * called, both are the called run's own.
+ */
+export interface ResumeSuppliedStep {
+    /** The run that is parked at the step. */
+    runId: string;
+    /** The name that run's flow is held under (`PACKAGE/NAME` for a name two packages hold). */
+    flowName: string;
+    /** The definition the run executes. */
+    flow: FlowParsed;
+    /** The node the run is parked at. */
+    nodeId: string;
+    /** The screen the step shows, when it is one. */
+    screen?: ScreenSpec;
+    /** The flow variables the resume sets, by name ({@link ResumeSignal.variables}). */
+    variables: Readonly<Record<string, unknown>>;
+    /** The data the resume sends for the step, held under `<nodeId>.` ({@link ResumeSignal.output}). */
+    output: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Signal payload used to resume a paused run (ADR-0019).
+ *
+ * A caller supplies what the waiting step asks for, in data and in route:
+ * {@link variables} are the inputs the step declares, {@link branchLabel}
+ * chooses only where no condition decides, and data for the step itself goes in
+ * {@link output}. A signal the engine builds for its own continuations, and
+ * the owning service's ({@link RESUME_AUTHORITY_SERVICE}), are not judged by
+ * those two rules.
+ */
 export interface ResumeSignal {
     /**
      * Output to merge into flow variables under the suspended node's id
      * (e.g. `{ decision: 'approved' }` → `<nodeId>.decision`). Downstream
      * edges branch on it exactly as for a normally-executed node.
+     *
+     * Taken at every step: it lands under the step's own id and nowhere else,
+     * so it is where the producer of a `wait` step's event puts its data.
+     *
+     * A value in it that the flow's definition reads as a record id
+     * (`filter.id` as `<nodeId>.docId`, also where it is handed on to a called
+     * flow) names a record the caller itself can read, as such an id in
+     * {@link variables} does: the check {@link RESUME_SUPPLIED_ADMISSION}
+     * marks is asked of both.
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
@@ -1028,6 +1097,11 @@ export interface ResumeSignal {
      * the edge marked `isDefault`. A node whose out-edges carry no label, or
      * that has none, declares no branches, and the resume goes on.
      *
+     * Where any out-edge of the node (a `fault` edge aside) carries a
+     * condition, the conditions decide the branch: a signal that names one is
+     * refused `'INVALID_SIGNAL'`, nothing is applied and the run stays
+     * suspended.
+     *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run follows the way its own values lead.
      * Not taken either where a restored pause holds the result which that run
@@ -1039,6 +1113,16 @@ export interface ResumeSignal {
      * inputs: `{ new_assignee: 'ada@x' }` → variable `new_assignee`). Unlike
      * {@link output} these are set under their plain names, so downstream
      * `{var}` interpolation and conditions read them directly.
+     *
+     * Only what the step asks for:
+     *  - a `screen` that declares `fields` takes those names, validated;
+     *  - an object-form `screen` takes its `idVariable`;
+     *  - every other step asks for none (a `wait`, a message-only `screen`, an
+     *    `approval`, a pausing node of your own that serves no screen).
+     *
+     * Any other name is refused before the pause is consumed, naming it:
+     * `'INVALID_SCREEN_INPUT'` at a screen, `'INVALID_SIGNAL'` elsewhere. An
+     * empty object or an absent member is fine everywhere.
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
@@ -1178,9 +1262,31 @@ export interface ResumeSignal {
      * a `resumeAuthority: 'service'` node — or on one that declares no
      * authority, which is gated the same way since #5561 (#3801). See
      * {@link RESUME_AUTHORITY_SERVICE} — unforgeable from an HTTP body, and
-     * ignored entirely on nodes that declare `'any'`.
+     * ignored by that gate on nodes that declare `'any'`.
      */
     [RESUME_AUTHORITY_SERVICE]?: true;
+    /**
+     * Set by a door that serves a caller: may this caller supply these values?
+     * The engine asks it of the step the resume takes, once the step itself
+     * takes the {@link variables} and before the pause is consumed, and only
+     * when there are any, or any {@link output}. It refuses by throwing: the error reaches the door
+     * as thrown, nothing is applied and the run stays suspended. A run that
+     * waits for a run it called is asked nothing; the called run is, at its
+     * own step.
+     */
+    [RESUME_SUPPLIED_ADMISSION]?: (step: ResumeSuppliedStep) => Promise<void>;
+    /**
+     * Set by a door that serves a caller: is this caller an operator of runs?
+     * The engine asks it only at a step that nobody else may continue yet: a
+     * `wait` step of the timer kind before its time. Without it, or when it
+     * answers `false`, that resume is refused `'PERMISSION_DENIED'`, nothing is
+     * applied and the run stays suspended until the timer wakes it.
+     *
+     * The door's own operator override answers it (at the resume route, read
+     * access to `sys_automation_run`). Code in the host that is itself the
+     * operator answers `async () => true`.
+     */
+    [RESUME_OPERATOR_ADMISSION]?: () => Promise<boolean>;
 }
 
 /**
@@ -2001,13 +2107,22 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
     /**
      * The rows the write targets. For an update or a delete, the live rows (or
      * placeholder ids) it would change, as the named user's scope reads them.
-     * For a create, the one placeholder id the run binds to the new row.
+     * For a create, the one placeholder id the run binds to the new row, or
+     * for a `create_record` with a `collection` one per item, in item order.
      */
     recordIds: string[];
     /**
-     * The field values as the node computed them; absent for a delete.
+     * The field values as the node computed them; absent for a delete, and for
+     * a `create_record` with a `collection`, whose values are in {@link rows}.
      */
     values?: Record<string, unknown>;
+    /**
+     * A `create_record` with a `collection`: the field values of each record,
+     * in the order of `recordIds`, the first 200. Absent on every other write.
+     */
+    rows?: Record<string, unknown>[];
+    /** `true` when the step makes more records than `rows` shows. */
+    rowsTruncated?: true;
     /** The named user's permission for this write, as far as a dry run judges it. */
     permission: FlowDryRunWritePermission;
 }
@@ -2798,6 +2913,11 @@ export interface IAutomationService {
      * `'any'`, not a default it inherits. The refusal names the omission and
      * the one-line declaration that lifts it, so this is recoverable by the
      * plugin author rather than only by the platform.
+     *
+     * **A `wait` step of the timer kind ends when its time comes.** Before
+     * that a resume is refused with the same code, and the message says until
+     * when the run waits, unless `signal` carries
+     * {@link RESUME_OPERATOR_ADMISSION} and it answers `true`.
      *
      * @param runId - The paused run's id
      * @param signal - Optional output to merge and/or branch label to follow

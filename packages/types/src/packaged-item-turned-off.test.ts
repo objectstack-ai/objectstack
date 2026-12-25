@@ -14,7 +14,7 @@ describe('describeTurnedOffPackagedItem — the one switched-off packaged item s
     it('the flow sentence has the same shape, and offers the copy flow clone charters', () => {
         expect(describeTurnedOffPackagedItem('flow')).toBe(
             'This flow is turned off for this deployment. An administrator can turn it on again '
-            + "in its package's Automations in Studio, or copy it there under a new name.",
+            + 'under Automation > Flow in its package in Studio, or copy it there under a new name.',
         );
     });
 

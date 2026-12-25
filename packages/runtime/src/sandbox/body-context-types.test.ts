@@ -64,11 +64,13 @@ function harness() {
   };
   // The probe reads no record, so the engine is never asked.
   const ql = {};
-  return { runner: new QuickJSScriptRunner(), options: { ql, appId: 'probe', logger } as any, seen };
+  // A job's context names no currency: it is read from the organization's settings.
+  const getService = () => ({ get: async (_namespace: string, key: string) => ({ value: key === 'currency' ? 'EUR' : undefined }) });
+  return { runner: new QuickJSScriptRunner(), options: { ql, appId: 'probe', logger, getService } as any, seen };
 }
 
 const row = { id: 'rec_1', title: 'A' };
-const executionContext = { userId: 'usr_1', timezone: 'UTC' };
+const executionContext = { userId: 'usr_1', timezone: 'UTC', currency: 'EUR' };
 
 /** The user of an action is the one the dispatch doors build, in both directions. */
 export const asTyped = (user: ActorUser): ActionContext['user'] => user;
@@ -120,7 +122,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     expectShared(members);
     const typed = membersOf<HookContext<'probe_article'>>()([
       'event', 'object', 'input', 'previous', 'result', 'user', 'session', 'dispatch', 'provenance',
-      'referentialFieldClear', 'referentialCascadeDelete', 'api', 'log', 'crypto', 'timezone',
+      'referentialFieldClear', 'referentialCascadeDelete', 'api', 'log', 'crypto', 'timezone', 'currency',
       'title', 'text', 'notice', 'activity',
     ]);
     // `ctx.email` is there and refuses: a hook body cannot send mail.
@@ -149,7 +151,7 @@ describe('the typed contexts name what the sandbox installs', () => {
     expectShared(members);
     expect(members.ctx).toEqual(membersOf<ActionContext<'probe_article', { reason: string }>>()([
       'input', 'object', 'record', 'recordId', 'recordLoadDenied', 'user', 'session',
-      'api', 'log', 'crypto', 'timezone', 'text', 'email', 'activity',
+      'api', 'log', 'crypto', 'timezone', 'currency', 'text', 'email', 'activity',
     ]));
   });
 
@@ -159,6 +161,6 @@ describe('the typed contexts name what the sandbox installs', () => {
 
     const [members] = seen;
     expectShared(members);
-    expect(members.ctx).toEqual(membersOf<JobContext>()(['api', 'log', 'crypto', 'timezone', 'email', 'activity']));
+    expect(members.ctx).toEqual(membersOf<JobContext>()(['api', 'log', 'crypto', 'timezone', 'currency', 'email', 'activity']));
   });
 });

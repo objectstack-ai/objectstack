@@ -838,5 +838,18 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'wording the Studio create seed always pre-filled. The role is shown in the agent picker and '
         + 'is never sent to the model; write `role` to show a different persona.',
     },
+    {
+      key: 'ui/ElementTextProps:align',
+      from: '"left"',
+      to: '(none)',
+      reason:
+        'An `element:text` block that writes no `align` starts on the side the reader\'s language is read '
+        + 'from (#45247): on the right in Arabic, on the left as before in a language read from left to '
+        + 'right. A default of `left` said otherwise, and a parse that filled it in would have pinned the '
+        + 'text to the left in every language. What moves for a consumer: a parsed block with no `align` '
+        + 'carries none, where it carried `left`. A page stores a block\'s properties as they were '
+        + 'written, so no stored page changes. To keep a text on the left in every language, write '
+        + '`align: \'left\'`.',
+    },
   ],
 };

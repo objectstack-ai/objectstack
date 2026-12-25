@@ -267,8 +267,10 @@ on the same record for this caller:
   `wait`, an approval) is refused `409` and left as it is.
 
 A submission that does not satisfy the screen (a required field missing, a
-field the screen does not declare) is refused `400` and the run stays paused,
-so you can correct the values and call `resume_run` again. Every refusal leaves
+field the screen does not declare, any value for a screen with no fields) is
+refused `400` and the run stays paused, so you can correct the values and call
+`resume_run` again. A record id in `values` must be one you can read: any other
+is refused `RECORD_NOT_FOUND` (`404`). Every refusal leaves
 the run parked. The engine's answers carry the same code and status the REST
 resume route (`POST /api/v1/automation/:name/runs/:runId/resume`) gives for the
 same result.
