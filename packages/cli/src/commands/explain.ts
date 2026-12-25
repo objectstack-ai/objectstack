@@ -40,6 +40,7 @@ export const SCHEMAS: Record<string, SchemaInfo> = {
       { name: 'pluralLabel', type: 'string', description: 'Plural display name' },
       { name: 'description', type: 'string', description: 'Documentation for the object' },
       { name: 'ownership', type: "'user' | 'business_unit' | 'org' | 'none'", description: 'Record-ownership model: user (default, injects a reassignable owner_id plus owning_business_unit_id) | business_unit (owned by an org unit, not a person: owning_business_unit_id only, no owner_id) | org | none (no per-record owner). Distinct from the package own/extend contribution kind.' },
+      { name: 'owningBusinessUnit', type: '{ inheritFrom: string[] }', description: 'Which related records give a new record its company (owning_business_unit_id): single-value lookups of this object, asked in order. The first one that is filled and whose record has a company answers, else the company of the owner. Without it, a detail takes the company of its master.' },
       { name: 'enable', type: 'ObjectCapabilities', description: 'Feature flags (trackHistory, apiEnabled, etc.)' },
       { name: 'icon', type: 'string', description: 'Icon identifier for UI display' },
       // The palette is spec's own list, so a name added there shows here too.
