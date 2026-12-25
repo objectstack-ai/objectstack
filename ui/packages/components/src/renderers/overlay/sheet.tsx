@@ -7,6 +7,7 @@
  */
 
 import { ComponentRegistry } from '@object-ui/core';
+import { useObjectTranslation } from '@object-ui/i18n';
 import type { SheetSchema } from '@object-ui/types';
 import { 
   Sheet, 
@@ -26,10 +27,17 @@ import { triggerReturnFocus } from './trigger-return-focus';
 // example, doc page or README authors one, so `modal={schema.modal}` rode
 // `BaseSchema`'s index signature alone and was retired.
 ComponentRegistry.register('sheet', 
-  ({ schema, className, ...props }: { schema: SheetSchema; className?: string; [key: string]: unknown }) => (
+  function SheetRenderer({ schema, className, ...props }: { schema: SheetSchema; className?: string; [key: string]: unknown }) {
+    const { direction } = useObjectTranslation();
+    // `SheetContent`'s left and right turn with the page. A side the schema names is
+    // the side its author asked for, in every language, so it is turned back.
+    const side = direction === 'rtl' && (schema.side === 'left' || schema.side === 'right')
+      ? (schema.side === 'left' ? 'right' : 'left')
+      : schema.side || 'right';
+    return (
     <Sheet defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(SheetTrigger, schema.trigger)}
-      <SheetContent {...triggerReturnFocus} side={schema.side || 'right'} className={className}>
+      <SheetContent {...triggerReturnFocus} side={side} className={className}>
         <SheetHeader>
           {schema.title && <SheetTitle>{schema.title}</SheetTitle>}
           {schema.description && <SheetDescription>{schema.description}</SheetDescription>}
@@ -50,7 +58,8 @@ ComponentRegistry.register('sheet',
         ))}
       </SheetContent>
     </Sheet>
-  ),
+    );
+  },
   {
     namespace: 'ui',
     label: 'Sheet',
@@ -75,7 +84,6 @@ ComponentRegistry.register('sheet',
     defaultProps: {
       title: 'Sheet Title',
       description: 'Sheet description',
-      side: 'right',
       trigger: [{ type: 'button', label: 'Open Sheet' }],
       content: [{ type: 'text', content: 'Sheet content goes here' }]
     }
