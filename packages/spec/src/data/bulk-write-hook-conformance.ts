@@ -133,26 +133,32 @@
  * **D7, amended (ADR-0058 Amendment II.4, #44793, ruling `8050479091`).** The
  * read above is the hooks' read, and it stays one. Beside it, a predicate
  * write may read its matched rows once more, just before its statement, under
- * a row lock and in a short transaction. That second read has two uses and no
- * other:
+ * a row lock, in the transaction the write is in or in one opened for it.
+ * That second read has three uses and no other:
  *
  *  - it says which rows the statement writes, so `after*` hooks run for those
  *    rows only (#44389). Here it carries ids and feeds no hook, rule or value;
  *  - when the final payload stores an expression, it carries whole rows and
  *    the rest of the write uses them (#44793): the stored expressions, the
  *    home amounts, the row check, the validation rules, the roll-up keys, the
- *    statement, and `previous` and `result` of the per-row `after*` dispatch.
+ *    statement, and `previous` and `result` of the per-row `after*` dispatch;
+ *  - a predicate delete that walks a cascade reads its rows again before the
+ *    walk and deletes those rows by id (#34373), as before this amendment.
  *
- * The per-row `before*` dispatch and the `readonlyWhen` strip keep the first
- * read. The second read binds the same composed AST and the same tenant scope.
- * Up to 500 ids the rows it keeps are among those of the first read, so it
- * can drop a row and can never add one (past that, and on a federated object,
- * the condition runs alone). It is one read for the batch, never
- * one for each row, and a payload that stores no expression does not pay it.
- * Where no row lock can be held, the whole-row read is still taken, unlocked,
- * which leaves the moment between that read and the statement. The reason D7
- * gave for one read was cost, and that reason stands: no other second read of
- * the matched rows is admitted.
+ * The per-row `before*` dispatch, the `readonlyWhen` strip and the header of
+ * each row's parent keep the first read, and a rule's `parent` is that header.
+ * The second read binds the same composed AST and the same tenant scope. Up to
+ * 500 ids the rows it keeps are among those of the first read, so it can drop a
+ * row and can never add one (past that, and on a federated object, the
+ * condition runs alone and writes a row that comes to match). It is one read
+ * for the batch, never one for each row, and a payload that stores no
+ * expression does not pay it. A write inside an open transaction, a caller's or
+ * the unit the engine opens for a declared hook, holds the rows until that one
+ * ends, so its blocking `after*` hooks run meanwhile. Where no row lock can be
+ * held, the whole-row read is still taken, unlocked, which leaves the moment
+ * between that read and the statement. The reason D7 gave for one read was
+ * cost, and that reason stands: no other second read of the matched rows is
+ * admitted.
  *
  * # What this contract deliberately does NOT do, and why
  *

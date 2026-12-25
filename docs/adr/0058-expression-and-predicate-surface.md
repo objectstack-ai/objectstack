@@ -529,8 +529,9 @@
 > pointer to here. This block RECORDS a decision already taken; it takes
 > none._
 >
-> **The ruling.** Record `8050479091` on card #44793. Design A of that card
-> is adopted: the predicate path mirrors the by-id fix of #44638.
+> **The ruling.** Record `8050479091` on card #44793 transcribes it: the
+> maintainer chose the option 「允许再读一次」. The predicate path mirrors the
+> by-id fix of #44638.
 >
 > **What D7 said, and why.** One read of the matched rows serves validation,
 > the `readonlyWhen` strip and both per-row dispatches, and a second fetch is
@@ -550,8 +551,9 @@
 > **The rule now.** D7's read is still the hooks' read. It is taken once,
 > before the first dispatch, with the composed AST the write binds. Beside
 > it, a predicate write may read its matched rows once more, just before its
-> statement, under a row lock and in a short transaction. This second read
-> has two uses and no other.
+> statement, under a row lock. That read runs in the transaction the write
+> is in, or else in one opened for it. This second read has three uses and
+> no other.
 >
 > - **It says which rows the statement writes** (#44389). With `after*`
 >   hooks and several matched rows, the ids that still match are read again
@@ -564,9 +566,16 @@
 >   by-id path). Then the second read carries whole rows, and the rest of
 >   the write uses them: the stored expressions, with their refusal when
 >   rows compute different values, the home amounts, the row check, the
->   validation rules, the roll-up keys, the statement, and `previous` and
->   `result` of the per-row `after*` dispatch. A rule that compares an
->   expression with its inputs reads both from one row.
+>   validation rules (their `parent` excepted, below), the roll-up keys, the
+>   statement, and `previous` and `result` of the per-row `after*` dispatch.
+>   A rule that compares an expression with its inputs reads both from one
+>   row.
+> - **It names the rows a predicate delete removes when the delete walks a
+>   cascade** (#34373). This use is older than this amendment and is not
+>   changed by it. The read comes before the walk and carries ids, roll-up
+>   keys and secret columns. It holds the lock where the delete runs in a
+>   transaction on a driver that locks rows. The walk starts from the rows
+>   read, and the delete removes them by id.
 >
 > **Which rows.** The second read binds the same composed AST and the same
 > tenant scope as the first. Up to 500 ids, the most one statement binds, the
@@ -574,17 +583,33 @@
 > writes exactly those. It can drop a row and can never add one. A row that
 > stopped matching is not written and gets no `after*` hook, as #44389
 > already rules. Above 500 ids, and on a federated object, the condition runs
-> alone, as in #44389. A row that came to match since the first read is then
-> stored as well, so it is settled and judged with the others, and it gets no
-> hook. A first read that matched nothing is not repeated.
+> alone, as in #44389. A row that came to match before the second read is
+> then read and stored as well, so it is settled and judged with the others,
+> and it gets no hook. A row that comes to match after the second read is
+> not held, and a statement that runs by the condition alone writes it too,
+> with the value computed from the other rows. Its stored expression is then
+> not worked out from its own inputs, and this path leaves that open. A
+> first read that matched nothing is not repeated.
 >
 > **What stays on the first read.** `previous` in `before*`, the
-> `readonlyWhen` strip, the closed-state lock, and the key-divergence
-> refusal of Amendment II.3. No `before*` or `after*` hook runs while the
-> rows are held: the `before*` hooks run before the transaction opens, and
-> the `after*` hooks, the roll-up and the event run after it commits. The
+> `readonlyWhen` strip, the closed-state lock, the key-divergence refusal
+> of Amendment II.3, and the header of the parent each row hangs off. So a
+> rule that reads `parent` gets the header resolved for the row of the first
+> read, beside the row of the second. Where another writer moved a matched
+> row to another master in between, the rule does not see that master. The
 > per-row `after*` `result` is still composed from the row and the payload.
 > It is never read back after the write.
+>
+> **What runs while the rows are held.** Where the second read opens its
+> own transaction, that transaction is short: the `before*` hooks run before
+> it opens, and the `after*` hooks, the roll-up and the event run after it
+> commits. Two things do run under the lock. The write reads other objects
+> there, such as the related record of a rule, and those objects' find
+> hooks run inside the transaction. And a write inside an open transaction
+> locks the rows in that one and holds them until it ends, so its blocking
+> `after*` hooks and the roll-up run meanwhile. Such a transaction is a
+> caller's, or the unit the engine opens for a declared `before*` hook or a
+> declared `after*` hook that can abort the write.
 >
 > **What it costs.** A payload that stores no expression pays nothing: its
 > number of reads does not grow. With the gate open the write pays one more
@@ -597,9 +622,13 @@
 > remote libSQL, a federated object, and an object whose write runs outside
 > a transaction that is open on another datasource. The whole-row read of
 > #44793 is still taken there, without a lock. That closes the time the
-> hooks take. It leaves the moment between that read and the statement. The
-> id read of #44389 is not taken there, and `after*` hooks run for every row
-> read when the count cannot say which were written, as before.
+> hooks take. It leaves the moment between that read and the statement. No
+> id read of #44389 follows it, so `after*` hooks run for every row of that
+> read when the count cannot say which were written. For the drivers named
+> and the federated object that is as before. For the last case it is new.
+> The engine admits that case for an append-only system ledger. On a driver
+> that locks rows, such a write took the id read in a transaction of its
+> own, and with a payload that stores an expression it no longer does.
 >
 > **Why the two designs that keep D7's words were not adopted.** The first
 > keeps the second read for the statement alone, compares the inputs with
@@ -615,11 +644,13 @@
 >
 > **Where the contract text lives now.** D7 in
 > `packages/spec/src/data/bulk-write-hook-conformance.ts`, which carries the
-> same amendment. The two uses of the second read are
-> `packages/objectql/src/predicate-write-rows.ts` (#44389) and the predicate
+> same amendment. The three uses of the second read are
+> `packages/objectql/src/predicate-write-rows.ts` (#44389), the predicate
 > branch of `packages/objectql/src/engine-update.ts` with
-> `packages/objectql/src/stored-expression-fresh-row.ts` (#44793). No other
-> second read of the matched rows is admitted without a further amendment.
+> `packages/objectql/src/stored-expression-fresh-row.ts` (#44793), and the
+> predicate branch of `packages/objectql/src/engine-delete-and-aggregate.ts`
+> (#34373). No other second read of the matched rows is admitted without a
+> further amendment.
 
 ---
 
