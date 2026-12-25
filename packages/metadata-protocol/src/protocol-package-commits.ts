@@ -105,6 +105,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
 import { disabledRowAddressRefusal, packagelessHolderRefusal } from './protocol-save.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { heldNameCreateRefusal, heldNameDeleteRefusal } from './protocol-held-name.js';
@@ -2712,7 +2713,13 @@ export class ProtocolPackageCommitsFacet {
             // naming the package would let it through.
             hiddenRowRefusal = disabledRowAddressRefusal(
                 host, 'rollback', request.type, singularType, request.name, rollbackPackageId, active,
-            );
+            )
+                // [#43855] …nor into one hidden with its disabled holders, or
+                // a new one no read would show
+                // ({@link hiddenWithDisabledHoldersRefusal}).
+                ?? hiddenWithDisabledHoldersRefusal(host, 'rollback', request.type, singularType, request.name, {
+                    target: rollbackPackageId, candidates: active.candidates, unbound: rollbackPackageId === null,
+                });
             // [#43600, ADR-0070 D1] No row of the name is stored: the item was
             // deleted, so no row says whose it is, but the version records the
             // package it was written for. It goes back there, as the rollback
@@ -2773,7 +2780,9 @@ export class ProtocolPackageCommitsFacet {
                     // [#44182] An edit of a shipped item whose type takes no
                     // overlay is left to the store, which refuses it as sealed.
                     const sealed = intent === 'override-artifact' && !host.registryAllowsOverlay(singularType);
-                    if (hiddenRowRefusal && !sealed) throw hiddenRowRefusal;
+                    // [#43855] The enabled package the version records takes
+                    // the restore: that row is no hidden one.
+                    if (hiddenRowRefusal && !sealed && (packageId === null || packageId !== recordedPackageId)) throw hiddenRowRefusal;
                     return body;
                 },
                 // [#22877] The member whose lineage `toVersion` is taken from.

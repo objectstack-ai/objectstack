@@ -50,6 +50,7 @@ import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { readPublishBackfillRequest } from './protocol-publish-backfill-request.js';
@@ -940,6 +941,7 @@ export class ProtocolHistoryAndPublishFacet {
         let addressRefusal: Error | undefined;
         // [#43328] Thrown only when the draft is an admitted override (below).
         let disabledOverrideRefusal: Error | undefined;
+        let hiddenPairRefusal: Error | undefined;
         if ('packageId' in request) {
             draftKey = request.packageId ?? null;
             promoteInto = draftKey;
@@ -1052,10 +1054,23 @@ export class ProtocolHistoryAndPublishFacet {
                     // package, else `NOT_OVERRIDABLE`); a declared override, which the store
                     // admits, is refused below, where the draft is judged one.
                     if (addressRefusal === undefined) {
-                        const disabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        const intoDisabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        // [#43855] …or a row no read shows while every holder
+                        // of the name is disabled
+                        // ({@link hiddenWithDisabledHoldersRefusal}). For a
+                        // pair's draft, below the override write gate, whose
+                        // refusal comes first, as with the package enabled.
+                        const disabled = intoDisabled
+                            ?? hiddenWithDisabledHoldersRefusal(host, 'publish', request.type, singularType, request.name, {
+                                target: address.key,
+                                candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
+                                unbound: address.key === null,
+                            });
                         if (host.isSealedManagedItem(singularType, request.name)
                             && !isOwnPackageItem(host.engine, singularType, request.name, address.into)) {
                             disabledOverrideRefusal = disabled;
+                        } else if (intoDisabled === undefined && address.key !== null) {
+                            hiddenPairRefusal = disabled;
                         } else {
                             addressRefusal = disabled;
                         }
@@ -1690,6 +1705,7 @@ export class ProtocolHistoryAndPublishFacet {
 
         // [ADR-0146 D2] The override write gate's refusal, the last before the store.
         if (overrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(overrideVerdict);
+        if (hiddenPairRefusal) throw hiddenPairRefusal;
         // [#32396] Every refusal above has had its turn; a judge-only call stops
         // here, before the one write this method makes.
         if (request.judgeOnly) {

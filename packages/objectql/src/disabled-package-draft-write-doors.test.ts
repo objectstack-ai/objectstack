@@ -22,6 +22,10 @@
  * disabled package's published row. FROM (`main` 9ff8a754): it promoted each.
  *
  * [#44182] The rollback naming no package never writes a row a disable hides.
+ *
+ * [#43855] With every package holding the name disabled, no write naming no
+ * package reaches, or stores, a row or draft of the disabled package's
+ * `.custom` pair or of no package. FROM (`main` fb7b5cb4): each answered success.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -32,6 +36,8 @@ import { ObjectQL } from './engine.js';
 
 const OFF = 'com.acme.off';
 const ON = 'com.acme.on';
+/** The customization package paired with {@link OFF}; never disabled itself. */
+const PAIR = `${OFF}.custom`;
 const NAME = 'acmeoff_thing';
 
 /** In-memory driver, copied from `environment-overlay-five-types.test.ts`; equality-only WHERE. */
@@ -140,7 +146,7 @@ const NOT_BY_PACKAGE = ['view', 'action', 'position', 'doc'];
 type Seed = readonly [label: string, state: 'active' | 'draft', packageId: string | null];
 
 /** The manifest key a package ships a type's items under. */
-const manifestKeyOf = (type: string) => (type === 'capability' ? 'capabilities' : `${type}s`);
+const manifestKeyOf = (type: string) => (type === 'capability' ? 'capabilities' : type === 'view' ? 'viewItems' : `${type}s`);
 
 /**
  * Rows stored first, then a boot that hydrates them, then the disable. `shipper`: the package that ships the name in
@@ -166,6 +172,9 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
         if (id === shipper) engine.registerApp({ id, name: namespace, version: '1.0.0', namespace, [manifestKeyOf(type)]: [BODIES[type]('shipped')] });
         else engine.registry.installPackage({ id, name: namespace, version: '1.0.0', namespace, type: 'app' } as any, 'authored');
     }
+    if (seeds.some(([, , packageId]) => packageId === PAIR)) {
+        engine.registry.installPackage({ id: PAIR, name: 'acmeoff_custom', version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0' } } as any, 'authored');
+    }
     if (registeredBy) engine.registry.registerItem(type, { ...BODIES[type]('registered'), _packageId: registeredBy } as any, 'name' as any, registeredBy);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_prod') as any;
     await protocol.loadMetaFromDb();
@@ -181,6 +190,7 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
         read: () => protocol.getMetaItem(at),
         publish: (packageId?: string) => protocol.publishMetaItem({ ...at, ...(packageId ? { packageId } : {}) }),
         discard: (packageId?: string) => protocol.deleteMetaItem({ ...at, state: 'draft', ...(packageId ? { packageId } : {}) }),
+        list: async () => { const all = await protocol.getMetaItems({ type }); return (all.items ?? all).filter((item: any) => item?.name === NAME); },
         readDraft: () => protocol.getMetaItem({ ...at, state: 'draft' }),
         preview: () => protocol.getMetaItem({ ...at, previewDrafts: true }),
     };
@@ -748,4 +758,154 @@ describe('[#44182] the rollback naming no package never writes a published row a
         await answers(misfit, { status: 422, code: 'INVALID_METADATA' });
         for (const type of [...BY_PACKAGE, ...BY_NAME]) await answers(await arrangeVersion(type, OFF, [live]), { status: 404, code: 'VERSION_NOT_FOUND' }, 99);
     }, 20_000);
+});
+
+describe('[#43855] with every holder disabled, a write naming no package never reaches or stores what no read shows', () => {
+    const VERSION = 7;
+    const PAIR_DRAFT: Seed = ['pairDraft', 'draft', PAIR];
+    const PAIR_ROW: Seed = ['pairRow', 'active', PAIR];
+    const ENV_DRAFT: Seed = ['envDraft', 'draft', null];
+    const ENV_ROW: Seed = ['envRow', 'active', null];
+    type Door = 'save' | 'put' | 'publish' | 'discard' | 'rollback';
+    /** What a door answers: the remedy of its `409`, or the answer it gives with nothing there to reach. */
+    type Answer = 'name' | 'enable' | 'NO_DRAFT' | 'no-op';
+    type Fixture = Awaited<ReturnType<typeof arrange>>;
+
+    /** The name held by OFF, authored (`registered`) or in code (`shipped`), with one stored version per row's package. */
+    async function held(type: string, seeds: readonly Seed[], how: 'registered' | 'shipped' = 'registered', recorded?: string | null): Promise<Fixture> {
+        const d = await arrange(type, seeds, how === 'shipped' ? OFF : undefined, how === 'registered' ? OFF : undefined);
+        const owner = recorded !== undefined ? recorded : seeds.find(([, state]) => state === 'active')?.[2] ?? null;
+        d.stores.set('sys_metadata_history', new Map([['v', {
+            id: 'v', type, name: NAME, version: VERSION, event_seq: VERSION, operation_type: 'update', bundle_member: null,
+            package_id: owner, metadata: JSON.stringify(BODIES[type]('old')), checksum: 'sha-old', organization_id: null, environment_id: null,
+        }]]));
+        return d;
+    }
+    const run = (d: Fixture, door: Door, packageId?: string) => (door === 'rollback' ? d.rollback(VERSION, packageId) : d[door](packageId));
+
+    async function expectAnswer(d: Fixture, door: Door, answer: Answer) {
+        const before = d.stored();
+        if (answer === 'no-op') {
+            expect(await run(d, door)).toMatchObject({ success: true });
+        } else {
+            const error = await refused(() => run(d, door));
+            if (answer === 'NO_DRAFT') expect(error).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+            else {
+                expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+                expect(error.message).toContain(answer === 'name' ? 'Name the package' : 'Enable the package');
+                expect(error.message).not.toContain(OFF);
+                // The REST door cuts a client message at 500 characters.
+                expect(error.message.length).toBeLessThan(500);
+            }
+        }
+        expect(d.stored()).toEqual(before);
+    }
+
+    async function expectNothingRead(d: Fixture) {
+        expect((await d.read())?.item).toBeUndefined();
+        expect(await d.list()).toEqual([]);
+        expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+    }
+
+    const states: ReadonlyArray<readonly [string, readonly Seed[], Record<Door, Answer>]> = [
+        ['a draft in its pair', [PAIR_DRAFT], { save: 'name', put: 'name', publish: 'name', discard: 'name', rollback: 'enable' }],
+        ['a draft of no package', [ENV_DRAFT], { save: 'enable', put: 'name', publish: 'enable', discard: 'enable', rollback: 'enable' }],
+        ['a row of no package', [ENV_ROW], { save: 'enable', put: 'enable', publish: 'NO_DRAFT', discard: 'no-op', rollback: 'enable' }],
+        ['a row and a draft of no package', [ENV_ROW, ENV_DRAFT], { save: 'enable', put: 'enable', publish: 'enable', discard: 'enable', rollback: 'enable' }],
+        ['nothing stored', [], { save: 'name', put: 'name', publish: 'NO_DRAFT', discard: 'no-op', rollback: 'enable' }],
+    ];
+    for (const [state, seeds, answers] of states) {
+        it.each(['view', 'translation'])(`%s, ${state}: nothing is read, and each door refuses with the remedy that works, or finds nothing`, async (type) => {
+            const d = await held(type, seeds);
+            await expectNothingRead(d);
+            for (const [door, answer] of Object.entries(answers) as [Door, Answer][]) await expectAnswer(d, door, answer);
+        }, 20_000);
+
+        it.each(['view', 'translation'])(`CONTROL: %s, ${state}, the package enabled: each refused door acts`, async (type) => {
+            for (const [door, answer] of Object.entries(answers) as [Door, Answer][]) {
+                if (answer !== 'name' && answer !== 'enable') continue;
+                const d = await held(type, seeds);
+                d.engine.registry.enablePackage(OFF);
+                const before = d.stored();
+                await run(d, door);
+                expect(d.stored()).not.toEqual(before);
+            }
+        }, 20_000);
+    }
+
+    it('translation, a row in its pair: the save, the draft save and the rollback are refused, and naming the pair does each', async () => {
+        for (const [door, after] of [
+            ['put', [`active:new@${PAIR}`]],
+            ['save', [`active:pairRow@${PAIR}`, `draft:new@${PAIR}`]],
+            ['rollback', [`active:old@${PAIR}`]],
+        ] as const) {
+            const d = await held('translation', [PAIR_ROW]);
+            await expectNothingRead(d);
+            await expectAnswer(d, door, 'name');
+            await run(d, door, PAIR);
+            expect(d.stored()).toEqual(after);
+        }
+    });
+
+    it.each(['form', 'doc'])('%s, a row in its pair: the rollback is refused, and naming the pair restores it', async (type) => {
+        const d = await held(type, [PAIR_ROW]);
+        await expectAnswer(d, 'rollback', 'name');
+        await d.rollback(VERSION, PAIR);
+        expect(d.stored()).toEqual([`active:old@${PAIR}`]);
+    });
+
+    it('translation, a draft in its pair: naming the pair saves, publishes and discards it', async () => {
+        for (const [door, after] of [['save', [`draft:new@${PAIR}`]], ['publish', [`active:pairDraft@${PAIR}`]], ['discard', []]] as const) {
+            const d = await held('translation', [PAIR_DRAFT]);
+            await run(d, door, PAIR);
+            expect(d.stored()).toEqual(after);
+        }
+    });
+
+    it.each([
+        ['position', 'registered'], ['position', 'shipped'], ['form', 'registered'], ['form', 'shipped'], ['view', 'shipped'],
+    ] as const)('%s (%s): the discard of the hidden draft is refused, the pair\'s with ?package= as the remedy, the one of no package with the enable', async (type, how) => {
+        const pair = await held(type, [PAIR_DRAFT], how);
+        await expectNothingRead(pair);
+        await expectAnswer(pair, 'discard', 'name');
+        await pair.discard(PAIR);
+        expect(pair.stored()).toEqual([]);
+
+        const env = await held(type, [ENV_DRAFT], how);
+        await expectAnswer(env, 'discard', 'enable');
+        env.engine.registry.enablePackage(OFF);
+        await env.discard();
+        expect(env.stored()).toEqual([]);
+    });
+
+    it('view, shipped, a draft in its pair: the save never stores a row of no package, and the undeclared draft keeps the override gate\'s 403', async () => {
+        const d = await held('view', [PAIR_DRAFT], 'shipped');
+        await expectAnswer(d, 'put', 'name');
+        for (const door of ['save', 'publish'] as const) {
+            expect(await refused(() => run(d, door))).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+        }
+        expect(d.stored()).toEqual([`draft:pairDraft@${PAIR}`]);
+    });
+
+    it('form, shipped, a declared override in its pair: the publish is refused, and promotes it once the package is enabled', async () => {
+        const d = await held('form', [PAIR_DRAFT], 'shipped');
+        const draft = d.rows.get('pairDraft')!;
+        draft.metadata = JSON.stringify({ ...BODIES.form('pairDraft'), overrides: { package: OFF, basedOn: '1.0.0' } });
+        await expectAnswer(d, 'publish', 'name');
+        d.engine.registry.enablePackage(OFF);
+        await d.publish();
+        expect(d.stored()).toEqual([`active:pairDraft@${PAIR}`]);
+    });
+
+    it('CONTROL: translation, an enabled package holding the name through a stored row alone: the save writes that row', async () => {
+        const d = await held('translation', [['liveOn', 'active', ON]]);
+        await d.put();
+        expect(d.stored()).toEqual([`active:new@${ON}`]);
+    });
+
+    it('CONTROL: translation, a deleted item whose version records an enabled package: the rollback restores it there', async () => {
+        const d = await held('translation', [], 'registered', ON);
+        await d.rollback(VERSION);
+        expect(d.stored()).toEqual([`active:old@${ON}`]);
+    });
 });
