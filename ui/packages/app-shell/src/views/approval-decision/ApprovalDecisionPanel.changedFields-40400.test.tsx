@@ -224,19 +224,27 @@ describe('a quantity on the request page shows its unit (objectstack#44732)', ()
     expect(read(snapshot)).toContain('4 Box of 12');
   });
 
-  // The save asked for 600 gram; a step before this request rewrote it to 0.6 kilogram.
+  // The save asked for 600 gram; a step after it rewrote that to 0.6 kilogram.
   const saved = { ...submitted, weight: 600, weight_unit: 'GRM' };
   const { weight_unit: _unit, ...savedWithoutUnit } = saved;
-  it.each([
-    ['the unit the save left alone', { payload: saved, prior_values: { weight: 500 } }, '500 gram'],
-    ['no unit where the submitted record does not say it', { payload: savedWithoutUnit, prior_values: { weight: 500 } }, '500'],
-    ['no unit where it was blank before the save', { payload: saved, prior_values: { weight: 500, weight_unit: null } }, '500'],
-  ])('an old value never takes the unit a later step wrote: %s', async (_case, request, before) => {
-    mountMaterial({ ...request, opening_reading: { ...submitted, weight: 0.6, weight_unit: 'KGM' } });
+  const reads = (weight: number, unit: string) => ({ ...submitted, weight, weight_unit: unit });
+  const rewritten = reads(0.6, 'KGM');
+  it.each<[string, Record<string, unknown>, [string, string]]>([
+    ['the save changed both, and nothing after it', { payload: rewritten, opening_reading: rewritten, prior_values: { weight: 500, weight_unit: 'GRM' } }, ['500 gram', '0.6 kilogram']],
+    ['the save left the unit alone, and so did the rest', { payload: saved, opening_reading: saved, prior_values: { weight: 500 } }, ['500 gram', '600 gram']],
+    ['a step rewrote the unit before the request', { payload: saved, opening_reading: rewritten, prior_values: { weight: 500 } }, ['500', '0.6 kilogram']],
+    ['the submitted record does not say the unit', { payload: savedWithoutUnit, opening_reading: rewritten, prior_values: { weight: 500 } }, ['500', '0.6 kilogram']],
+    ['the unit was blank before the save', { payload: saved, opening_reading: saved, prior_values: { weight: 500, weight_unit: null } }, ['500', '600 gram']],
+    // Rewritten, then sent back: what the revision first changes joins the set as it read at the send-back.
+    ['a revision first changed the quantity', { payload: saved, opening_reading: reads(0.7, 'KGM'), prior_values: { weight: 0.6 }, round: 2 }, ['0.6', '0.7 kilogram']],
+    ['a revision first changed the unit', { payload: saved, opening_reading: reads(0.6, 'TNE'), prior_values: { weight: 500, weight_unit: 'KGM' }, round: 2 }, ['500', '0.6 tonne']],
+    ['a revision put the saved unit back', { payload: saved, opening_reading: saved, prior_values: { weight: 500, weight_unit: 'KGM' }, round: 2 }, ['500', '600 gram']],
+  ])('an old value shows a unit only where it is known to be its own: %s', async (_case, request, expected) => {
+    mountMaterial(request);
     const card = await screen.findByTestId('changed-fields');
-    await waitFor(() => expect(sides(rowOf(card, 'weight'))).toEqual([before, '0.6 kilogram']));
+    await waitFor(() => expect(sides(rowOf(card, 'weight'))).toEqual(expected));
     // The inbox row says the same.
-    await waitFor(() => expect(sides(screen.getByTestId('inbox-changed-field'))).toEqual([before, '0.6 kilogram']));
+    await waitFor(() => expect(sides(screen.getByTestId('inbox-changed-field'))).toEqual(expected));
   });
 
   it('a reader who may not read the unit field sees both numbers alone', async () => {

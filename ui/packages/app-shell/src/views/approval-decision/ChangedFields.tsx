@@ -56,7 +56,7 @@ import { ArrowRight } from 'lucide-react';
 import { changedFieldsOf, type ChangedField, type ChangedFieldsSource } from './changedFieldsPlan.js';
 import { FieldFace, isBlank, servedValueText } from './submittedFieldFace.js';
 import type { SubmittedRecordModel } from './SubmittedRecord.js';
-import { submittedValues, type FieldDef, type FieldDefs } from './submittedRecordPlan.js';
+import { submittedValues, valuesDiffer, type FieldDef, type FieldDefs } from './submittedRecordPlan.js';
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -93,21 +93,33 @@ function ChangedValue({ objectName, fields, fieldKey, value, record }: {
   );
 }
 
+/** A request row, with the round it opened at (1 when the server names none). */
+type ChangedRequest = ChangedFieldsSource & { round?: unknown };
+
 /**
- * The record the prior values are judged against: the run's submitted record
- * (`payload`) with those values put back. The save that started the approval
- * produced `payload`, so a field `prior_values` does not name held the same
- * value before it. A quantity's unit is read off this row.
+ * What the request shows of the record as it stood before the save that started
+ * the approval: that save's own record (`payload`) with the prior values put
+ * back. An old quantity's unit is read off this row, so a field is in it only
+ * where the request shows that it did not change after the save: `payload` and
+ * the record as this request opened (`requested`) hold the same value. A field
+ * that is not in it is unknown, and a number whose unit is unknown stands alone.
  *
- * ⛔ Never filled from `requested`, the record as this request opened: a step in
- * between may have rewritten the unit, and the old number would take the new
- * one. Only fields `requested` holds are kept, so a field this reader may not
- * read is in neither row, and a number whose unit is unknown stands alone.
+ * ⛔ Never fill a gap from another reading. `prior_values` mixes values from
+ * before the save with values read as the request was sent back (what a revision
+ * first changed joins the set, ADR-0019 R8), and names neither. A step may have
+ * rewritten the unit in between, so a unit from the wrong reading makes the old
+ * number wrong. After a revision, a prior value is therefore no evidence either.
+ *
+ * A field this reader may not read is in neither row, so it is not in this one.
  */
-function recordBefore(request: ChangedFieldsSource, requested: Record<string, unknown>): Record<string, unknown> {
+function recordBefore(request: ChangedRequest, requested: Record<string, unknown>): Record<string, unknown> {
   const payload = isPlainObject(request.payload) ? request.payload : {};
   const prior = isPlainObject(request.prior_values) ? request.prior_values : {};
-  return Object.fromEntries(Object.entries({ ...payload, ...prior }).filter(([key]) => key in requested));
+  const revised = typeof request.round === 'number' && request.round > 1;
+  return Object.fromEntries(
+    Object.entries({ ...payload, ...prior }).filter(([key]) =>
+      key in payload && key in requested && !valuesDiffer(undefined, payload[key], requested[key]) && !(revised && key in prior)),
+  );
 }
 
 /**
@@ -116,7 +128,7 @@ function recordBefore(request: ChangedFieldsSource, requested: Record<string, un
  */
 export function ChangedFieldsCard({ model, request, className }: {
   model: SubmittedRecordModel;
-  request: ChangedFieldsSource;
+  request: ChangedRequest;
   className?: string;
 }) {
   const { t } = useObjectTranslation();
@@ -208,7 +220,7 @@ export function ChangedFieldsCard({ model, request, className }: {
  * requested, and how many more it changed. Nothing when it changed none.
  */
 export function ChangedFieldLine({ request, className }: {
-  request: ChangedFieldsSource & { object_name?: unknown; payload_labels?: unknown };
+  request: ChangedRequest & { object_name?: unknown; payload_labels?: unknown };
   className?: string;
 }) {
   const { t } = useObjectTranslation();

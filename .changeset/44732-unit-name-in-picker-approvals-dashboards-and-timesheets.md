@@ -12,7 +12,7 @@ Metadata-protocol: none
 
 - **A quantity shows its unit in four more places.** A quantity with `unitMode: 'record'` drew a bare number in these places. It now draws the number with the unit's name (`18.50 kilogram`), as a list does:
   - the record picker: its table and the options under a lookup field, also when the unit's own column is not shown;
-  - an approval request: the submitted values and both sides of a changed value. The old value takes the unit it held before the save, and stands alone when the request does not say that unit;
+  - an approval request: the submitted values and both sides of a changed value. The old value shows a unit only when the request shows that the record's unit did not change after the save; otherwise the old number stands alone;
   - a dashboard's record table and the drawer a row opens;
   - a timesheet's row headings.
 - **The unit's name instead of its code.** In the same places, a field that a quantity points at with `unitField` prints the unit's name (`kilogram`) instead of the code (`KGM`). An option under a lookup field leaves the unit field out when the quantity beside it already names the unit.

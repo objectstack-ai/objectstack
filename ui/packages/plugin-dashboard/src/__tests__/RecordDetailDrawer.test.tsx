@@ -157,4 +157,16 @@ describe('RecordDetailDrawer: a quantity and its unit (objectstack#44732)', () =
     );
     expect(values).toEqual(['Cups', ...expected]);
   });
+  it('a quantity with a fixed unit shows that unit', () => {
+    render(
+      <RecordDetailDrawer
+        record={{ id: 'm1', load: 12 }}
+        objectName="material"
+        objectSchema={{ fields: { load: { type: 'number', label: 'Load', scale: 1, unitConfig: { unitMode: 'fixed', unit: 'KGM' } } } }}
+        onClose={vi.fn()}
+      />,
+    );
+    const value = screen.getByTestId('record-detail-body').querySelector('dd');
+    expect((value?.textContent ?? '').replace(/\u00a0/g, ' ')).toBe('12.0 kilogram');
+  });
 });

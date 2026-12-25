@@ -192,4 +192,13 @@ describe('ObjectDataTable: a quantity column (objectstack#44732)', () => {
       ]),
     );
   });
+  it('a quantity with a fixed unit shows that unit', async () => {
+    const ds = makeDataSource([{ load: 12 }], {
+      fields: { load: { type: 'number', label: 'Load', scale: 1, unitConfig: { unitMode: 'fixed', unit: 'KGM' } } },
+    });
+    render(<ObjectDataTable schema={{ type: 'object-data-table', objectName: 'material', columns: ['load'] } as any} dataSource={ds} />);
+    await waitFor(() =>
+      expect((document.querySelector('tbody td')?.textContent ?? '').replace(/\u00a0/g, ' ')).toBe('12.0 kilogram'),
+    );
+  });
 });
