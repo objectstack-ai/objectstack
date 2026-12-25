@@ -121,7 +121,7 @@ describe('FlowRunner — a lazy screen body must not unwind past the dialog', ()
     await waitFor(() =>
       expect(authFetch).toHaveBeenCalledWith(
         '/api/v1/automation/convert_lead/runs/run-1/resume',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: { account_id: 'rec_1' } }) }),
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: { account_id: 'rec_1' }, screenNodeId: 'account' }) }),
       ),
     );
   });

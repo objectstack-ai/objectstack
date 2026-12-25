@@ -265,6 +265,11 @@ on the same record for this caller:
   is refused `RECORD_NOT_FOUND` (`404`), as `run_action` refuses it.
 - **Screens only.** A run waiting on anything other than a screen (a timer
   `wait`, an approval) is refused `409` and left as it is.
+- **The screen the values answer.** `screenNodeId` is that screen's `nodeId`, from
+  the result that carried it. A call that names another screen than the run is on
+  is refused `409`, so values sent twice are not taken by the next screen. The
+  tool asks for it on every call; a call without it goes to whichever screen the
+  run is on.
 
 A submission that does not satisfy the screen (a required field missing, a
 field the screen does not declare, any value for a screen with no fields) is

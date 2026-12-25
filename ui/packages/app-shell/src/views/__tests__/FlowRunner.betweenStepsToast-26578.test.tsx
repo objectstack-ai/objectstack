@@ -118,7 +118,7 @@ describe('objectstack#26578 — a step between screens toasts only a record it s
     expect(await screen.findByRole('heading', { name: 'Send to legal' })).toBeInTheDocument();
     expect(authFetch).toHaveBeenCalledWith(
       '/api/v1/automation/start_contract/runs/run_1/resume',
-      expect.objectContaining({ body: JSON.stringify({ inputs: { contractId: 'ctr_1' } }) }),
+      expect.objectContaining({ body: JSON.stringify({ inputs: { contractId: 'ctr_1' }, screenNodeId: 'screen_contract' }) }),
     );
     expect(toastSuccess.mock.calls).toEqual([['Saved — next step']]);
   });

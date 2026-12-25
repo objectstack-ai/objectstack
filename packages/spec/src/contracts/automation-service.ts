@@ -717,8 +717,9 @@ export interface AutomationResult {
      *       could not be handed over, or the store keeps no history), retrying
      *       does not help and an operator cancels this run.
      *    3. The run is at another pause than the one this resume answers: the
-     *       one its signal names (`ResumeSignal.correlation`), or the one it
-     *       was at when the resume was asked for. The caller reads the run
+     *       one its signal names (`ResumeSignal.correlation`), the one that
+     *       shows the screen it names (`ResumeSignal.screenNodeId`), or the one
+     *       it was at when the resume was asked for. The caller reads the run
      *       again before resuming it.
      *  - `'RESUME_CHILD_PENDING'` — the run is parked on a `map` node (directly,
      *    or through the run a `subflow` node waits on) whose in-flight item's
@@ -1154,9 +1155,34 @@ export interface ResumeSignal {
      * resume is refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run
      * stays suspended. The empty string names a pause that has no
      * `correlation`. A signal without this member is judged as every other
-     * member says.
+     * member says. A `screen` step's pause has none: an answer to a screen
+     * names it by {@link screenNodeId}.
      */
     correlation?: string;
+    /**
+     * The screen this signal answers, by the `ScreenSpec.nodeId` the run showed
+     * it with. The resume is taken only while the run shows that screen, as
+     * `getSuspendedScreen` answers it: for a run that waits for a run it called,
+     * the called run's. Otherwise, a step that shows no screen included, it is
+     * refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run stays
+     * suspended. A signal without this member is taken by whichever screen the
+     * run shows.
+     *
+     * Send it with every answer to a screen. An answer that arrives twice (a
+     * repeated click, a retry after a lost response, a second tab) is otherwise
+     * taken by the next screen: one with no fields is confirmed, and a field of
+     * the same name is filled.
+     *
+     * It names a screen, not one showing of it. A flow that comes back to the
+     * same screen, or whose next screen has the same node id (a second call of
+     * one flow, two called flows that both name a node `form`), takes the late
+     * answer there.
+     *
+     * Not judged where a restored pause holds the result which the called run
+     * handed over: the run goes on with that result and takes nothing from the
+     * signal.
+     */
+    screenNodeId?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after

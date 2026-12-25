@@ -331,7 +331,7 @@ describe('#25976 — the action, trigger and resume doors answer one mis-shaped 
         // The resume body names its closed key set as what it expects, and its
         // refusal sentence is the one it has always answered.
         expect(resume.message).toBe(
-            `Invalid resume body — expected an object with \`inputs\`, \`variables\`, \`output\`, \`branchLabel\`, received ${received}`,
+            `Invalid resume body — expected an object with \`inputs\`, \`variables\`, \`output\`, \`branchLabel\`, \`screenNodeId\`, received ${received}`,
         );
         expect(resume.resume).not.toHaveBeenCalled();
     });

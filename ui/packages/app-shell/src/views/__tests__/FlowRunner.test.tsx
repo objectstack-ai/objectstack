@@ -127,7 +127,7 @@ describe('FlowRunner resume outcomes', () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
     expect(authFetch).toHaveBeenCalledWith(
       '/api/v1/automation/convert_lead/runs/run-9/resume',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: {} }) }),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: {}, screenNodeId: 'notice' }) }),
     );
   });
 
@@ -140,7 +140,7 @@ describe('FlowRunner resume outcomes', () => {
         '/api/v1/automation/reassign_wizard/runs/run-1/resume',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ inputs: { new_assignee: 'linus@example.com' } }),
+          body: JSON.stringify({ inputs: { new_assignee: 'linus@example.com' }, screenNodeId: 'collect' }),
         }),
       ),
     );

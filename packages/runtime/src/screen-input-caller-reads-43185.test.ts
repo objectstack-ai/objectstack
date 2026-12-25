@@ -415,6 +415,25 @@ describe('[#43185] what is particular to one resume door', () => {
         expect(h.automation.resume).not.toHaveBeenCalled();
     });
 
+    it('REST: an answer for a screen the run has left is not read against the one it shows: the engine refuses it 409', async () => {
+        const h = boot();
+        const runId = await h.pause('resolve_system');
+        h.automation.resume.mockImplementationOnce(async () =>
+            ({ success: false, code: 'RESUME_IN_PROGRESS', error: `Run '${runId}' has moved on` }) as any);
+
+        expect(served(await h.restResume('resolve_system', runId, { inputs: { article: HIDDEN }, screenNodeId: 'earlier' })))
+            .toMatchObject({ status: 409, code: 'RESUME_IN_PROGRESS' });
+        expect(h.articleReads()).toEqual([]);
+        expect(h.automation.resume).toHaveBeenCalledWith(runId, expect.objectContaining({ screenNodeId: 'earlier' }));
+
+        // The screen it shows, named or not, is read as before.
+        for (const named of [{ screenNodeId: FLAT.nodeId }, {}]) {
+            expect(served(await h.restResume('resolve_system', runId, { inputs: { article: HIDDEN }, ...named })))
+                .toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+        }
+        expect(h.automation.resume).toHaveBeenCalledTimes(1);
+    });
+
     it('REST: the system caller is not read', async () => {
         const h = boot();
         const runId = await h.pause('resolve_system');

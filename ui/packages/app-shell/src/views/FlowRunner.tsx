@@ -397,9 +397,16 @@
  *   before. A genuine refusal of this screen's values keeps its sentence.
  *
  * The notices are the console's catalog words, so a stale submit never shows
- * the engine's sentence. The engine's refusal itself is unchanged. A loop that
- * pauses on the same screen node again is indistinguishable from a retry by
- * `nodeId`, and keeps today's answer.
+ * the engine's sentence. A loop that pauses on the same screen node again is
+ * indistinguishable from a retry by `nodeId`, and is answered as one.
+ *
+ * The read above only helps a dialog whose request failed. A second tab still
+ * on the old step has no failure to read, and its submit used to be taken by
+ * whatever step the run showed: a confirmation with no fields was confirmed
+ * unseen (objectstack#45278). So every resume names the step it answers
+ * (`screenNodeId`). Once the run has left that step the server refuses it with
+ * `409` and stores nothing, and the dialog re-reads the run as above: the tab
+ * shows the current step, empty, with the same notice.
  *
  * ## Following a record link ends the dialog (objectstack#36849)
  *
@@ -822,7 +829,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     });
   };
 
-  // Resume the paused run with `inputs` (applied as bare flow variables) and
+  // Resume the paused run with `inputs` (applied as bare flow variables),
+  // naming the step they were typed on (objectstack#45278 — see the header), and
   // advance: render the next screen (multi-step wizard) or finish + refresh.
   // Shared by the flat-field submit and the object-form save callback;
   // `savedRecord` says whether this step persisted a record before resuming,
@@ -889,7 +897,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     try {
       res = await authFetch(
         `${baseUrl}/api/v1/automation/${encodeURIComponent(flowName)}/runs/${encodeURIComponent(runId)}/resume`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs }) },
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, screenNodeId: screen.nodeId }) },
       );
     } catch (err) {
       // No answer at all: the server may have finished the resume anyway.
