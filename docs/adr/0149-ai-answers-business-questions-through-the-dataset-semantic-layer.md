@@ -149,9 +149,11 @@ Both `DatasetMeasureSchema` and `DatasetDimensionSchema` gain two optional keys.
 > [#43703](https://github.com/objectstack-ai/objectstack/pull/43703) for
 > [#43411](https://github.com/objectstack-ai/objectstack/issues/43411), merge `3894020fc`, PR
 > [#43923](https://github.com/objectstack-ai/objectstack/pull/43923) for
-> [#43847](https://github.com/objectstack-ai/objectstack/issues/43847), merge `d5e607ef6`, and PR
+> [#43847](https://github.com/objectstack-ai/objectstack/issues/43847), merge `d5e607ef6`, PR
 > [#45338](https://github.com/objectstack-ai/objectstack/pull/45338) for
-> [#45042](https://github.com/objectstack-ai/objectstack/issues/45042), merge `727fbf199`) — the `provenance` block of
+> [#45042](https://github.com/objectstack-ai/objectstack/issues/45042), merge `727fbf199`, and PR
+> [#45536](https://github.com/objectstack-ai/objectstack/pull/45536) for
+> [#45369](https://github.com/objectstack-ai/objectstack/issues/45369), merge `8d9aaa052`) — the `provenance` block of
 > a `query_dataset` answer carries three members beside the ones the literal above lists: `scope`, `dateRanges` and
 > `filterFields`.** The literal is left as written. The contract is
 > `packages/spec/src/ai/dataset-tools.zod.ts#DatasetProvenanceSchema`, and the block is composed in
@@ -166,13 +168,15 @@ Both `DatasetMeasureSchema` and `DatasetDimensionSchema` gain two optional keys.
 > - **`dateRanges`: which date windows bound the figures.** One entry per `selection.timeDimensions[]` entry that
 >   carries a `dateRange`: the dimension's name and label, and the range as sent, a preset name or the two bounds,
 >   never resolved to the dates the query read. This also qualifies the literal's `dimensions`: that list holds the
->   dimensions the figures are grouped by, and a dimension that only bounds them by a date window is in `dateRanges`
->   and not there.
+>   dimensions the figures are grouped by. A dimension that only bounds them by a date window is in `dateRanges` and
+>   not there, and one that does both is in both.
 >
 > - **`filterFields`: the labels the runtime filter may be shown by.** One entry per field `runtimeFilter` names that
->   a dimension this caller may use labels, with that label; a select field's entry also lists the stored values the
->   filter compares it with, each with its option's label (`options`). `runtimeFilter` itself is still the caller's
->   own, echoed as sent.
+>   has a label to be shown by: a field that a dimension this caller may use labels, with that label, and, since PR
+>   #45536, a select field that stores several values, which no dimension can group by, under its own label. A select
+>   field's entry also lists the stored values the filter names, each with its option's label (`options`): a value
+>   compared by equality or by a list, and, on a field that stores several values, the member a `$contains` or
+>   `$notContains` names. `runtimeFilter` itself is still the caller's own, echoed as sent.
 >
 > - **Each of the three is left out when it has nothing to say**, never `null` and never an empty list, so an answer
 >   without them parses as before.

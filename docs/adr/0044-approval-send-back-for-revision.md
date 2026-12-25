@@ -129,10 +129,11 @@ the `sys_approval_action` select enum (dual-source, missed sync = insert
 > 2. **The request first, then its audit row.** The "Builds on" line names ADR-0042's "audit-first
 >    discipline". Since PR #42978 a send-back and a resubmit, like approve, reject, recall and
 >    reassign, write the request's new state on the row as the call read it, and the `revise` or
->    `resubmit` row follows. Of two calls that meet on one request, one takes effect and the other
->    is answered `409 INVALID_STATE` and leaves nothing behind. The escalation's marker row is
->    still written first. [ADR-0042](./0042-approval-sla-escalation.md)'s Note of this date under
->    its §1 has the detail.
+>    `resubmit` row follows. Of two calls that meet on one request, the one that ends it or returns
+>    it takes effect, and the other is answered `409 INVALID_STATE` and leaves nothing behind; where
+>    the request is still pending and only its slate moved, the other call starts again from its own
+>    read and may take effect too. The escalation's marker row is still written first.
+>    [ADR-0042](./0042-approval-sla-escalation.md)'s Note of this date under its §1 has the detail.
 
 ### D4 — round numbering rides the config snapshot (`__round`), no migration
 

@@ -92,10 +92,13 @@ it rot silently" need.
 >   be written, the change of status or of the slate is taken back and the call fails, so that no request
 >   reads as decided or handed over with nobody on its timeline. Where it cannot be taken back
 >   either, that is logged once at `error` with what the missing row has to say.
-> - **Two calls that meet on one request.** One takes effect. The other is answered
->   `409 INVALID_STATE` and leaves nothing behind. The `INVALID_STATE` row of
->   `content/docs/automation/approvals.mdx` states both this refusal and the one for a request whose
->   flow run does not wait on it.
+> - **Two calls that meet on one request.** Where the first one ended the request or returned it, it
+>   takes effect, and the other is answered `409 INVALID_STATE` and leaves nothing behind. Where the
+>   request is still pending and only its slate moved (another approver's vote, a reassignment), the
+>   other call starts again from its own read, a few times at most, and may take effect too
+>   (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#untilClaimed`).
+>   The `INVALID_STATE` row of `content/docs/automation/approvals.mdx` states both this refusal and
+>   the one for a request whose flow run does not wait on it.
 > - **An escalation that reassigns** changes the slate after its marker, by the same write. Where
 >   another action moved the slate first, the sweep reads the request again and writes on it as it
 >   reads then; where somebody ended the request first, their action stands and nothing is
