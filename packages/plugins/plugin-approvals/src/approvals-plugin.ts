@@ -520,7 +520,8 @@ export class ApprovalsServicePlugin implements Plugin {
     // wants no engine-level approval wiring wants neither half; leaving the
     // lock off and the cancel on would be a shape nobody asked for).
     // Delegation write-guard: a self-service OOO delegation may only name the
-    // acting user as delegator (#1322 follow-up). All bind under the same
+    // acting user as delegator, and someone else's may only be ended early
+    // (#1322 follow-up). All bind under the same
     // package id, so unbindAllHooks clears them together.
     if (!this.options.disableAutoHooks) {
       try {
@@ -545,7 +546,7 @@ export class ApprovalsServicePlugin implements Plugin {
         // approval its delete cancelled, through the engine's internal judge
         // slot: bound beside the delete-cancel hook whose cancels it judges.
         bindRestoreJudge(engine);
-        bindDelegationWriteGuard(engine, ctx.logger);
+        bindDelegationWriteGuard(engine, ctx.logger, i18nService);
         // [#10749] Generic-door snapshot redaction. Registered here so the
         // service door and the generic data door narrow together — see
         // `payload-redaction-middleware.ts` on why one door covered alone is
