@@ -1290,8 +1290,24 @@ export interface ActionContext {
    */
   reportsSuccess?: boolean;
 
+  /**
+   * The record the action was pressed on, when it is not the context's own
+   * `record`: a list's row, a block bound to a record of its own. Set for one
+   * dispatch, through `ActionRunner.execute`'s `callContext`, by the surface
+   * that draws that record. The page a `type: 'modal'` action opens reads it.
+   */
+  actionRecord?: ActionRecord;
+
   /** Additional context data */
   [key: string]: any;
+}
+
+/** A record, named by its object and its id. */
+export interface ActionRecord {
+  /** The object's machine name, e.g. `crm_order`. */
+  objectName: string;
+  /** The record's id. */
+  recordId: string;
 }
 
 /**

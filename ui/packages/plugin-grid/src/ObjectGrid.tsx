@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2761,7 +2761,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     pinnedRightCols, unpinnedCols, rightPinnedClasses, rightPinnedCellClasses, userLeftPinnedCount,
     overlayActionsColumn,
   } = resolveObjectGridActionsColumn({
-    schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
+    schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
     wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
     recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
     deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions: inlineActionFold.folded,
@@ -3259,7 +3259,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // so `recordIdParam` / `recordIdField` injection behaves identically.
       params: { ...params, _rowRecord: row },
       toast: { showOnSuccess: false, showOnError: false },
-    } as any, { reportsRefusal: true });
+    } as any, { reportsRefusal: true, ...statedActionRecord(rest, objectName, row) });
     // Reject so the executor records this row under its own id in the result
     // (and the error CSV) instead of counting a failed action as succeeded.
     // The refusal's producer-marked `userMessage` rides on the rejection, as

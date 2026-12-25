@@ -103,7 +103,7 @@ import {
 // exporting components only; the reader's contract and its pin live there
 // (objectui#6790).
 import { readProps } from './record-alert.readProps';
-import { recordActionDispatch } from './recordActionDispatch';
+import { runRecordAction } from './recordActionDispatch';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { ActionDef } from '@object-ui/core';
 import { resolveDeclaredActionIds } from '@object-ui/types';
@@ -335,7 +335,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     if (!ctaAction?.name) return;
     // The record and its object ride the dispatch, as on `record:quick_actions`
     // (objectstack#42493, objectstack#43062, `./recordActionDispatch`).
-    void engine.getRunner().execute(recordActionDispatch(ctaAction, record, objectName));
+    void runRecordAction(engine.getRunner(), ctaAction, record, objectName);
   };
 
   return (

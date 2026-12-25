@@ -50,8 +50,8 @@ export interface ActionProviderProps {
 }
 
 interface ActionContextValue {
-  /** Execute an action */
-  execute: (action: ActionDef) => Promise<ActionResult>;
+  /** Execute an action; `callContext` is `ActionRunner.execute`'s, for this one dispatch. */
+  execute: (action: ActionDef, callContext?: Partial<ActionCtx>) => Promise<ActionResult>;
   /** Execute multiple actions in chain */
   executeChain: (actions: ActionDef[], mode?: 'sequential' | 'parallel') => Promise<ActionResult>;
   /** Whether an action is currently being executed */
@@ -167,13 +167,13 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
   }, [runner, scopeKey, subjectPermissions]);
 
   const execute = useCallback(
-    async (action: ActionDef): Promise<ActionResult> => {
+    async (action: ActionDef, callContext?: Partial<ActionCtx>): Promise<ActionResult> => {
       setLoading(true);
       setError(null);
       setResult(null);
 
       try {
-        const actionResult = await runner.execute(action);
+        const actionResult = await (callContext ? runner.execute(action, callContext) : runner.execute(action));
         setResult(actionResult);
         if (!actionResult.success) {
           setError(actionResult.error || 'Action failed');
@@ -250,7 +250,7 @@ export function useAction(): ActionContextValue {
     // This allows action components to work even without an ActionProvider
     const runner = new ActionRunner();
     return {
-      execute: (action: ActionDef) => runner.execute(action),
+      execute: (action: ActionDef, callContext?: Partial<ActionCtx>) => runner.execute(action, callContext),
       executeChain: (actions: ActionDef[], mode?: 'sequential' | 'parallel') =>
         runner.executeChain(actions, mode),
       loading: false,

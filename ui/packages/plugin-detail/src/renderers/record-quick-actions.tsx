@@ -36,7 +36,7 @@ import { actionFoldedIntoMenu, resolveDeclaredActionIds } from '@object-ui/types
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordAriaProps, type AuthoredRecordAria } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
-import { recordActionDispatch } from './recordActionDispatch';
+import { runRecordAction } from './recordActionDispatch';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -417,7 +417,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
           label={(action.label as string) || `Action ${idx + 1}`}
           onRun={async () => {
             if (typeof action.onClick === 'function') await action.onClick();
-            else if (action.name) await engine.getRunner().execute(recordActionDispatch(action, ctx?.data, objectName));
+            else if (action.name) await runRecordAction(engine.getRunner(), action, ctx?.data, objectName);
           }}
         />
       ))}
