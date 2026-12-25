@@ -27,7 +27,7 @@ import type { SettingsManifest } from '@objectstack/spec/system';
 import { lifecycleSettingsManifest } from '@objectstack/objectql';
 import * as manifestsModule from '../manifests/index.js';
 import { AI_PROVIDERS, aiModelRuleRefusal } from '../manifests/ai-models.js';
-import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko } from './index.js';
+import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko, settingsBuiltinTranslations } from './index.js';
 
 // The manifests barrel also exports action handlers and the aggregate array;
 // keep only the manifest objects.
@@ -437,4 +437,37 @@ describe('only the Chinese bundles write a name in Chinese', () => {
     expect(off('zh-Hans')).toContain('阿里通义 DashScope');
     expect(off('en-US')).toContain('Alibaba Cloud DashScope');
   });
+});
+
+/**
+ * The AI page asks for a provider twice: the default provider and the
+ * structured-output provider. The second list had no translated rows, so it
+ * kept an English remark beside a translated list, and Traditional Chinese
+ * spelled one provider two ways.
+ */
+describe('the AI page names a provider one way in each language', () => {
+  const ai = bundledManifests.find((m) => m.namespace === 'ai')!;
+  const optionsOf = (key: string) => ai.specifiers.find((s) => s.key === key)?.options ?? [];
+  const languages = Object.entries(settingsBuiltinTranslations) as typeof LOCALES;
+
+  it('reads every language pack and every provider', () => {
+    expect(languages.map(([locale]) => locale)).toEqual(expect.arrayContaining(['en', ...LOCALES.map(([l]) => l)]));
+    expect(optionsOf('provider').map((o) => o.value)).toEqual(AI_PROVIDERS.map((p) => p.id));
+    expect(optionsOf('structured_output_provider').map((o) => o.value)).toEqual(AI_PROVIDERS.map((p) => p.id));
+  });
+
+  for (const [locale, data] of languages) {
+    it(`${locale}: both provider lists read the same, and each option begins with the name on its toggle`, () => {
+      const keys = data.settings?.ai?.keys ?? {};
+      /** The list as the page shows it: the pack's row, else the source label. */
+      const shown = (key: string) =>
+        Object.fromEntries(optionsOf(key).map((o) => [String(o.value), keys[key]?.options?.[String(o.value)] ?? o.label]));
+      expect(shown('structured_output_provider')).toEqual(shown('provider'));
+      for (const { id } of AI_PROVIDERS) {
+        expect(shown('provider')[id].startsWith(keys[`${id}_enabled`]?.label), `${locale} ${id}`).toBe(true);
+        // Two lists that both fall back to English also read the same.
+        if (locale !== 'en') expect(keys.structured_output_provider?.options?.[id], `${locale} ${id}`).toBeTruthy();
+      }
+    });
+  }
 });
