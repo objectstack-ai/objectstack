@@ -1689,7 +1689,9 @@ describe('ElementTextPropsSchema', () => {
     const props = ElementTextPropsSchema.parse({ content: 'Hello' });
     expect(props.content).toBe('Hello');
     expect(props.variant).toBe('body');
-    expect(props.align).toBe('left');
+    // Nothing is written for the author: an absent side follows the reading
+    // direction, and a filled-in 'left' would pin it (objectstack#45247).
+    expect(props).not.toHaveProperty('align');
   });
 
   it('should accept full text props', () => {
