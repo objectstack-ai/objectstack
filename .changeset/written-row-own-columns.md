@@ -14,8 +14,9 @@ such a row, that column no longer reaches the write.
 
 A new `@objectstack/core` export, `defineOwnColumn`, builds a row's cells as
 its own columns; it is re-exported from the package entry and used across the
-package boundary by `@objectstack/rest`. An import now builds each row, and
-hands each row to the engine, as its own columns. The engine's write checks and
+package boundary by `@objectstack/rest` and `@objectstack/metadata-protocol`.
+An import now builds each row, and hands each row to the engine, as its own
+columns. The engine's write checks and
 the record the driver stores therefore read one and the same image of the row:
 a value a check reads is a value the written record carries, on the import path
 exactly as on a plain create.

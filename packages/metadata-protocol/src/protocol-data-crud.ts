@@ -1096,9 +1096,8 @@ export class ProtocolDataCrudFacet {
         }
         // Caller overrides win (new name, cleared unique field, reset status…).
         // Each override is set as the row's own column, so a column the object
-        // does not declare reaches the write as a column — named by the
-        // declared-field door, the answer a plain create gives — rather than
-        // being read through the row's prototype.
+        // does not declare reaches the write as a column — named, the answer a
+        // plain create gives.
         if (request.overrides && typeof request.overrides === 'object') {
             for (const [k, v] of Object.entries(request.overrides)) defineOwnColumn(data, k, v);
         }

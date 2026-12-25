@@ -215,10 +215,9 @@ export async function validate(
   // or a blank on a required field with a `defaultValue` would preview
   // `required` while the write takes the default. [#20309] Likewise a
   // numeric string on a number field is its number here, as on the write.
-  // The write reduces each row to its own columns after the two value
-  // normalisers and before its doors (`writeDataOwnKeys`); the preview does the
-  // same at the same point, so a dry run and the write judge one image of the
-  // row. An ordinary row is the same reference.
+  // A write reduces each row to its own columns (`writeDataOwnKeys`); the
+  // preview makes that same call here, so a dry run and the write judge one
+  // image of the row. An ordinary row is the same reference.
   const submittedRows = writeDataOwnKeys(normalizeNumericStringValues(
     schemaForValidation,
     normalizeBlankTypedValues(schemaForValidation, Array.isArray(data) ? data : [data]),

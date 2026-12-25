@@ -54,7 +54,7 @@ describe('writePayloadOwnKeys — a row reduced to the keys that are its own', (
         expect(out.owner_id, 'a value read only through the prototype is not carried').toBeUndefined();
     });
 
-    it('reduces a row whose prototype is an empty array (no enumerable own keys on the chain)', () => {
+    it('reduces a row to its own columns when its prototype is not a plain object', () => {
         const row: Record<string, unknown> = { code: 'a' };
         Object.setPrototypeOf(row, []);
         const out = writePayloadOwnKeys(row) as Record<string, unknown>;
@@ -124,7 +124,7 @@ describe('the engine reads a written row by its own columns', () => {
     }, { object: 'wpk_doc' });
 
     // A row that carries `owner_id` only through its prototype (a getter, not an
-    // own column) — the kind a prototype-with-enumerable-keys check lets through.
+    // own column).
     class Shadow { get owner_id() { return 'x'; } }
     const instanceRow = (code: string) => Object.assign(new Shadow(), { code }) as unknown as Record<string, unknown>;
 
