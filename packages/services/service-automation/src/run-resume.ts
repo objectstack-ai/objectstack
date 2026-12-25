@@ -1588,9 +1588,10 @@ export async function failAncestors(
             if (claim.kind === 'unavailable' && failed !== undefined) await this.keepUndelivered(failed, parent.runId);
         }
     } finally {
-        // The walk ended below a run it did not fail. If that run still waits,
-        // or cannot be read, the mark of the run it waits for stays.
-        if (below !== undefined && typeof parentId === 'string' && parentId) await this.keepUndelivered(below, parentId);
+        // The walk failed a run and not the one above it. If that one still
+        // waits, or cannot be read, the mark of the run it waits for stays.
+        const last: string | undefined = held[held.length - 1];
+        if (last !== undefined && typeof parentId === 'string' && parentId) await this.keepUndelivered(last, parentId);
         for (const runId of held) await this.releaseFailedAncestor(runId);
     }
 }
