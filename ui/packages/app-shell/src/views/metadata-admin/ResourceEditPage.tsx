@@ -175,6 +175,7 @@ import { useRegisteredMetadataInspector } from './inspector-registry.js';
 import { useRegisteredMetadataDefaultInspector } from './default-inspector-registry.js';
 import { DisabledControlReason, InspectorReadOnlyReason } from './inspectors/_shared.js';
 import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, translateSchemaIssue, translateValidationMessage } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
@@ -2775,10 +2776,12 @@ function MetadataResourceEditPageImpl({
       }
       // Map schema validation → inline field errors.
       else if (err?.status === 422 || errorCodeIsAnyOf(err, ['INVALID_METADATA', 'INVALID_PAYLOAD'])) {
-        let mapped: SchemaFormIssue[] = parsedIssues.map((x: any) => ({
-          path: Array.isArray(x.path) ? x.path.join('.') : String(x.path ?? ''),
-          message: translateValidationMessage(String(x.message ?? 'Invalid'), locale),
-        }));
+        let mapped: SchemaFormIssue[] = parsedIssues.map((x: any) => {
+          const path = Array.isArray(x.path) ? x.path.join('.') : String(x.path ?? '');
+          const message = String(x.message ?? 'Invalid');
+          const detail = missingValueDetail({ code: x.code, message }, draft, path === '' ? [] : path.split('.'));
+          return { path, message: translateSchemaIssue({ message, detail }, locale) };
+        });
         // Backend's invalid_metadata sometimes returns a flat string like
         // "<type>/<name> failed spec validation: <path>: <message>".
         // Parse it into a single inline issue + summary so users see the
