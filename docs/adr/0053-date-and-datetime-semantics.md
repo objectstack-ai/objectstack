@@ -1107,17 +1107,18 @@ which is the layer that owns that knowledge.
 >     **Amended 2026-12-25 (#45209, PR #45106 and PR #45184):** those three
 >     read the organization's day too. An approval step's `expression`
 >     approver reads it in the zone of its run, or of the resumed segment that
->     reaches the step. The condition on an AI agent's record trigger, which
->     is evaluated outside any run, asks the engine's step for the zone, as
->     the system, for the save's organization and user, as a flow's run does
->     for its own. A screen field's `visibleWhen` reads it in the zone the
->     paused screen carries (`ScreenSpec.timezone`), which is the run's at the
->     pause. The console draws the fields in that zone and the submit is
->     judged in it, not in the setting as it stands by then, so the two still
->     agree on what the user saw. A screen that carries no zone is read on the
->     UTC day on both sides. The organization that counts is the one the save
->     names. A system save that names none reads the deployment's default, by
->     the cascade above, for a flow and an agent alike.
+>     reaches the step. The condition on an AI agent's record trigger is
+>     evaluated outside any run, so the trigger asks the engine's step itself,
+>     as the system in the save's organization: the question a flow that the
+>     save starts asks. The organization is the one the save's context names;
+>     one that only the saved record names is not read. So a system save that
+>     names none reads the deployment's default, by the cascade above, for a
+>     flow and an agent alike. A screen field's `visibleWhen` reads it in the
+>     zone the paused screen carries (`ScreenSpec.timezone`), which is the
+>     run's at the pause. The console draws the fields in that zone and the
+>     submit is judged in it, not in the setting as it stands by then, so the
+>     two still agree on what the user saw. A screen that carries no zone is
+>     read on the UTC day on both sides.
 >     Only the engine's step completes a context, so an analytics seam reads
 >     the zone a query names, or the one its context came with.
 >     **Amended 2026-12-24 (#44419, PR #44651):** the engine also takes the
