@@ -1332,5 +1332,6 @@ describe('a restore that would close a parent loop', () => {
     limitReads(branch, parentNotQueryable, 'branch');
     expect(await refusal(branch, branchEntry)).toContain('it would come back with a record you cannot see as its Parent');
     expect(await valueOf(branch, branchEntry)).not.toHaveProperty('value');
-  });
+    // Walks chains of the greatest depth several times: 0.4 s idle, up to 5.1 s on a busy CI runner.
+  }, 30_000);
 });
