@@ -148,15 +148,15 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
 
   return (
     <div className={cn(BOX_CLASS, className)}>
-      {tags.map((t) => (
-        <Badge key={t} variant="secondary" className={TAG_CLASS}>
-          {t}
+      {tags.map((tag) => (
+        <Badge key={tag} variant="secondary" className={TAG_CLASS}>
+          {tag}
           <button
             type="button"
-            onClick={() => removeTag(t)}
+            onClick={() => removeTag(tag)}
             disabled={props.disabled}
             className={REMOVE_CLASS}
-            aria-label={`Remove ${t}`}
+            aria-label={t('lookup.remove', { label: tag })}
           >
             ×
           </button>

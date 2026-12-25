@@ -51,10 +51,21 @@ export interface RelatedColumnFace extends RelatedColumn {
    * Whether the reader may read the column: the lookup, and the field on the
    * related object. `false` ⇒ the list draws no such column. `true` while the
    * permission answer has not loaded, as every other column.
+   *
+   * Also `false` for a field the related object does not declare, to a reader
+   * who may not edit lists: a definition served to them leaves out a field
+   * they may not read, so whether it is gone cannot be said (ADR-0106 D1).
    */
   readable: boolean;
   /** 「Account › Industry」, both halves in the reader's language. */
   label: string;
+  /**
+   * The column's header: `own`, the label the view gives it, or else `label`.
+   * Where the related object no longer has the field it says so, to a reader
+   * who may edit lists. That reader is served the whole definition
+   * (ADR-0106 D4), so a field missing from it is gone and not withheld.
+   */
+  header: (own?: string) => string;
   /** 「Industry」, the second half of `label`. */
   shortLabel: string;
   /**
@@ -85,6 +96,9 @@ export interface RelatedColumnFace extends RelatedColumn {
 /** A related column's face by its name; `null` for every other column. */
 export type RelatedColumnResolver = (column: unknown) => RelatedColumnFace | null;
 
+/** The capability whose holder may edit a list for everyone. */
+const LIST_AUTHORING_CAPABILITY = 'manage_metadata';
+
 const sentenceCase = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
 
 const authoredLabel = (def: FieldDef | undefined, name: string): string =>
@@ -106,6 +120,7 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
 }): { relatedColumn: RelatedColumnResolver; targets: readonly string[]; lookups: ReadonlySet<string> } {
   const perms = usePermissions();
   const { fieldLabel, translateOptions } = useSafeFieldLabel();
+  const { t } = useGridTranslation();
   const targetsKey = JSON.stringify(relatedColumnTargets(columns ?? [], fields));
   const targets = useMemo(() => JSON.parse(targetsKey) as string[], [targetsKey]);
   const lookups = new Set((columns ?? []).flatMap((column) => parseRelatedColumn(column, fields)?.lookup ?? []));
@@ -134,9 +149,14 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
       const mayRead = (name: string) => (!perms?.isLoaded
         || ((!objectName || perms.checkField(objectName, lookup, 'read')) && perms.checkField(target, name, 'read')))
         && !withheld.has(name);
-      const readable = mayRead(field);
+      // Every record has an `id`, whether or not its definition lists one.
+      const undeclared = targetFields !== undefined && !declared && field !== 'id' && !withheld.has(field);
+      // `undefined` while nothing says what the reader may do: the column stays, unmarked.
+      const mayEditLists = perms?.isLoaded ? perms.systemPermissions?.includes(LIST_AUTHORING_CAPABILITY) : undefined;
+      const readable = mayRead(field) && !(undeclared && mayEditLists === false);
       return {
         lookup, field, target, label, shortLabel, declared, targetFields, readable,
+        header: (own) => (undeclared && mayEditLists ? t('grid.relatedColumn.fieldGone', { column: own || label }) : own || label),
         targetListed: canServeApiOperation(targetDef?.enable, 'list'),
         status: targetFields ? 'ready' : pending ? 'pending' : 'unread',
         // `id` answers for the related object as a whole.
@@ -156,7 +176,7 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
       faces.set(name, face);
       return face;
     };
-  }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions]);
+  }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions, t]);
 
   return { relatedColumn, targets, lookups };
 }

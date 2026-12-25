@@ -349,7 +349,7 @@ export function MetadataObjectsPage({
   return (
     <div className={className} data-testid="metadata-objects-page">
       {state.error && (
-        <pre
+        <pre dir="auto"
           data-testid="metadata-objects-page-error"
           className="mb-2 whitespace-pre-wrap rounded bg-red-50 p-2 text-xs text-red-700"
         >

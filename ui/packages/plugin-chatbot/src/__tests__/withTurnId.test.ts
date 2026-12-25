@@ -91,4 +91,11 @@ describe('withTurnId', () => {
     expect(out.body.turnId).toBeUndefined();
     expect(out.body.keep).toBe(1);
   });
+
+  it('names a restored question by the turn it was stored under, and any other by its own id', () => {
+    const restoredTurnIds = new Map([['row-1', 'c1'], ['row-2', null]]);
+    const turnOf = (id: string) =>
+      withTurnId({ body: {}, messages: [{ id, role: 'user' }], restoredTurnIds }).body.turnId;
+    expect([turnOf('row-1'), turnOf('row-2'), turnOf('asked-here')]).toEqual(['c1', 'row-2', 'asked-here']);
+  });
 });
