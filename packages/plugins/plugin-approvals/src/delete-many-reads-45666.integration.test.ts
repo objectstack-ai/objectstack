@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import type { EngineCountOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { bindRecordDeleteCancelHook } from './lifecycle-hooks.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -100,7 +100,7 @@ describe('a delete of many records asks about their approvals in blocks (#45666)
     expect(await readsOf(() => engine.delete(OBJECT, { where: { id: idOf(200) }, context: SYSTEM } as any)), 'by id').toBe(2);
     expect(await readsOf(() => deleteWhere({ id: { $in: [idOf(201)] } })), 'a filter that matches one').toBe(2);
     expect(await readsOf(() => deleteWhere({ id: { $lt: idOf(200) } })), '200 by a filter').toBe(2);
-    expect(await engine.count(OBJECT, { context: SYSTEM } as any)).toBe(1);
+    expect(await engine.count(OBJECT, { context: SYSTEM } satisfies EngineCountOptions)).toBe(1);
   });
 
   it('a few under approval among 1,100: each is ended, pending or between two steps, and no other', async () => {
@@ -145,7 +145,7 @@ describe('a delete of many records asks about their approvals in blocks (#45666)
     vi.restoreAllMocks();
     expect(failed).toBe(1);
     expect((await requestOf(idOf(3))).status).toBe('cancelled');
-    expect(await engine.count(OBJECT, { context: SYSTEM } as any)).toBe(0);
+    expect(await engine.count(OBJECT, { context: SYSTEM } satisfies EngineCountOptions)).toBe(0);
   });
 
   it('a record another writer took away first is not touched, and the records before it are still asked about again', async () => {
