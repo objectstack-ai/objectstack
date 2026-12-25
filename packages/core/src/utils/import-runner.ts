@@ -1062,7 +1062,8 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
 /**
  * The server-scoped envelope for an import's own `findData` calls. [#16638] Its parameter
  * is TYPED: as `any`, `$filter` / `$top` wire spellings cost no diagnostic at the call site.
- * ⛔ Those aliases stay accepted at the HTTP door, for callers.
+ * ⛔ The type still admits those aliases, for the callers of the HTTP door. What keeps them
+ * out of the imports' own reads is the census in `rest-server-canonical-query-ast.test.ts`.
  */
 export const importReadRequest = (
   request: FindDataRequest,

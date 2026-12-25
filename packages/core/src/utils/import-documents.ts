@@ -337,7 +337,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     keySets, data: read.data, inexactFields: read.inexactNumbers, blankKeyFields,
     scope: await (scope ??= loadMatchScope(p, objectName, context)),
     read: async (where, limit) =>
-      findRows(await p.findData(importReadRequest({ object: objectName, query: { object: objectName, where, limit } }, opts))),
+      findRows(await p.findData(importReadRequest({
+        object: objectName,
+        query: { object: objectName, where, limit },
+      }, opts))),
   });
 
   /** The ids of the lines a stored document has, as far as `ctx` sees them. */

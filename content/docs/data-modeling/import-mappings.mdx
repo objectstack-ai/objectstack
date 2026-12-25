@@ -529,7 +529,7 @@ again**, so give the mapping a key wherever the file has one.
 | `targetObject` | `string` | The object of the lines. It must have a `master_detail` field to the mapping's `targetObject`; a `lookup` is refused, because only a `master_detail` line is protected together with its document. |
 | `relationshipField` | `string` | The `master_detail` field that names the document. Needed only when the object has more than one to it. The import fills this field, so the `fieldMapping` may not. |
 | `fieldMapping` | `ImportFieldMapping[]` | The columns of the line, with the same entries and transforms as the mapping's own. A column belongs to the document or to the line, not to both. |
-| `absentLines` | `'delete'` | Required with `upsert` and `update`, refused with `insert`. The lines must take their access from the document (`sharingModel: 'controlled_by_parent'` on that field), so that a person never replaces lines they cannot see. |
+| `absentLines` | `'delete'` | Required with `upsert` and `update`, refused with `insert`. The lines must take their access from the document (`sharingModel: 'controlled_by_parent'` on the lines' object, through the field that names the document), so that a person never replaces lines they cannot see. |
 
 One child per mapping, and none on a mapping with a `connectorSource` or a `datasourceSource`.
 The import wizard does not list a mapping with `children` yet: name it in the import request.
