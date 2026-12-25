@@ -62,6 +62,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from '
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
+import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -1465,6 +1466,22 @@ export class InsertFacet {
         // [#43730] A new row whose `tree` parent chain leads back to itself is
         // refused, over the rows this batch admitted before it.
         const treeParents = treeParentGuard(schemaForValidation as any, (o, q) => this.facade.find(o, q), opCtx.context, msgCtx);
+        // [#45182] The records the rows' references name, read in batches before
+        // the rows are judged one by one: see `reference-check-batch.ts`.
+        const referenceAnswers = await BatchReferenceAnswers.read({
+          resolveObjectName: (target) => this.resolveObjectName(target),
+          getObject: (name) => this._registry.getObject(name),
+          callerReads: (o, ids, context) => this.masterDetailHeadersCallerReads(o, ids, context, 'throw'),
+          find: (o, q) => this.facade.find(o, q),
+          elevated: (context) => ObjectQL.referenceCheckContext(context),
+        }, opCtx.context, rows.length, async (i, answers) => {
+          if (rowErrors[i] !== undefined) return;
+          const view = { ...rows[i] };
+          normalizeMultiValueFields(schemaForValidation, view, 'include');
+          await this.assertReferencesResolve(
+            schemaForValidation, view, suppliedPerRow[i], opCtx.context, undefined, undefined, wallJudgesOrganization, answers,
+          );
+        });
         for (let i = 0; i < rows.length; i++) {
           if (rowErrors[i] !== undefined) continue;
           try {
@@ -1496,7 +1513,7 @@ export class InsertFacet {
             const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
             const checkReferences = async () => {
               await this.assertReferencesResolve(
-                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
+                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization, referenceAnswers,
               );
               await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
             };
