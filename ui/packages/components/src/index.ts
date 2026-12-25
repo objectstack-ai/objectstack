@@ -154,7 +154,7 @@ export type { PageHeaderPhoneFace } from './renderers/layout/page-header-phone-c
 // The record's one-row header (objectstack#35593): the host bar's two slots the
 // record header draws into, and the record state's tags and button group.
 export { RecordHeaderBarContext, RecordHeaderStateContext } from './renderers/layout/record-header-bar-context';
-export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderStageParts, RecordHeaderState, RecordHeaderTitle } from './renderers/layout/record-header-bar-context';
+export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderMoreMenu, RecordHeaderStageParts, RecordHeaderState, RecordHeaderTitle } from './renderers/layout/record-header-bar-context';
 // The entries that header draws, reported to the host (objectstack#43809): the
 // console's command palette lists a record page's own actions from it.
 export { useReportDrawnHeaderActions } from './renderers/layout/record-header-drawn-actions';

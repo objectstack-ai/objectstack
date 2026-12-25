@@ -1131,6 +1131,9 @@ export function AutomationsPillar({
     return () => document.removeEventListener('keydown', onKey);
   }, [inSlot, flowSelectionKey]);
 
+  // The flow's name for a reader, in the viewer's language (objectstack#45051).
+  const flowTitle = current ? flowLabels?.flowLabel || current.label || current.name : flowName;
+
   // The Configuration's body, in the aside beside the canvas or, on a folded
   // row, in the drawer over it (objectui#11795). objectstack#26730 — the ref
   // is where a refusal's "Show me" looks for the input it names.
@@ -1173,7 +1176,7 @@ export function AutomationsPillar({
             <FlowSettingsInspector
               draft={draft}
               onPatch={onPatch}
-              label={current.label || current.name}
+              label={flowTitle}
               readOnly={editLocked}
               readOnlyReason={editLocked ? editLockedReason : undefined}
               locale={locale}
@@ -1426,7 +1429,6 @@ export function AutomationsPillar({
       onCopied: onFlowCopied,
     },
   });
-  const flowTitle = current ? flowLabels?.flowLabel || current.label || current.name : flowName;
 
   return (
     <div className="flex h-full flex-col">

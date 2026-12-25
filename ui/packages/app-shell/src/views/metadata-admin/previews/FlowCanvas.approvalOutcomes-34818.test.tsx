@@ -13,6 +13,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { FlowCanvas, approvalOutcomes } from './FlowCanvas';
 import { freshNodeId } from './flow-problems';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 beforeEach(() => {
   // The palette hook's GET of the engine's action list, answered "engine absent".
@@ -123,6 +125,22 @@ describe('an approval is inserted with approve and reject edges (objectstack#348
       ['Approve', 'Approve\napprove'],
       ['Reject', 'Reject\nreject'],
       ['approve', 'approve'],
+    ]);
+  });
+
+  // objectstack#45339 — the engine takes the exact keyword and nothing near it,
+  // so a near miss is drawn as typed instead of as the branch it is not.
+  it('a label that only resembles a keyword is drawn as it was typed', () => {
+    renderCanvas(
+      [START, { id: 'appr', type: 'approval', label: 'Sign-off' }, { id: 'window', type: 'approval_revise', label: 'Awaiting revision' }, NOTE],
+      [
+        { id: 'edge_1', source: 'appr', target: 'node_1', label: ' approve ' },
+        { id: 'edge_2', source: 'appr', target: 'window', label: 'Revise' },
+        { id: 'edge_3', source: 'window', target: 'appr', label: 'RESUBMIT', type: 'back' },
+      ],
+    );
+    expect(Array.from(document.querySelectorAll('[data-branch-label]')).map((p) => p.getAttribute('title'))).toEqual([
+      ' approve ', 'Revise', 'RESUBMIT',
     ]);
   });
 });
