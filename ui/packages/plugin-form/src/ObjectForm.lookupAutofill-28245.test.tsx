@@ -1035,7 +1035,7 @@ describe('every record form — a pick fills no field the person may not write (
       await waitFor(() => expect(shown('code')).toBe('USD'));
       await pick('product', 'Widget');
       if (filled) await waitFor(() => expect(shown('amount')).toContain('100'));
-      else expect((await screen.findByTestId('lookup-autofill-withheld')).textContent).toContain('EUR');
+      else await waitFor(() => expect(screen.getByTestId('lookup-autofill-withheld').textContent).toContain('EUR'));
       expect(shown('code')).toBe(code);
       if (!filled) expect(shown('amount')).toBe('');
       unmount();
