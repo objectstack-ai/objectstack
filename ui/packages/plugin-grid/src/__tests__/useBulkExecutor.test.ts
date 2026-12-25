@@ -379,13 +379,13 @@ describe('useBulkExecutor', () => {
       expect(ds.update).toHaveBeenCalledWith('task', '2', { priority: 'high' });
       expect(result.current.result?.errors).toEqual([]);
 
-      // ...and undo skips it: only the rows that landed in the run are reverted.
+      // ...and undo covers it with the others: the retry wrote it too.
       ds.update.mockClear();
       ds.update.mockResolvedValue({});
       await act(async () => {
         await result.current.undo();
       });
-      expect(ds.update.mock.calls.map((c) => c[1]).sort()).toEqual(['1', '3']);
+      expect(ds.update.mock.calls.map((c) => c[1]).sort()).toEqual(['1', '2', '3']);
     });
 
     it('keeps each failed row of a bulkDelete BulkWriteResult too', async () => {
