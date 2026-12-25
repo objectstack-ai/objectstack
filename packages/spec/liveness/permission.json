@@ -75,6 +75,13 @@
           "evidence": "packages/plugins/plugin-security/src/permission-evaluator.ts#OPERATION_TO_PERMISSION (the map row: delete→allowDelete); packages/plugins/plugin-security/src/permission-evaluator.ts#PermissionEvaluator (`const permKey = OPERATION_TO_PERMISSION[operation]` in `checkObjectPermission` — the gate that reads the bit); packages/plugins/plugin-security/src/permission-evaluator.ts#crudBucketForOperation (the same map switched into the object-capability buckets)",
           "note": "Proof-bound 2026-08-23 (commit de6e2bfcb) — the delete verb of the same persona × CRUD matrix, both directions per cell, asserted on POST-STATE (the deleted row is gone; the denied delete left the row standing). See `allowCreate` for the binding rationale. 2026-08-28: RE-ANCHORED (commit 9ee2dcfbd) and REPOINTED — `permission-evaluator.ts:15` had rotted onto a docblock line about the 2026-08-26 ruling that retired `allowRestore`/`allowPurge`; the map itself begins at ~:23. All five `:15` citations in this file rotted together, which is what a shared constant does when its file gets a new header: one edit above it invalidates every entry that cites it, and none of them can notice. Anchored to the constant instead, plus the two verbs that consume it. Re-closed by hand against c459da6bc."
         },
+        "allowDeleteOwn": {
+          "status": "live",
+          "verifiedAt": "2026-12-25",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/plugins/plugin-security/src/permission-evaluator.ts#PermissionEvaluator (`grantsOwnDelete`: the key itself, bounded by read, never read off a `'*'` entry); packages/plugins/plugin-security/src/own-delete-admission.ts#ownDeleteAdmissionFor (the stored row's `owner_id` against the person, for the caller and the delegator); packages/objectql/src/own-delete-set-judge.ts#judgeOwnDeleteSet (the whole cascade set judged before the first row is removed); packages/spec/src/security/object-permission-grants.ts#objectPermissionGrants (the one fold: bounded by read, implied by allowDelete and modifyAllRecords, never answering allowDelete)",
+          "note": "ADR-0090 D5, note of 2026-12-24 (#40588): a by-id delete of a record the person owns, with its own controlled_by_parent lines, into the recycle bin. No operation maps to it in OPERATION_TO_PERMISSION: the delete gate asks `allowDelete` first and this key only for one stored row whose owner is the person. Optional, no default. Refused on `'*'` (checkOwnDeleteNotOnWildcard) and on a guest binding (high-privilege.ts, `guest_delete_own`); a set bound to everyone may carry it."
+        },
         "allowExport": {
           "status": "live",
           "verifiedAt": "2026-09-25",

@@ -581,7 +581,20 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     ): void;
     registerMiddleware(
         fn: (opCtx: any, next: () => Promise<void>) => Promise<void>,
-        options?: { object?: string },
+        options?: {
+            /** The object the middleware runs for; absent or `'*'` = every object. */
+            object?: string;
+            /**
+             * [ADR-0148 D2] The middleware is a gate of `delete`: every refusal
+             * of a delete it makes, it makes before it calls `next()`, and until
+             * then it only reads. The engine may run it with a `next()` that
+             * does nothing, to ask whether the rows of a cascade may go before
+             * the first of them does. Never set it on a middleware that writes,
+             * counts or publishes for a delete. An engine without the seam
+             * ignores it.
+             */
+            judgesDelete?: true;
+        },
     ): void;
     /**
      * Whether a middleware is registered FOR `objectName` — a

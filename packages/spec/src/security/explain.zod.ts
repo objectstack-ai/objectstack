@@ -654,6 +654,12 @@ export const AccessMatrixEntrySchema = lazySchema(() => z.object({
    * author the bit is byte-identical to the one built before the bit existed.
    */
   viewAllFields: z.boolean().optional(),
+  /**
+   * The set's raw `allowDeleteOwn` bit on the entry: delete a record the
+   * holder owns, where `delete` is not granted. Emitted only when `true`, as
+   * `viewAllFields` is.
+   */
+  deleteOwn: z.boolean().optional(),
   readScope: z.string().optional(),
   writeScope: z.string().optional(),
   /** The object's declared OWD (record baseline) for context. */
