@@ -222,7 +222,7 @@ export function ConfigPanelRenderer({
       tabIndex={tabIndex}
       style={style}
       className={cn(
-        'absolute inset-y-0 right-0 w-full sm:w-[var(--config-panel-width,280px)] sm:relative border-l bg-background flex flex-col shrink-0 z-20',
+        'absolute inset-y-0 end-0 w-full sm:w-[var(--config-panel-width,280px)] sm:relative border-s bg-background flex flex-col shrink-0 z-20',
         className,
       )}
     >

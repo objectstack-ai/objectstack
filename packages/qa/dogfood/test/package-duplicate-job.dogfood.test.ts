@@ -88,7 +88,11 @@ describe('duplicating a package with pull jobs', () => {
         const scheduled = async () => (await (stack.kernel.getService('job') as { listJobs(): Promise<string[]> }).listJobs())
             .filter((key) => key.startsWith('runtime:'));
         expect(await scheduled(), 'only the original is on the schedule').toEqual([`runtime:${SOURCE}:dja_orders`]);
-        expect(answer.notes).toEqual([{ type: 'job', name: 'djb_orders', label: 'Sync orders', code: 'job_switched_off' }]);
+        // The copy's mapping still fills the original's object, and the note says which.
+        expect(answer.notes).toEqual([{
+            type: 'job', name: 'djb_orders', label: 'Sync orders', code: 'job_switched_off',
+            sharedObject: { name: 'dupjobhost_order', label: 'Order' },
+        }]);
         const copied = await item('job', 'djb_orders', COPY);
         expect(copied).toMatchObject({ schedule: job.schedule, pull: { mapping: 'djb_pull' }, enabled: false });
         expect(await item('job', 'dja_orders', SOURCE), 'the original is as it was').toEqual(original);

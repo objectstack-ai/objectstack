@@ -20,13 +20,14 @@ export const INVITE_PLACEMENT_POSITIONS_WIDGET = 'delegable-positions';
 /**
  * [ADR-0105 D8] The placement half of Setup's Invite User, on all four mirrors
  * (sys_user, sys_member, sys_invitation, sys_organization): the business unit
- * the invitee lands in and the positions they hold once they accept. The body
+ * the invitee joins and the positions they hold there once they accept. The body
  * keys are the ones `invite-member` already takes (`businessUnitId`,
  * `positions`), and the issuance check authorizes them against the issuer's
  * `adminScope`, so a value outside the issuer's scope is refused loudly.
  *
- * Both or neither: the console hides both params when the issuer has nothing
- * to delegate and refuses a half placement before it submits. Inline params,
+ * A unit needs no position: the invitee then joins the unit and holds none.
+ * Positions need a unit, and the console asks for it before it submits. It
+ * hides both params when the issuer has no unit to delegate. Inline params,
  * not field-backed, because only sys_invitation carries the two fields and
  * each mirror must read the same.
  */
@@ -39,7 +40,7 @@ export const INVITE_PLACEMENT_PARAMS: ActionParam[] = [
     label: 'Business Unit',
     required: false,
     helpText:
-      'Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed.',
+      'Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed.',
   },
   {
     name: 'positions',
@@ -48,10 +49,10 @@ export const INVITE_PLACEMENT_PARAMS: ActionParam[] = [
     label: 'Positions',
     required: false,
     helpText:
-      'Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed.',
+      'Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed.',
   },
 ];
 
 /** The `ai.description` clause naming the two placement params. */
 export const INVITE_PLACEMENT_AI_CLAUSE =
-  'Optionally place the invitee: businessUnitId (a sys_business_unit id) together with positions (position names), both or neither, only inside what the caller may delegate.';
+  'Optionally place the invitee: businessUnitId (a sys_business_unit id), alone or with positions (position names). Positions need a businessUnitId. Only inside what the caller may delegate.';

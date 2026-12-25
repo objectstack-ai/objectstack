@@ -14,7 +14,7 @@
  * Worker together with its webhook secret, and then asks the live service for its source digest: it succeeds only when
  * the answer is this checkout's. A service that is writing is first asked to finish the stroke in hand (`drainLive`):
  * the upload restarts it at once (`code_update_strategy` in `wrangler.jsonc`), and a stroke cut off there is never run
- * again. `FLEET_WRITE_SERVICE_MODE` (`record`, the
+ * again. The uploaded version carries this deploy's own id, by which it knows that the pause was the one before's. `FLEET_WRITE_SERVICE_MODE` (`record`, the
  * default, `trial` or `write`) and `OS_FLEET_APP_ID` go into its configuration. The App key does not pass through here. `schema.sql` only creates what is missing: a later change to a column needs its own
  * migration. `records` takes the comparison's own window and writes the rows `compare.mjs` reads for it, EDGE_MS wider on
  * both sides. They name target repositories, so the file stays on the machine: ⛔ never an artifact of a public
@@ -64,14 +64,14 @@ function runWrangler(args, { cwd, env, capture = false }) {
   return execFileSync('npx', ['--yes', WRANGLER, ...args], { cwd, env: wranglerEnv(env), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'] });
 }
 
-/** The deployable configuration: the committed one with the database's id, the mode and the App id, beside the bundle it names. */
-export function configFor(text, { databaseId, mode, appId }) {
+/** The deployable configuration: the committed one with the database's id, the mode, the App id and this deploy's own id, beside the bundle it names. */
+export function configFor(text, { databaseId, mode, appId, deployId }) {
   const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
   const [database] = config.d1_databases ?? [];
   if (database?.database_id !== 'SET_BY_THE_DEPLOY' || !config.main || !config.vars) throw new Error('wrangler.jsonc no longer holds the values the deploy fills in');
   database.database_id = databaseId;
   config.main = 'worker.mjs';
-  config.vars = { FLEET_WRITE_SERVICE_MODE: mode, OS_FLEET_APP_ID: appId };
+  config.vars = { FLEET_WRITE_SERVICE_MODE: mode, OS_FLEET_APP_ID: appId, FLEET_WRITE_SERVICE_DEPLOY: deployId };
   return JSON.stringify(config, null, 2);
 }
 
@@ -127,7 +127,7 @@ async function deploy({ env, wrangler, buildBundle, sleep, fetchImpl, now }) {
 
     const config = join(dirname(OUTFILE), 'wrangler.jsonc');
     mkdirSync(dirname(config), { recursive: true });
-    writeFileSync(config, configFor(readFileSync(join(HERE, 'wrangler.jsonc'), 'utf8'), { databaseId, mode, appId }));
+    writeFileSync(config, configFor(readFileSync(join(HERE, 'wrangler.jsonc'), 'utf8'), { databaseId, mode, appId, deployId: new Date(now()).toISOString() }));
     wrangler(['d1', 'execute', DATABASE, '--remote', '--yes', '--config', config, '--file', join(HERE, 'schema.sql')], { cwd: scratch, env });
 
     const secrets = join(scratch, 'secrets.json');

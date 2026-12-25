@@ -577,7 +577,7 @@ function StudioMenuBody({
                     aria-expanded={advancedOpen}
                     aria-controls={advancedId}
                     onClick={toggleAdvanced}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-sidebar-foreground/80 outline-none ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2"
+                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-start text-xs font-medium text-sidebar-foreground/80 outline-none ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2"
                   >
                     <ChevronRight
                       className={cn('h-3.5 w-3.5 shrink-0 transition-transform', advancedOpen && 'rotate-90')}

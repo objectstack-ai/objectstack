@@ -151,6 +151,7 @@ import type {
   DiscardPackageDraftsResponse,
   ListPackageCommitsResponse,
   GetPackageCustomizationsResponse,
+  RevertPackageCommitRequest,
   RevertPackageCommitResponse,
   RollbackToPackageCommitResponse,
   PackageExportManifest,
@@ -3623,8 +3624,32 @@ export class ObjectStackClient {
         return this.unwrapResponse<ListPackageCommitsResponse>(res);
     },
 
-    /** ADR-0067: revert ONE commit (the revert is itself a commit). */
-    revertCommit: async (id: string, commitId: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<RevertPackageCommitResponse> => {
+    /**
+     * ADR-0067: revert ONE commit (the revert is itself a commit).
+     *
+     * **A commit whose items were changed since it was made has to be answered
+     * for.** The server compares every item with the version the commit wrote.
+     * When one was edited, deleted or created again since, or the commit does
+     * not record what it wrote, the call rejects with `err.httpStatus` `409`
+     * and `err.code` `COMMIT_REVERT_CONFIRMATION_REQUIRED`, and nothing is
+     * written. `err.details.findings` lists each such item: its `type` and
+     * `name`, the `change`, who made it (`by`, a user id) and when (`at`).
+     *
+     * ⛔ Show the findings to the person who decides, then call again with
+     * `laterEdits`: `'keep'` leaves those items as they are and reverts the
+     * rest (the answer names them in `kept`), `'replace'` reverts them too
+     * (`replaced`). Send `err.details.findingSet` as `findingSet` with it: if
+     * an item changes once more in between, the call is refused again instead
+     * of acting on a choice made for an older state.
+     */
+    revertCommit: async (id: string, commitId: string, opts?: {
+        /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */
+        actor?: string;
+        /** The choice for items changed since the commit: `'keep'` them, or `'replace'` them with the rest. Omit it unless a revert was refused for want of it. */
+        laterEdits?: RevertPackageCommitRequest['laterEdits'];
+        /** The `findingSet` of the refusal this call answers, copied from `err.details.findingSet`. */
+        findingSet?: string;
+    }): Promise<RevertPackageCommitResponse> => {
         const route = this.getRoute('packages');
         const res = await this.fetch(
             `${this.baseUrl}${route}/${encodeURIComponent(id)}/commits/${encodeURIComponent(commitId)}/revert`,
@@ -3633,7 +3658,11 @@ export class ObjectStackClient {
         return this.unwrapResponse<RevertPackageCommitResponse>(res);
     },
 
-    /** ADR-0067: roll back through all commits newer than `commitId`. */
+    /**
+     * ADR-0067: roll back through all commits newer than `commitId`. A rollback
+     * takes later edits back with each commit and does not ask; the answer's
+     * `replaced` names every item whose later edit it replaced.
+     */
     rollback: async (id: string, commitId: string, opts?: { /** @deprecated Ignored: the server records the signed-in caller, never a name the request supplies. */ actor?: string }): Promise<RollbackToPackageCommitResponse> => {
         const route = this.getRoute('packages');
         const res = await this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(id)}/rollback`, {
@@ -7104,11 +7133,11 @@ export class ObjectStackClient {
           flowName: string,
           runId: string,
           signal?: {
-              /** Screen input values, applied as bare flow variables. */
+              /** What the screen asks for, applied as bare flow variables; a step that asks for nothing takes none. */
               inputs?: Record<string, unknown>;
-              /** Node output, namespaced under the suspended node's id. */
+              /** Data for the step, namespaced under the suspended node's id. */
               output?: Record<string, unknown>;
-              /** Out-edge to follow (e.g. an approval's `approve` / `reject`). */
+              /** Out-edge to follow, where no out-edge of the step carries a condition. */
               branchLabel?: string;
           },
           address?: QualifiedAddressOptions,

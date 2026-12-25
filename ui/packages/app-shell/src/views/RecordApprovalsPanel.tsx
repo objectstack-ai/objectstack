@@ -622,13 +622,13 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   data-unstaffed={chip.unstaffed ? 'true' : undefined}
                 >
                   {chip.person ? <ApproverPersonReference person={chip.person} /> : chip.label}
-                  {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
+                  {chip.detail && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.detail}</span>}
                   {chip.origin && (
-                    <span className="ml-1 text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
+                    <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
                   )}
-                  {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
+                  {chip.group && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.group}</span>}
                   {chip.count > 1 && (
-                    <span className="ml-1 text-muted-foreground">
+                    <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">
                       · {String(t('approvalsInbox.approverSlots', {
                         defaultValue: 'holds {{count}} approver slot(s)',
                         count: chip.count,

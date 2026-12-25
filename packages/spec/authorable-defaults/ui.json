@@ -38,7 +38,6 @@
     "ui/ElementTextInputProps:disabled = false",
     "ui/ElementTextInputProps:inputType = \"text\"",
     "ui/ElementTextInputProps:required = false",
-    "ui/ElementTextProps:align = \"left\"",
     "ui/ElementTextProps:variant = \"body\"",
     "ui/Form:type = \"simple\"",
     "ui/FormField:span = \"auto\"",

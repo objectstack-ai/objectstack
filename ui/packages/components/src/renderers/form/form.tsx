@@ -42,7 +42,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 import { CharacterCount } from '../../custom/character-count';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -3749,8 +3749,15 @@ ComponentRegistry.register('form',
           raiseRefusal(notExecuted, 'notExecuted');
           return;
         }
+        // The record and its lines are more changes than one save takes, so
+        // none was written (objectstack#45358). It names no field either.
+        const tooLarge = saveTooLargeMessage(error, t);
+        if (tooLarge) {
+          raiseRefusal(tooLarge);
+          return;
+        }
         // Not known yet, stored by an earlier attempt, others are saving, or too
-        // much for one save (objectstack#44545): nothing entered here is wrong.
+        // slow for one save (objectstack#44545): nothing entered here is wrong.
         const outcome = saveOutcomeMessage(error, t, { inForm: true });
         if (outcome) {
           raiseRefusal(outcome, 'outcome');

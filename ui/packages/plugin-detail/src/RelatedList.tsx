@@ -94,6 +94,7 @@ import {
   isDeadlineSettled,
   isActionSwitchedOff,
   ActionRunner,
+  type ActionContext,
   type ActionDef,
   type ActionResult,
   type FilterNode,
@@ -439,7 +440,7 @@ type FieldReadPolicy = ReturnType<typeof usePermissions>;
  */
 function localActionContext(runner: ActionRunner): React.ContextType<typeof ActionCtxReact> & object {
   return {
-    execute: (action) => runner.execute(action),
+    execute: (action, callContext) => runner.execute(action, callContext),
     executeChain: (actions, mode) => runner.executeChain(actions, mode),
     loading: false,
     error: null,
@@ -4318,13 +4319,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const enlargedGridActions = React.useMemo(() => {
     if (!enlargedGrid || !hasCustomRowActions || !onRowAction) return null;
     const surrounding = outerActions ?? localActionContext(new ActionRunner());
-    const execute = async (action: ActionDef): Promise<ActionResult> => {
+    const execute = async (action: ActionDef, callContext?: Partial<ActionContext>): Promise<ActionResult> => {
       const params = action?.params as Record<string, unknown> | undefined;
       const row = params?._rowRecord;
       const def = row && typeof action?.name === 'string'
         ? rowActions!.find((candidate) => candidate.name === action.name)
         : undefined;
-      if (!def) return surrounding.execute(action);
+      if (!def) return callContext ? surrounding.execute(action, callContext) : surrounding.execute(action);
       await onRowAction(def, row);
       return { success: true };
     };
