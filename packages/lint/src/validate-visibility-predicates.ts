@@ -706,7 +706,6 @@ function predicateSource(v: unknown): string | undefined {
   return undefined;
 }
 
-/** Does the predicate reference `<root>.<x>` as a leading binding root? */
 /**
  * Does the predicate read a member THROUGH `root`? Asked of the canonical AST,
  * which has no brackets left in it, so `(data).x`, `data['x']` and
