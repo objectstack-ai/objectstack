@@ -21,6 +21,8 @@ import { Suspense, lazy, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 // ObjectForm stands in for any lazily-loaded screen body. It resolves only when
 // this deferred promise settles, so the suspension is observable mid-flight.

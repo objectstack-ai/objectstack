@@ -21,6 +21,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const toastError = vi.fn();
 const toastSuccess = vi.fn();

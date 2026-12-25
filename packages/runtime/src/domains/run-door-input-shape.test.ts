@@ -32,6 +32,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { FieldErrorCode } from '@objectstack/spec/api';
+// The dispatcher's reach loads this lazily; pay its first load during collection.
+import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
