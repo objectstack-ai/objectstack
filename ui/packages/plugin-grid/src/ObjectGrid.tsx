@@ -94,6 +94,7 @@ import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { phoneCardTint } from './objectGridPhoneCardTint';
+import { ruleRowLook } from './objectGridRuleRow';
 import { GroupRow } from './GroupRow';
 import { resolveRowCrudAffordances, resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -113,6 +114,7 @@ import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
@@ -1687,9 +1689,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions });
+  const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1769,6 +1772,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45197 — a refused edit the table keeps goes with its record.
+        isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
           ? {
@@ -4326,10 +4331,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // that verdict, which is what this adds.
     showAddRow: !!operations?.create && addRowGranted,
     onAddRecord: onAddRecord,
-    rowClassName: schema.rowColor || rowTint
-      ? (row: any, _idx: number) => rowTintClassOf(row)
+    rowClassName: schema.rowColor || rowTint || schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(rowTintClassOf(row), getRowStyle(row)).className
       : undefined,
-    rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
+    rowStyle: schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(undefined, getRowStyle(row)).style
+      : undefined,
     frozenColumns: declaredFrozenColumns,
     onSelectionChange: (rows: any[]) => {
       setSelectedRows(rows);

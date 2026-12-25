@@ -145,7 +145,7 @@ function PerfTab() {
             p.durationMs > 16 ? 'bg-red-50 text-red-700' : 'bg-muted/30',
           )}
         >
-          <span className="truncate mr-2">{p.type}{p.id ? `:${p.id}` : ''}</span>
+          <span className="truncate me-2">{p.type}{p.id ? `:${p.id}` : ''}</span>
           <span className="shrink-0 tabular-nums">{p.durationMs.toFixed(2)}ms</span>
         </div>
       ))}
@@ -302,7 +302,7 @@ export function DebugPanel({
             )}
             data-testid={`debug-tab-${tab.id}`}
           >
-            {tab.icon && <span className="mr-1">{tab.icon}</span>}
+            {tab.icon && <span className="me-1">{tab.icon}</span>}
             {tab.label}
           </button>
         ))}

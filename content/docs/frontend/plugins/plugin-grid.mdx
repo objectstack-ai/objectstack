@@ -606,6 +606,8 @@ row whose new value would sort it elsewhere stays in place until the next load
   and both groups' counts and subtotals are correct (a server-grouped grid
   reads its group headers and open groups' rows again then). Any other save is
   in its group's subtotals at once, and in the footer total of a flat grid.
+- **A commit made while its row is still saving** is sent once that save is
+  over, also when the save is refused or the user has left the list meanwhile.
 - **A refused save** keeps the typed value and shows the server's reason on the
   cell. Escape puts the stored value back. A later edit on the same row is sent
   together with the refused one, as one update. When the reason names a field

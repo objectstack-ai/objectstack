@@ -67,7 +67,7 @@ import {
   isExpressionEnvelopeShaped,
 } from '@objectstack/spec/automation';
 import { fieldsForNodeType, type FlowConfigColumn } from '../inspectors/flow-node-config.js';
-import { nodeOutputRefs } from '../inspectors/flow-scope.js';
+import { createRecordItemRefs, nodeOutputRefs } from '../inspectors/flow-scope.js';
 
 type Rec = Record<string, unknown>;
 type Path = ReadonlyArray<string | number>;
@@ -604,6 +604,7 @@ export function declaredRoots(flow: { nodes?: unknown; variables?: unknown }): S
     for (const ref of nodeOutputRefs(node)) {
       if (!(id && ref.token.startsWith(`${id}.`))) add(ref.token);
     }
+    for (const ref of createRecordItemRefs(node)) add(ref.token);
     if (isRec(node.config)) add(str(node.config.errorVariable));
   }
   return out;

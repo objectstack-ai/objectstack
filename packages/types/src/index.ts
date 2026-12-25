@@ -163,6 +163,7 @@ export * from './summary-recompute-answer.js';
 // each other; both already depend on this package.
 export * from './packaged-item-turned-off.js';
 export * from './flow-runtime-state.js';
+export * from './self-triggered-flow.js';
 // [#36895] The Studio addresses a server hands out for a saved draft's review.
 // Its producers (cli's `os meta register`, runtime's MCP authoring tools)
 // cannot depend on the Console; both already depend on this package.

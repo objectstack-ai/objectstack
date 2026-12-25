@@ -1339,7 +1339,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               data-testid={`filter-tab-${tab.id}`}
               onClick={() => handleTabChange(tab.id)}
-              className="inline-flex items-center h-7 pl-3 pr-1 text-xs font-medium rounded-l-md"
+              className="inline-flex items-center h-7 ps-3 pe-1 text-xs font-medium rounded-s-md"
             >
               {tab.label}
             </button>
@@ -1349,7 +1349,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               onClick={() => handleRemoveTab(tab.id)}
               title="Remove tab"
               aria-label={`Remove tab ${tab.label}`}
-              className="inline-flex items-center h-7 pl-0.5 pr-2 rounded-r-md opacity-60 hover:opacity-100"
+              className="inline-flex items-center h-7 ps-0.5 pe-2 rounded-e-md opacity-60 hover:opacity-100"
             >
               <X className="h-3 w-3" />
             </button>

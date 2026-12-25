@@ -285,7 +285,7 @@ export function StudioPackageSwitcher({
                   <Lock className="size-3" aria-hidden="true" />
                 </span>
               )}
-              <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <ChevronsUpDown className="ms-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </>
           )}
         </button>

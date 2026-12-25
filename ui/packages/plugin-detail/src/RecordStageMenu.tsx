@@ -20,6 +20,9 @@
  *   `record:path`'s press asks (`useStageChange`).
  * - A stage the field's blocking `state_machine` cannot reach from the stored
  *   value is drawn disabled, with the reason under its name.
+ * - While the page holds unsaved changes or a save (`StageChange.held`,
+ *   objectstack#45197) the tag is dimmed and every stage is off; the menu
+ *   still opens, with the reason above the stages, where a touch reads it too.
  * - Picking a stage opens the shared in-place fill-in dialog
  *   (`RequiredFieldsDialog`, objectstack#35956): the record's name, the move,
  *   and the fields the stage makes required, if any. The move and those
@@ -39,7 +42,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
+  cn,
   type RecordHeaderStageParts,
 } from '@object-ui/components';
 import { useRecordContext, useSafeFieldLabel } from '@object-ui/react';
@@ -82,6 +87,7 @@ const RecordStageMenuBody: React.FC<RecordStageMenuProps> = ({ field, label, tag
   const { t } = useDetailTranslation();
   const { language } = useObjectTranslation();
   const { fieldOptionLabel } = useSafeFieldLabel();
+  const heldId = `${React.useId()}-held`;
   const change = useStageChange(true, field, { collectFields: true });
 
   const record = ctx?.data as Record<string, unknown> | undefined;
@@ -109,21 +115,29 @@ const RecordStageMenuBody: React.FC<RecordStageMenuProps> = ({ field, label, tag
           aria-label={t('detail.stageMenuTrigger', { stage: label })}
           data-record-stage-tag={field}
           data-record-stage-menu=""
+          aria-describedby={change.held ? heldId : undefined}
           className={TRIGGER_CLASS}
         >
-          <span className={TAG_CLASS} data-record-stage-face="">
+          <span className={cn(TAG_CLASS, change.held && 'opacity-60')} data-record-stage-face="">
             <span className="truncate">{label}</span>
             <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
           </span>
         </DropdownMenuTrigger>
+        {change.held ? <span id={heldId} className="sr-only">{change.held}</span> : null}
         <DropdownMenuContent align="start" className="min-w-[12rem]" data-record-stage-menu-list="">
+          {change.held ? (
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground" data-stage-held-reason="">
+              {change.held}
+            </DropdownMenuLabel>
+          ) : null}
           {stages.map((stage) => {
             const isCurrent = current != null && String(stage.value) === String(current);
             const reachable = isCurrent || change.admits(stage.value);
             return (
               <DropdownMenuItem
                 key={String(stage.value)}
-                disabled={!reachable}
+                disabled={!reachable || !!change.held}
+                aria-describedby={change.held ? heldId : undefined}
                 data-stage-value={String(stage.value)}
                 aria-current={isCurrent ? 'true' : undefined}
                 onSelect={() => {

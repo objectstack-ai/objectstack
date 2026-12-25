@@ -1232,6 +1232,8 @@ const persistence = (
 `onBatchSave(allChanges)` handler to a per-record `onRowSave(rowIndex, changes, row)`,
 or drop it and let the grid write through its data source.
 
+- **A commit made while its record is still saving** is sent once that save is
+  over, also when the save is refused or the list has been left meanwhile.
 - **A refused save keeps the edit**: the cell keeps what was typed and says the
   server's reason; the record's next commit sends it again together with the new
   cell, as one update.

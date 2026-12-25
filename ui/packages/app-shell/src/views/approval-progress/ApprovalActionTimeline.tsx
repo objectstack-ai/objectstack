@@ -285,7 +285,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
   ) : actions.length === 0 ? (
     <div className="text-xs text-muted-foreground">{tr('noActions', 'No actions yet.')}</div>
   ) : (
-    <ol className="relative space-y-3 pl-5 before:absolute before:left-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
+    <ol className="relative space-y-3 ps-5 before:absolute before:start-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
       {actions.map((a) => {
         const ooo = oooSubstituteNames(a, directory);
         return (
@@ -296,7 +296,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               reports; an override gets the amber attention dot instead,
               so the distinction survives a glance down the timeline. */}
           <span
-            className={`absolute -left-[18px] top-1 h-3 w-3 rounded-full ring-2 ring-background ${
+            className={`absolute -start-[18px] top-1 h-3 w-3 rounded-full ring-2 ring-background ${
               isViaOverrideRow(a) ? 'bg-amber-500'
                 : isRefusedRestore(a) ? REFUSED_RESTORE_DOT
                 : isUnchangedRestore(a) ? UNCHANGED_RESTORE_DOT

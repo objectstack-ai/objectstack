@@ -433,7 +433,7 @@ function FlowCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, 
                   {t(p.labelKey, locale)}
                 </label>
                 {choice === p && watchesObject.includes(p.triggerType) && (
-                  <div className="ml-6 mt-1.5">
+                  <div className="ms-6 mt-1.5">
                     {objectPicker((v) => {
                       setTriggerObject(v);
                       setNeeds(null);
@@ -459,7 +459,7 @@ function FlowCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, 
               </label>
               {/* The Start node's own trigger field: the same choices and labels. */}
               {choice === 'advanced' && startTrigger.trigger && (
-                <div className="ml-6 mt-1.5 space-y-3">
+                <div className="ms-6 mt-1.5 space-y-3">
                   <label className="block">
                     <span className="mb-1 block text-sm font-medium">{startTrigger.trigger.label}</span>
                     <StudioPicker

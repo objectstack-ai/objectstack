@@ -13,6 +13,7 @@ import { cn } from '../../lib/utils';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { OVERLAY_TRIGGER_MARK } from '../../lib/overlay-trigger-node';
 import { hostElementProps } from './as-trigger';
+import { KOREAN_WRAP_CLASS } from './text-wrap';
 
 type TextVariant = NonNullable<TextSchema['variant']>;
 type TextAlign = NonNullable<TextSchema['align']>;
@@ -166,7 +167,7 @@ ComponentRegistry.register('text',
     const variantClass = schema.variant ? VARIANT_CLASS[schema.variant] : undefined;
     const alignClass = schema.align ? ALIGN_CLASS[schema.align] : undefined;
     const className =
-      cn(variantClass, alignClass, schema.className || hostProps.className) || undefined;
+      cn(variantClass && KOREAN_WRAP_CLASS, variantClass, alignClass, schema.className || hostProps.className) || undefined;
 
     // The trigger of a menu, popover, tooltip or hover card has to be pressed and
     // reached by key, so there the text is drawn in a plain button, the way a bare

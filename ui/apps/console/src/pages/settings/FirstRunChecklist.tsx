@@ -802,7 +802,7 @@ export function FirstRunChecklist({
   if (foldable && !unfolded) {
     return (
       <section
-        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-1.5"
+        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 ps-4 pe-1.5"
         data-testid="first-run-checklist"
         data-folded="true"
         aria-labelledby="first-run-checklist-title"
