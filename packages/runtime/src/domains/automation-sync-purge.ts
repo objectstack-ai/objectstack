@@ -57,8 +57,9 @@ function startedMessage(started: SyncPurgeStarted): string {
             ? `Removing the ${rows} row(s) of '${object}' that name no mapping. This cannot be undone. Rows a script or another system write created on '${object}' are among them: `
                 + 'nothing tells them from rows pulled before the platform recorded the mapping. A pull brings back only what its source still sends.'
             : `Removing ${rows} row(s) of mapping '${mapping}'${holder} from '${object}'. This cannot be undone.`,
-        `The next pull of ${mapping === null ? 'every mapping into the object' : started.package === null ? 'every mapping of this name into the object' : 'this mapping'} reads from the start. How the purge goes is on sys_sync_run ${started.runId}.`,
+        `The next pull of every mapping into the object reads from the start. How the purge goes is on sys_sync_run ${started.runId}.`,
     ];
+    if (rows > 0) said.push('A record that comes back is a new one: links that pointed at the removed record stay empty.');
     if (started.left > 0) {
         said.push(
             `${started.left} older row(s) stay: they name the mapping but no package, and no run record says which one wrote them. `
@@ -77,11 +78,9 @@ function startedMessage(started: SyncPurgeStarted): string {
         );
     }
     if (started.sharedWith?.length) {
-        const mappings = [...new Set(started.sharedWith.map((job) => `'${job.mapping}' (package "${job.mappingPackage ?? ENVIRONMENT_ADDRESS_SEGMENT}")`))];
         said.push(
             `${started.sharedWith.length} other job(s) write the same records of '${object}' through another mapping: ${started.sharedWith.map(jobName).join(', ')}. `
-            + 'Records they also write can be among the removed rows, and a pull of theirs that reads only what changed does not bring those back. '
-            + `To bring them back, purge the rows of ${mappings.join(' and ')} as well, then run them.`,
+            + 'Records they also write can be among the removed rows, and their next pull writes again those its source still sends. Disable them too if the rows must stay gone.',
         );
     }
     return said.join(' ');

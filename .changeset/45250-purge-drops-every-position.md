@@ -1,5 +1,8 @@
 ---
 '@objectstack/service-automation': patch
+'@objectstack/runtime': patch
+'@objectstack/metadata-protocol': patch
+'@objectstack/spec': patch
 ---
 
 fix(automation): after one sync's rows are purged, another sync on the same object brings back what its source still sends
@@ -13,4 +16,6 @@ A purge now drops the read position of every mapping that fills the object, in t
 
 A pull of another mapping may run while the purge does. The position it reaches is recorded on its `sys_sync_run` row but not used (`holds_position` is false), so its next pull reads from the start as well.
 
-A record that comes back is a new record with a new id. A lookup with `deleteBehavior: 'set_null'` that pointed at the removed record was emptied by the purge and stays empty.
+**Before you purge: links are not restored.** A record that comes back is a new record with a new id, whichever mapping brings it. A lookup with `deleteBehavior: 'set_null'` that pointed at the removed record was emptied by the purge and stays empty; no pull fills it again. A record that the purge deleted along with it (`deleteBehavior: 'cascade'`) is gone too. The answer's `message` now says that the links stay empty.
+
+The `message` also says that the next pull of every mapping into the object reads from the start. For the jobs in `sharedWith` it says that their next pull writes their records again, where it used to say to purge their mappings too, and that they have to be disabled as well if the rows must stay gone. The hint of `sync-records-left-shared` asks for one purge where it asked for one per mapping.

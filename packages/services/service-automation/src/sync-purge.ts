@@ -85,7 +85,7 @@
  * A job that pulls the mapping is not stopped: its next run fills the table
  * again, from the start. The answer names those jobs, and apart from them the
  * jobs that write the same records through ANOTHER mapping: rows of theirs can
- * be among the removed ones, and their read position stays.
+ * be among the removed ones, and their next run brings those back.
  */
 
 import {

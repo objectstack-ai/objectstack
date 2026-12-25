@@ -534,20 +534,27 @@ export const OrdersPullJob = defineJob({
   - **The count and that check run before the answer**, page by page: allow up to
     20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
     purge; its `sys_sync_run` row says how it went.
-  - **The mapping's read position goes too**, so its next pull reads from the
-    start and writes the source's rows again. The answer's `jobs` lists the jobs
-    that will do so. To remove the rows for good, disable those jobs first. The
-    list of rows still refused (`open_refused_rows`, below) is cleared with the
-    position: that next pull reads them again and lists the ones it still refuses.
-  - **Another mapping's position stays.** `sharedWith` lists the enabled jobs that
-    write the same rows through another mapping. Rows they also write can be among
-    the removed ones, and an incremental pull of theirs does not bring those back.
-    To bring them back, purge the rows of that mapping too, then run its job.
+  - **The read position of every mapping that fills the object goes too**, in the
+    organization, so the next pull of each one reads from the start once and writes
+    the source's rows again. On a large source that one pull takes as long as the
+    first did. The answer's `jobs` lists the jobs that pull the purged mapping, and
+    `sharedWith` the enabled jobs that write the same rows through another mapping:
+    rows of theirs can be among the removed ones, and their next pull brings them
+    back. To remove the rows for good, disable all of these jobs first. The lists of
+    rows still refused (`open_refused_rows`, below) are cleared with the positions:
+    that next pull reads them again and lists the ones it still refuses.
+  - **A pull of another mapping can run beside the purge.** Rows it had read before
+    can be among the removed ones, so the position it reaches is recorded on its run
+    but not used (`holds_position` stays false), and its next pull reads from the
+    start.
+  - **Links that pointed at a removed record stay empty.** A record the source still
+    sends comes back as a new record with a new id. The purge empties a lookup with
+    `deleteBehavior: 'set_null'` when it deletes the record, and no pull fills it again.
   - **Old rows can stay.** `left` counts rows that carry the mapping's name with
     no package (above) and belong to no mapping. To remove them, send
     `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
     That removes every row of that name with no package, whichever package's
-    mapping wrote it, and drops the read position of every mapping of that name on the object.
+    mapping wrote it.
   - **Rows with no source.** `withoutSource` counts the object's rows whose
     `_sync_source` is empty: rows pulled before the platform filled that column,
     and rows a script or another system write created. They belong to no mapping,
@@ -555,7 +562,7 @@ export const OrdersPullJob = defineJob({
     `{ "object": "erp_order_copy", "withoutSource": true }`. Nothing tells the two
     kinds apart, so both go, and a pull brings back only what its source still
     sends. It is refused while a pull or purge of any mapping into the object is
-    running, and it drops every read position on the object in the organization.
+    running.
 - **Two runs at the same moment.** A mapping runs once at a time in an
   organization, and two mappings that fill one object take turns, so no row is
   created twice.
