@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.",
+        help: "For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -1304,6 +1304,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Location",
         help: "Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit's. It is read once per conversation, so a change applies from the next conversation."
+      },
+      legal_name: {
+        label: "Legal Name",
+        help: "Registered full name of the company, as printed on contracts and invoices."
+      },
+      tax_id: {
+        label: "Tax Number",
+        help: "Tax or VAT number of the company, as printed on invoices."
+      },
+      registered_address: {
+        label: "Registered Address",
+        help: "Registered address of the company, written as it should print."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank and branch that hold the company's receiving account."
+      },
+      bank_account: {
+        label: "Bank Account",
+        help: "Account customers pay into. By default every internal member can see it and only administrators can change it."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo printed on the company's documents."
       },
       parent_business_unit_id: {
         label: "Parent Business Unit",
