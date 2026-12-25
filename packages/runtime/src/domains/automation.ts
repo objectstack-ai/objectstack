@@ -5255,13 +5255,19 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // An id that names no screen is refused, never read as "none
                 // named": that would take the answer at whichever screen the
                 // run shows, which is what the caller sent it to prevent.
-                if (b.screenNodeId !== undefined && (typeof b.screenNodeId !== 'string' || b.screenNodeId === '')) {
-                    const text = typeof b.screenNodeId === 'string';
+                const expectedScreen = 'expected the id of the screen this answers (the `nodeId` of the `screen` the run was '
+                    + 'answered with), received';
+                if (b.screenNodeId === '') {
                     valueFailures.push({
                         field: 'screenNodeId',
-                        code: text ? 'invalid_value' : 'invalid_type',
-                        message: 'expected the id of the screen this answers (the `nodeId` of the `screen` the run was '
-                            + `answered with), received ${text ? 'an empty string' : jsonTypeOf(b.screenNodeId)}`,
+                        code: 'invalid_value',
+                        message: `${expectedScreen} an empty string`,
+                    });
+                } else if (b.screenNodeId !== undefined && typeof b.screenNodeId !== 'string') {
+                    valueFailures.push({
+                        field: 'screenNodeId',
+                        code: 'invalid_type',
+                        message: `${expectedScreen} ${jsonTypeOf(b.screenNodeId)}`,
                     });
                 }
                 if (valueFailures.length > 0) {
