@@ -69,6 +69,7 @@ import { SysMetadataRepository, type SysMetadataEngine } from './sys-metadata-re
 import { CreateOnlyTaken, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 import { ensureMetadataOverlayIndexes } from './migrations/overlay-index.js';
 import { currentLiveMysqlDatabase } from './migrations/live-mysql-database.testkit.js';
+import type { EngineOrder } from './engine-order.testkit.js';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const EXPECT_LIVE = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
@@ -151,11 +152,11 @@ function makeLiveEngine(pool: pg.Pool) {
     };
 
     const engine = {
-        async find(table: string, opts: { where: Record<string, unknown>; limit?: number; orderBy?: unknown; context?: unknown }) {
-            if (opts.orderBy !== undefined) throw new Error('live engine: orderBy is not compiled here');
+        async find(table: string, opts: { where: Record<string, unknown>; limit?: number; orderBy?: EngineOrder; context?: unknown }) {
+            const order = (opts.orderBy ?? []).map((key) => `"${key.field}" ${key.order === 'desc' ? 'DESC' : 'ASC'}`).join(', ');
             const params: unknown[] = [];
             const limit = typeof opts.limit === 'number' ? ` LIMIT ${opts.limit}` : '';
-            const { rows } = await on(opts.context).query(`SELECT * FROM "${table}" WHERE ${compileWhere(opts.where, params)}${limit}`, params);
+            const { rows } = await on(opts.context).query(`SELECT * FROM "${table}" WHERE ${compileWhere(opts.where, params)}${order && ` ORDER BY ${order}`}${limit}`, params);
             return rows;
         },
         async findOne(table: string, opts: { where: Record<string, unknown>; context?: unknown }) {

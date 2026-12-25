@@ -27,6 +27,7 @@ import { describe, it, expect } from 'vitest';
 // dispatch is how #4434 shipped a dead route with its suite green.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
+import { inOrder, type EngineOrder } from './engine-order.testkit.js';
 
 interface Row {
   [k: string]: unknown;
@@ -69,9 +70,9 @@ function makeFakeEngine() {
       if (table === 'sys_metadata') wheres.push(q.where);
       return tableOf(table).find((r) => matches(r, q.where)) ?? null;
     },
-    async find(table: string, q: { where: Record<string, unknown>; limit?: number }) {
+    async find(table: string, q: { where: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
       if (table === 'sys_metadata') wheres.push(q.where);
-      const rows = tableOf(table).filter((r) => matches(r, q.where));
+      const rows = inOrder(tableOf(table).filter((r) => matches(r, q.where)), q.orderBy);
       // The caller's bound, after the filter, by presence (`check:objectql-double-limit`).
       return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
     },

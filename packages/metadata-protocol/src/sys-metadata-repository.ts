@@ -3406,7 +3406,8 @@ export class SysMetadataRepository implements MetadataRepository {
 
   /**
    * The environment's monotonic event sequence. Reads `MAX(event_seq) + 1`
-   * from `sys_metadata_history`. Its callers are the put/delete bodies run
+   * from `sys_metadata_history`, as the newest row only
+   * ({@link newestHistoryNumber}). Its callers are the put/delete bodies run
    * through {@link withTxn}, and a transaction does NOT always surround them:
    * on a connection that gives none (remote Turso declares
    * `supports.transactionsUnsupported`, ADR-0119 D1) two concurrent writers
@@ -3454,15 +3455,7 @@ export class SysMetadataRepository implements MetadataRepository {
         this.noteHistoryReadable();
         return newest + 1;
       }
-      const rows = await this.engine.find(this.historyTable, {
-        where: {},
-        context: { ...ctx, isSystem: true },
-      });
-      let max = 0;
-      for (const row of rows as Array<{ event_seq?: number | null }>) {
-        const v = typeof row.event_seq === 'number' ? row.event_seq : 0;
-        if (v > max) max = v;
-      }
+      const max = await this.newestHistoryNumber('event_seq', {}, ctx);
       this.noteHistoryReadable();
       return max + 1;
     } catch (error) {
@@ -3637,18 +3630,7 @@ export class SysMetadataRepository implements MetadataRepository {
     ctx: any,
   ): Promise<number> {
     try {
-      const rows = await this.engine.find(this.historyTable, {
-        where: {
-          type: ref.type,
-          name: ref.name,
-        },
-        context: { ...ctx, isSystem: true },
-      });
-      let max = 0;
-      for (const row of rows as Array<{ version?: number | null }>) {
-        const v = typeof row.version === 'number' ? row.version : 0;
-        if (v > max) max = v;
-      }
+      const max = await this.newestHistoryNumber('version', { type: ref.type, name: ref.name }, ctx);
       this.noteHistoryReadable();
       return max + 1;
     } catch (error) {
@@ -3658,6 +3640,46 @@ export class SysMetadataRepository implements MetadataRepository {
         `the ${ref.type}/${ref.name} lineage counter that rollback resolves a snapshot by`,
       );
     }
+  }
+
+  /**
+   * [#44844] The highest `event_seq`, or the highest `version` of one item,
+   * the history table holds; `0` when it holds no row under `where`.
+   *
+   * One row is asked for, newest first, which every engine answers from the
+   * unique index the history object declares on exactly these columns
+   * (`event_seq`; `type, name, version`). It used to be every row under
+   * `where`, each with the body it recorded, to keep one number of them: the
+   * whole history of the environment for `event_seq`, on every save.
+   *
+   * What refuses a second writer that read the same number is unchanged: the
+   * two unique indexes, and {@link appendHistoryRow}'s re-read.
+   *
+   * A newest row whose number is not a number settles nothing: PostgreSQL
+   * orders NULL first descending, so a legacy row without one would hide every
+   * numbered row under it. Every row is read then, as before.
+   *
+   * @throws The driver's error, unchanged; its callers judge it by type.
+   */
+  private async newestHistoryNumber(
+    counter: 'event_seq' | 'version',
+    where: Record<string, unknown>,
+    ctx: any,
+  ): Promise<number> {
+    const context = { ...ctx, isSystem: true };
+    const highest = (rows: Array<Record<string, unknown>>) =>
+      rows.reduce((max, row) => {
+        const value = row[counter];
+        return typeof value === 'number' && value > max ? value : max;
+      }, 0);
+    const newest: Array<Record<string, unknown>> = await this.engine.find(this.historyTable, {
+      where,
+      orderBy: [{ field: counter, order: 'desc' }],
+      limit: 1,
+      context,
+    });
+    if (newest.every((row) => typeof row[counter] === 'number')) return highest(newest);
+    return highest(await this.engine.find(this.historyTable, { where, context }));
   }
 
   /**
