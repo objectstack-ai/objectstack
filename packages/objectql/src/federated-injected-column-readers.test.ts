@@ -348,6 +348,10 @@ const READERS: Record<string, Row> = {
     disposition: 'target-by-id',
     why: 'the ids read off the rows in hand load the TARGET rows; a federated row carries none',
   },
+  'engine-summaries-and-expansion.ts#parentsAreIndependent :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether one parent object of a recompute refers to another, by its declared fields; it reads no row',
+  },
   'credential-evaluation-guard.ts#judge :: referenceTargetOf()': {
     disposition: 'caller-predicate',
     why: "names the object an expand entry the caller wrote is judged against, by its declared fields; it reads no row",

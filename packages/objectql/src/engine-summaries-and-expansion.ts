@@ -51,7 +51,8 @@ import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
-import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 
@@ -193,6 +194,45 @@ const ruleReadsByIndex = new WeakMap<object, RuleReads>();
 function rollUpReadByARule(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, descriptors: readonly SummaryDescriptor[]): boolean {
   const { read } = ruleReadsOf(host);
   return descriptors.some((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
+}
+
+/**
+ * [#44313] How many parents one recompute writes at the same time. Each write
+ * is several requests to a remote database, and a recompute after a batch
+ * waited for them parent by parent. Eight leaves a pool of ten connections, the
+ * default, room for other requests.
+ */
+const PARENTS_AT_ONCE = 8;
+
+/**
+ * [#44313] May the parents of one recompute, all of `objects`, be written at
+ * the same time and end as they would one after the other? Not when the write of
+ * one can reach what the write of another reads or writes:
+ *
+ * - a roll-up above a parent object: two parents can share one parent of theirs,
+ *   and two recomputes of it at once can store the older total;
+ * - an app's own logic on the update, a hook from metadata or one registered for
+ *   the object by name (a record-triggered flow is one): it can write a row that
+ *   several parents share. The platform's hooks on every object (audit, search)
+ *   concern the one row written, as they do for two requests at the same time;
+ * - a hook that asks for its write's transaction (`requireTransaction`): each
+ *   parent would hold a connection of its own, and the locks its hooks take;
+ * - a rule that reads a roll-up of `descriptors`, where one of `objects` refers
+ *   to one of them: the rule of one parent can read the total of another.
+ */
+function parentsAreIndependent(
+  host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex'>,
+  objects: ReadonlySet<string>,
+  descriptors: readonly SummaryDescriptor[],
+): boolean {
+  const { hooks } = hooksAndFunctionsHost.of(host.facade);
+  const updateHooks = ['beforeUpdate', 'afterUpdate'].flatMap((event) => hooks.get(event) ?? []);
+  const refersToOneOfThem = (object: string): boolean =>
+    Object.values(host._registry.getObject(object)?.fields ?? {}).some((field) => objects.has(referenceTargetOf(field as never) ?? ''));
+  const names = [...objects];
+  return names.every((object) => host.getSummaryDescriptors(object).length === 0
+      && !updateHooks.some((entry) => hookNamesObject(entry, object) || ((entry.meta !== undefined || entry.requireTransaction) && hookMatchesObject(entry, object))))
+    && !(names.some(refersToOneOfThem) && rollUpReadByARule(host, descriptors));
 }
 
 /** [#44307] What every key of one row in {@link SummaryBatchScope.converted} starts with, whoever wrote it. */
@@ -925,20 +965,30 @@ export class SummariesAndExpansionFacet {
         for (const parentId of parentIds) recordFailure(desc, parentId, err);
       }
     }
-    for (const { parentObject, parentId, descs } of writes.values()) {
+    // [#44313] Each parent's failures are kept apart until all have run, so the
+    // caller reads them in the order of the parents whichever ended first.
+    const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));
+    const writeOne = async ({ parentObject, parentId, descs, failed }: (typeof queue)[number]): Promise<void> => {
       const fields: Record<string, unknown> = {};
       const computed = descs.filter((desc) => values.has(desc));
-      if (computed.length === 0) continue;
+      if (computed.length === 0) return;
       for (const desc of computed) fields[desc.summaryField] = values.get(desc)!.get(parentId);
       try {
         await writeParent(parentObject, parentId, fields);
       } catch (err) {
-        if (await parentIsAbsent(parentObject, parentId, err)) continue;
+        if (await parentIsAbsent(parentObject, parentId, err)) return;
         // The one write carried every field below, so each is as stale as
         // the write left it: one failure per field, as before.
-        for (const desc of computed) recordFailure(desc, parentId, err);
+        for (const desc of computed) failed.push([desc, err]);
       }
-    }
+    };
+    const turns = queue.values();
+    const inTurn = async (): Promise<void> => { for (const write of turns) await writeOne(write); };
+    const objects = new Set(queue.map((write) => write.parentObject));
+    const atOnce = queue.length > 1 && writeTransactionOf(this, execCtx) === undefined && parentsAreIndependent(this, objects, descriptors)
+      ? Math.min(PARENTS_AT_ONCE, queue.length) : 1;
+    await Promise.all(Array.from({ length: atOnce }, inTurn));
+    for (const { parentId, failed } of queue) for (const [desc, err] of failed) recordFailure(desc, parentId, err);
     return failures;
   }
 
