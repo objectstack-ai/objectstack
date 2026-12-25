@@ -1,6 +1,6 @@
 # REST 通道操作对照表
 
-见 `readings-channels.md`;本表逐操作列通道归属,动手前查一行:有无 REST 对应物。
+见 `readings-channels.md`;本表逐操作列通道归属,动手前查一行。
 
 ## 通道边界
 
@@ -13,7 +13,7 @@
 - ⛔ `OS_FLEET_SESSION`、赋值与 `cd … &&` 前缀都落分类器;多仓云会话首调单独裸 `cd /home/user/objectstack`。
 - 例外:项目线程容器可不带会话 id(`--route` 答 `"failed":"session"`)⇒ 必给:`dispatch.mjs` 用 `--session`,余工具读 `OS_FLEET_SESSION`。
 - 活着 = 工作流文件在 `main` 且 Actions 状态 `active`;维护者在 Actions UI 停用即整队回 `direct`。
-- dispatch 带会话令牌发往 objectstack;run 在 runner 上以逐次铸造、窄到目标仓的 App 令牌执行。
+- dispatch 带会话令牌发往 objectstack,工具自选路,同用窄到目标仓的 App 令牌:常驻服务收其状态所列 op(私有仓限标签、人与状态),余走 runner。见 `fleet-write-service/README.md`。
 - 闭合 op 表住 `fleet-write/ops.mjs`;读侧不走中继;批量恒走逐 op 工具。
 - 直调 `dispatch.mjs` 仅落地,与 PR 正文单笔 `issue_patch`(`seat-post-protocol.md` 正文行)。
 - 正文超 60,000 字节的那一笔 `post-stamped` 写走 `direct` 并印一行,身份是席位自己的用户。
@@ -24,7 +24,7 @@
 - ✓ 按标签/状态列卡 `GET /repos/{o}/{r}/issues?state=open&labels=a,b&per_page=N`,`labels=` 是真 AND。
 - ⛔ 完整性自证不跟 `Link: rel="next"`:游标枯竭停在 102,而页号走法得 287 与 448 且与总数符。
 - ⇒ 改走 `&page=N` 到短页为止,再用 `GET /repos/{o}/{r}` 的 `open_issues_count` 减开放 PR 核总数。
-- ⛔ 未核总数的枚举不是读数;成因未知,处方不依赖该头,⛔ 不把已修写成已解释。
+- ⛔ 未核总数的枚举不是读数;成因未知,⛔ 不把已修写成已解释。
 - 关键词阳性对照结构上看不见本类:必中卡落在首页照样绿,只有计数核对逮得住。
 - ⛔ 查重必须含 closed:卡刚关闭时最易被重开,开域查重漏掉刚关闭的同题卡即重复派发。
 - 开域查重是要申报的例外,不是默认;状态与标签列卡仍 `state=open`。
@@ -69,7 +69,7 @@
 ## 不可迁移 —— 只有这三件,围着它们排计划;红窗守候规则住 `readings-channels.md`
 
 1. 语义搜索:`/search/*` 被出口代理按设计拒绝。退路 = REST 列表端点加本地 grep。
-2. 看板(org Project)field_values:GraphQL-only,舰队不需要它;MCP 服务端无条件抓它才是漏点。
+2. 看板(org Project)field_values:GraphQL-only,舰队不需要它。
 3. `issue transfer`:issues 端点表无此路由(未实调)⇒ 同为 GraphQL-only;配方住 `readings-channels.md`。
 
 ## 队列路由的读法
@@ -78,7 +78,7 @@
 - 判据 ①:直接合并 `PUT .../pulls/{n}/merge` 在强制队列 ruleset 下回 405。
 - ②:PR 上的 `added_to_merge_queue` timeline 事件。③:对已入队 PR 发 `pr_update_branch` 回不能更新。
 - ①② 住 `readings-queue.md`,git 零配额四条住 `readings-channels.md`。
-- 队列 required 集按 job 与 check-run 名匹配,workflow 名从不作为 check context 出现,搜也搜不到。
+- 队列 required 集按 job 与 check-run 名匹配,workflow 名从不作为 check context 出现。
 - 改任一 job 名或 test 分片矩阵的形状,必须同一笔更新队列 required 集,否则队列静默挂起。
 - ⛔ required 选择只 gate 等待、不 gate 触发:未列入的检查照跑、算力相同,红了不再挡队列。
 - 配 required 集先排掉 push-only job:`if: github.event_name == 'push'` 的 job 在 `merge_group` 上不报到。

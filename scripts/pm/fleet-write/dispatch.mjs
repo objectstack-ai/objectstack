@@ -18,14 +18,17 @@
  * session token — measured 204 — and GitHub Actions is the broker a cloud seat
  * can reach. So a seat packs the SAME requests it would have sent directly
  * into one payload (`validate.mjs` judges it before it leaves), dispatches it
- * to the board repo, and `.github/workflows/fleet-write.yml` there executes
- * it as `objectstack-fleet[bot]` against `payload.repo`.
+ * to the board repo, and `.github/workflows/fleet-write.yml` there, or the
+ * always-on service, executes it as `objectstack-fleet[bot]` against
+ * `payload.repo`.
  *
  * ## Two routes behind `dispatch`
  *
- * A stroke whose every op the always-on service takes goes there while it says that it is writing, and to the relay
- * otherwise. `service-route.mjs` owns the choice, the service's event type and where its answer is read;
- * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay. What this file says of a run holds for the service's check run.
+ * A stroke goes to the always-on service while that says it is writing and takes every op in it, and to the relay
+ * otherwise; so do a stroke paced as a batch and, but for `TEXTLESS_OPS`, one for a private repository.
+ * `service-route.mjs` owns the choice, the service's event type and where its answer is read;
+ * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay, and `OS_FLEET_ROUTE=service` takes the service while it is on
+ * trial. What this file says of a run holds for the service's check run.
  *
  * ## The transport selector — `OS_FLEET_TRANSPORT` ∈ direct | dispatch | auto
  *
