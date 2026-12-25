@@ -96,11 +96,11 @@ describe('drill dialog over the standard list (#36256)', () => {
       columns: ['name', 'industry', 'amount'],
       userActions: { editInline: false, addRecordForm: false },
     });
-    expect(schema.filter).toBeUndefined();
+    // The measured field's own 「is not null」 filters, and is no chip (#44995).
+    expect(schema.filter).toEqual({ amount: { $null: false } });
     expect(initialFilters.conditions.map((c: any) => [c.field, c.operator, c.value])).toEqual([
       ['stage', 'equals', 'closed_won'],
       ['industry', 'equals', 'tech'],
-      ['amount', 'is_not_null', undefined],
     ]);
     expect(showViewSwitcher).toBe(false);
     for (const door of ['onSaveView', 'onAddRecord', 'onBulkAction', 'onEdit', 'onDelete', 'onSortChange', 'onFilterChange']) {
@@ -113,7 +113,7 @@ describe('drill dialog over the standard list (#36256)', () => {
     await waitFor(() => expect(lastProps()).not.toBeNull());
     React.act(() => lastProps()!.onAddedFieldsChange(['owner_id']));
     React.act(() => { lastProps()!.onColumnSummaryPick('amount', 'sum'); });
-    expect(lastProps()!.schema.columns).toEqual(['name', 'industry', { field: 'amount', summary: 'sum' }, 'owner_id']);
+    expect(lastProps()!.schema.columns).toEqual([{ field: 'name' }, { field: 'industry' }, { field: 'amount', summary: 'sum' }, { field: 'owner_id' }]);
   });
 
   it("the record's name opens its page with the shown rows, and closes the drill", async () => {
@@ -139,6 +139,78 @@ describe('drill dialog over the standard list (#36256)', () => {
     renderDialog({ target: 'drawer' });
     await waitFor(() => expect(lastProps()).not.toBeNull());
     expect(screen.queryByTestId('drill-down-dialog')).toBeNull();
+  });
+});
+
+describe('a count over the record id (#44995)', () => {
+  beforeEach(() => {
+    seenProps.mockClear();
+    ComponentRegistry.register('list-view', StubList as any);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister('list-view');
+  });
+
+  it('shows no id column and no id condition, in the list and behind 「Open in list」', async () => {
+    const openRecordList = vi.fn();
+    render(
+      <DrillNavigationProvider value={{ openRecordList }}>
+        <DrillDownDrawer
+          open
+          target="dialog"
+          onClose={vi.fn()}
+          title="Open"
+          objectName="opportunity"
+          filter={{ $and: [{ stage: 'open' }, { id: { $null: false } }] }}
+          defaultColumns={['stage', 'id']}
+          dataSource={dataSource}
+        />
+      </DrillNavigationProvider>,
+    );
+    await waitFor(() => expect(lastProps()).not.toBeNull());
+    const { schema, initialFilters } = lastProps()!;
+    expect(schema.columns).toEqual(['name', 'stage']);
+    expect(schema.filter).toBeUndefined();
+    expect(initialFilters.conditions.map((c: any) => c.field)).toEqual(['stage']);
+    fireEvent.click(screen.getByTestId('drill-open-in-list'));
+    expect(openRecordList).toHaveBeenCalledWith('opportunity', { $and: [{ stage: 'open' }] });
+  });
+});
+
+describe("the object's highlight fields as columns (#44995)", () => {
+  beforeEach(() => {
+    seenProps.mockClear();
+    ComponentRegistry.register('list-view', StubList as any);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister('list-view');
+  });
+  const definition = {
+    name: 'opportunity',
+    nameField: 'name',
+    highlightFields: ['owner', 'gone', 'secret', 'industry'],
+    fields: { name: { type: 'text' }, owner: { type: 'text' }, industry: { type: 'text' }, amount: { type: 'number' }, secret: { type: 'text', hidden: true } },
+  };
+
+  it('opens with the name, the highlights the object has and shows, and the drilled fields', async () => {
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => definition) } });
+    await waitFor(() => expect(lastProps()).not.toBeNull());
+    expect(lastProps()!.schema.columns).toEqual(['name', 'amount', 'owner', 'industry']);
+    // The first draw already has them: the list is not drawn twice.
+    expect(seenProps.mock.calls[0][0].schema.columns).toEqual(['name', 'amount', 'owner', 'industry']);
+  });
+
+  it('opens with the first business fields of an object that declares no highlights', async () => {
+    const plain = { ...definition, highlightFields: undefined, fields: { ...definition.fields, notes: { type: 'richtext' }, created_at: { type: 'datetime' }, due: { type: 'date' } } };
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => plain) } });
+    await waitFor(() => expect(lastProps()).not.toBeNull());
+    expect(lastProps()!.schema.columns).toEqual(['name', 'owner', 'industry', 'amount', 'due']);
+  });
+
+  it('leaves named columns as written', async () => {
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => definition) }, columns: ['stage', 'name'] });
+    await waitFor(() => expect(lastProps()).not.toBeNull());
+    expect(lastProps()!.schema.columns).toEqual(['stage', 'name']);
   });
 });
 

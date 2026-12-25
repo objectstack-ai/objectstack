@@ -99,6 +99,16 @@ describe('the item header gives way in order on a narrow column (objectui#12611)
     expect(meta.querySelector('[data-studio-meta-keep]')).toBeNull();
   });
 
+  it('a meta that marks an item to keep stays displayed at every row width (objectstack#45504)', () => {
+    render(
+      <StudioItemHeader icon={Workflow} title={TITLE} meta={<span data-testid="kept" data-studio-meta-keep="">Status: Not running here</span>} />,
+    );
+    const meta = screen.getByTestId('kept').parentElement as HTMLElement;
+    expect(meta).toHaveAttribute('data-slot', 'meta');
+    // With no `@min-` in front: the 640 px fold is for a meta with nothing to keep.
+    expect(meta).toHaveClass('has-[[data-studio-meta-keep]]:block', 'has-[[data-studio-meta-keep]]:min-w-min');
+  });
+
   it('the status chip keeps its pencil; its text folds into the accessible name and the tooltip', async () => {
     render(<Header />);
     const chip = screen.getByTestId('studio-item-status');
@@ -177,6 +187,28 @@ describe('the tab row never wraps (objectui#12611)', () => {
     expect(nav).toHaveAttribute('data-fade', 'start');
     for (const fade of ['start', 'end', 'both']) {
       expect(STUDIO_TAB_ROW).toContain(`data-[fade=${fade}]:[mask-image:`);
+    }
+  });
+
+  it('right to left, where the scroll position counts down from 0, the same edges fade, each on its own side (objectstack#44676)', () => {
+    render(<Header />);
+    const nav = screen.getByTestId('tab-canvas').parentElement as HTMLElement;
+    let scrollLeft = 0;
+    Object.defineProperty(nav, 'scrollWidth', { configurable: true, get: () => 600 });
+    Object.defineProperty(nav, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(nav, 'scrollLeft', { configurable: true, get: () => scrollLeft });
+    for (const [at, fade] of [[0, 'end'], [-100, 'both'], [-200, 'start']] as const) {
+      scrollLeft = at;
+      act(() => {
+        fireEvent.scroll(nav);
+      });
+      expect(nav).toHaveAttribute('data-fade', fade);
+    }
+    // The start is the right there, so the two one-sided masks point the other way.
+    const mask = (prefix: string, fade: string) =>
+      STUDIO_TAB_ROW.split(' ').find((c) => c.startsWith(`${prefix}data-[fade=${fade}]:[mask-image:`))?.match(/to_(left|right)/)?.[1];
+    for (const fade of ['start', 'end']) {
+      expect([mask('', fade), mask('rtl:', fade)].sort()).toEqual(['left', 'right']);
     }
   });
 

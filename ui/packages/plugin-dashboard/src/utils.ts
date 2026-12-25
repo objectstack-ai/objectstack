@@ -8,6 +8,7 @@
 
 import type { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { DatasetMeasurePolarity } from '@objectstack/spec/ui';
+import { percentDisplayValue } from '@object-ui/core';
 
 /** Returns true when the widget data config uses provider: 'object' (async data source). */
 export function isObjectProvider(widgetData: unknown): widgetData is { provider: 'object'; object?: string; aggregate?: any; filter?: any } {
@@ -181,10 +182,11 @@ export function computeMetricDelta(
 
   const diff = current - previous;
   if (diff === 0) return { value: 0, direction: 'neutral' };
-  const pct = Math.round((diff / Math.abs(previous)) * 100);
+  // Rounded on its size, so a fall and a rise of 57.5 % both read 58 %.
+  const pct = Math.round(percentDisplayValue(Math.abs(diff / previous), 'fraction'));
   return {
-    value: Math.abs(pct),
-    direction: pct > 0 ? 'up' : 'down',
+    value: pct,
+    direction: diff > 0 ? 'up' : 'down',
   };
 }
 

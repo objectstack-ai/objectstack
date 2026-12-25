@@ -612,7 +612,7 @@ function AnswerSourceFilter({
   return (
     <>
       <div className="text-muted-foreground">{and}</div>
-      <div className="pl-3">{drawn}</div>
+      <div className="ps-3">{drawn}</div>
     </>
   );
 }

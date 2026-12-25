@@ -110,7 +110,7 @@ const CLS = {
   valuesBox: grab(FILTER, /const VALUE_LIST_BOX_CLASS =\s*"([^"]+)"/, ['flex-wrap', 'p-1.5']),
   valuesTag: grab(FILTER, /const VALUE_LIST_TAG_CLASS =\s*"([^"]+)"/, ['gap-1']),
   valuesText: grab(FILTER, /<span className="([^"]+)">\{String\(v\)\}<\/span>/, ['truncate']),
-  valuesRemove: grab(FILTER, /const VALUE_LIST_REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
+  valuesRemove: grab(FILTER, /const VALUE_LIST_REMOVE_CLASS =\s*"([^"]+)"/, ['ms-0.5']),
   valuesIcon: grab(FILTER, /className=\{VALUE_LIST_REMOVE_CLASS\}[\s\S]*?<X className="([^"]+)"/, ['h-3', 'w-3']),
   valuesInput: grab(FILTER, /const VALUE_LIST_INPUT_CLASS =\s*"([^"]+)"/, ['h-7']),
   filterRow: grab(FILTER, /<div key=\{condition\.id\} className="([^"]+)">/, ['flex', 'gap-2']),
@@ -142,7 +142,7 @@ grab(`${WIDGETS}/LocationField.tsx`, /(cn\('h-8 w-8 shrink-0', PHONE_TOUCH_SQUAR
 grab(`${WIDGETS}/ImageField.tsx`, /(cn\('w-full', PHONE_TOUCH_HEIGHT\))/, ['PHONE_TOUCH_HEIGHT)']);
 grab(`${WIDGETS}/TagsField.tsx`, /(cn\(DRAFT_INPUT_CLASS, PHONE_TOUCH_HEIGHT\))/, ['PHONE_TOUCH_HEIGHT)']);
 grab(`${WIDGETS}/TagsField.tsx`, /(cn\(BOX_CLASS, className\))/, ['className)']);
-grab(`${WIDGETS}/TagsField.tsx`, /<Badge key=\{t\} variant="secondary" className=\{(TAG_CLASS)\}/, ['TAG_CLASS']);
+grab(`${WIDGETS}/TagsField.tsx`, /<Badge key=\{tag\} variant="secondary" className=\{(TAG_CLASS)\}/, ['TAG_CLASS']);
 grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['REMOVE_CLASS']);
 grab(FILTER, /className=\{(VALUE_LIST_BOX_CLASS)\}/, ['VALUE_LIST_BOX_CLASS']);
 grab(FILTER, /<Badge [^>]*variant="secondary" className=\{(VALUE_LIST_TAG_CLASS)\}/, ['VALUE_LIST_TAG_CLASS']);

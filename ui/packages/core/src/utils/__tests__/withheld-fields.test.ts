@@ -114,6 +114,23 @@ describe('withoutWithheldFilterFields (objectstack#34989)', () => {
   });
 });
 
+describe('a comparison of two fields of the record (objectstack#45477)', () => {
+  const withheld = new Set(['crm_project_budget']);
+  const over = { field: 'amount', operator: 'greater_than', value: { $field: 'crm_project_budget' } };
+  const open = { field: 'status', operator: 'equals', value: 'open' };
+
+  it('goes when the field its value names is withheld, and names that field', () => {
+    const dropped = new Set<string>();
+    expect(withoutWithheldFilterFields([over, open], withheld, dropped)).toEqual([['status', 'equals', 'open']]);
+    expect([...dropped]).toEqual(['crm_project_budget']);
+  });
+
+  it('stays, with the same identity, while both fields are served', () => {
+    const filter = [{ ...over, value: { $field: 'budget' } }, open];
+    expect(withoutWithheldFilterFields(filter, withheld)).toBe(filter);
+  });
+});
+
 describe('withoutWithheldSort (objectstack#34989)', () => {
   const withheld = new Set(['crm_project']);
 

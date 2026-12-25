@@ -273,7 +273,7 @@ exports[`Accordion snapshots > renders accordion with multiple items 1`] = `
 
 exports[`Alert snapshots > renders default alert with title and description 1`] = `
 <div
-  class="relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground bg-background text-foreground"
+  class="relative w-full rounded-lg border p-4 [&>svg~*]:ps-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:start-4 [&>svg]:top-4 [&>svg]:text-foreground bg-background text-foreground"
   role="alert"
 >
   <h5
@@ -291,7 +291,7 @@ exports[`Alert snapshots > renders default alert with title and description 1`] 
 
 exports[`Alert snapshots > renders destructive alert with title and description 1`] = `
 <div
-  class="relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive"
+  class="relative w-full rounded-lg border p-4 [&>svg~*]:ps-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:start-4 [&>svg]:top-4 border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive"
   role="alert"
 >
   <h5

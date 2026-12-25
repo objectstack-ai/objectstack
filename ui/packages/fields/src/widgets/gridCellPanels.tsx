@@ -9,8 +9,8 @@
 /**
  * The line-item grid's cell faces that open a panel under the cell
  * (objectstack#36023): a select cell's searchable option list, a date or
- * date-time cell's calendar, and a text cell that floats right over its
- * neighbours while its text is longer than the column. objectstack#36043 adds
+ * date-time cell's calendar, and a text cell that floats over the
+ * cells that follow it while its text is longer than the column. objectstack#36043 adds
  * the panel shell that hosts a widget's own in-cell face (multi-select, tags,
  * people) under the cell.
  *
@@ -160,7 +160,7 @@ export function GridSelectCell({
             PHONE_TOUCH_HEIGHT,
             // The ring on any focus, mouse included, as the Select trigger this replaces drew it.
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           <span className={cn('truncate', shown == null && 'text-muted-foreground')}>{shown ?? '—'}</span>
@@ -337,7 +337,7 @@ export function GridPanelCell<V>({
             GRID_CELL_CONTROL_CLASS,
             PHONE_TOUCH_HEIGHT,
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center overflow-hidden text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center overflow-hidden text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           {display}
@@ -534,8 +534,8 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
 
 /**
  * A text cell's input that, while it holds the focus and its text is longer
- * than the column, floats right over the neighbouring cells (as far as the
- * grid's own scroll box allows) instead of scrolling its text out of sight.
+ * than the column, floats over the cells that follow it (as far as the grid's
+ * own scroll box allows) instead of scrolling its text out of sight.
  * The column and the row keep their size: a spacer holds the cell's place.
  */
 export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof Input>>(
@@ -573,7 +573,10 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
         return;
       }
       const box = cell.closest('[data-line-items-scroll]') ?? cell.closest('table');
-      const room = box ? box.getBoundingClientRect().right - cell.getBoundingClientRect().left - 4 : needed;
+      // The input grows the way its line runs: to the right in English, to the left in Arabic.
+      const from = cell.getBoundingClientRect();
+      const to = box?.getBoundingClientRect();
+      const room = !to ? needed : (cs.direction === 'rtl' ? from.right - to.left : to.right - from.left) - 4;
       roomRef.current = Math.max(base, room);
       setWidth(Math.max(base, Math.min(needed, room)));
     };
@@ -603,7 +606,7 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
           data-cell-grown={width != null || undefined}
           className={cn(
             className,
-            width != null && 'absolute left-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
+            width != null && 'absolute start-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
           )}
           // A measured width only: the one size utilities cannot know ahead.
           style={width != null ? { width } : undefined}

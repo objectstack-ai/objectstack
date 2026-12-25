@@ -12,6 +12,8 @@
  *   inside a group without knowing the group exists. Pinned so that stays true.
  */
 
+// The source reaches a dynamic `import('@objectstack/lint')`: pay its load at collection.
+import '@objectstack/lint';
 import { describe, expect, it } from 'vitest';
 import { ViewMetadataSchema } from '@objectstack/spec/ui';
 import { computeViewReferenceDiagnostics } from './metadata-diagnostics.js';
@@ -42,6 +44,18 @@ describe('computeViewReferenceDiagnostics and an any-of group in a preset tab', 
       message: 'Field "ghost" does not exist on the source object',
       code: 'reference_not_found',
     }]);
+  });
+});
+
+describe('computeViewReferenceDiagnostics and a rule that compares two fields', () => {
+  const rule = (other: string) => ({ field: 'completed_at', operator: 'after', value: { $field: other } });
+  const paths = (filter: unknown[]) =>
+    computeViewReferenceDiagnostics({ userFilters: { tabs: [{ name: 'late', filter }] } }, objectDef).errors?.map((e) => e.path);
+
+  it('checks the field the value names, at its own path, alone and inside a group', () => {
+    expect(paths([rule('status')])).toBeUndefined();
+    expect(paths([rule('ghost')])).toEqual(['userFilters.tabs.0.filter.0.value.$field']);
+    expect(paths([{ or: [rule('status'), rule('ghost')] }])).toEqual(['userFilters.tabs.0.filter.0.or.1.value.$field']);
   });
 });
 

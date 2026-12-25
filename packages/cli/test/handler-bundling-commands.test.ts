@@ -55,7 +55,7 @@ async function run(command: { run: (argv: string[], options: { root: string }) =
   return { code, stdout: chunks.join('') };
 }
 
-const config = (hook: string): string => `import { defineStack } from '@objectstack/spec';
+const config = (hook: string, others = ''): string => `import { defineStack } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
 import { mark, outside } from './src/logic/mark.js';
 import { huge, large } from './src/logic/size.js';
@@ -72,11 +72,12 @@ export default defineStack({
   apps: [{ name: 'bnd_app', label: 'Notes',
     navigation: [{ id: 'nav_notes', type: 'object', objectName: 'bnd_note', label: 'Notes' }] }],
   hooks: [defineHook({ name: 'bnd_mark', object: 'bnd_note', events: ['beforeInsert'], ${hook} })],
+  ${others}
 });
 `;
 
 let root = '';
-const app = (label: string, hook: string): { config: string; dist: string } => {
+const app = (label: string, hook: string, others?: string): { config: string; dist: string } => {
   const dir = join(root, label);
   mkdirSync(join(dir, 'src/logic'), { recursive: true });
   writeFileSync(join(dir, 'src/logic/mark.ts'), [
@@ -88,7 +89,7 @@ const app = (label: string, hook: string): { config: string; dist: string } => {
     `export function ${name}(ctx: any) { ctx.input.mark = '${'x'.repeat(Number(kilobytes) * 1024)}'; }\n`).join(''));
   writeFileSync(join(dir, 'src/logic/untrue.ts'), "export function untrue(ctx: any) { const size: number = 'x'; ctx.input.mark = size; }\n");
   writeFileSync(join(dir, 'src/sign.ts'), "export const SIGN = 'x';\n");
-  writeFileSync(join(dir, 'objectstack.config.ts'), config(hook));
+  writeFileSync(join(dir, 'objectstack.config.ts'), config(hook, others));
   linkSpec(dir);
   return { config: join(dir, 'objectstack.config.ts'), dist: join(dir, 'dist') };
 };
@@ -106,6 +107,29 @@ describe('a function that bundles', () => {
     expect(hook.body).toMatchObject({ language: 'js', capabilities: [], timeoutMs: 5000 });
     expect(hook.body.source).toContain('ctx.input.mark = SIGN');
     expect((await run(Validate, [file])).code).toBe(0);
+  }, RUN_TIMEOUT);
+
+  it('takes its memory limit into the body, on a hook, an action and a job', async () => {
+    const { config: file, dist } = app('memory', 'handler: mark, capabilities: [], memoryMb: 48', `
+      actions: [{ name: 'bnd_act', label: 'Act', type: 'script', handler: mark, capabilities: [], memoryMb: 64 }],
+      jobs: [
+        { name: 'bnd_plan', schedule: { type: 'interval', intervalMs: 60000 }, handler: mark, capabilities: [], memoryMb: 256 },
+        { name: 'bnd_plain', schedule: { type: 'interval', intervalMs: 60000 }, handler: mark, capabilities: [] },
+      ],`);
+    expect((await run(Compile, [file, '--output', join(dist, 'objectstack.json')])).code).toBe(0);
+    const { hooks, actions, jobs } = JSON.parse(readFileSync(join(dist, 'objectstack.json'), 'utf8'));
+    const built = [hooks[0], actions[0], ...jobs];
+    expect(built.map((item) => [item.name, item.body.memoryMb])).toEqual([
+      ['bnd_mark', 48], ['bnd_act', 64], ['bnd_plan', 256], ['bnd_plain', undefined],
+    ]);
+    for (const item of built) expect(item).not.toHaveProperty('memoryMb');
+  }, RUN_TIMEOUT);
+
+  it('is refused with a memory limit above the ceiling, in the words of a `body`', async () => {
+    const { config: file } = app('ceiling', 'handler: mark, capabilities: [], memoryMb: 257');
+    const { code, stdout } = await run(Validate, [file, '--json']);
+    expect(code).toBe(1);
+    expect(stdout).toContain('expected number to be <=256');
   }, RUN_TIMEOUT);
 });
 
