@@ -788,7 +788,7 @@ export default class Validate extends Command {
       //    Which rules run, on which stack tier, and why any of them is scoped
       //    is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('validate');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //    [ADR-0130 D4 / option B, #17069] Judged on the SAME folded stack
       //    `os build` judges (`compile.ts` step 3b), through the one helper
       //    both doors call. Under option B every definition lives in
