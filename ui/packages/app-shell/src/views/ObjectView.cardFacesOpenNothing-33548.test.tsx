@@ -251,7 +251,7 @@ const location = () => screen.getByTestId('location').textContent;
 
 /** The gallery card titled `title`. */
 async function galleryCard(title: string): Promise<HTMLElement> {
-  const heading = await screen.findByText(title, { selector: 'h3' }, { timeout: 5000 });
+  const heading = await screen.findByText(title, { selector: 'h3, h3 a' }, { timeout: 5000 });
   return heading.closest('[role="listitem"]') as HTMLElement;
 }
 
