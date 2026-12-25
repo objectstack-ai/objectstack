@@ -1986,6 +1986,23 @@ whose steps name another status field, or none, goes on. Where the platform
 cannot read what was decided, a `resubmit` can be sent again, and a later step
 fails without opening a request. A `fault` edge does not handle that failure.
 
+The flow after an approval goes on from a pause only where no newer approval
+opened a request on their shared status field since. This is asked once the
+outcome was written on the record as a value the object closes on, where the
+object closes on `approved` as well. It holds for every pause after the approval
+(a timer, a screen, a node of a plugin), in the flow that holds the approval, in
+one that called it, in one it calls, and in an item of a batch. The newer
+approval counts whatever became of it: pending, decided or recalled. What the
+record holds by now does not count, so a flow that moves its own status from
+`approved` to `paid` goes on. Where the flow does not go on, its run is
+cancelled with the `subflow` runs waiting on it, a batch records the item as
+cancelled and goes on, and no edge is followed, `fault` included. A line on the
+request's timeline says why, and its submitter and the organization's
+administrators are told. What was already done stays done, and the record is not
+written. Where the platform cannot read the approvals, nothing of the flow runs
+and the run stays paused: a timer keeps its job, and a screen can be submitted
+again.
+
 A value written to a field of the record while a newer approval stood on it
 counts as not approved, whoever wrote it, the older approval's own flow included,
 unless that approval, or a later one, was approved on it. Where a field holds
