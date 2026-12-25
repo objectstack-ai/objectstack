@@ -127,6 +127,7 @@ import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-autom
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
+import { assertRecordsHoldable } from './record-hold-gate.js';
 import { isRowWriteProbe, logGateRefusal, type AuthzMiddlewareFn } from './record-row-write-probe.js';
 import {
   intersectDelegatedScope,
@@ -677,6 +678,7 @@ export interface AuthzMiddlewareHost {
   getCallerPreImage: SecurityPlugin['getCallerPreImage'];
   getObjectFieldNames: SecurityPlugin['getObjectFieldNames'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  isRecordRowWritable: SecurityPlugin['isRecordRowWritable'];
   maskOperationResult: SecurityPlugin['maskOperationResult'];
   ownershipQueues: SecurityPlugin['ownershipQueues'];
   raiseWriteWallRefusal: SecurityPlugin['raiseWriteWallRefusal'];
@@ -727,7 +729,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -748,7 +750,21 @@ export function registerAuthzMiddleware(
     // exit below calls, so whatever the rest of the chain issues reads as
     // nested. See {@link engineOperationScope}.
     const nestedInOperation = this.engineOperationScope.getStore() === true;
-    const next = (): Promise<void> => this.engineOperationScope.run(true, chainNext);
+    const run = (): Promise<void> => this.engineOperationScope.run(true, chainNext);
+    // A read that holds its records is judged on the way out of whichever step
+    // below admits it, for the caller as they came in (`record-hold-gate.ts`).
+    const caller = opCtx.context;
+    const next = opCtx.recordHold === undefined ? run : async (): Promise<void> => {
+      await assertRecordsHoldable(opCtx, caller, {
+        isWritable: (object, id, context) => this.isRecordRowWritable(object, id, context),
+        read: (object, id, context) => this.ql.findOne(object, { where: { id }, fields: ['id'], context }),
+        deny: (developerMessage, details) => new PermissionDeniedError(
+          userFacingDenialMessage(ctx, 'record_access_denied', denialLocalesOf(caller)), details, developerMessage,
+        ),
+        logger: ctx.logger,
+      });
+      return run();
+    };
     // [insert-check commit a016f08b8a] (the original card no longer resolves)
     // The write `check` step 3.6 installs on the operation context
     // for the engine to run: on an insert, after `beforeInsert`; [#19950] on

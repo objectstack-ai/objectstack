@@ -225,7 +225,7 @@ export function DashboardWithConfig({
       {/* Main dashboard area */}
       <div className="flex-1 min-w-0 overflow-auto relative">
         {/* Settings toggle button */}
-        <div className="absolute top-2 right-2 z-10">
+        <div className="absolute top-2 end-2 z-10">
           <Button
             size="sm"
             variant={configOpen ? 'default' : 'outline'}

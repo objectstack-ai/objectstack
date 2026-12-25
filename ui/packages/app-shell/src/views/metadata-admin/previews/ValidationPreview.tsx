@@ -449,7 +449,7 @@ function TypeBody({ type, d, locale }: { type: string; d: Record<string, unknown
           icon={Braces}
         >
           {json ? (
-            <pre className="m-0 rounded border bg-background p-2.5 text-xs font-mono overflow-auto max-h-[240px]">
+            <pre dir="ltr" className="m-0 rounded border bg-background p-2.5 text-xs font-mono overflow-auto max-h-[240px]">
               {json}
             </pre>
           ) : (
@@ -503,7 +503,7 @@ function NestedRule({
         <div className="text-foreground">{rule.message}</div>
       )}
       {predicate && (
-        <pre className="m-0 rounded border bg-muted/30 p-2 font-mono whitespace-pre-wrap break-words">
+        <pre dir="ltr" className="m-0 rounded border bg-muted/30 p-2 font-mono whitespace-pre-wrap break-words">
           {predicate}
         </pre>
       )}
@@ -516,7 +516,7 @@ function CelBlock({ value, locale }: { value: string | undefined; locale?: strin
     return <div className="text-xs text-amber-700 dark:text-amber-400">{tr('engine.validationPreview.noExpression', locale)}</div>;
   }
   return (
-    <pre className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words">
+    <pre dir="ltr" className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words">
       {value}
     </pre>
   );

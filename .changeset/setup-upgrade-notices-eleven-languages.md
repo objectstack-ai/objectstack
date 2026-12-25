@@ -14,4 +14,4 @@ The dialog that deletes a position nobody holds now says that nobody in this org
 
 The words are two new groups of the namespace `@object-ui/i18n/namespaces/setup-access`, `setupAccess.upgradeNotices` and `setupAccess.directory`, loaded when a page opens and not with the console's first download.
 
-Still in English outside Chinese: the permission-set pages (with the same banner) and the datasource pages in Setup.
+Still in English outside Chinese: the datasource pages in Setup.

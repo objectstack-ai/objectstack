@@ -35,6 +35,7 @@ import { keepInstalledAppColumns, printKeptInstalledColumns } from '../../utils/
 import {
   incompleteAnswer,
   installedPackagesOf,
+  limitDestructiveWhileUnread,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -582,6 +583,8 @@ export default class MigratePlan extends Command {
       const limits = collectDriftApplyLimits(stack, drift);
       // [#30636] …and every entry on a table the sync refuses: apply leaves it as it is.
       await addRefusedTableLimits(limits, drift, pending);
+      // [#44990] …and every destructive entry while an installed package is unread.
+      limitDestructiveWhileUnread(limits, drift, stack.composition);
       // [#24925, #24958] The drops `os migrate apply` refuses here, each with
       // the gate that refuses it: an `organization_id` drop until the
       // organization-ownership ceremony has verified, and the

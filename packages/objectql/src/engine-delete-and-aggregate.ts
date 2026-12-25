@@ -922,7 +922,7 @@ export class DeleteAndAggregateFacet {
                  // [#44389] Hooks run for the rows deleted, not for every row read.
                  const outcome = await writeMatchedRows({
                    driver, object, schema: deleteSchema, ast: opCtx.ast!, driverOptions,
-                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, inSlices: true,
                    write: (reach, reachOptions) => driver.deleteMany!(object, reach, reachOptions),
                  });
                  result = outcome.result;
