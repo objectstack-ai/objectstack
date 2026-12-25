@@ -330,7 +330,7 @@ function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecord
       </div>
       <div>
         <Button variant="outline" size="sm" onClick={handleDownload} data-testid="identity-import-passwords-download">
-          <Download className="mr-1 h-4 w-4" />
+          <Download className="me-1 h-4 w-4" />
           {t('console.identityImport.passwordsDownload', 'Download CSV')} ({entries.length})
         </Button>
       </div>

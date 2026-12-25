@@ -194,6 +194,8 @@ const de = {
       importComplete: "Import abgeschlossen",
       importPartial: "Import mit Fehlern abgeschlossen",
       importFailed: "Import fehlgeschlagen",
+      importInterrupted: "Der Import wurde unterbrochen, bevor er abgeschlossen war. Mindestens {{processed}} von {{total}} Zeilen wurden verarbeitet. Bereits geschriebene Zeilen bleiben erhalten; die Zeilen danach wurden möglicherweise nicht importiert.",
+      importInterruptedUndo: "Sie können diesen Import rückgängig machen: Öffnen Sie diesen Dialog erneut, wählen Sie „Verlauf“ und dann „Import rückgängig machen“.",
       imported: "{{count}} importiert",
       skippedCount: "{{count}} übersprungen",
       moreErrors: "…und {{count}} weitere Fehler",

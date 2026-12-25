@@ -303,7 +303,7 @@ export function DashboardDefaultInspector({
                   <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <button
                     type="button"
-                    className="min-w-0 flex-1 truncate text-left font-medium"
+                    className="min-w-0 flex-1 truncate text-start font-medium"
                     onClick={() => selectWidget(w, i)}
                     title={shownTitle || w?.id}
                   >

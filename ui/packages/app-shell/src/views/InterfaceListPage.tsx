@@ -759,7 +759,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
           ) : undefined}
         />
       ) : (
-        <div className={`pl-4 pt-4 pb-2 shrink-0 flex items-start justify-between gap-3 ${reserveEditAffordance ? 'pr-12' : 'pr-4'}`}>
+        <div className={`ps-4 pt-4 pb-2 shrink-0 flex items-start justify-between gap-3 ${reserveEditAffordance ? 'pe-12' : 'pe-4'}`}>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold leading-tight">
               {pageLabel ?? page.name}
