@@ -789,6 +789,27 @@ export type {
     HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
 export type { HomeAmountReads, HomeAmountServing, ExchangeRateRow } from './home-amount-projection.js';
+// [ADR-0158 L1, U7 R2] The explicit recompute of stored base quantities behind
+// `os migrate recompute-base-quantities`: the write's own projection over stored rows.
+export {
+    recomputeBaseQuantities,
+    formatBaseQuantityRecomputeReport,
+    baseQuantityRecomputeComplete,
+    BASE_QUANTITY_SKIP_REASONS,
+} from './base-quantity-recompute.js';
+export type {
+    BaseQuantityRecomputeReport,
+    BaseQuantityRecomputeCounts,
+    BaseQuantityRecomputeChange,
+    BaseQuantityRecomputeSkip,
+    BaseQuantitySkipReason,
+    BaseQuantityRecomputeOrganization,
+    BaseQuantityRecomputeFailure,
+    BaseQuantityRecomputeAudit,
+    BaseQuantityRecomputeEngine,
+    BaseQuantityRecomputeLogger,
+    BaseQuantityRecomputeOptions,
+} from './base-quantity-recompute.js';
 export { summaryEmptySetValue, summaryNullIsBackfillable, aggregateSummaryValue } from './summary-aggregate.js';
 export type { SummaryDescriptor, SummaryAggregateEngine } from './summary-aggregate.js';
 export { evaluateValidationRules, needsPriorRecord, legalNextStates } from './validation/rule-validator.js';

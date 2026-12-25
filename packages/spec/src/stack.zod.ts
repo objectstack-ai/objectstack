@@ -2336,6 +2336,11 @@ export type ArtifactStagePackageBodyParsed = z.infer<typeof ArtifactStagePackage
  * place. A record therefore reports what each function is named and what it
  * declared, with `handler` absent where the callable was.
  *
+ * It refuses the record of a hook, an action or a job in the function form that
+ * no build turned into a `body`: the projection drops the function and keeps
+ * `capabilities`, which stands beside a function only. The server runs no such
+ * definition, and a build writes the `body` that makes the record parse.
+ *
  * ⛔ Never widen this to `z.unknown()` to make a row fit. A row that parses
  * through neither this stage nor the authoring one is a producer defect, and
  * this is the declaration that has to keep saying so.

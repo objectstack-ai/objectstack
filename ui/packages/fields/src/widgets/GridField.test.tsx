@@ -676,7 +676,7 @@ describe('GridField / LineItemsField — editable line items', () => {
     it('leaves cells editable when the parent rule is FALSE', () => {
       render(
         <GridField
-          value={[{ product: 'Widget', qty: 2, unit_price: 10 }]}
+          value={[{ id: 'l1', product: 'Widget', qty: 2, unit_price: 10 }]}
           onChange={() => {}}
           field={lockField}
           contextRecord={{ status: 'draft' }}
@@ -689,7 +689,7 @@ describe('GridField / LineItemsField — editable line items', () => {
     it('locks cells whose readonlyWhen references the parent header', () => {
       render(
         <GridField
-          value={[{ product: 'Widget', qty: 2, unit_price: 10 }]}
+          value={[{ id: 'l1', product: 'Widget', qty: 2, unit_price: 10 }]}
           onChange={() => {}}
           field={lockField}
           contextRecord={{ status: 'paid' }}
@@ -711,7 +711,7 @@ describe('GridField / LineItemsField — editable line items', () => {
       } as any;
       render(
         <GridField
-          value={[{ qty: 1, note: 'a', invoiced: true }, { qty: 2, note: 'b', invoiced: false }]}
+          value={[{ id: 'l1', qty: 1, note: 'a', invoiced: true }, { id: 'l2', qty: 2, note: 'b', invoiced: false }]}
           onChange={() => {}}
           field={rowRule}
           contextRecord={{ status: 'paid' }}
@@ -767,7 +767,7 @@ describe('GridField — a boolean column read as a boolean by the cell rules (ob
       columns: [won, { name: 'note', label: 'Note', type: 'text' as const, readonlyWhen: 'record.won == true' }],
     } as any;
     render(
-      <GridField value={[{ won: 'true', note: 'a' }, { won: 'false', note: 'b' }]} onChange={() => {}} field={lockField} />,
+      <GridField value={[{ id: 'l1', won: 'true', note: 'a' }, { id: 'l2', won: 'false', note: 'b' }]} onChange={() => {}} field={lockField} />,
     );
     const notes = screen.getAllByLabelText('Note') as HTMLInputElement[];
     expect(notes[0].disabled).toBe(true);

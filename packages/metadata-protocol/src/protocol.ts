@@ -5779,6 +5779,7 @@ export class ObjectStackProtocolImplementation implements
     private runAtomicBatch(args: {
         object: string;
         context: any;
+        oneSave?: boolean;
         runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
         onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
         onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;

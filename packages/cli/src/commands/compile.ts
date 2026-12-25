@@ -22,6 +22,7 @@ import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import { writeBodyMaps } from '../utils/body-maps.js';
 import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
@@ -43,6 +44,7 @@ import { buildRuntimeBundle, cleanupOldRuntimeBundles } from '../utils/build-run
 import {
   printHeader,
   printKV,
+  printInfo,
   printSuccess,
   printError,
   printStep,
@@ -389,7 +391,11 @@ export default class Compile extends Command {
       //     bundled it into the definition's `body`. One that cannot be bundled
       //     stops the build whatever any flag says: this form has no runtime
       //     module to fall back to.
-      const { refusals: handlerRefusals, warnings: handlerWarnings } = loaded.handlerBundling;
+      const { refusals: unbundled, warnings: handlerWarnings, bundled: bundledHandlers } = loaded.handlerBundling;
+      // The types of what was bundled, which esbuild drops unread.
+      const handlerTypes = unbundled.length === 0 ? checkHandlerTypes(absolutePath, bundledHandlers) : { refusals: [] };
+      const handlerRefusals = [...unbundled, ...handlerTypes.refusals];
+      if (handlerTypes.note && !flags.json) printInfo(handlerTypes.note);
       handlerBundlingWarnings = [...handlerWarnings];
       if (handlerWarnings.length > 0 && !flags.json) {
         console.log('');
@@ -401,7 +407,7 @@ export default class Compile extends Command {
           this.exit(1);
         }
         console.log('');
-        printError(`Handler functions that cannot be bundled (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printError(`${unbundled.length > 0 ? 'Handler functions that cannot be bundled' : 'Type errors in handler functions'} (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
         printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
         this.exit(1);
       }

@@ -548,6 +548,18 @@ const NOISE_FIELDS = new Set<string>([
 ]);
 
 /**
+ * [#44861] Fields that hold a platform worker's own working state, by object:
+ * a change of one is no change a person made, and a diff leaves it out. The
+ * import worker stores `undo_log` again at every batch while it runs, and the
+ * log grows with the rows: diffed, a 5,000-row import wrote its old and its new
+ * copy into the ledger at each of them. What the import did stays recorded, by
+ * the ledger rows of the records it wrote and by the job's own status and counts.
+ */
+const WORKING_STATE_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['sys_import_job', new Set(['undo_log'])],
+]);
+
+/**
  * [#8144 / commit 1408fe385 / #10101] `createFieldPresenceProbe` and
  * `resolveRecordOrganizationField` were defined HERE until #10101 promoted
  * them to `@objectstack/metadata-core` (the cloud#1395 ruling: one shared
@@ -826,20 +838,21 @@ const VIRTUAL_FIELD_TYPES = new Set<string>(['formula']);
 
 /**
  * Compute a shallow JSON diff between two records. Returns only keys whose
- * value changed (and ignores keys in `NOISE_FIELDS` plus computed field
- * types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
+ * value changed (and ignores keys in `NOISE_FIELDS`, the object's
+ * {@link WORKING_STATE_FIELDS} and computed field types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
  * values that fail to serialise are coerced to `String(value)`.
  */
 function diff(
   before: Record<string, any>,
   after: Record<string, any>,
+  object: string,
   fieldDefs?: Record<string, any> | null,
 ): { old: Record<string, any>; next: Record<string, any> } {
   const oldOut: Record<string, any> = {};
   const newOut: Record<string, any> = {};
   const keys = new Set<string>([...Object.keys(before || {}), ...Object.keys(after || {})]);
   for (const k of keys) {
-    if (NOISE_FIELDS.has(k)) continue;
+    if (NOISE_FIELDS.has(k) || WORKING_STATE_FIELDS.get(object)?.has(k)) continue;
     const type = fieldDefs?.[k]?.type;
     if (typeof type === 'string' && COMPUTED_FIELD_TYPES.has(type)) continue;
     // `?? null` BEFORE comparing: a key absent on one side (undefined) must
@@ -2720,7 +2733,7 @@ export function installAuditWriters(
       // Detect on the raw values, record the masked ones — see the note on
       // `before`/`after` above. `diff` has already dropped computed fields, so
       // its output needs no second pass for them.
-      const d = diff(before || {}, after || {}, getFieldDefs(ctx.object));
+      const d = diff(before || {}, after || {}, ctx.object, getFieldDefs(ctx.object));
       // If nothing meaningfully changed, skip the audit row to avoid noise.
       if (Object.keys(d.next).length === 0) return;
       signInStamp = isSignInStamp(ctx.object, Object.keys(d.next));
@@ -2792,11 +2805,19 @@ export function installAuditWriters(
       performer && performedByClientId && performer.performed_by === performedByClientId
         ? await resolveOAuthClientName(api, performedByClientId)
         : undefined;
-    if (performer || impersonatedBy || signInStamp || scimConnectionId) {
+    // [ruling record 8033782226] A link the engine emptied because the record it
+    // pointed at was deleted. The person needed no right on this record, so the
+    // row says that a delete did it, not an edit. ⛔ Only that: `old_value`
+    // holds the deleted record's id behind the reader's own answer for the
+    // field, and `metadata` has no such answer, so nothing of it is named here.
+    const referenceCleared = action === 'update' && ctx.referentialFieldClear === true;
+    if (performer || impersonatedBy || signInStamp || scimConnectionId || referenceCleared) {
       auditRow.metadata = safeStringify({
         // A sign-in stamp names its event the way a `config_change` row does
-        // (`metadata.event`); every other CRUD row still carries no event.
+        // (`metadata.event`), and so does a link a delete emptied; every other
+        // CRUD row still carries no event.
         ...(signInStamp ? { event: SIGN_IN_STAMP_EVENT } : {}),
+        ...(referenceCleared ? { event: 'record.reference_cleared' } : {}),
         // The name directly after the id it names: the entry's page draws this
         // JSON as it is stored, and a key keeps the place it is first given.
         ...(performer && performerClientName
