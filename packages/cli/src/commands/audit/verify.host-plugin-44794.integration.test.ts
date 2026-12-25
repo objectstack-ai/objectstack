@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — one sealing child, one real plugin install, then the built CLI's os audit verify once per single-cause fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), plugin installed instead of configured (untouched and tampered), a checkpoint that names no object, a signer that cannot be resolved and an init that throws
+// test-budget: 90 — one sealing child, one real plugin install, then the built CLI's os audit verify once per single-cause fixture: untouched, beside plugins that cannot be composed (with and without a registered signer), tampered, plugin removed (live, human and offline bundle), plugin installed instead of configured (untouched, tampered and disabled), a package on a deployment with no config (untouched and tampered), a host of the platform's own plugins, a hook held back, a checkpoint that names no object, a signer that cannot be resolved and an init that throws
 
 /**
  * `os audit verify` over a sealed ledger that a PLUGIN of the host config
@@ -27,16 +27,20 @@
  *   7. the composed plugin never starts, a row write it issues is refused and
  *      reported, and the database file is unchanged;
  *   8. the same plugin installed with `os plugin install` is checked as one of
- *      the config is;
+ *      the config is, and once it is disabled the signer is not known (exit 2);
  *   9. a stored checkpoint that names no object is counted, and the run does
  *      not pass (exit 2, or 1 when something it judged failed too);
- *  10. an installed package that could not be read is named.
+ *  10. an installed package that could not be read is named, and one that a
+ *      deployment with no project config serves is checked;
+ *  11. a host with no signer that lists the platform's own plugins gets its
+ *      verdict from the local key; one whose own plugin hooks a phase this run
+ *      does not reach does not (exit 2).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +117,7 @@ export const ledgerPlugin = (needs = []) => ({
         trustedPublicKey: async (id) => keys.find((key) => key.fingerprint === id)?.public_key ?? null,
       });
     }
+    if (process.env.FIXTURE_LATE_HOOK) ctx.hook('kernel:bootstrapped', async () => {});
     if (process.env.FIXTURE_WRITES) {
       ctx.hook('kernel:ready', async () => { await ctx.getService('objectql').getDriverForObject('${LEDGER}').delete('${LEDGER}', 'p1'); });
     }
@@ -197,10 +202,12 @@ const dirs: string[] = [];
 let sealed: string;
 let hashes: { before: string; after: string };
 let started: string;
+let boundSigner: unknown;
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const runs = {} as Record<
   | 'untouched' | 'partialSigned' | 'partial' | 'leftOutHuman' | 'brokenInit' | 'brokenSigner' | 'removed' | 'removedHuman' | 'removedOffline'
-  | 'install' | 'installed' | 'installedTampered' | 'unnamedHuman' | 'tampered',
+  | 'install' | 'installed' | 'installedTampered' | 'disable' | 'disabled' | 'unnamedHuman' | 'tampered'
+  | 'bare' | 'bareTampered' | 'standard' | 'lateHook',
   Run
 >;
 
@@ -217,11 +224,52 @@ function artifact(dir: string): string {
   return path;
 }
 
-function project(config: string): string {
+function project(config: string | null): string {
   const dir = mkdtempSync(join(tmpdir(), 'os-44794-'));
   dirs.push(dir);
   writeFileSync(join(dir, 'ledger-plugin.mjs'), PLUGIN);
-  writeFileSync(join(dir, 'objectstack.config.ts'), config);
+  if (config !== null) writeFileSync(join(dir, 'objectstack.config.ts'), config);
+  return dir;
+}
+
+/** The ledger's object as an installed package: its record in the home's install ledger. */
+function installPackage(home: string): void {
+  const id = 'com.example.os44794.pkg';
+  const manifest = {
+    id, name: 'os44794_pkg', version: '1.0.0', type: 'app', namespace: 'os44794',
+    objects: [{
+      name: LEDGER,
+      label: 'Package ledger',
+      systemFields: false,
+      fields: {
+        id: { type: 'text' }, created_at: { type: 'datetime' }, tenant_id: { type: 'text' }, action: { type: 'text' }, payload: { type: 'textarea' },
+      },
+      lifecycle: { class: 'audit', retention: { maxAge: '30d' }, seal: { valueFields: ['payload'] } },
+    }],
+  };
+  mkdirSync(join(home, 'installed-packages'), { recursive: true });
+  writeFileSync(join(home, 'installed-packages', `${id}.json`), JSON.stringify({
+    packageId: id, versionId: '1.0.0', manifestId: id, version: '1.0.0', manifest,
+    installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+  }));
+}
+
+/**
+ * A host with no signer of its own: the ledger's plugin beside plugins of the
+ * platform, two of which (`AppPlugin`, `KnowledgeTursoPlugin`) hook a phase a
+ * check does not reach in their `init()`.
+ */
+function standardHost(): string {
+  const dir = project(
+    "import { AppPlugin } from '@objectstack/runtime';\n"
+      + "import { KnowledgeTursoPlugin } from '@objectstack/knowledge-turso';\n"
+      + "import { SharingServicePlugin } from '@objectstack/plugin-sharing';\n"
+      + "import { ledgerPlugin } from './ledger-plugin.mjs';\n"
+      + "const app = new AppPlugin({ manifest: { id: 'com.example.os44794.app', name: 'app', version: '1.0.0', type: 'app', namespace: 'osapp' } });\n"
+      + "export default { requires: ['auth', 'knowledge'], plugins: [app, new KnowledgeTursoPlugin(), new SharingServicePlugin(), ledgerPlugin()] };\n",
+  );
+  mkdirSync(join(dir, 'node_modules'));
+  symlinkSync(join(CLI_ROOT, 'node_modules', '@objectstack'), join(dir, 'node_modules', '@objectstack'), 'dir');
   return dir;
 }
 
@@ -264,6 +312,7 @@ beforeAll(async () => {
   const pins = join(host, 'untouched.proof.json');
   runs.untouched = await run(host, [...url, '--json', '--out', pins], { FIXTURE_STARTED: started, FIXTURE_WRITES: '1' });
   hashes = { before, after: sha(db) };
+  boundSigner = JSON.parse(readFileSync(pins, 'utf8')).signer;
   const servedAuth = { OS_AUTH_SECRET: '4479'.repeat(16) };
   runs.partialSigned = await run(partial, [...url, '--json'], { ...servedAuth, FIXTURE_SIGNER_PINS: pins });
   runs.leftOutHuman = await run(leftOut, url);
@@ -282,6 +331,15 @@ beforeAll(async () => {
   const home = { OS_HOME: join(installed, 'home') };
   runs.install = await cli(installed, ['plugin', 'install', artifact(installed), '--trust-unsigned', '--json'], home);
   runs.installed = await run(installed, [...url, '--json'], home);
+
+  // `os start` alone: no config and no artifact, and a package installed into it.
+  const bare = project(null);
+  const bareHome = { OS_HOME: join(bare, 'home') };
+  installPackage(bareHome.OS_HOME);
+  runs.bare = await run(bare, [...url, '--json'], bareHome);
+
+  runs.standard = await run(standardHost(), [...url, '--json'], servedAuth);
+  runs.lateHook = await run(host, [...url, '--json'], { FIXTURE_LATE_HOOK: '1' });
 
   const withoutName = (file: string) => {
     const store = new Database(file);
@@ -306,6 +364,9 @@ beforeAll(async () => {
     hot.close();
   }
   runs.installedTampered = await run(installed, [...url, '--json'], home);
+  runs.disable = await cli(installed, ['plugin', 'disable', 'com.example.os44794.ledger', '--json'], home);
+  runs.disabled = await run(installed, url, home);
+  runs.bareTampered = await run(bare, [...url, '--json'], bareHome);
   runs.partial = await run(partial, [...url, '--json'], servedAuth);
   withoutName(db);
   runs.tampered = await run(host, [...url, '--json']);
@@ -327,6 +388,7 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
       report: { ok: true, objects: [LEDGER, 'sys_audit_log'], unchecked: [], unnamed_checkpoints: 0, faults: [], rows: [] },
     });
     expect(doc(runs.untouched).report.totals.unmodified).toBe(3);
+    expect(boundSigner).toBe('local');
     expect(runs.untouched.code).toBe(0);
   });
 
@@ -350,7 +412,11 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
       error: 'signer_unknown',
       message: expect.stringContaining('the signer is not known'),
       notComposed: leftOutOfPartial,
+      mayRegisterSigner: leftOutOfPartial,
+      installedPlugins: { file: expect.stringContaining('plugin-installations'), recorded: 0 },
     });
+    // The way out for each kind stands under the list.
+    expect(doc(runs.partial).message).toContain('list the AI plugin that `os serve` adds in `plugins` of the config');
     expect(runs.partial.code).toBe(2);
   });
 
@@ -404,6 +470,37 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.installed.code).toBe(0);
     expect(doc(runs.installedTampered).report.rows.map((r: any) => [r.object, r.row, r.verdict])).toEqual([[LEDGER, 'p1', 'modified'], [LEDGER, 'p2', 'missing']]);
     expect(runs.installedTampered.code).toBe(1);
+  });
+
+  it('7b. disabled there, it is named with the file that records it, and the signer is not known: no verdict, exit 2', () => {
+    expect(runs.disable.code, runs.disable.stdout + runs.disable.stderr).toBe(0);
+    expect(runs.disabled.stdout).toMatch(/Installed plugins: 1 recorded in .*plugin-installations/);
+    expect(runs.disabled.stdout).toContain('Not checked: the signer is not known.');
+    expect(runs.disabled.stdout).toContain('Installed plugin com.example.os44794.ledger@1.0.0 is disabled.');
+    expect(runs.disabled.code).toBe(2);
+  });
+
+  it('7c. a package installed on a deployment with no project config: its ledger is checked, exit 0, then 1', () => {
+    expect(doc(runs.bare)).toMatchObject({
+      signer: 'local', installedPackages: { read: [{ id: 'com.example.os44794.pkg', version: '1.0.0' }], notRead: [] }, report: { ok: true, unchecked: [], rows: [] },
+    });
+    expect(doc(runs.bare).report.objects).toContain(LEDGER);
+    expect(runs.bare.code).toBe(0);
+    expect(doc(runs.bareTampered).report.rows.map((r: any) => [r.object, r.row, r.verdict])).toEqual([[LEDGER, 'p1', 'modified'], [LEDGER, 'p2', 'missing']]);
+    expect(runs.bareTampered.code).toBe(1);
+  });
+
+  it('7d. a host with no signer and the platform\'s own plugins: a verdict from the local key, exit 0', () => {
+    expect(doc(runs.standard)).toMatchObject({ signer: 'local', notComposed: [], report: { ok: true, unchecked: [], rows: [] } });
+    expect(doc(runs.standard).report.objects).toContain(LEDGER);
+    expect(runs.standard.code).toBe(0);
+  });
+
+  it('7e. a plugin of the host that hooks a phase this run does not reach: the signer is not known, exit 2', () => {
+    expect(doc(runs.lateHook)).toMatchObject({
+      error: 'signer_unknown', notComposed: [], mayRegisterSigner: [expect.stringMatching(/'com\.example\.os44794\.ledger'.*'kernel:bootstrapped'/)],
+    });
+    expect(runs.lateHook.code).toBe(2);
   });
 
   it('8. a stored checkpoint that names no object is counted and nothing else fails: not a pass, exit 2', () => {

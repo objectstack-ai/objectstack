@@ -7,7 +7,7 @@
  * An installed plugin never replaces one the boot already holds under its name.
  */
 
-import type { InstalledPluginRefusal, InstalledPluginsLoad } from '@objectstack/runtime';
+import type { InstalledPluginRefusal, InstalledPluginsLoad, PluginInstallationRecord } from '@objectstack/runtime';
 
 /** A thrown value's message, or words for one that cannot be printed. */
 function thrownMessage(error: unknown): string {
@@ -25,7 +25,7 @@ function thrownMessage(error: unknown): string {
  * name cannot be read (`kernel_refused`).
  */
 export function installedPluginsBeside(
-  installed: InstalledPluginsLoad,
+  installed: Pick<InstalledPluginsLoad, 'loaded' | 'refused'>,
   held: readonly unknown[],
   holder: string,
 ): { loaded: object[]; refused: InstalledPluginRefusal[] } {
@@ -68,4 +68,47 @@ export function installedPluginsBeside(
 export function describeRefusedInstalledPlugin({ id, version, error, message }: InstalledPluginRefusal): string {
   const who = id === '*' || id === '?' ? 'The plugins `os plugin install` installed could not be read' : `Installed plugin ${id}@${version} was refused`;
   return `${who} (${error}): ${message}`;
+}
+
+/** Where the installed plugins of this project and environment were read from, and how many are recorded there. */
+export interface InstalledPluginsReading {
+  readonly file: string;
+  /** `null` when the file could not be read; the loader's refusal then says why. */
+  readonly recorded: number | null;
+}
+
+/** The installations file `os serve` reads here, and the records of it that wait for their uninstall. */
+export async function readInstallationRecords(): Promise<InstalledPluginsReading & { uninstallPending: PluginInstallationRecord[] }> {
+  const { loadPluginInstallations, pluginInstallationsFile } = await import('@objectstack/runtime');
+  const { pluginEnvironmentId } = await import('./plugin-install.js');
+  const environmentId = pluginEnvironmentId();
+  const file = pluginInstallationsFile(environmentId);
+  try {
+    const records = loadPluginInstallations(environmentId);
+    return { file, recorded: records.length, uninstallPending: records.filter((record) => record?.status === 'uninstall-pending') };
+  } catch {
+    return { file, recorded: null, uninstallPending: [] };
+  }
+}
+
+/** An installed plugin a boot does not load though nothing refused it, as an operator reads it. */
+export function describeInstalledPluginLeftOut(
+  { id, version }: Pick<PluginInstallationRecord, 'id' | 'version'>,
+  state: 'disabled' | 'uninstall-pending',
+): string {
+  return state === 'disabled'
+    ? `Installed plugin ${id}@${version} is disabled. \`os plugin enable ${id}\` loads it again; \`os plugin uninstall ${id}\` removes it for good.`
+    : `Installed plugin ${id}@${version} waits for its uninstall, which the next start of the server finishes.`;
+}
+
+/**
+ * Which installations file was read: printed on every run that reads one. The
+ * file follows `OS_HOME`, the environment and the working directory, so a run
+ * from another place reads one that is not the deployment's.
+ */
+export function describeInstalledPluginsRead({ file, recorded }: InstalledPluginsReading): string {
+  if (recorded === null) return `Installed plugins: ${file} could not be read`;
+  if (recorded > 0) return `Installed plugins: ${recorded} recorded in ${file}`;
+  return `Installed plugins: none recorded in ${file}. If plugins are installed on this deployment, run this again in its `
+    + 'project directory, with the OS_HOME it runs with (`os start` prints it as Home).';
 }

@@ -27,6 +27,8 @@ import { examineArchiveTargets } from '../../utils/ledger-copy-archive.js';
 import { oneShotCrypto, type OneShotCrypto } from '../../utils/one-shot-settings.js';
 import { hostSeam } from '../../utils/audit-redaction-seal.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import { mayRegisterCheckpointSigner } from '../../utils/checkpoint-signer-known.js';
+import { describeInstalledPluginsRead } from '../../utils/installed-plugins-reading.js';
 import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
 
 type VerifyOptions = Parameters<typeof import('@objectstack/plugin-audit').verifyAuditLedger>[0];
@@ -56,7 +58,9 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
  * The object set is the one `os serve` registers: the host config's plugins,
  * the plugins `os plugin install` installed, what `serve` mounts around them
  * and the installed packages, each for its declarations (`init()` runs,
- * `start()` does not), so a sealed object any of them declares is checked. A
+ * `start()` does not, except the plugin that declares the crypto provider,
+ * which `oneShotCrypto` boots whole), so a sealed object any of them declares
+ * is checked. A deployment with no project config is composed the same way. A
  * ledger that stored checkpoints name and this boot does not register (its
  * plugin was removed, its licence lapsed) is named as not checked, and so is a
  * stored checkpoint that names no object: neither run passes.
@@ -65,8 +69,9 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
  * ones it vouches for (Ed25519 or ES256, by the key's type) and the local
  * derivation is not asked: a key the local signer used stays trusted after
  * the switch only when the host signer pins it. The run prints which of the two
- * it judged with. When none is registered and a plugin was left out of this
- * boot, the run cannot tell which one the host seals with, and gives no verdict.
+ * it judged with. When none is registered and a plugin of the host may register
+ * one that this boot does not hold (`mayRegisterCheckpointSigner`), the run
+ * cannot tell which one the host seals with, and gives no verdict.
  *
  * Every row a checkpoint lists reads `unmodified`, `modified`, `missing`,
  * `late`, `redacted` or `expired`; a row of a sealed window no trusted
@@ -252,6 +257,8 @@ export default class AuditVerify extends Command {
       const notComposed = stack.composition.notComposed ?? [];
       const guardNote = stack.composition.writeGuardNote ?? null;
       const installedPackages = stack.composition.installedPackages?.reading ?? null;
+      const installedPlugins = stack.composition.installedPlugins ?? null;
+      if (!json && installedPlugins !== null) printInfo(describeInstalledPluginsRead(installedPlugins));
       const engine = stack.kernel.getService('objectql') as (IObjectQLEngine & VerifyOptions['engine']) | undefined;
       if (typeof engine?.getDriverForObject !== 'function' || typeof engine?.registry?.getAllObjects !== 'function') {
         await this.refuse(json, 'no_engine', 'No ObjectQL engine on this stack: the ledger cannot be read.');
@@ -334,21 +341,24 @@ export default class AuditVerify extends Command {
         caller: 'Audit verify',
         consequence: 'no verdict is given; the check does not trust the local key in place of a service the host registered',
       });
-      // No signer registered, on a boot some plugin of the host is missing from:
-      // that plugin may be the one that registers it, so the local key is not
-      // known to be the host's, and a verdict under it would say nothing.
+      // No signer registered, on a host where a plugin may register one that this
+      // boot does not hold: the local key is not known to be the host's, and a
+      // verdict under it would say nothing.
       const signedStored = checkpointsStored > 0 || (await stored('sys_audit_amendment')) > 0;
-      if (!trust && notComposed.length > 0 && signedStored) {
+      const mayRegister = trust || !signedStored ? [] : mayRegisterCheckpointSigner(stack.composition);
+      if (mayRegister.length > 0) {
         await this.refuse(
           json,
           'signer_unknown',
-          `Not checked: the signer is not known. This run left out ${notComposed.length} plugin(s) of this host, and no checkpoint ` +
-            `signer ('${AUDIT_CHECKPOINT_SIGNER_SERVICE}') is registered without them. One of them may register the signer ` +
-            '`os serve` seals with, so no verdict is given under the local key, neither a pass nor a failure.\n' +
-            `${notComposed.map((line) => `  - ${line}`).join('\n')}\n` +
-            'Make each one loadable here and run again. If none of them registers a signer, run the check with a config that ' +
-            'does not list them.',
-          { notComposed },
+          `Not checked: the signer is not known. No checkpoint signer ('${AUDIT_CHECKPOINT_SIGNER_SERVICE}') is registered in this ` +
+            `run, and ${mayRegister.length} plugin(s) of this host did not run here as they do under \`os serve\`. One of them may ` +
+            'register the signer it seals with, so no verdict is given under the local key, neither a pass nor a failure.\n' +
+            `${mayRegister.map((line) => `  - ${line}`).join('\n')}\n` +
+            'Make each one loadable here and run again: list the AI plugin that `os serve` adds in `plugins` of the config, ' +
+            'enable an installed plugin that is disabled, and register a checkpoint signer in `init()`. If none of them ' +
+            'registers a signer, run the check with a config that does not list them, and for the AI plugin one that does ' +
+            'not ask for it. Uninstall an installed plugin that is no longer used and start the server once.',
+          { notComposed, mayRegisterSigner: mayRegister, installedPlugins },
         );
         return;
       }
@@ -381,7 +391,7 @@ export default class AuditVerify extends Command {
 
       if (json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, signer, report, notComposed, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
+        await emitJson({ database: stack.dbLabel, signer, report, notComposed, installedPlugins, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
         if (!report.ok) this.exit(exitCodeOf(report));
         return;
       }
@@ -458,13 +468,17 @@ export default class AuditVerify extends Command {
       await this.refuse(json, 'verify_failed', error instanceof Error ? error.message : String(error));
       return;
     }
+    const signer = (parsed as AuditProofBundle).signer ?? null;
     if (json) {
-      await emitJson({ bundle: file, report, duration: timer.elapsed() });
+      await emitJson({ bundle: file, signer, report, duration: timer.elapsed() });
       if (!report.ok) this.exit(exitCodeOf(report));
       return;
     }
     printHeader('Audit · verify (offline proof bundle)');
     printInfo(`Bundle: ${chalk.white(file)}, written by the check of ${(parsed as AuditProofBundle).checked_at}`);
+    if (signer !== null) {
+      printInfo(`Signer that check judged with, as it wrote down: ${signer === 'registered' ? 'the checkpoint signer its host registers' : 'the local signing key'}`);
+    }
     this.render(report, true);
     console.log(chalk.dim(`  ${timer.display()}`));
     console.log('');

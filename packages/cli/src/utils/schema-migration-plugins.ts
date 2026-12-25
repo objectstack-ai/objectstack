@@ -16,7 +16,13 @@ import { isDeclaredByHost } from '@objectstack/types/node';
 import { describeAiAutoInjectRefusal, mountsAiServicePlugin, resolveAiServiceLoad } from './ai-service-auto-inject.js';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
 import { createInstalledPackagesProbe, type InstalledPackagesProbe } from './installed-packages-reading.js';
-import { describeRefusedInstalledPlugin, installedPluginsBeside } from './installed-plugins-reading.js';
+import {
+  describeInstalledPluginLeftOut,
+  describeRefusedInstalledPlugin,
+  installedPluginsBeside,
+  readInstallationRecords,
+  type InstalledPluginsReading,
+} from './installed-plugins-reading.js';
 import { mergeBootConfig } from './merge-boot-config.js';
 import { isHostConfig } from './plugin-detection.js';
 import {
@@ -1333,8 +1339,8 @@ export interface SchemaMigrationComposition {
   /**
    * One line per plugin this boot left out: one it cannot compose, when the
    * caller asked for that instead of a refusal (`leaveOutUncomposable`), and an
-   * installed plugin that was refused (`installedPlugins`). Absent when it left
-   * none out.
+   * installed plugin that was refused, is disabled or waits for its uninstall
+   * (`installedPlugins`). Absent when it left none out.
    */
   notComposed?: string[];
   /**
@@ -1380,6 +1386,8 @@ export interface SchemaMigrationComposition {
    * missing from the composed set.
    */
   installedPackages?: InstalledPackagesProbe;
+  /** Where the plugins `os plugin install` installed were read from, when the caller asked for them (`installedPlugins`). */
+  installedPlugins?: InstalledPluginsReading;
 }
 
 const NOTHING_COMPOSED: SchemaMigrationComposition = Object.freeze({
@@ -1630,7 +1638,8 @@ export async function buildSchemaMigrationPlugins(opts: {
    * Also compose the plugins `os plugin install` installed, which `os serve`
    * registers after the config's `plugins` (`registerInstalledPlugins`): loaded
    * and verified by the same loader, composed as a config plugin is. Reads
-   * only: a pending uninstall stays pending. A refused one is a line in
+   * only: a pending uninstall stays pending. One that is refused, disabled or
+   * waiting for its uninstall is a line in
    * {@link SchemaMigrationComposition.notComposed}, which the caller reports.
    */
   installedPlugins?: boolean;
@@ -1650,8 +1659,10 @@ export async function buildSchemaMigrationPlugins(opts: {
   // [#22371] Unless the caller asked for the auth-gated security plugin: a
   // bare `os serve` composes it on such a project too, and its shipped sets
   // are package-held names there as anywhere.
-  // Or unless plugins are installed: a bare `os serve` registers those too.
-  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && installed === null) return NOTHING_COMPOSED;
+  // Or unless plugins are installed, or the caller asked for the installed
+  // packages: a bare `os serve` or `os start` registers both kinds too.
+  const anyInstalled = installed !== null && installed.load.loaded.length + installed.load.refused.length + installed.leftOut.length > 0;
+  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && !opts.installedPackages && !anyInstalled) return NOTHING_COMPOSED;
 
   // #13332 — armed FIRST, so its `init()` is ordered ahead of every host
   // plugin's: `resolvePluginOrder` is a DFS in registration order, and a host
@@ -1848,7 +1859,7 @@ export async function buildSchemaMigrationPlugins(opts: {
     notes.push(...resolved.notes);
   }
 
-  if (installed) {
+  if (installed && anyInstalled) {
     const { loaded, refused } = installedPluginsBeside(
       installed.load,
       [...opts.basePlugins, ...plugins.slice(0, installedAt)],
@@ -1856,7 +1867,7 @@ export async function buildSchemaMigrationPlugins(opts: {
     );
     plugins.splice(installedAt, 0, ...await Promise.all(loaded.map((plugin) =>
       installed.wrapped.has(plugin) ? plugin : composeInstalledForDeclarations(plugin, lifecycle))));
-    notComposed.push(...refused.map(describeRefusedInstalledPlugin));
+    notComposed.push(...refused.map(describeRefusedInstalledPlugin), ...installed.leftOut);
     notes.push(`Composed ${loaded.length} plugin(s) installed by \`os plugin install\`, for their declarations only.`);
   }
 
@@ -1894,14 +1905,16 @@ export async function buildSchemaMigrationPlugins(opts: {
     ...(notComposed.length > 0 ? { notComposed } : {}),
     ...(securityPlugin ? { securityPlugin } : {}),
     ...(installedPackages ? { installedPackages } : {}),
+    ...(installed ? { installedPlugins: installed.reading } : {}),
   };
 }
 
 /**
  * The plugins `os plugin install` installed, as `os serve`'s loader reads them
- * (`loadHostInstalledPlugins`), or `null` when nothing is installed. A plain
- * bundle is wrapped as {@link materializeHostPlugins} wraps one, and named in
- * `wrapped`: it is an `AppPlugin` of this composition, not host code.
+ * (`loadHostInstalledPlugins`), with a line for each one that is disabled or
+ * waits for its uninstall (`leftOut`). A plain bundle is wrapped as
+ * {@link materializeHostPlugins} wraps one, and named in `wrapped`: it is an
+ * `AppPlugin` of this composition, not host code.
  */
 async function readInstalledPlugins(lifecycle: DeclarationBootLifecycle, skipSeedData: boolean) {
   const { loadHostInstalledPlugins } = await import('./installed-plugins-boot.js');
@@ -1916,7 +1929,16 @@ async function readInstalledPlugins(lifecycle: DeclarationBootLifecycle, skipSee
       return app;
     },
   });
-  return load === null || load.loaded.length + load.refused.length === 0 ? null : { load, wrapped };
+  const { uninstallPending, ...reading } = await readInstallationRecords();
+  return {
+    load: load ?? { loaded: [], refused: [] },
+    wrapped,
+    reading,
+    leftOut: [
+      ...(load?.disabled ?? []).map((record) => describeInstalledPluginLeftOut(record, 'disabled')),
+      ...uninstallPending.map((record) => describeInstalledPluginLeftOut(record, 'uninstall-pending')),
+    ],
+  };
 }
 
 /**

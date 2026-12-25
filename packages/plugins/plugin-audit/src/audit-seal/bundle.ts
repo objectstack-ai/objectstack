@@ -87,6 +87,7 @@ function bundleOf(value: unknown): AuditProofBundle {
     return refuse(`format is ${JSON.stringify(value.format)}, not '${AUDIT_PROOF_BUNDLE_FORMAT}' or '${AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT}'`);
   }
   if (!isInstant(value.checked_at)) refuse('checked_at: an instant is required');
+  if (value.signer !== undefined && value.signer !== 'local' && value.signer !== 'registered') refuse("signer: 'local' or 'registered' is required, where it is present");
   const scope = value.scope;
   if (!isObject(scope)) return refuse('scope: an object is required');
   if (scope.orgs !== null && (!Array.isArray(scope.orgs) || scope.orgs.some((org) => typeof org !== 'string' || org === ''))) {

@@ -267,6 +267,13 @@ export interface AuditProofBundle {
   readonly format: typeof AUDIT_PROOF_BUNDLE_FORMAT | typeof AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT;
   /** When the live run that wrote it checked. */
   readonly checked_at: string;
+  /**
+   * Which signer vouched for the keys the live run trusted: the one its host
+   * registers, or the local signing key. Carried as that run's statement,
+   * under no signature. Absent from a bundle an earlier version wrote; a
+   * reader that does not know it passes over it, so the format stays the same.
+   */
+  readonly signer?: 'local' | 'registered';
   /** The live run's scope; the offline check judges the same. */
   readonly scope: AuditVerifyReport['scope'];
   /**
@@ -590,6 +597,7 @@ class LedgerCheck extends VerdictLedger {
     this.options.onProofBundle?.({
       format: partial ? AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT : AUDIT_PROOF_BUNDLE_FORMAT,
       checked_at: report.checked_at,
+      signer: this.options.trust ? 'registered' : 'local',
       scope: report.scope,
       keys: [...this.keys]
         .filter((entry): entry is [string, AuditTrustedKey] => entry[1] !== null)

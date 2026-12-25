@@ -8,11 +8,11 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ObjectKernel, recordPluginArtifactVerdict } from '@objectstack/core';
-import type { InstalledPluginsLoad } from '@objectstack/runtime';
+import { pluginInstallationsFile, type InstalledPluginsLoad } from '@objectstack/runtime';
 
 // Paid at collection, not inside a clocked case (`check:test-source-alias`).
 import '@objectstack/platform-objects/plugin';
@@ -29,11 +29,16 @@ vi.mock('./installed-plugins-boot.js', () => ({
   },
 }));
 
+import { mayRegisterCheckpointSigner } from './checkpoint-signer-known.js';
 import { buildSchemaMigrationPlugins } from './schema-migration-plugins.js';
 
 const cwd = mkdtempSync(join(tmpdir(), 'os-installed-compose-'));
-afterAll(() => rmSync(cwd, { recursive: true, force: true }));
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(cwd, { recursive: true, force: true });
+});
 beforeEach(() => {
+  vi.stubEnv('OS_HOME', join(cwd, 'home'));
   stub.answer = null;
   stub.calls = [];
 });
@@ -77,10 +82,48 @@ describe('the plugins `os plugin install` installed, on a declaration boot', () 
     ]);
   });
 
+  it('names one that is disabled and one that waits for its uninstall, and the file that records them', async () => {
+    const file = pluginInstallationsFile();
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ installations: [record('com.acme.off'), { ...record('com.acme.going'), status: 'uninstall-pending' }] }));
+    stub.answer = load({ disabled: [record('com.acme.off')] });
+    const composition = await buildSchemaMigrationPlugins({ basePlugins: [], cwd, installedPlugins: true });
+    rmSync(file);
+    expect(composition.installedPlugins).toEqual({ file, recorded: 2 });
+    expect(composition.notComposed).toEqual([
+      expect.stringContaining('com.acme.off@1.0.0 is disabled'),
+      expect.stringContaining('com.acme.going@1.0.0 waits for its uninstall'),
+    ]);
+    // Either may be the plugin that registers the checkpoint signer.
+    expect(mayRegisterCheckpointSigner(composition)).toEqual(composition.notComposed);
+  });
+
   it('CONTROL: nothing installed composes nothing here, and a caller that does not ask reads no installation', async () => {
     expect((await buildSchemaMigrationPlugins({ basePlugins: [], cwd, installedPlugins: true })).plugins).toEqual([]);
     stub.calls = [];
     expect((await buildSchemaMigrationPlugins({ basePlugins: [], cwd })).plugins).toEqual([]);
     expect(stub.calls).toEqual([]);
+  });
+});
+
+describe('whether a boot without a checkpoint signer can say the host has none', () => {
+  const plugin = (name: string, more: object = {}) => ({ name, init: async () => {}, start: async () => {}, ...more });
+  const hooked = (name: string) => ({ withheldHooks: [{ plugin: name, phase: 'kernel:bootstrapped', count: 1 }] });
+
+  it('a plugin that declares the slot and did not register it leaves it open', () => {
+    expect(mayRegisterCheckpointSigner({ plugins: [plugin('com.acme.kms', { providesServices: ['audit.checkpointSigner'] })] }))
+      .toEqual([expect.stringContaining("'com.acme.kms'")]);
+  });
+
+  it('a hook held back leaves it open for a plugin of the host, and not for one of the platform', () => {
+    class AppPlugin { name = 'plugin.app.com.acme.crm'; }
+    expect(mayRegisterCheckpointSigner({ plugins: [plugin('com.acme.late')], lifecycle: hooked('com.acme.late') }))
+      .toEqual([expect.stringMatching(/'com\.acme\.late'.*'kernel:bootstrapped'/)]);
+    expect(mayRegisterCheckpointSigner({ plugins: [new AppPlugin()], lifecycle: hooked('plugin.app.com.acme.crm') })).toEqual([]);
+    expect(mayRegisterCheckpointSigner({ plugins: [plugin('com.objectstack.plugin.knowledge-turso')], lifecycle: hooked('com.objectstack.plugin.knowledge-turso') })).toEqual([]);
+  });
+
+  it('CONTROL: a plugin that only has a start() leaves nothing open', () => {
+    expect(mayRegisterCheckpointSigner({ plugins: [plugin('com.acme.ordinary', { providesServices: ['acme.other'] })] })).toEqual([]);
   });
 });

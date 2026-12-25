@@ -892,8 +892,17 @@ describe('a ledger this boot does not register (#44794)', () => {
     const s = await sealedLedger();
     const bundle = await s.bundleNow();
     expect(bundle.format).toBe(AUDIT_PROOF_BUNDLE_FORMAT);
-    expect(Object.keys(bundle)).toEqual(['format', 'checked_at', 'scope', 'keys', 'objects']);
+    expect(Object.keys(bundle)).toEqual(['format', 'checked_at', 'signer', 'scope', 'keys', 'objects']);
     expect(await verifyAuditProofBundle(bundle, { trustedKeys: [s.keyId], now: () => s.clock.now })).toMatchObject({ ok: true, unchecked: [], unnamed_checkpoints: 0 });
+  });
+
+  it('says which signer judged the run, and reads a bundle that does not say', async () => {
+    const s = await sealedLedger();
+    const { signer, ...without } = await s.bundleNow();
+    expect(signer).toBe('local');
+    const offline = (value: unknown) => verifyAuditProofBundle(value, { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(await offline(without)).toMatchObject({ ok: true });
+    await expect(offline({ ...without, signer: 'other' })).rejects.toThrow(AuditProofBundleError);
   });
 });
 
@@ -1208,6 +1217,7 @@ describe('a host signer that takes over pins the local keys (ADR-0154 D6, amende
     const report = await verifyAuditLedger({ engine: s.engine, crypto: s.crypto, trust: host.signer, now: () => s.clock.now, onProofBundle: (b) => { bundle = b; } });
     expect(report.faults).toEqual([]);
     expect(report.totals.unmodified).toBe(6);
+    expect(bundle?.signer).toBe('registered');
     expect(report.keys).toEqual({ trusted: [s.keyId, host.keyId].sort(), untrusted: [] });
     expect(report.ok).toBe(true);
     const offline = await verifyAuditProofBundle(JSON.parse(JSON.stringify(bundle)), { trustedKeys: [s.keyId, host.keyId], now: () => s.clock.now });
