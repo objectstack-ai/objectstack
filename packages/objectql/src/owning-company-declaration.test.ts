@@ -76,6 +76,28 @@ describe('[ADR-0117] the registry and the owning company', () => {
     expect(served()).toBeUndefined();
   });
 
+  it('leaves the column to the author on an object owned by a unit, whose company the platform does not write', () => {
+    const mine = { type: 'lookup', reference: 'department', label: 'Mine' };
+    own({ name: 'stock', label: 'Stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { [COLUMN]: mine } });
+    expect(served('stock').fields[COLUMN]).toMatchObject(mine);
+    own({ name: 'bin', label: 'Bin', ownership: 'business_unit', sharingModel: 'public_read', fields: {} });
+    registry.registerObject({ name: 'bin', fields: { [COLUMN]: mine } } as any, 'other', undefined, 'extend', 200);
+    expect(served('bin').fields[COLUMN]).toMatchObject(mine);
+    expect(said()).toEqual([]);
+  });
+
+  it('skips an extension\'s entry that is no single-value lookup, and a list on an object with no company; each is named once', () => {
+    own(ORDER);
+    extend({ fields: { many: { ...lookup('quote'), multiple: true }, parent: { ...lookup('quote'), type: 'master_detail' } },
+      owningBusinessUnit: { inheritFrom: [{ field: 'many' }, { field: 'parent' }] } }, 'quotes');
+    expect(list()).toEqual(['contract', 'opportunity']);
+    own({ name: 'stock', label: 'Stock', ownership: 'none', sharingModel: 'public_read', fields: {} });
+    registry.registerObject({ name: 'stock', ...adding('quote') } as any, 'other', undefined, 'extend', 200);
+    expect(served('stock').owningBusinessUnit).toBeUndefined();
+    served(); served('stock');
+    expect(said()).toHaveLength(3);
+  });
+
   it('serves the platform\'s current column in the place of an earlier one a stored body carries', () => {
     const { deleteBehavior: _none, ...earlier } = OWNING_BUSINESS_UNIT_FIELD_DEF;
     own({ ...ORDER, fields: { ...ORDER.fields, [COLUMN]: { ...earlier, description: 'earlier' } } });

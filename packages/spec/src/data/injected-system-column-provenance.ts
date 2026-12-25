@@ -373,11 +373,13 @@ export function isPlatformOwningCompanyColumn(def: unknown): boolean {
 
 /**
  * [ADR-0117] Does the object declare a field of its own under the name
- * `owning_business_unit_id`, where the platform adds that column and stores it?
- * Such a declaration is refused, at parse and at registration. An object the
- * platform adds no such column to (`ownership: 'org'` / `'none'`, a managed
- * table) and an `external` object, whose columns are the remote's, may use the
- * name. Tolerant of an unparsed definition.
+ * `owning_business_unit_id`, where the platform writes each record's company in
+ * the column of that name? Such a declaration is refused, at parse and at
+ * registration. Everywhere else the name is the author's: on an
+ * `ownership: 'business_unit'` object, where the platform adds the column and
+ * writes nothing in it, on one it adds no such column to (`'org'` / `'none'`, a
+ * managed table), and on an `external` object, whose columns are the remote's.
+ * Tolerant of an unparsed definition.
  */
 export function declaresOwnOwningCompanyColumn(object: unknown): boolean {
   if (!object || typeof object !== 'object' || Array.isArray(object)) return false;
@@ -386,7 +388,7 @@ export function declaresOwnOwningCompanyColumn(object: unknown): boolean {
   if (!Object.prototype.hasOwnProperty.call(fields, SystemFieldName.OWNING_BUSINESS_UNIT_ID)) return false;
   return !isPlatformOwningCompanyColumn((fields as Record<string, unknown>)[SystemFieldName.OWNING_BUSINESS_UNIT_ID])
     && platformProvisionsStorage(object)
-    && resolveInjectedSystemColumns(object).owningBusinessUnit;
+    && resolveInjectedSystemColumns(object).owner;
 }
 
 /** [ADR-0117] What every refusal of such a field says. `subject` starts the sentence, e.g. "Object `invoice`". */

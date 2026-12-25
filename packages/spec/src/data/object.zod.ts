@@ -4762,8 +4762,8 @@ const ObjectSchemaBase = strictObject(
    *     after `owner_id` — it is a server-stamped scope anchor. On a user-owned
    *     object the engine writes the record's company here at insert (see the
    *     `owningBusinessUnit` key); a create may name one, an update by a caller
-   *     may not. On a `'business_unit'` object nothing writes it yet. A field of
-   *     the author's own under this name is refused.
+   *     may not. On a `'business_unit'` object nothing writes it yet. On a
+   *     user-owned object a field of the author's own under this name is refused.
    *
    * The authority on which of these an object actually carries is
    * `resolveInjectedSystemColumns` (`@objectstack/spec/data`): `applySystemFields`
@@ -4771,8 +4771,8 @@ const ObjectSchemaBase = strictObject(
    * re-deriving the conditions from this prose.
    *
    * Author-declared fields with the same name always win over injection
-   * (no overwrite), except `queue` and `owning_business_unit_id`, which an
-   * author cannot declare where the platform adds them. Objects with `managedBy` set (and the `sys_*` namespace)
+   * (no overwrite), except `queue` where the platform adds it and
+   * `owning_business_unit_id` where it writes it, which an author cannot declare. Objects with `managedBy` set (and the `sys_*` namespace)
    * are skipped for ownership; `managedBy: 'better-auth'` is skipped entirely —
    * better-auth's own migrations own that column layout.
    *

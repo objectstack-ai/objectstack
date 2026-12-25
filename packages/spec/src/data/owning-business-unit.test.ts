@@ -62,17 +62,16 @@ describe('[ADR-0117] a field of the author\'s own named owning_business_unit_id'
     [{ type: 'text', label: 'Unit' }],
     [lookup('sys_business_unit')],
     [lookup('department', { system: true })],
-  ])('is refused where the platform adds the column: %j', (def) => {
-    for (const over of [{}, { ownership: 'business_unit', sharingModel: 'public_read' }]) {
-      const issues = issuesOf(ObjectSchema, withColumn(def, over));
-      expect(issues.map(([at]) => at)).toEqual(['fields.owning_business_unit_id']);
-      expect(issues[0][1]).toContain('Rename the field');
-    }
+  ])('is refused where the platform writes the company: %j', (def) => {
+    const issues = issuesOf(ObjectSchema, withColumn(def));
+    expect(issues.map(([at]) => at)).toEqual(['fields.owning_business_unit_id']);
+    expect(issues[0][1]).toContain('Rename the field');
   });
 
-  it('is the author\'s to declare where the platform adds none', () => {
+  it('is the author\'s to declare where the platform writes none', () => {
     const own = lookup('sys_business_unit');
     expect(issuesOf(ObjectSchema, withColumn(own, { ownership: 'none', sharingModel: 'public_read' }))).toEqual([]);
+    expect(issuesOf(ObjectSchema, withColumn(own, { ownership: 'business_unit', sharingModel: 'public_read' }))).toEqual([]);
     expect(issuesOf(ObjectSchema, withColumn(own, { datasource: 'erp', external: { remoteName: 'invoices' } }))).toEqual([]);
   });
 

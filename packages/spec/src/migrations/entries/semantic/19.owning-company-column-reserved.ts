@@ -10,9 +10,10 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'owning-company-column-reserved',
   surface:
-    'an object field named owning_business_unit_id that an app declares itself, on an object the platform adds that '
-    + 'column to: ownership user (the default) or business_unit, not a managed or sys_ object, not an external object. '
-    + 'And the same field in the fields of an objectExtensions entry',
+    'an object field named owning_business_unit_id that an app declares itself, on an object whose records have a user '
+    + 'owner: ownership user (the default), not a managed or sys_ object, not an external object. An object with '
+    + 'ownership business_unit, org or none may keep its field. And the same field in the fields of an objectExtensions '
+    + 'entry, whatever it extends, because the entry does not say which ownership the extended object has',
   replacement:
     'a field under another name (for example `responsible_unit`), with its data copied across. Where the field said which '
     + 'company a record belongs to, no field at all: the platform writes that itself, and '
@@ -23,11 +24,11 @@ export const entry: SemanticMigration = {
     + '`owning_business_unit_id`, which the platform adds. A declared field of that name used to win over the platform\'s '
     + 'column, so on such an object the mark would have been the app\'s value, silently. The declaration is refused at '
     + '`defineStack`, `os build`, `os validate` and the save door, and at registration with `422 INVALID_METADATA` '
-    + '(`ObjectOwningCompanyColumnRefusedError`), naming the object and the remedy. An extension registered unparsed '
+    + '(`ObjectOwningCompanyColumnRefusedError`), naming the object and the remedy. An extension of such an object registered unparsed '
     + 'keeps its other fields: its field of that name is ignored and a warning names it. A body that carries the '
     + 'platform\'s own column (a served document coming back) passes. Ships at once, no grace window. ADR-0087, ADR-0117.',
   acceptanceCriteria:
-    'Search every object your stacks declare, and every `objectExtensions` entry, for a field named '
+    'Search every user-owned object your stacks declare, and every `objectExtensions` entry, for a field named '
     + '`owning_business_unit_id`. Rename each one and copy its data to the new column. Then `os validate` names none, and '
     + 'the stack boots with no `ObjectOwningCompanyColumnRefusedError` and no warning that an extension\'s '
     + '`owning_business_unit_id` is ignored. An object without such a field needs nothing.',

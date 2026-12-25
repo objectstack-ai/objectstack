@@ -54,7 +54,7 @@ import { ASSIGNMENT_RULE_TYPE, AssignmentRuleEvaluator, OWNERSHIP_QUEUE_SOURCE_S
 import type { AssignmentQueueService } from './assignment-rules.js';
 import { fillSeedOwner, markSeedOwnerRefusal, seedOwnerFillOf } from './seed-owner-fill.js';
 import { tellStoredRows } from './stored-rows.js';
-import { stampOwningCompanies } from './owning-company-stamp.js';
+import { openTransactionOf, stampOwningCompanies } from './owning-company-stamp.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
@@ -1172,7 +1172,11 @@ export class InsertFacet {
       // see `owning-company-stamp.ts`. A company the write names is judged here
       // too, and refused per row after the row's reference check below.
       const refuseOwningCompany = await stampOwningCompanies(
-        { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never) },
+        {
+          getObject: (name) => this._registry.getObject(name),
+          find: (o, q) => this.facade.find(o, q as never),
+          transaction: openTransactionOf(this.facade, opCtx.context),
+        },
         schemaForValidation,
         rows.map((row, i) => rowErrors[i] === undefined && row !== null && typeof row === 'object'
           ? {

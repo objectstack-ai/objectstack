@@ -383,6 +383,8 @@ API caller or an action creates it. The first of these that gives an answer wins
 
 A top unit that has companies below it stands for the whole group and is never
 the answer. A create that names it, or a unit that is not a company, is refused.
+Only the companies of the organization the write is made in are asked: a record
+created for another organization gets no company, and naming one there is refused.
 
 Declare the source documents on an object whose records are made from another
 document, so that an invoice belongs to the company of its order and not to that
@@ -413,9 +415,9 @@ owningBusinessUnit: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 
 The company is read once, at create. Changing the owner, the master or a source
 document later leaves it, and an ordinary edit cannot set it. No permission reads
-it: it opens and closes nothing. The name `owning_business_unit_id` is the
-platform's, so an object or an extension that declares a field of its own under
-it is refused.
+it: it opens and closes nothing. On these objects the name
+`owning_business_unit_id` is the platform's, so declaring a field of your own
+under it is refused, and an object extension may never add one.
 
 ### Lifecycle bucket (`managedBy`)
 

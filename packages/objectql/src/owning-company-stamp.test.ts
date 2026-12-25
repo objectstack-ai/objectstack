@@ -13,6 +13,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { appAuthoredSystemContext } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
+import { runInSavepoint } from './open-transaction.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
 
 type Row = Record<string, any>;
@@ -174,6 +175,19 @@ describe('[ADR-0117] the company of a new record', () => {
     expect(await quote({})).toBeNull();
   });
 
+  it('a body registered unparsed: a listed field that is no single-value lookup is no source', async () => {
+    const account = (await create('account', { name: 'A', owner_id: 'chen' }, as('chen'))).id;
+    const { reference } = lookup('account');
+    for (const [object, field, value] of [
+      ['by_text', { type: 'text', reference, label: 'A' }, account],
+      ['by_many', { type: 'lookup', reference, label: 'A', multiple: true }, [account]],
+      ['by_master', { type: 'master_detail', reference, label: 'A' }, account],
+    ] as const) {
+      define({ name: object, owningBusinessUnit: { inheritFrom: ['from', 'constructor'] }, fields: { name, from: field } });
+      expect([object, await marked(object, { name: 'x', from: value }, as('zhang'))]).toEqual([object, 'east']);
+    }
+  });
+
   it('a source whose mark is no company any more answers nothing', async () => {
     const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
     const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
@@ -189,6 +203,129 @@ describe('[ADR-0117] the company of a new record', () => {
     expect(rows.map((r) => markOf('opportunity', r.id))).toEqual(['east', 'south', null, 'east']);
     const stamped = d.reads.filter((r) => r.object === 'sys_user' && r.ast?.fields?.includes('primary_business_unit_id'));
     expect(stamped).toHaveLength(1);
+  });
+
+  describe('one transaction', () => {
+    const asked = () => d.reads.filter((r) => r.ast?.fields?.includes('primary_business_unit_id')
+      || r.ast?.fields?.includes('owning_business_unit_id') || r.ast?.fields?.includes('parent_business_unit_id')).map((r) => r.object);
+    const inOne = <T,>(body: (context: any) => Promise<T>) =>
+      engine.transaction(async (trx: any) => body({ ...as('zhang'), ...trx }), as('zhang') as any) as Promise<T>;
+    const moveOwnerTo = (unit: string, context: any) =>
+      engine.update('sys_user', { id: 'zhang', primary_business_unit_id: unit } as any, { context: { ...context, isSystem: true } } as any);
+
+    it('reads what its inserts share once: a document and ten lines cost one read more than the document', async () => {
+      const lines = await inOne(async (context) => {
+        d.reads.length = 0;
+        const quote = await create('quote', { name: 'q' }, context);
+        const alone = asked();
+        const ids: string[] = [];
+        for (let i = 0; i < 10; i++) ids.push((await create('quote_line', { name: `l${i}`, quote: quote.id }, context)).id);
+        expect(asked()).toEqual([...alone, 'quote']);
+        return ids;
+      });
+      expect(lines.map((id) => markOf('quote_line', id))).toEqual(Array(10).fill('east'));
+    });
+
+    it('in an organization with no company costs one read for all of them', async () => {
+      for (const [id, unit] of d.storeFor('sys_business_unit')) if (unit.organization_id === ORG) unit.kind = 'department';
+      await inOne(async (context) => {
+        d.reads.length = 0;
+        const quote = await create('quote', { name: 'q' }, context);
+        for (let i = 0; i < 10; i++) expect(await marked('quote_line', { name: `l${i}`, quote: quote.id }, context)).toBe(null);
+        expect(asked()).toEqual(['sys_business_unit']);
+      });
+    });
+
+    it('keeps the answers of two organizations apart', async () => {
+      await inOne(async (context) => {
+        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+        const other = await create('order', { name: 'o' }, { ...context, tenantId: 'org_2' });
+        expect(markOf('order', other.id)).toBe(null);
+        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+      });
+    });
+
+    it('drops what a write by condition changed, a delete and the references it clears', async () => {
+      await inOne(async (context) => {
+        const system = { ...context, isSystem: true };
+        const mark = () => marked('order', { name: 'o' }, context);
+        expect(await mark()).toBe('east');
+        await engine.update('sys_user', { primary_business_unit_id: 'south_sales' } as any, { where: { name: 'zhang' }, multi: true, context: system } as any);
+        expect(await mark()).toBe('south');
+        await engine.delete('sys_business_unit', { where: { id: 'south_sales' }, context: system } as any);
+        expect(d.storeFor('sys_user').get('zhang')!.primary_business_unit_id ?? null).toBe(null);
+        expect(await mark()).toBe(null);
+      });
+    });
+
+    it('keeps nothing read in a savepoint, whose rollback takes the rows back', async () => {
+      await engine.transaction(async (trx: any) => {
+        const context = { ...as('zhang'), ...trx };
+        const handle = context.transaction;
+        handle.transaction = async (body: (nested: object) => Promise<unknown>) => body({});
+        await expect(runInSavepoint(engine, async () => {
+          d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+          expect(await marked('order', { name: 'o' }, context)).toBe('south');
+          throw new Error('back');
+        })).rejects.toThrow('back');
+        d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'east_sales';
+        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+      }, as('zhang') as any);
+    });
+
+    it('two at the same time wait for one read, and each gets the answer', async () => {
+      await inOne(async (context) => {
+        d.reads.length = 0;
+        const rows = await Promise.all(['a', 'b', 'c'].map((n) => create('order', { name: n }, context)));
+        expect(rows.map((r) => markOf('order', r.id))).toEqual(['east', 'east', 'east']);
+        expect(asked().filter((o) => o === 'sys_user')).toHaveLength(1);
+      });
+    });
+
+    it('asks again once it has written a person, a unit or a source, or run a raw command', async () => {
+      await inOne(async (context) => {
+        const mark = async () => markOf('order', (await create('order', { name: 'o' }, context)).id);
+        expect(await mark()).toBe('east');
+        await moveOwnerTo('south_sales', context);
+        expect(await mark()).toBe('south');
+
+        await engine.update('sys_business_unit', { id: 'south_sales', parent_business_unit_id: 'east' } as any, { context: { ...context, isSystem: true } } as any);
+        expect(await mark()).toBe('east');
+
+        const quote = await create('quote', { name: 'q' }, context);
+        const line = async () => markOf('quote_line', (await create('quote_line', { name: 'l', quote: quote.id }, context)).id);
+        expect(await line()).toBe('east');
+        await engine.update('quote', { id: quote.id, owning_business_unit_id: 'south' } as any, { context: { ...context, isSystem: true } } as any);
+        expect(await line()).toBe('south');
+
+        d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'finance';
+        expect(await mark()).toBe('east');
+        await engine.execute('UPDATE sys_user SET …');
+        expect(await mark()).toBe(null);
+      });
+    });
+
+    it('a hook of the write that moves a person reads before and after it', async () => {
+      const marks: Array<string | null> = [];
+      const note = async () => { marks.push(await marked('order', { name: 'hook', owner_id: 'zhang' }, as('zhang'))); };
+      engine.registerHook('beforeUpdate', note, { object: 'sys_user' } as any);
+      engine.registerHook('afterUpdate', note, { object: 'sys_user' } as any);
+      await inOne(async (context) => { await create('order', { name: 'o' }, context); await moveOwnerTo('south_sales', context); });
+      expect(marks).toEqual(['east', 'south']);
+    });
+
+    it('keeps no read that failed, and ends with the transaction', async () => {
+      const find = d.driver.find;
+      await inOne(async (context) => {
+        d.driver.find = async (o: string, ...rest: any[]) => { if (o === 'sys_user') throw new Error('gone'); return find(o, ...rest); };
+        await expect(create('order', { name: 'o' }, context)).rejects.toThrow('gone');
+        d.driver.find = find;
+        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+      });
+      d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+      expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('south');
+      expect(await marked('order', { name: 'o' }, as('zhang'))).toBe('south');
+    });
   });
 
   it('does not move when the owner or the source changes, and a caller\'s update cannot set it', async () => {
@@ -288,6 +425,23 @@ describe('[ADR-0117] the company of a new record', () => {
       await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context } as any));
       await engine.update('opportunity', { id: row.id, owning_business_unit_id: 'south' } as any, { context } as any);
       expect(markOf('opportunity', row.id)).toBe('south');
+    });
+
+    it('by a system write where neither the context nor the record names one: only a unit without an organization is found', async () => {
+      const context = { isSystem: true, positions: [], permissions: [] };
+      define({ name: 'rate', tenancy: { enabled: false }, fields: { name } });
+      d.storeFor('sys_business_unit').set('own', { id: 'own', name: 'own', kind: 'company', parent_business_unit_id: null, organization_id: null });
+      for (const posture of ['isolated', 'single'] as const) {
+        engine.setTenancyPostureProvider(() => posture);
+        d.reads.length = 0;
+        await sameButForTheId((unit) => create('rate', { name: 'r', owning_business_unit_id: unit }, context));
+        const { id } = await create('rate', { name: 'r', owning_business_unit_id: 'own' }, context);
+        expect(markOf('rate', id)).toBe('own');
+        await sameButForTheId((unit) => engine.update('rate', { id, owning_business_unit_id: unit } as any, { context } as any));
+        const units = d.reads.filter((r) => r.object === 'sys_business_unit');
+        expect(units.length).toBeGreaterThan(0);
+        for (const read of units) expect(read.ast.where).toHaveProperty('organization_id', null);
+      }
     });
 
     it('by a system write on a deployment without a wall, where the driver scopes no read', async () => {

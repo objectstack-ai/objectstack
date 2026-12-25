@@ -485,9 +485,9 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'gives the platform column definition of a schema in hand, and none on a federated object',
   },
-  'owning-company-declaration.ts#withoutExtensionOwningCompanyColumn :: platformProvisionsStorage()': {
+  'owning-company-declaration.ts#writesCompany :: platformProvisionsStorage()': {
     disposition: 'not-a-read',
-    why: "drops an extension field of a schema in hand, and none over a federated object, whose columns are the remote's",
+    why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
   'owning-company-stamp.ts#<module> :: owning_business_unit_id': {
     disposition: 'writer',
@@ -513,7 +513,7 @@ const READERS: Record<string, Row> = {
     disposition: 'author-declared',
     why: "the target of a lookup the object's own `owningBusinessUnit.inheritFrom` names",
   },
-  'owning-company-stamp.ts#unitsWhere :: organization_id': {
+  'owning-company-stamp.ts#unitScope :: organization_id': {
     disposition: 'not-a-read',
     why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },

@@ -78,12 +78,22 @@ export function currentOwningCompanyColumn(schema: unknown): AnyRecord {
   return { [COLUMN]: { ...OWNING_BUSINESS_UNIT_FIELD_DEF } };
 }
 
+/** Does the platform write a company on this object's records? The objects the insert's stamp covers (`carriesOwningCompany`), read off the declaration. */
+function writesCompany(schema: unknown): boolean {
+  return resolveInjectedSystemColumns(schema).owner && platformProvisionsStorage(schema);
+}
+
+/** Is this field one a new record can take its company from? The parse's rule for a list's entry: a single-value lookup. */
+export function isCompanySource(field: unknown): boolean {
+  return isRecord(field) && field.type === 'lookup' && field.multiple !== true;
+}
+
 const from = (packageId: string | undefined): string => (packageId ? ` from package "${packageId}"` : '');
 
 /**
  * An extension's body without a field of its own under the column's name, for a
- * base that carries the platform's column; the body itself when it declares
- * none. The note names a field that was dropped.
+ * base whose records' company the platform writes there; the body itself when it
+ * declares none. The note names a field that was dropped.
  */
 export function withoutExtensionOwningCompanyColumn(
   base: ServiceObject,
@@ -92,7 +102,7 @@ export function withoutExtensionOwningCompanyColumn(
 ): { extension: ServiceObject; notes: ExtensionPlacementNote[] } {
   const fields = extension.fields as AnyRecord | undefined;
   if (!fields || !Object.prototype.hasOwnProperty.call(fields, COLUMN)) return { extension, notes: [] };
-  if (!resolveInjectedSystemColumns(base).owningBusinessUnit || !platformProvisionsStorage(base)) return { extension, notes: [] };
+  if (!writesCompany(base)) return { extension, notes: [] };
   const { [COLUMN]: declared, ...rest } = fields;
   const kept = { ...extension, fields: rest } as ServiceObject;
   if (isPlatformOwningCompanyColumn(declared)) return { extension: kept, notes: [] };
@@ -106,9 +116,10 @@ export function withoutExtensionOwningCompanyColumn(
  * object's list, in placement order (ascending priority, then package id) and by
  * the anchor rules of `place` (`placeInRounds`). A name the list already holds
  * keeps its place, so a body that carries the entries folds to itself. An entry
- * naming a field its extension does not add is skipped, and one whose anchor
- * nobody lists goes last; both are named. The object by reference when nothing
- * applies.
+ * naming anything but a single-value lookup its extension adds is skipped, one
+ * whose anchor nobody lists goes last, and on an object the platform writes no
+ * company for nothing is added; each is named. The object by reference when
+ * nothing applies.
  */
 export function foldInheritFrom(
   object: ServiceObject,
@@ -136,11 +147,19 @@ export function foldInheritFrom(
       const text = `[Registry] An extension of object "${objectName}"${from(packageId)} ${message}`;
       notes.push({ key: text, packageId, message: text });
     };
+    if (!writesCompany(object)) {
+      note("adds lookups to `owningBusinessUnit.inheritFrom`, but the platform writes no company on this object's records, so they are not applied.");
+      continue;
+    }
     for (const entry of declared) {
       if (!isRecord(entry) || typeof entry.field !== 'string') continue;
       const name = entry.field;
       if (!fields || !Object.prototype.hasOwnProperty.call(fields, name)) {
         note(`lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, which is not a field this extension adds, so the entry is not applied.`);
+        continue;
+      }
+      if (!isCompanySource(fields[name])) {
+        note(`lists \`${name}\` in \`owningBusinessUnit.inheritFrom\`, which is not a single-value \`lookup\`, so the entry is not applied.`);
         continue;
       }
       if (listed.has(name)) continue;

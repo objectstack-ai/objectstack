@@ -47,7 +47,9 @@
  *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
- * names none, the record's. A unit of another organization is never read, so it
+ * names none, the record's. Where neither names one (an object without the
+ * organization column, written by the system), only a unit that has no
+ * organization either. A unit of another organization is never read, so it
  * answers exactly as a unit that does not exist.
  *
  * ## On which objects
@@ -81,7 +83,9 @@ import {
   resolveInjectedSystemColumns,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
+import type { ObjectQL } from './engine.js';
+import { isCompanySource } from './owning-company-declaration.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { ValidationError, buildFieldError, type ValidationMessageContext } from './validation/record-validator.js';
 
@@ -98,6 +102,21 @@ type Row = Record<string, unknown>;
 export interface OwningCompanyHost {
   getObject(name: string): unknown;
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
+  /** The transaction the write runs in, where it has one: its inserts share what they read. */
+  readonly transaction?: object;
+}
+
+/**
+ * The handle of the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
+ * wants it. None inside a savepoint (`runInSavepoint`): a rollback to it takes
+ * back rows that a read in it has seen, so nothing read there is kept.
+ */
+export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
+  const ambient = engine['txStore'].getStore() as { transaction?: unknown; savepoint?: boolean } | undefined;
+  if (ambient?.savepoint) return undefined;
+  const named: unknown = context?.transaction;
+  const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
+  return typeof handle === 'object' && handle !== null ? handle : undefined;
 }
 
 /** One new row, with the organization it lands in, as far as the insert knows it. */
@@ -145,13 +164,18 @@ function organizationOf(context: ExecutionContext | undefined, record: string | 
   return named ?? record ?? null;
 }
 
-/** The lookups whose records answer for a new row, in order, and the object each one names. */
+/**
+ * The lookups whose records answer for a new row, in order, and the object each
+ * one names. A body can reach the registry unparsed, so the parse's rule for an
+ * entry is asked again here: anything but a single-value lookup is no source,
+ * and the next line answers.
+ */
 function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
   const declared = (schema as { owningBusinessUnit?: { inheritFrom?: unknown } } | undefined)?.owningBusinessUnit?.inheritFrom;
   if (Array.isArray(declared)) {
     const fields = (schema as { fields?: Record<string, unknown> }).fields ?? {};
     return declared.flatMap((field) => {
-      const target = typeof field === 'string' ? referenceTargetOf(fields[field]) : undefined;
+      const target = typeof field === 'string' && isCompanySource(fields[field]) ? referenceTargetOf(fields[field]) : undefined;
       return target ? [{ field: field as string, target }] : [];
     });
   }
@@ -159,10 +183,58 @@ function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
   return master ? [{ field: master.fk, target: master.master }] : [];
 }
 
-/** The reads of one organization's rows: the units (each read once) and any other object by id. */
+/** The rows one read answered, by id: `null` for an id with no row. Each is asked once, by whoever asks first. */
+type RowsById = Map<string, Promise<Row | null>>;
+/** What was read of one object in one organization. `companies` is asked of the units alone. */
+interface ReadRows {
+  byId: RowsById;
+  companies?: Promise<ReadonlyArray<OwningCompanyUnit>>;
+}
+
+/**
+ * ## One transaction reads a row once
+ *
+ * A document saved with its lines is one insert per record inside one
+ * transaction, and each of them asks for the same units and the same master. On
+ * a remote database every read is a round trip the person waits for (#44245),
+ * so what one insert read answers the next one of the same transaction.
+ *
+ * Kept by the transaction's handle, so it ends with the transaction, and a write
+ * outside any transaction keeps nothing. What was read of an object is dropped
+ * once the engine has written that object, whoever wrote, and all of it once a
+ * raw command has run, because nobody can tell what that wrote
+ * ({@link droppingOwningCompanyReads}). While such a write runs, nothing is kept
+ * or answered from here: its hooks run before and after the row changes. A
+ * change another process commits meanwhile is seen by the next transaction.
+ */
+const readsOfTransaction = new WeakMap<object, Map<string, { version: number; rows: ReadRows }>>();
+/** Per object, by its stored name, or `''` for a write of nobody knows what: how many writes have ended, and how many are running. */
+const writesOf = new Map<string, { ended: number; running: number }>();
+
+/** Which state of `object` a read sees, or `undefined` while a write of it runs. */
+function versionOf(object: string): number | undefined {
+  const own = writesOf.get(object);
+  const raw = writesOf.get('');
+  return own?.running || raw?.running ? undefined : (own?.ended ?? 0) + (raw?.ended ?? 0);
+}
+
+/** Run a write of `object`, or with none a write that may touch any (a raw command, a restore), and drop what the open transactions have read of it. */
+export async function droppingOwningCompanyReads<T>(object: string | undefined, write: () => Promise<T>): Promise<T> {
+  const key = object ?? '';
+  let writes = writesOf.get(key);
+  if (!writes) { writes = { ended: 0, running: 0 }; writesOf.set(key, writes); }
+  writes.running += 1;
+  try {
+    return await write();
+  } finally {
+    writes.running -= 1;
+    writes.ended += 1;
+  }
+}
+
+/** The reads of one organization's rows: the units and any other object by id, each row once per write or per transaction. */
 class OrganizationReads implements OwningCompanyReader {
-  private companyRows: Promise<ReadonlyArray<OwningCompanyUnit>> | undefined;
-  private readonly unitRows = new Map<string, OwningCompanyUnit | null>();
+  private readonly held = new Map<string, ReadRows>();
   private readonly context: ExecutionContext;
 
   constructor(
@@ -178,7 +250,30 @@ class OrganizationReads implements OwningCompanyReader {
     } as ExecutionContext;
   }
 
-  private async rows(object: string, where: Row, fields: readonly string[]): Promise<Row[]> {
+  /**
+   * What is already read of `object`: the transaction's, where it has one, else
+   * this write's own. `field` is the column asked for, and `''` stands for the
+   * columns of a unit: a row read for one of them does not answer for another.
+   */
+  private rowsOf(object: string, field: string): ReadRows {
+    const key = JSON.stringify([object, field, this.organizationId]);
+    let rows = this.held.get(key);
+    if (rows) return rows;
+    rows = { byId: new Map() };
+    const { transaction } = this.host;
+    const version = versionOf(StorageNameMapping.resolveTableName(this.host.getObject(object) as never));
+    if (transaction !== undefined && version !== undefined) {
+      let kept = readsOfTransaction.get(transaction);
+      if (!kept) { kept = new Map(); readsOfTransaction.set(transaction, kept); }
+      const earlier = kept.get(key);
+      if (earlier?.version === version) rows = earlier.rows;
+      else kept.set(key, { version, rows });
+    }
+    this.held.set(key, rows);
+    return rows;
+  }
+
+  private async find(object: string, where: Row, fields: readonly string[]): Promise<Row[]> {
     try {
       const found = await this.host.find(object, { where, fields: [...fields], context: this.context });
       return Array.isArray(found) ? found as Row[] : [];
@@ -189,42 +284,62 @@ class OrganizationReads implements OwningCompanyReader {
     }
   }
 
+  /** The rows of `object` with these ids that `scope` matches too. A read that fails or finds no row is not kept. */
+  private async rowsById(object: string, field: string, ids: Iterable<string>, fields: readonly string[], scope: Row = {}): Promise<Map<string, Row>> {
+    const { byId } = this.rowsOf(object, field);
+    const asked = [...new Set(ids)];
+    const missing = asked.filter((id) => !byId.has(id));
+    for (let i = 0; i < missing.length; i += IN_CHUNK) {
+      const chunk = missing.slice(i, i + IN_CHUNK);
+      const read = this.find(object, { id: { $in: chunk }, ...scope }, fields)
+        .then((rows) => new Map(rows.map((row) => [String(row.id), row])));
+      for (const id of chunk) {
+        const row = read.then((rows) => rows.get(id) ?? null);
+        byId.set(id, row);
+        const drop = (found: Row | null) => { if (found === null && byId.get(id) === row) byId.delete(id); };
+        row.then(drop, () => drop(null));
+      }
+    }
+    const answers = await Promise.all(asked.map((id) => byId.get(id)!.then((row) => [id, row] as const)));
+    return new Map(answers.flatMap(([id, row]) => (row ? [[id, row]] : [])));
+  }
+
   /**
-   * The organization's units `where` matches. The read names the organization
-   * itself, because the driver's own scope stands down on a deployment without a
-   * wall. ADR-0131 D1: a unit with no organization is no organization's.
+   * The read of a unit names the organization itself, because the driver's own
+   * scope stands down on a deployment without a wall, and on a system read that
+   * names none. ADR-0131 D1: a unit with no organization is no organization's,
+   * so a write with none is asked about those units alone.
    */
-  private async unitsWhere(where: Row): Promise<OwningCompanyUnit[]> {
-    const scope = this.organizationId === null ? {} : { [SystemFieldName.ORGANIZATION_ID]: this.organizationId };
-    const own = (await this.rows(UNIT_OBJECT, { ...where, ...scope }, OWNING_COMPANY_UNIT_FIELDS))
-      .map((row) => ({ ...row, id: String(row.id) }) as OwningCompanyUnit);
-    for (const unit of own) this.unitRows.set(unit.id, unit);
-    return own;
+  private get unitScope(): Row {
+    return { [SystemFieldName.ORGANIZATION_ID]: this.organizationId };
   }
 
   companies(): Promise<ReadonlyArray<OwningCompanyUnit>> {
-    this.companyRows ??= this.unitsWhere({ kind: 'company' });
-    return this.companyRows;
+    const rows = this.rowsOf(UNIT_OBJECT, '');
+    if (!rows.companies) {
+      const read = this.find(UNIT_OBJECT, { kind: 'company', ...this.unitScope }, OWNING_COMPANY_UNIT_FIELDS).then((found) => {
+        const units = found.map((row) => ({ ...row, id: String(row.id) }) as OwningCompanyUnit);
+        for (const unit of units) rows.byId.set(unit.id, Promise.resolve(unit as unknown as Row));
+        return units;
+      });
+      rows.companies = read;
+      read.catch(() => { if (rows.companies === read) rows.companies = undefined; });
+    }
+    return rows.companies;
   }
 
   async units(ids: ReadonlyArray<string>): Promise<ReadonlyArray<OwningCompanyUnit>> {
-    const missing = ids.filter((id) => !this.unitRows.has(id));
-    for (const id of missing) this.unitRows.set(id, null);
-    for (let i = 0; i < missing.length; i += IN_CHUNK) await this.unitsWhere({ id: { $in: missing.slice(i, i + IN_CHUNK) } });
-    return ids.flatMap((id) => this.unitRows.get(id) ?? []);
+    const rows = await this.rowsById(UNIT_OBJECT, '', ids, OWNING_COMPANY_UNIT_FIELDS, this.unitScope);
+    return [...rows].map(([id, row]) => ({ ...row, id }) as OwningCompanyUnit);
   }
 
   /** `field` of each of `object`'s rows in `ids` that has a value in it, by the row's id. */
   async referencesOf(object: string, ids: Iterable<string>, field: string): Promise<Map<string, string>> {
-    const asked = [...new Set(ids)];
-    const held = new Map<string, string>();
-    for (let i = 0; i < asked.length; i += IN_CHUNK) {
-      for (const row of await this.rows(object, { id: { $in: asked.slice(i, i + IN_CHUNK) } }, ['id', field])) {
-        const value = idOf(row[field]);
-        if (value !== undefined) held.set(String(row.id), value);
-      }
-    }
-    return held;
+    const rows = await this.rowsById(object, field, ids, ['id', field]);
+    return new Map([...rows].flatMap(([id, row]) => {
+      const value = idOf(row[field]);
+      return value === undefined ? [] : [[id, value]];
+    }));
   }
 }
 
