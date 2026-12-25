@@ -5329,6 +5329,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Quelle",
         help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
       },
+      source_label: {
+        label: "Quellenname",
+        help: "Die eigene Bezeichnung der Quelle, wie ihr Autor sie geschrieben hat. Wird neu geschrieben, sobald die Quelle mit einer anderen registriert wird."
+      },
       package_id: {
         label: "Paket",
         help: "Das Paket, das die Quelle enthält. Leer für eine Quelle, die zu keinem Paket gehört."

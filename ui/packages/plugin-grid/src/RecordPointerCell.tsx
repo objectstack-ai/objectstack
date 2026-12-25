@@ -25,8 +25,8 @@
  *   through). The name is `getRecordDisplayName`, the ADR-0079 ladder the
  *   record page's own title reads, over the row with the fields the viewer may
  *   not read removed; a name field whose `widget` has a face of its own is
- *   drawn through that face (`recordNameFace`). The raw record id is the
- *   tooltip.
+ *   drawn through that face (`recordNameFace`). The tooltip is the
+ *   name, whole, never the record id (objectstack#45396).
  * - `unreadable` — the target object's label and "record unavailable", with the
  *   raw id as the tooltip; never the id alone. One rendering for every cause
  *   (deleted, outside the viewer's row set, definition unavailable, read
@@ -386,7 +386,7 @@ export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProp
 
   if (defAnswer.state === 'pending' || recordAnswer?.state === 'pending') {
     return (
-      <span data-record-pointer="loading" role="status" aria-busy="true" title={recordId} className="block">
+      <span data-record-pointer="loading" role="status" aria-busy="true" className="block">
         <Skeleton className="h-4 w-24" />
       </span>
     );
@@ -412,10 +412,14 @@ export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProp
 
   if (def && recordAnswer.state === 'readable') {
     const row = withoutDeniedFields(recordAnswer.record, perms, objectName);
-    const name = recordNameFace(def, row) ?? getRecordDisplayName(def as Parameters<typeof getRecordDisplayName>[0], row);
+    const face = recordNameFace(def, row);
+    const text = getRecordDisplayName(def as Parameters<typeof getRecordDisplayName>[0], row);
+    const name = face ?? text;
     const href = recordLinks?.recordHref ? recordLinks.recordHref(objectName, recordId) : null;
     return (
-      <span data-record-pointer="readable" className="flex min-w-0 items-center gap-1.5" title={recordId}>
+      // The whole name on hover, as the cell cuts a long one. A name field drawn
+      // through its own face stores a machine name, which is no hover text.
+      <span data-record-pointer="readable" className="flex min-w-0 items-center gap-1.5" title={face ? undefined : text}>
         {icon}
         {href ? (
           <a

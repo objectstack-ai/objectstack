@@ -604,6 +604,28 @@ describe('the rows: one per source, removed with it, the service the only writer
     expect((await n.stateRows()).map((r) => r.source)).toEqual(['kb']);
   });
 
+  it('a row is named by the label of its source, and a label its author changed is written over the old one', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    expect(SysKnowledgeSyncState.nameField).toBe('source_label');
+    const labelOf = async (name: string) => (await n.stateRows()).find((r) => r.source === name)?.source_label;
+    expect(await labelOf('kb')).toBe(source({}).label);
+
+    const state = new ObjectStoreKnowledgeSyncState(n.ql);
+    const kb = { key: 'kb', source: 'kb', adapter: 'memory', object: 'kb_article' };
+    // A row an earlier release wrote holds no label: the next boot fills it.
+    await state.startBuild(kb, 'kbuild_old', 'operator', new Date().toISOString());
+    expect(await labelOf('kb')).toBeNull();
+    await state.ensure({ ...kb, label: 'Help articles' });
+    expect(await labelOf('kb')).toBe('Help articles');
+    await state.ensure({ ...kb, label: 'Help centre' });
+    expect(await labelOf('kb')).toBe('Help centre');
+    expect(await state.read('kb')).toMatchObject({ label: 'Help centre', buildId: 'kbuild_old' });
+
+    const update = vi.spyOn(n.ql, 'update');
+    await state.ensure({ ...kb, label: 'Help centre' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('the object is the platform administrator\'s and engine-owned: no data door writes a row, and Setup lists it behind the same capability', () => {
     expect(SysKnowledgeSyncState.name).toBe(KNOWLEDGE_SYNC_STATE_OBJECT);
     expect(SysKnowledgeSyncState.requiredPermissions).toEqual(['manage_platform_settings']);

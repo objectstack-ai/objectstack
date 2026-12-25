@@ -295,7 +295,7 @@ function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
             key={`${chip.label}-${chip.group ?? ''}-${i}`}
             variant="outline"
             className="text-xs"
-            // The raw slot belongs on hover, never as the identification.
+            // The raw slot, only where no name answered for it.
             title={chip.title}
             data-testid="approver-chip"
             data-unstaffed={chip.unstaffed ? 'true' : undefined}

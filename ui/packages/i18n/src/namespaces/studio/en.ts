@@ -2516,6 +2516,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.datasource.statusError': 'connect failed',
   'engine.datasource.statusBlocked': 'blocked by policy',
   'engine.datasource.statusUnvalidated': 'not connected',
+  'engine.datasource.defaultLabel': 'Default database',
+  'engine.datasource.originCode': 'defined in code',
+  'engine.datasource.originRuntime': 'added here',
   'engine.datasource.editTitle': 'Edit “{name}”',
   'engine.datasource.editDescription': 'Update the connection. Leave the credential blank to keep the current one.',
   'engine.datasource.newDescription': 'Connect an external database. Credentials are encrypted and never stored in metadata.',
@@ -4465,6 +4468,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.availableTitle': 'This package is read-only. A change to one of these items is saved in this deployment’s customization package, and the package itself stays as it was installed.',
   'engine.studio.customize.addable': 'Can be added',
   'engine.studio.customize.addableTitle': 'New items of this type can be added. Items a code package ships stay read-only.',
+  'engine.studio.customize.writableTitle': 'Items of this type can be added and changed here.',
+  'engine.studio.customize.writableByServerTitle': 'Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships.',
   'engine.studio.pkg.withPair': 'with {pair}',
   'engine.studio.if.addInPairTitle': 'New in the customization of {baseName}',
   'engine.studio.interfaces.create.descriptionInPair':

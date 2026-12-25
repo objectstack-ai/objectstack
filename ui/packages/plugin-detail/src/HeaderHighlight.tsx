@@ -260,6 +260,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             // (objectui#12523). Both the renderer and the wide-basis rule below
             // read this one value, so a chip is sized for what it shows.
             const drawnType = resolveCellRendererType(enrichedField as any) || resolvedType || 'text';
+            // That renderer names what the value points at: a relational type, or
+            // a widget hint with a naming face (`recipient-picker`, `object-ref`).
+            const drawsAName = EXPANDABLE_FIELD_TYPES.has(drawnType) || drawnType === enrichedField.widget;
 
             // Use type-aware cell renderer — all renderers coerce values via
             // coerceToSafeValue() so even object/array data is safe (no error #310).
@@ -492,9 +495,11 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                           // stored value ('Technology', not 'technology').
                           // A placeholder email is never shown (ruling
                           // 7828495574): the cell draws it as empty, so the
-                          // hover carries nothing either.
+                          // hover carries nothing either. Nor is a stored id
+                          // beside the name the cell draws for it
+                          // (objectstack#45396).
                           title={
-                            (Array.isArray((enrichedField as any).options)
+                            drawsAName ? undefined : (Array.isArray((enrichedField as any).options)
                               ? (enrichedField as any).options.find(
                                   (o: any) => o?.value === value,
                                 )?.label

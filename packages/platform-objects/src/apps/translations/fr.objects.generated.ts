@@ -5329,6 +5329,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Source",
         help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
       },
+      source_label: {
+        label: "Nom de la source",
+        help: "Le libellé propre à la source, tel que son auteur l'a écrit. Réécrit chaque fois que la source est enregistrée avec un autre libellé."
+      },
       package_id: {
         label: "Paquet",
         help: "Le paquet qui contient la source. Vide pour une source qui n'appartient à aucun paquet."

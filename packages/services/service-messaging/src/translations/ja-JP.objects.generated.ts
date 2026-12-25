@@ -141,6 +141,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "受信ユーザー",
         help: "配信の対象ユーザー。受信者が、どのユーザーのものでもないメールアドレスや電話番号の場合は空です。"
       },
+      recipient_address: {
+        label: "送信先アドレス",
+        help: "配信の送信先のメールアドレスまたは電話番号。受信者がユーザーの場合は空です（読み取り時に計算）。"
+      },
       channel: {
         label: "チャネル"
       },

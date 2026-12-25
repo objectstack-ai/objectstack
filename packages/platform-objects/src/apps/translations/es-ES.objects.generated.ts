@@ -5329,6 +5329,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Fuente",
         help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
       },
+      source_label: {
+        label: "Nombre de la fuente",
+        help: "La etiqueta propia de la fuente, tal como la escribió su autor. Se vuelve a escribir cada vez que la fuente se registra con otra."
+      },
       package_id: {
         label: "Paquete",
         help: "El paquete que contiene la fuente. Vacío para una fuente que no pertenece a ningún paquete."

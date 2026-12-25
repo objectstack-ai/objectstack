@@ -5329,6 +5329,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "知識來源",
         help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
       },
+      source_label: {
+        label: "知識來源名稱",
+        help: "知識來源本身的標籤,依作者所寫保存。知識來源以新標籤註冊時會重新寫入。"
+      },
       package_id: {
         label: "套件",
         help: "持有該知識來源的套件。不屬於任何套件的知識來源為空。"

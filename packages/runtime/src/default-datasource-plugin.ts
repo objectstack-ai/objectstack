@@ -60,6 +60,10 @@ export interface DefaultDatasourceDefinition {
   /** Driver id the (injected or shared) factory can build (`sqlite`, `sqlite-wasm`, `postgres`, `mongodb`, `memory`). */
   driver: string;
   config?: Record<string, unknown>;
+  /**
+   * The host's own name for its database. Without one the listed datasource
+   * carries no label, and each screen words `default` in its reader's language.
+   */
   label?: string;
 }
 
@@ -149,7 +153,7 @@ export class DefaultDatasourcePlugin implements Plugin {
   private record(): ConnectableDatasource {
     return {
       name: 'default',
-      label: this.def.label ?? 'Default',
+      ...(this.def.label === undefined ? {} : { label: this.def.label }),
       driver: this.def.driver,
       config: this.def.config ?? {},
       origin: 'code',
@@ -311,7 +315,7 @@ export class DefaultDatasourcePlugin implements Plugin {
    * `DatasourceSchema` itself refuses an inlined `password` — publishing it
    * here would put those credentials on `GET /api/v1/meta/datasources` for
    * every metadata reader. `{}` states exactly what this row has always
-   * carried: the datasource EXISTS with this driver and label, and its
+   * carried: the datasource EXISTS with this driver (and the host's label), and its
    * connection details are not surfaced through metadata. No information is
    * lost versus the omitted key — only the spelling changes, to the one the
    * contract accepts.
@@ -322,7 +326,7 @@ export class DefaultDatasourcePlugin implements Plugin {
       if (typeof metadata?.registerInMemory === 'function') {
         metadata.registerInMemory('datasource', 'default', {
           name: 'default',
-          label: this.def.label ?? 'Default',
+          ...(this.def.label === undefined ? {} : { label: this.def.label }),
           driver: this.def.driver,
           config: {},
           origin: 'code',

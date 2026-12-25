@@ -277,6 +277,22 @@ function RefusalHint({ hint, className = '' }: { hint?: string; className?: stri
 }
 
 /**
+ * A row's name. `default` is the server's own database, a name the server
+ * reserves: it serves no label for it unless the host gave one, and the
+ * console words it.
+ */
+function datasourceTitle(ds: DatasourceRow, locale: SupportedLocale): string {
+  return ds.label || (ds.name === 'default' ? t('engine.datasource.defaultLabel', locale) : ds.name);
+}
+
+/** Where a datasource is defined, in words; an origin the console has no words for reads as served. */
+function originText(origin: string, locale: SupportedLocale): string {
+  if (origin === 'code') return t('engine.datasource.originCode', locale);
+  if (origin === 'runtime') return t('engine.datasource.originRuntime', locale);
+  return origin;
+}
+
+/**
  * Status chip per verdict. `unvalidated` stays visually quiet — it means
  * "nothing is known", not "something is wrong" — while `error`/`blocked` carry
  * the operator-facing reason as a native tooltip (the file's existing idiom).
@@ -1008,13 +1024,13 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                 <Database className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-medium">{ds.label || ds.name}</span>
+                    <span className="font-medium">{datasourceTitle(ds, locale)}</span>
                     <code className="text-[11px] text-muted-foreground">{ds.name}</code>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono">{ds.driver}</span>
                     <StatusChip status={ds.status} reason={ds.statusReason} locale={locale} />
-                    {ds.origin && <span>· {ds.origin}</span>}
+                    {ds.origin && <span>· {originText(ds.origin, locale)}</span>}
                   </div>
                   {ds.statusReason && (ds.status === 'error' || ds.status === 'blocked') && (
                     <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={ds.statusReason}>

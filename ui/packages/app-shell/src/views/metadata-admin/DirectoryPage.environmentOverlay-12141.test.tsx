@@ -129,7 +129,7 @@ describe('DirectoryPage — the type tiles read `allowEnvironmentOverlay` (objec
 
     for (const type of OVERLAY_TYPES) {
       const badge = within(await tile(type)).getByText('Writable');
-      expect(badge).toHaveAttribute('title', 'Writable per ADR-0005 overlay opt-in');
+      expect(badge).toHaveAttribute('title', 'Items of this type can be added and changed here.');
     }
 
     const hatched = within(await tile('agent')).getByText('Writable');
@@ -169,7 +169,7 @@ describe('PageShell — the header badge reads `allowEnvironmentOverlay` (object
 
   it.each(OVERLAY_TYPES)('%s: badged writable from the registry opt-in', (type) => {
     renderShell(overlayEntry(type));
-    expect(screen.getByText('Writable')).toHaveAttribute('title', 'Writable per ADR-0005 overlay opt-in');
+    expect(screen.getByText('Writable')).toHaveAttribute('title', 'Items of this type can be added and changed here.');
   });
 
   it('a hatch-elevated type: the tooltip names OS_METADATA_WRITABLE and what it opens', () => {

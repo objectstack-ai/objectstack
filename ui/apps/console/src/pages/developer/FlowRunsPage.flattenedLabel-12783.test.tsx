@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The Flow Runs flow picker names a labelled flow `label (name)` on the list
+ * The Flow Runs flow picker names a labelled flow by its label on the list
  * the server actually serves (objectui#12783).
  *
  * objectstack's `getMetaItems` answers `meta.getItems('flow')` with FLATTENED
@@ -9,12 +9,13 @@
  * no item carries a `spec` member. The page read the name with a fallback to
  * the flat item but the label from `it.spec.label` alone, so on a real server
  * every flow was listed by its API name only, `showcase_batch_reminders` where
- * "Batch Task Reminders (Loop) (showcase_batch_reminders)" belongs. The page's
+ * "Batch Task Reminders (Loop)" belongs. The page's
  * other suites fed `{ spec: {...} }` items, which is why none of them saw it.
  *
  * What is pinned:
- *   - a flattened answer, shaped as the served list is: the option text is
- *     `label (name)`;
+ *   - a flattened answer, shaped as the served list is: the option text is the
+ *     label alone, and the runs panel is headed by it (objectstack#45396);
+ *   - two flows under one label: each has its name behind the label;
  *   - a `spec`-wrapped item is NOT read (objectui#12829): no server serves that
  *     shape, so the page keeps no arm for it and such an item lists no flow;
  *   - an unlabelled flow: its bare name, not the name standing in for a label.
@@ -27,7 +28,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const { catalog, ADAPTER } = vi.hoisted(() => {
   const catalog: { answer: unknown } = { answer: [] };
@@ -92,11 +93,30 @@ async function optionTexts(): Promise<string[]> {
 }
 
 describe('the flow picker names a labelled flow by its label (objectui#12783)', () => {
-  it('a flattened meta.getItems answer, as the server serves it: label (name)', async () => {
+  it('a flattened meta.getItems answer, as the server serves it: the label', async () => {
     catalog.answer = { type: 'flow', items: [SERVED_BATCH_REMINDERS, SERVED_UNLABELLED] };
     render(<FlowRunsPage />);
     expect(await optionTexts()).toEqual([
+      'Batch Task Reminders (Loop)',
+      'nightly_sync',
+    ]);
+  });
+
+  it('the runs panel is headed by the label, the machine name nowhere', async () => {
+    catalog.answer = { type: 'flow', items: [SERVED_BATCH_REMINDERS, SERVED_UNLABELLED] };
+    render(<FlowRunsPage />);
+    // The picker's trigger and the panel's heading.
+    await waitFor(() => expect(screen.getAllByText('Batch Task Reminders (Loop)')).toHaveLength(2));
+    expect(document.body.textContent).not.toContain('showcase_batch_reminders');
+  });
+
+  it('two flows under one label are told apart by their names', async () => {
+    const other = { ...SERVED_BATCH_REMINDERS, name: 'other_reminders' };
+    catalog.answer = { type: 'flow', items: [SERVED_BATCH_REMINDERS, other, SERVED_UNLABELLED] };
+    render(<FlowRunsPage />);
+    expect(await optionTexts()).toEqual([
       'Batch Task Reminders (Loop) (showcase_batch_reminders)',
+      'Batch Task Reminders (Loop) (other_reminders)',
       'nightly_sync',
     ]);
   });

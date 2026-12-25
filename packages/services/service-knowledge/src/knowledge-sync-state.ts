@@ -62,6 +62,9 @@ export const SYNC_FAILURE_TEXT_MAX = 500;
 /** The longest `build_message` is kept: the field's `maxLength`. */
 export const BUILD_MESSAGE_MAX = 1000;
 
+/** The longest source label the record keeps (the field's own bound). */
+export const SOURCE_LABEL_MAX = 255;
+
 const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
 /** How many times a compare-and-set write is tried before it gives up. */
@@ -145,6 +148,8 @@ export interface KnowledgeSyncStateIdentity {
   key: string;
   /** The source as callers name it. */
   source: string;
+  /** The source's own label: what a person reads as the row's name. */
+  label?: string;
   packageId?: string;
   adapter?: string;
   object?: string;
@@ -199,7 +204,7 @@ export interface KnowledgeSyncStateStore {
   read(key: string): Promise<KnowledgeSyncState | undefined>;
   /** The sources whose last build reads `running`. */
   runningBuilds(): Promise<KnowledgeSyncState[]>;
-  /** Write the source's row with no build and no failure, when it has none. */
+  /** Write the source's row with no build and no failure, when it has none; else bring its label up to date. */
   ensure(identity: KnowledgeSyncStateIdentity): Promise<void>;
   /** Write a build's start: the row then names `buildId`, `running`, with zero counts. */
   startBuild(identity: KnowledgeSyncStateIdentity, buildId: string, trigger: KnowledgeBuildTrigger, startedAt: string): Promise<void>;
@@ -300,6 +305,7 @@ const TRIGGERS: ReadonlySet<string> = new Set(['boot', 'reload', 'operator', 're
 function identityFields(identity: KnowledgeSyncStateIdentity): Row {
   return {
     source: identity.source,
+    source_label: identity.label === undefined ? null : bounded(identity.label, SOURCE_LABEL_MAX),
     package_id: identity.packageId ?? null,
     adapter: identity.adapter ?? null,
     object: identity.object ?? null,
@@ -349,6 +355,7 @@ export function readSyncStateRow(row: Row): KnowledgeSyncState {
   const firstFailedAt = instant(row.first_failed_at);
   const lastFailedAt = instant(row.last_failed_at);
   const lastError = text(row.last_error);
+  const label = text(row.source_label);
   const packageId = text(row.package_id);
   const adapter = text(row.adapter);
   const object = text(row.object);
@@ -357,6 +364,7 @@ export function readSyncStateRow(row: Row): KnowledgeSyncState {
   return {
     key: String(row.id),
     source: text(row.source) ?? String(row.id),
+    ...(label === undefined ? {} : { label }),
     ...(packageId === undefined ? {} : { packageId }),
     ...(adapter === undefined ? {} : { adapter }),
     ...(object === undefined ? {} : { object }),
@@ -452,7 +460,12 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
   }
 
   async ensure(identity: KnowledgeSyncStateIdentity): Promise<void> {
-    if (await this.readRow(identity.key)) return;
+    const row = await this.readRow(identity.key);
+    if (row) {
+      const { source_label } = identityFields(identity);
+      if ((row.source_label ?? null) !== source_label) await this.updateWhere({ id: identity.key }, { source_label });
+      return;
+    }
     try {
       await this.engine.insert(
         KNOWLEDGE_SYNC_STATE_OBJECT,

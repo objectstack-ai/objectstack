@@ -1009,6 +1009,7 @@ export function syncStateIdentity(
   return {
     key: entry.key,
     source: entry.face,
+    label: entry.authored.label,
     ...(entry.packageId === undefined ? {} : { packageId: entry.packageId }),
     ...(adapter === undefined ? {} : { adapter }),
     object: entry.handed.source.object,
