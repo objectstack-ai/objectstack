@@ -93,14 +93,14 @@ describe('the flow picker is the shared Select (objectui#11865)', () => {
     render(<FlowRunsPage />);
     const trigger = await picker();
     expect(trigger.tagName).toBe('BUTTON');
-    expect(trigger).toHaveTextContent('Reassign (reassign_wizard)');
+    expect(trigger).toHaveTextContent('Reassign');
     expect(document.querySelector('select')).toBeNull();
   });
 
   it('lists the flows in the order the native control did', async () => {
     render(<FlowRunsPage />);
     expect((await openPicker(await picker())).map((o) => o.textContent)).toEqual([
-      'Reassign (reassign_wizard)',
+      'Reassign',
       'nightly_sync',
     ]);
   });
@@ -122,8 +122,8 @@ describe('the flow picker is the shared Select (objectui#11865)', () => {
 const RUN_WRITES: ReadonlyArray<
   readonly [from: string, fromLabel: string, label: string, execute: string, listRuns: string]
 > = [
-  ['nightly_sync', 'nightly_sync', 'Reassign (reassign_wizard)', '[["reassign_wizard",{"params":{}}]]', '[["reassign_wizard",{"limit":20}]]'],
-  ['reassign_wizard', 'Reassign (reassign_wizard)', 'nightly_sync', '[["nightly_sync",{"params":{}}]]', '[["nightly_sync",{"limit":20}]]'],
+  ['nightly_sync', 'nightly_sync', 'Reassign', '[["reassign_wizard",{"params":{}}]]', '[["reassign_wizard",{"limit":20}]]'],
+  ['reassign_wizard', 'Reassign', 'nightly_sync', '[["nightly_sync",{"params":{}}]]', '[["nightly_sync",{"limit":20}]]'],
 ];
 
 describe('every flow, picked, is the one the page runs', () => {
@@ -154,12 +154,12 @@ describe('a flow no option carries is what the trigger shows', () => {
     catalog.flows = [REASSIGN];
     fireEvent.click(screen.getAllByRole('button', { name: /Refresh/i })[0]);
     // The page still holds `nightly_sync` and shows no runner for it. The
-    // native control showed "Reassign (reassign_wizard)" here.
+    // native control showed "Reassign" here.
     await waitFor(() => expect(screen.queryByRole('button', { name: /Run Flow/i })).not.toBeInTheDocument());
     const trigger = await screen.findByRole('combobox');
     expect(trigger).toHaveTextContent('nightly_sync');
     const listed = (await openPicker(trigger)).map((o) => o.textContent);
-    expect(listed).toEqual(['nightly_sync', 'Reassign (reassign_wizard)']);
+    expect(listed).toEqual(['nightly_sync', 'Reassign']);
     execute.mockClear();
     listRuns.mockClear();
     fireEvent.click(screen.getAllByRole('option')[0]);

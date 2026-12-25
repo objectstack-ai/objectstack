@@ -28,6 +28,7 @@ import {
   describeInstalledPackages,
   installedPackagesOf,
   printInstalledPackages,
+  refusedOver,
   unavailableDatasource,
 } from '../../utils/installed-packages-reading.js';
 
@@ -470,10 +471,12 @@ export default class MigrateUnmappedColumns extends Command {
       if (kept === columns.length) {
         printSuccess(`Read ${records.length} record(s). There is nothing to convert: an installed app uses each of these columns.`);
       } else {
+        // `apply` refuses every destructive change while an installed app is unread.
+        const when = refusedOver(stack.composition).length === 0 ? '' : 'once each installed app can be read, ';
         const them = kept === 0 ? 'these values' : 'the values of the columns not marked KEPT';
         printSuccess(
           `Read ${records.length} record(s). Convert ${them} into the declared fields that replaced the columns` +
-            (owner ? `. ${describeKeptTable(owner)}` : ', then run "os migrate apply --allow-destructive" to drop them.'),
+            (owner ? `. ${describeKeptTable(owner)}` : `, then${when && ','} ${when}run "os migrate apply --allow-destructive" to drop them.`),
         );
       }
       console.log(chalk.dim(`  ${timer.display()}`));

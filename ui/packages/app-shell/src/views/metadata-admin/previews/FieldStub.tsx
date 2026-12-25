@@ -126,8 +126,8 @@ export function FieldStub(props: FieldStubProps) {
       return (
         <div className="flex items-center gap-2 h-8">
           <div className="relative flex-1 h-1.5 rounded bg-muted">
-            <div className="absolute inset-y-0 left-0 w-2/5 rounded bg-primary" />
-            <div className="absolute h-3 w-3 -top-[3px] left-[40%] rounded-full border-2 border-primary bg-background" />
+            <div className="absolute inset-y-0 start-0 w-2/5 rounded bg-primary" />
+            <div className="absolute h-3 w-3 -top-[3px] start-[40%] rounded-full border-2 border-primary bg-background" />
           </div>
           <span className="text-xs text-muted-foreground tabular-nums">40</span>
         </div>
@@ -136,7 +136,7 @@ export function FieldStub(props: FieldStubProps) {
       return (
         <div className="flex items-center gap-2 h-8">
           <div className="relative flex-1 h-2 rounded bg-muted">
-            <div className="absolute inset-y-0 left-0 w-3/5 rounded bg-emerald-500" />
+            <div className="absolute inset-y-0 start-0 w-3/5 rounded bg-emerald-500" />
           </div>
           <span className="text-xs text-muted-foreground tabular-nums">60%</span>
         </div>

@@ -3872,6 +3872,18 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失敗次數"
       },
+      failures_in_a_row: {
+        label: "連續失敗次數",
+        help: "自上次成功以來失敗的執行次數。帶重試的執行只算一次。"
+      },
+      failing_since: {
+        label: "開始失敗時間",
+        help: "上次成功之後第一次失敗執行的開始時間。任務正常時為空。"
+      },
+      failure_notice_at: {
+        label: "最近失敗通知時間",
+        help: "最近一次告訴管理員該任務一直失敗的時間"
+      },
       created_at: {
         label: "建立時間"
       },
@@ -3927,6 +3939,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "建立時間"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "尚無任務執行記錄",
+          message: "還沒有背景工作執行過。"
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "錯誤數"
+      },
+      document_counts: {
+        label: "單據與明細",
+        help: "連同明細匯入單據的工作結束後填寫:單據有多少,明細有多少。上面的各項計數是檔案的列數"
       },
       write_mode: {
         label: "寫入模式",
@@ -5328,6 +5353,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知識來源",
         help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+      },
+      source_label: {
+        label: "知識來源名稱",
+        help: "知識來源本身的標籤,依作者所寫保存。知識來源以新標籤註冊時會重新寫入。"
       },
       package_id: {
         label: "套件",

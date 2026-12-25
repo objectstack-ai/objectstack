@@ -131,6 +131,7 @@ describe('copied text is read back as the value it came from', () => {
   it.each([
     [{ type: 'percent' }, 0.07, '7%'],
     [{ type: 'percent' }, 0.3333, '33.33%'],
+    [{ type: 'percent' }, 0.2875, '28.75%'],
     [{ type: 'percent', max: 100 }, 60, '60%'],
     [{ type: 'date' }, '2027-01-07', '2027-01-07'],
     [{ type: 'datetime' }, '2027-01-07T01:30:00.000Z', '2027-01-07 09:30:00'],

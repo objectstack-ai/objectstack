@@ -3872,6 +3872,18 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Anzahl der Fehlschläge"
       },
+      failures_in_a_row: {
+        label: "Fehlschläge in Folge",
+        help: "Fehlgeschlagene Ausführungen seit der letzten erfolgreichen. Eine Ausführung mit Wiederholungen zählt einmal."
+      },
+      failing_since: {
+        label: "Schlägt fehl seit",
+        help: "Beginn der ersten fehlgeschlagenen Ausführung nach der letzten erfolgreichen. Leer, solange der Job funktioniert."
+      },
+      failure_notice_at: {
+        label: "Letzte Benachrichtigung am",
+        help: "Wann den Administratoren zuletzt mitgeteilt wurde, dass dieser Job immer wieder fehlschlägt"
+      },
       created_at: {
         label: "Erstellt am"
       },
@@ -3927,6 +3939,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Erstellt am"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Neueste",
+        emptyState: {
+          title: "Keine Jobausführungen",
+          message: "Bisher ist kein Hintergrundjob gelaufen."
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Fehler"
+      },
+      document_counts: {
+        label: "Dokumente und Positionen",
+        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Die Zähler darüber sind Zeilen der Datei"
       },
       write_mode: {
         label: "Schreibmodus",
@@ -5328,6 +5353,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Quelle",
         help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+      },
+      source_label: {
+        label: "Quellenname",
+        help: "Die eigene Bezeichnung der Quelle, wie ihr Autor sie geschrieben hat. Wird neu geschrieben, sobald die Quelle mit einer anderen registriert wird."
       },
       package_id: {
         label: "Paket",

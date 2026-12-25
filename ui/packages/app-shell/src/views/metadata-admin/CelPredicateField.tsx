@@ -550,7 +550,7 @@ export function CelPredicateField({
               size="sm"
               aria-expanded={pickerOpen}
               data-testid="cel-insert-field"
-              className="absolute -top-1.5 right-0 h-6 gap-1 px-1.5 text-[11px] font-normal text-muted-foreground"
+              className="absolute -top-1.5 end-0 h-6 gap-1 px-1.5 text-[11px] font-normal text-muted-foreground"
             >
               <ListPlus aria-hidden className="h-3.5 w-3.5" />
               {t('perm.cel.insertField')}
@@ -652,7 +652,7 @@ export function CelPredicateField({
               {iss.plain ? (
                 <span className="min-w-0 flex-1" data-testid="cel-plain-error">
                   {t(iss.plain.key)}
-                  <pre className="mt-1 overflow-x-auto whitespace-pre rounded bg-destructive/5 px-1.5 py-1 font-mono text-[10px] leading-4 text-destructive/90">
+                  <pre dir="auto" className="mt-1 overflow-x-auto whitespace-pre rounded bg-destructive/5 px-1.5 py-1 font-mono text-[10px] leading-4 text-destructive/90">
                     {iss.plain.detail}
                   </pre>
                 </span>

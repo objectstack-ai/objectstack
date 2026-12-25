@@ -83,6 +83,11 @@
       "import": "./dist/namespaces/chart-notes/index.js",
       "default": "./dist/namespaces/chart-notes/index.js"
     },
+    "./namespaces/block-words": {
+      "types": "./dist/namespaces/block-words/index.d.ts",
+      "import": "./dist/namespaces/block-words/index.js",
+      "default": "./dist/namespaces/block-words/index.js"
+    },
     "./namespaces/setup-access": {
       "types": "./dist/namespaces/setup-access/index.d.ts",
       "import": "./dist/namespaces/setup-access/index.js",

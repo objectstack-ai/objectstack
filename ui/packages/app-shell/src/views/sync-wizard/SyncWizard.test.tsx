@@ -19,6 +19,9 @@ const doors = vi.hoisted(() => ({
   start: { status: 202, body: { data: { runId: 'run_1', scheduled: true } } } as { status: number; body: unknown },
   sent: [] as Array<{ path: string; body: unknown }>,
   capabilities: true,
+  connectors: [] as unknown[],
+  packages: undefined as unknown,
+  trials: [] as Array<{ status?: number; body: unknown; after?: Promise<void> }>,
 }));
 const DRAFTS: Record<string, unknown> = {
   orders: {
@@ -56,6 +59,9 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: 'postgres', schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
     if (path.endsWith('/remote-tables')) return json({ data: { tables: Object.keys(DRAFTS).map((id) => { const [name, schema] = id.split('.').reverse(); return { name, schema, columnCount: 3 }; }) } });
     if (path.endsWith('/object-draft')) return json({ data: { draft: DRAFTS[[body.remoteSchema, body.table].filter(Boolean).join('.')] } });
+    if (path === '/automation/connectors') return json({ data: { connectors: doors.connectors } });
+    if (path === '/packages') return doors.packages ? json({ data: { packages: doors.packages } }) : json({}, 404);
+    if (path === '/automation/_source-trial') { const next = doors.trials.shift()!; await next.after; return json(next.status ? next.body : { data: next.body }, next.status ?? 200); }
     if (path === '/automation/_status') return json({ data: doors.scheduled === undefined ? {} : { scheduledWork: { enabled: doors.scheduled, ...(doors.hostOff ? { reason: doors.hostOff, hostDisabled: true } : {}) } } });
     if (path === '/automation/_sync-run') return json(doors.start.body, doors.start.status);
     return json({}, 404);
@@ -93,7 +99,7 @@ const s = (key: string) => t(`engine.studio.sync.${key}`, L);
 const click = (key: string) => fireEvent.click(screen.getByRole('button', { name: s(key) }));
 
 beforeEach(() => {
-  Object.assign(doors, { scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true });
+  Object.assign(doors, { scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
   posture = 'single';
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -291,5 +297,403 @@ describe('the sync wizard', () => {
     click('next'); click('next'); click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('its first copy did not start'));
+  });
+});
+
+const SERVICE = { name: 'orders_api', label: 'Orders service', packageId: 'com.acme.crm', provider: 'rest', origin: 'declarative', state: 'ready', actions: [{ key: 'request', label: 'HTTP Request' }] };
+const DOCUMENTED = {
+  ...SERVICE, name: 'orders_doc', label: 'Orders (documented)', provider: 'openapi',
+  actions: [
+    { key: 'listOrders', label: 'List orders', effect: 'read', inputSchema: { properties: { query: { properties: { updated_since: { type: 'string' } } } } } },
+    { key: 'createOrder', label: 'Create an order', effect: 'write' },
+  ],
+};
+const REPORT = {
+  outcome: 'records', calls: 2, durationMs: 80, lists: [{ path: 'body.results', records: 100 }], recordsPath: 'body.results', records: 100,
+  fields: [
+    { name: 'id', type: 'integer', filled: 100 }, { name: 'status', type: 'text', filled: 100 }, { name: 'updated_at', type: 'datetime', filled: 100 },
+    { name: 'created_at', type: 'datetime', filled: 100 },
+    { name: 'customer', type: 'object', filled: 100, problem: 'object' }, { name: 'name', parent: 'customer', type: 'text', filled: 100, problem: 'nested' },
+  ],
+  fieldsLeftOut: 0, sample: [{ id: 1000, status: 'open', updated_at: '2026-12-24T09:12:00Z', created_at: '2026-12-01T00:00:00Z', customer: '{"name":"A"}' }],
+  keys: ['id'], changeTimes: [{ field: 'updated_at', testFrom: '2026-12-20T00:00:00.000Z' }],
+  paging: { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' },
+};
+
+describe('the sync wizard on a web service', () => {
+  async function openService(...trials: typeof doors.trials) {
+    Object.assign(doors, { connectors: doors.connectors.length ? doors.connectors : [SERVICE], trials });
+    const onCreated = vi.fn();
+    render(
+      <SyncWizard
+        open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm" namespace="crm"
+        target={async () => ({ packageId: 'com.acme.crm', namespace: 'crm' })} locale={L} onCreated={onCreated}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    fireEvent.click(await screen.findByRole('option', { name: 'Orders service' }));
+    fireEvent.change(await screen.findByLabelText(s('address')), { target: { value: '/orders' } });
+    return onCreated;
+  }
+  const tests = () => doors.sent.filter((r) => r.path === '/automation/_source-trial').map((r) => r.body as Record<string, any>);
+  const next = () => screen.getByRole('button', { name: s('next') });
+
+  it('lists databases and services apart, and says who connects a service', async () => {
+    doors.connectors = [SERVICE, { ...SERVICE, name: 'chat', label: 'Chat', provider: 'mcp' }];
+    await openService();
+    fireEvent.click(screen.getByLabelText(s('source')));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Orders service']));
+    expect(screen.getByText(s('databases'))).toBeInTheDocument();
+    expect(screen.getByText(s('services'))).toBeInTheDocument();
+  });
+
+  it('goes from an address to a created sync: tested first, written as it was tested', async () => {
+    const onCreated = await openService({ body: REPORT });
+    expect(next()).toBeDisabled();
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.proven', L, { n: 100 }))).toBeInTheDocument();
+    expect(tests()).toEqual([{ package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/orders' }]);
+    expect(screen.getByText(tFormat('engine.studio.sync.readyService', L, { key: 'Id' }))).toBeInTheDocument();
+    click('next');
+    expect(screen.getByText(s('problem.list'))).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'customer' })).toBeDisabled();
+    // The platform's own column beside it reads "Created At".
+    expect(screen.getByLabelText(`${s('colName')}: created_at`)).toHaveValue('Created At (source)');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'status' }));
+    click('next');
+    expect(screen.getByText(/all records are read from \/orders in Orders service into Orders/)).toBeInTheDocument();
+    expect(screen.getByText(tFormat('engine.studio.sync.callsHint', L, { n: 100 }))).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ name: 'crm_orders', packageId: 'com.acme.crm', label: 'Orders' }));
+    expect(saved().map((i) => `${i.type} ${i.name}`)).toEqual(['object crm_orders', 'mapping crm_orders_sync', 'job crm_orders_sync_job']);
+    expect(Object.keys(saved()[0].item.fields)).toEqual(['source_id', 'source_updated_at', 'source_created_at']);
+    expect(saved()[1].item.connectorSource).toEqual({
+      connector: 'orders_api', action: 'request', input: { method: 'GET', path: '/orders' }, recordsPath: 'body.results',
+      paging: { style: 'page', param: 'page', nextPath: 'body.has_more' }, deletePolicy: 'ignore',
+    });
+    expect(doors.sent.at(-1)).toEqual({ path: '/automation/_sync-run', body: { package: 'com.acme.crm', job: 'crm_orders_sync_job' } });
+  });
+
+  it('goes no further while it is not known that every page can be read, and tests what the person then says', async () => {
+    await openService({ body: { ...REPORT, paging: { state: 'unknown' } } }, { body: { ...REPORT, paging: { state: 'not_tried', style: 'none' } } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.unknown', L, { n: 100 }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('paging')));
+    fireEvent.click(await screen.findByRole('option', { name: s('byNone') }));
+    expect(screen.getByText(s('byNoneHint'))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    click('testAgain');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.not_tried', L, { n: 100 }))).toBeInTheDocument();
+    expect(tests()[1].paging).toEqual({ style: 'none' });
+    expect(next()).toBeEnabled();
+  });
+
+  it('fields named in Chinese get their pinyin, and keep their own name as the label', async () => {
+    const onCreated = await openService({ body: {
+      ...REPORT, keys: ['订单编号'], changeTimes: [], sample: [{ 订单编号: 'A1', 客户名称: '甲' }],
+      fields: [{ name: '订单编号', type: 'text', filled: 100 }, { name: '客户名称', type: 'text', filled: 100 }, { name: '负责人', type: 'text', filled: 100 }],
+    } });
+    fireEvent.change(screen.getByLabelText(s('address')), { target: { value: '/api/订单' } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next'); click('next');
+    expect(screen.getByLabelText(s('identifier'))).toHaveValue('dingdan');
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(Object.entries(saved()[0].item.fields as Record<string, { label: string }>).map(([name, f]) => [name, f.label])).toEqual([
+      ['dingdan_bianhao', '订单编号'], ['kehu_mingcheng', '客户名称'], ['fuze_ren', '负责人 (source)'],
+    ]);
+  });
+
+  const SHORT = { ...REPORT, calls: 1, records: 3 };
+  const UNTRIED = { ...SHORT, paging: { state: 'complete', style: 'page', param: 'page' } };
+
+  it('a short list that names a way to page 2 is asked for page 2 in the same test, before that way is saved', async () => {
+    const onCreated = await openService({ body: UNTRIED }, { body: { ...UNTRIED, calls: 2 } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.complete', L, { n: 3 }))).toBeInTheDocument();
+    expect(tests()).toEqual([
+      { package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/orders' },
+      { package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/orders', recordsPath: 'body.results', paging: { style: 'page', param: 'page' } },
+    ]);
+    expect(screen.getByText(tFormat('engine.studio.sync.readCount', L, { n: 3, calls: 3 }))).toBeInTheDocument();
+    click('next'); click('next');
+    // Three records are the length of a short list, not of a page.
+    expect(screen.queryByText(tFormat('engine.studio.sync.callsHint', L, { n: 3 }))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ paging: { style: 'page', param: 'page' } });
+  });
+
+  const FLAGGED = { ...UNTRIED, paging: { ...UNTRIED.paging, nextPath: 'body.has_more' } };
+
+  it('a short list whose flag says "no more" is asked for by its page too, and then keeps the flag', async () => {
+    const onCreated = await openService({ body: FLAGGED }, { body: FLAGGED });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()).toHaveLength(2);
+    expect(tests()[1].paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.has_more' });
+    click('next'); click('next'); click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ paging: { style: 'page', param: 'page', nextPath: 'body.has_more' } });
+  });
+
+  const NOTHING = { ...SHORT, recordsPath: undefined, records: 0, fields: [], sample: [], keys: [], changeTimes: [], paging: { state: 'not_tried' } };
+  it.each([
+    ['a flag, and a service that refuses the parameter', FLAGGED, { body: { ...NOTHING, outcome: 'rejected', sourceStatus: 400 } }, ' (400)', 2],
+    ['a flag, and a service that counts its pages from 0', FLAGGED, { body: { ...NOTHING, outcome: 'no_records', sourceStatus: 200 } }, '', 2],
+    ['a total, and a service that refuses the parameter', UNTRIED, { body: { ...NOTHING, outcome: 'rejected', sourceStatus: 400 } }, ' (400)', 2],
+    ['a parameter declared in a form that a sync cannot send', UNTRIED, { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: 'raw', details: { reason: 'input_schema_mismatch' } } } }, '', 1],
+  ])('keeps the records of a short list when its page cannot be asked for: %s', async (_, first, second, status, calls) => {
+    const onCreated = await openService({ body: first }, second, { body: { ...SHORT, paging: { state: 'not_tried', style: 'none' } } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.second_page_failed', L, { status }))).toBeInTheDocument();
+    expect(screen.getByText(tFormat('engine.studio.sync.readCount', L, { n: 3, calls }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('paging')));
+    fireEvent.click(await screen.findByRole('option', { name: s('byNone') }));
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next'); click('next'); click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource.paging).toEqual({ style: 'none' });
+  });
+
+  it('a test of page 2 that is not sent for another reason is refused as a whole', async () => {
+    await openService({ body: UNTRIED }, { status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } });
+    click('test');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('a short list that comes again as page 2 goes on only once the person says that the service does not page', async () => {
+    await openService(
+      { body: UNTRIED }, { body: { ...UNTRIED, calls: 2, paging: { state: 'repeated', style: 'page', param: 'page' } } },
+      { body: { ...SHORT, paging: { state: 'not_tried', style: 'none' } } },
+    );
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.repeated', L, { param: 'page' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('paging')));
+    fireEvent.click(await screen.findByRole('option', { name: s('byNone') }));
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()).toHaveLength(3);
+  });
+
+  it('where page 2 is an error, the place that says whether there is more can be named', async () => {
+    await openService(
+      { body: UNTRIED }, { body: { ...UNTRIED, calls: 2, paging: { state: 'second_page_failed', style: 'page', param: 'page', sourceStatus: 404 } } },
+      { body: { ...SHORT, paging: { state: 'complete', style: 'page', param: 'page', nextPath: 'body.next' } } },
+    );
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.second_page_failed', L, { status: ' (404)' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(s('morePath')), { target: { value: 'body.next' } });
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()[2].paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.next' });
+  });
+
+  it('a short list that does not say how the service pages is asked about, not taken for everything', async () => {
+    await openService({ body: { ...SHORT, paging: { state: 'complete' } } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.unknown', L, { n: 3 }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    expect(tests()).toHaveLength(1);
+  });
+
+  it('a name that the base and its library both hold is not offered where the customization package is still to be made', async () => {
+    doors.packages = [
+      { manifest: { id: 'com.acme.crm', name: 'CRM', version: '1.0.0', dependencies: { 'com.acme.lib': '*' } } }, { manifest: { id: 'com.acme.lib', name: 'Lib', version: '1.0.0' } },
+    ];
+    doors.connectors = [SERVICE, { ...SERVICE, packageId: 'com.acme.lib' }, { ...SERVICE, name: 'stock_api', label: 'Stock service', packageId: 'com.acme.lib' }];
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Stock service']));
+  });
+
+  it('another address is tried afresh, without the paging of the one before', async () => {
+    await openService({ body: { ...REPORT, paging: { state: 'repeated', style: 'page', param: 'page' } } }, { body: REPORT });
+    click('test');
+    await waitFor(() => expect(screen.getByLabelText(s('pageParam'))).toHaveValue('page'));
+    fireEvent.change(screen.getByLabelText(s('address')), { target: { value: '/customers' } });
+    expect(screen.queryByLabelText(s('pageParam'))).toBeNull();
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()[1]).toEqual({ package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/customers' });
+  });
+
+  it('a change after the test is tested before it is used', async () => {
+    await openService({ body: REPORT });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    fireEvent.change(screen.getByLabelText(s('address')), { target: { value: '/customers' } });
+    expect(next()).toBeDisabled();
+    expect(screen.getByText(s('testStale'))).toBeInTheDocument();
+  });
+
+  it('a test that reads nothing takes back what the one before it proposed', async () => {
+    await openService({ body: { ...REPORT, paging: { state: 'complete', style: 'page', param: 'page' } } }, { body: { ...REPORT, outcome: 'no_records', records: 0, paging: { state: 'not_tried', style: 'none' } } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('testAgain');
+    expect(await screen.findByText(tFormat('engine.studio.sync.outcome.no_records', L, { status: '' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('says what the service answered, and where its key is mended', async () => {
+    await openService({ body: { ...REPORT, outcome: 'unauthorized', sourceStatus: 401, records: 0, fields: [], sample: [], keys: [], changeTimes: [], lists: [], paging: { state: 'not_tried' } } });
+    click('test');
+    expect(await screen.findByText(/refused the read \(401\)\. Ask an administrator .* Setup → Connector Credentials/)).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('says in words why a test was not sent, until the next one is', async () => {
+    await openService({ status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } }, { body: REPORT });
+    click('test');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(s('reason.testRunning')));
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('records that nothing tells apart are not synced', async () => {
+    await openService({ body: { ...REPORT, keys: [] } });
+    click('test');
+    expect(await screen.findByText(s('noKey'))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('reads only the changes once a test shows that the service keeps to the time', async () => {
+    const onCreated = await openService({ body: REPORT }, { body: { ...REPORT, watermark: { state: 'ignored' } } }, { body: { ...REPORT, watermark: { state: 'kept' } } }, { body: { ...REPORT, watermark: { state: 'kept' } } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    fireEvent.click(screen.getByLabelText(s('which')));
+    fireEvent.click(await screen.findByRole('option', { name: tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }) }));
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'since' } });
+    click('sinceTest');
+    expect(await screen.findByText(s('since.ignored'))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'updated_since' } });
+    expect(screen.queryByText(s('since.ignored'))).toBeNull();
+    // Edited while its test runs: the answer is not this parameter's.
+    click('sinceTest');
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'updated_sinc' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: s('sinceTest') })).toBeEnabled());
+    expect(screen.queryByText(s('since.kept'))).toBeNull();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'updated_since' } });
+    click('sinceTest');
+    expect(await screen.findByText(s('since.kept'))).toBeInTheDocument();
+    expect(tests()[3]).toMatchObject({ recordsPath: 'body.results', paging: { style: 'page', param: 'page' }, watermark: { field: 'updated_at', param: 'updated_since', from: '2026-12-20T00:00:00.000Z' } });
+    click('next');
+    // Nothing in these records says that one was deleted.
+    expect(screen.getByText(s('blindHint'))).toBeInTheDocument();
+    expect(screen.getByText(/changed records are read from/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at', param: 'updated_since' }, deletePolicy: 'ignore' });
+  });
+
+  /** To step 3 with "only changed ones", and the time's parameter tested as kept. */
+  async function toChanged() {
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    fireEvent.click(screen.getByLabelText(s('which')));
+    fireEvent.click(await screen.findByRole('option', { name: tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }) }));
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'since' } });
+    click('sinceTest');
+    await waitFor(() => expect(next()).toBeEnabled());
+  }
+  const KEPT = { body: { ...REPORT, watermark: { state: 'kept' } } };
+
+  it('a repeated test that is not sent leaves the choice of changed records as it was, down to what is saved', async () => {
+    const onCreated = await openService({ body: REPORT }, KEPT, { status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } });
+    await toChanged();
+    click('back'); click('testAgain');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(s('reason.testRunning')));
+    click('next');
+    expect(screen.getByLabelText(s('which'))).toHaveTextContent(tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }));
+    click('next');
+    expect(screen.getByText(/changed records are read from/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' });
+  });
+
+  it('a repeated test that is answered takes the choice back, and every step says so', async () => {
+    const onCreated = await openService({ body: REPORT }, KEPT, { body: REPORT });
+    await toChanged();
+    click('back'); click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    expect(screen.getByLabelText(s('which'))).toHaveTextContent(s('whichAll'));
+    click('next');
+    expect(screen.getByText(/all records are read from/)).toBeInTheDocument();
+    expect(screen.queryByText(s('blindHint'))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).not.toHaveProperty('watermark');
+  });
+
+  it('goes no further while a test runs, nor when it then reads nothing', async () => {
+    let answer = () => {};
+    const after = new Promise<void>((done) => { answer = done; });
+    await openService({ body: REPORT }, { body: { ...REPORT, outcome: 'timed_out', records: 0, paging: { state: 'not_tried' } }, after });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('testAgain');
+    expect(next()).toBeDisabled();
+    answer();
+    expect(await screen.findByText(tFormat('engine.studio.sync.outcome.timed_out', L, { status: '' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('says how many fields it cannot list', async () => {
+    await openService({ body: { ...REPORT, fieldsLeftOut: 12 } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    expect(screen.getByText(tFormat('engine.studio.sync.fieldsMore', L, { n: 12 }))).toBeInTheDocument();
+  });
+
+  it('a described service offers its read operations, and names the start-time parameter it declares', async () => {
+    doors.connectors = [DOCUMENTED, SERVICE];
+    await openService({ body: REPORT });
+    fireEvent.click(screen.getByLabelText(s('source')));
+    fireEvent.click(await screen.findByRole('option', { name: 'Orders (documented)' }));
+    await waitFor(() => expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['List orderslistOrders']));
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    fireEvent.click(screen.getByLabelText(s('which')));
+    fireEvent.click(await screen.findByRole('option', { name: tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }) }));
+    expect(screen.getByLabelText(s('since'))).toHaveValue('updated_since');
+  });
+
+  it('is asked for the base while a read-only package has no customization package yet', async () => {
+    doors.packages = [{ manifest: { id: 'com.acme.crm', name: 'CRM', version: '1.0.0' } }];
+    Object.assign(doors, { connectors: [SERVICE], trials: [{ body: REPORT }] });
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    fireEvent.click(await screen.findByRole('option', { name: 'Orders service' }));
+    fireEvent.change(await screen.findByLabelText(s('address')), { target: { value: '/orders' } });
+    click('test');
+    await waitFor(() => expect(tests()[0]?.package).toBe('com.acme.crm'));
+  });
+
+  it('a person who may not test it reads what it needs', async () => {
+    doors.capabilities = false;
+    await openService();
+    expect(screen.getByText(tFormat('engine.studio.sync.testNeeds', L, { capabilities: 'manage_metadata, setup.write' }))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: s('test') })).toBeDisabled();
   });
 });

@@ -317,7 +317,7 @@
         },
         {
           "step": 5,
-          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (the stock maxBatchSize), four in flight",
+          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (within the stock maxBatchSize), four in flight",
           "expect": "201 each; afterwards GET /api/v1/data/qp_order?top=1&count=true answers total 100000. Row i is rowAt(i); the member owns every other block of 32 rows (owner_id set on create), 49,984 rows. A re-run on a seeded DB writes nothing; any other count is refused",
           "source": "scripts/qa/perf-100k.mjs#rowAt, scripts/qa/perf-100k.mjs#memberOwns, packages/rest/src/batch-routes.ts#registerBatchEndpoints"
         },
@@ -4586,7 +4586,7 @@
         "cross-check the collected id count against a direct API count for the same search: GET /api/v1/data/showcase_task?$search=…&$top=0 (or the response total)",
         "confirm the AGGREGATE action (showcase_recalc_selection) carries every matching id in `_selectedIds` — it is an api-type action, so the ONE request is the action door, POST /api/v1/actions/showcase_task/showcase_recalc_selection with body {params:{_selectedIds:[…]}} (the grid hands them to the action runner as params._selectedIds, ui/packages/plugin-grid/src/ObjectGrid.tsx; since #27611 the console sends a declared same-origin api action through the door, and the server forwards the params flat to /api/v1/apps/showcase/recalc in-process, buildApiActionRequest in packages/runtime/src/action-execution.ts); the run dialog then reads 'N / 55 processed' for ~15 s (QA run #24616); a per-record action (showcase_mark_done) fans out one dispatch per matching id",
         "click clear; confirm both selection sources reset (the toolbar empties AND the row checkboxes clear)",
-        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 200 records per call (the batch doors' default maxBatchSize; a 201-record call answers 400 BATCH_TOO_LARGE), e.g. 26 calls of 200 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
+        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 501 records per call (the batch doors' default maxBatchSize; a 502-record call answers 400 BATCH_TOO_LARGE), e.g. 11 calls of 500 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
       ],
       "acceptance": [
         {

@@ -2919,7 +2919,7 @@ export default class Serve extends Command {
         if (problems.length > 0) {
           throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
         }
-        for (const warning of bundling.warnings) printWarning(warning.message);
+        for (const w of bundling.warnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
         config = withBodies;
       } else {
         // A `--prebuilt` config has no `logic/` files left to bundle from. A
@@ -6120,40 +6120,37 @@ export default class Serve extends Command {
       // skipped. Every other boot keeps the standing production policy
       // untouched (schema is never auto-altered under NODE_ENV=production).
       //
-      // Registered as a plugin whose `kernel:ready` hook runs the gate: Phase 3
-      // is after every plugin's start() — so ObjectQL's schema sync has already
-      // created tables and added columns — and before Phase 4 opens the HTTP
-      // socket. A throw from a boot-path hook propagates and fails the boot, so
-      // "refuse to boot" is literal: the port never binds.
+      // The gate is a plugin on `kernel:ready`: Phase 3 is after every plugin's
+      // start() — so ObjectQL's schema sync has already created tables and added
+      // columns — and before Phase 4 opens the HTTP socket. A throw from a
+      // boot-path hook propagates and fails the boot, so "refuse to boot" is
+      // literal: the port never binds.
+      //
+      // [#45343] The apps installed on the deployment register on `kernel:ready`
+      // too, behind the sync that reports the drift. What nothing declares yet is
+      // reported, and judged by the gate, once they are there. The report comes
+      // first, so a refusal is the last thing printed, as before.
+      const installDoor = plugins.find((p) => Serve.providesCapability([p], Serve.INSTALL_LOCAL_IDENTITIES));
+      const { createServedDriftReportPlugin } = await import('../utils/served-drift-report.js');
+      await kernel.use(createServedDriftReportPlugin(installDoor) as any);
       if (pinnedArtifact) {
-        const artifactDisplay = pinnedArtifact.display;
-        await kernel.use({
-          name: 'com.objectstack.cli.artifact-boot-migration-gate',
-          version: '1.0.0',
-          init: async (ctx: any) => {
-            ctx.hook('kernel:ready', async () => {
-              const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
-              const { runArtifactBootMigrationGate } = await import('../utils/artifact-boot-migration.js');
-              const verdict = await runArtifactBootMigrationGate({
-                driver: findSqlDriverForKernel(kernel),
-                artifactDisplay,
-                info: (m) => printDiagnostic(chalk.dim(m)),
-                warn: (m) => console.warn(chalk.yellow(m)),
-              });
-              if (!verdict.ok) {
-                // Restore stdout before the refusal so the boot-quiet window
-                // cannot swallow the one message that explains the exit.
-                restoreOutput();
-                console.error('\n' + verdict.refusal);
-                throw new Error(
-                  `Refusing to boot: ${verdict.destructive.length} destructive schema change(s) `
-                  + `required by the artifact named by OS_ARTIFACT_URL. `
-                  + `Run 'os migrate apply --allow-destructive' deliberately, then restart.`,
-                );
-              }
-            });
+        const { createArtifactBootMigrationGatePlugin } = await import('../utils/artifact-boot-migration.js');
+        await kernel.use(createArtifactBootMigrationGatePlugin({
+          driver: async () => {
+            const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
+            return findSqlDriverForKernel(kernel);
           },
-        } as any);
+          artifactDisplay: pinnedArtifact.display,
+          installDoor,
+          info: (m) => printDiagnostic(chalk.dim(m)),
+          warn: (m) => console.warn(chalk.yellow(m)),
+          onRefusal: (refusal) => {
+            // Restore stdout before the refusal so the boot-quiet window
+            // cannot swallow the one message that explains the exit.
+            restoreOutput();
+            console.error('\n' + refusal);
+          },
+        }) as any);
         trackPlugin('ArtifactBootMigrationGate');
       }
 

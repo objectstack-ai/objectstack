@@ -244,7 +244,7 @@ describe('#34638 — resumeFailure tells the hook refusal that stranded the run'
         runId,
         status: 'stranded',
         repairable: true,
-        innerRefusal: { code: 'VALIDATION_FAILED', message: HOOK_DIAGNOSTIC },
+        innerRefusal: { code: 'VALIDATION_FAILED', message: userText },
         userMessage: userText,
       });
     });
@@ -265,7 +265,7 @@ describe('#34638 — resumeFailure tells the hook refusal that stranded the run'
         runId: parentRunId,
         status: 'stranded',
         repairable: true,
-        innerRefusal: { code: 'VALIDATION_FAILED', message: HOOK_DIAGNOSTIC },
+        innerRefusal: { code: 'VALIDATION_FAILED', message: userText },
         userMessage: userText,
       });
     });
@@ -283,7 +283,7 @@ describe('#34638 — resumeFailure tells the hook refusal that stranded the run'
         runId: parentRunId,
         status: 'stranded',
         repairable: true,
-        innerRefusal: { code: 'VALIDATION_FAILED', message: HOOK_DIAGNOSTIC },
+        innerRefusal: { code: 'VALIDATION_FAILED', message: userText },
         userMessage: userText,
       });
     });

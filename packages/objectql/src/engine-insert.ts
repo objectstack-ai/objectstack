@@ -79,6 +79,7 @@ import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
 import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
+import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
   WRITE_PRECONDITION_OPTION, autonumberFieldNames, callerKeySets, callerSuppliedRow, computeStoredExpressions,
@@ -610,7 +611,8 @@ export class InsertFacet {
       if (storedExpressionPlan.length > 0) {
         const defaultedRows = (isBatch ? defaultedData : [defaultedData]) as Array<Record<string, unknown>>;
         const live = defaultedRows.filter((row, i) => undeclaredPerRow[i] === undefined && row != null && typeof row === 'object');
-        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, storedExpressionServing);
+        // [#45533] Silent: a hook may still fill an input, and the pass after the hooks computes and reports every row again.
+        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, { ...storedExpressionServing, onFault: undefined });
         live.forEach((row, k) => Object.assign(row, computed[k]));
       }
       // [#22306] What each withheld key was SHOWN holding — its default, or
@@ -1485,6 +1487,10 @@ export class InsertFacet {
             schemaForValidation, view, suppliedPerRow[i], opCtx.context, undefined, undefined, wallJudgesOrganization, answers,
           );
         });
+        // [#45535] `required` on a field that reads the record number is judged once the number exists.
+        const awaitedRequirements = AwaitedRequirements.of(
+          schemaForValidation, storedExpressionPlan, !driverOwnsAutonumber || typeof (driver as any)?.issueAutonumbers === 'function', msgCtx,
+        );
         for (let i = 0; i < rows.length; i++) {
           if (rowErrors[i] !== undefined) continue;
           try {
@@ -1497,7 +1503,7 @@ export class InsertFacet {
             // [#22183] `keptOptionValues`: the option values an import kept for this write.
             // [ADR-0113 D1, as amended] `'deferred'`: a field required only when shown
             // is judged by `evaluateValidationRules` below, against its visibility.
-            validateRecordInScope(schemaForValidation, rows[i], 'insert', 'include', { mediaValueShapeStrict, valueShapeStrict, messages: msgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
+            validateRecordInScope(awaitedRequirements?.recordSchema(rows[i]) ?? schemaForValidation, rows[i], 'insert', 'include', { mediaValueShapeStrict, valueShapeStrict, messages: msgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
             // [ADR-0144 D8 rule 4] A `record`-mode amount is stored with its
             // currency code, or the row is refused (`ERR_CURRENCY_CODE_REQUIRED`).
             // [ADR-0144 D2, amended] A child amount's code is its parent's, laid on a copy of the row.
@@ -1521,7 +1527,8 @@ export class InsertFacet {
               await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
             };
             if (referencesFirst) await checkReferences();
-            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);
+            const judgeRules = (schema: unknown, logger?: typeof this.logger) => evaluateValidationRules(schema as any, rows[i], 'insert', { logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone });
+            emitValidationAdvisories(options?.onValidationAdvisory, judgeRules(awaitedRequirements?.ruleSchema(rows[i], judgeRules) ?? schemaForValidation, this.logger), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
@@ -1563,8 +1570,10 @@ export class InsertFacet {
           const plan = storedExpressionsReading(storedExpressionPlan, autonumberFieldNames(schemaForValidation));
           if (plan.length === 0) return undefined;
           const listeners = [...this.insertRecomputeListeners.values()];
-          const recomputed = listeners.length === 0 ? undefined : async (row: Record<string, unknown>, fields: string[]) => {
+          const recomputed = listeners.length === 0 && !awaitedRequirements ? undefined : async (row: Record<string, unknown>, fields: string[]) => {
             for (const listener of listeners) await listener({ object, row, fields });
+            // [#45535] One row is computed again after each collision; a batch is judged below, row by row.
+            if (!isBatch) awaitedRequirements?.judge(row);
           };
           return { plan, execCtx: opCtx.context, serving: storedExpressionServing, recomputed };
         })();
@@ -1594,6 +1603,17 @@ export class InsertFacet {
           autonumberReaders,
           rows.filter((_, i) => rowErrors[i] === undefined && (issuedPerRow[i].length > 0 || driverIssuedPerRow[i].length > 0)),
         );
+        // [#45535] The requirements set aside at validation, on the values the rows store.
+        for (let i = 0; awaitedRequirements && i < rows.length; i++) {
+          if (rowErrors[i] !== undefined) continue;
+          try {
+            awaitedRequirements.judge(rows[i]);
+          } catch (e) {
+            if (!partialMode) throw e;
+            rowErrors[i] = e;
+            if (seedOwner) markSeedOwnerRefusal(e);
+          }
+        }
         // Live rows = the ones that survived per-row preparation. In
         // non-partial mode rowErrors is all-empty, so this is exactly `rows`.
         const liveIndexes: number[] = [];

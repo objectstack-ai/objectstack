@@ -30,9 +30,12 @@
  * single pages (`linkedAccounts.*`, `connectorConnections.*`,
  * `publicFormsSetup.*`) a seventh (`../namespaces/settings-pages/`), and
  * `setupAccess.*` (Setup's access pages) an eighth
- * (`../namespaces/setup-access/`), and `chartNotes.*` (what a chart says when it
- * cannot draw all it was given) a ninth (`../namespaces/chart-notes/`), and
- * `grid.range.*` a tenth (`../namespaces/grid-range/`), so the
+ * (`../namespaces/setup-access/`), `chartNotes.*` (what a chart says when it
+ * cannot draw all it was given) a ninth (`../namespaces/chart-notes/`),
+ * `chatWords.*`, `appPages.*` and `embeddableForm.*` (the assistant, the app
+ * pages and the embeddable form) a tenth (`../namespaces/block-words/`), and
+ * `grid.range.*` (what a pasted or cleared range says) an eleventh
+ * (`../namespaces/grid-range/`), so the
  * console's eager `en` pack does not carry them.
  * This door's two purposes both want every string, so each language it hands
  * out is its pack deep-merged with its catalogue from every such namespace:
@@ -165,6 +168,17 @@ import esChartNotes from '../namespaces/chart-notes/es.js';
 import ptBrChartNotes from '../namespaces/chart-notes/pt-BR.js';
 import ruChartNotes from '../namespaces/chart-notes/ru.js';
 import arChartNotes from '../namespaces/chart-notes/ar.js';
+import enBlockWords from '../namespaces/block-words/en.js';
+import zhHansBlockWords from '../namespaces/block-words/zh-Hans.js';
+import zhHantBlockWords from '../namespaces/block-words/zh-Hant.js';
+import jaBlockWords from '../namespaces/block-words/ja.js';
+import koBlockWords from '../namespaces/block-words/ko.js';
+import deBlockWords from '../namespaces/block-words/de.js';
+import frBlockWords from '../namespaces/block-words/fr.js';
+import esBlockWords from '../namespaces/block-words/es.js';
+import ptBrBlockWords from '../namespaces/block-words/pt-BR.js';
+import ruBlockWords from '../namespaces/block-words/ru.js';
+import arBlockWords from '../namespaces/block-words/ar.js';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
 
 export type { TranslationKeys } from './en.js';
@@ -178,7 +192,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * sides hold is a key defined twice, which no reader could resolve the same
  * way twice, and throws.
  */
-function complete<P extends object, M extends object, D extends object, T extends object, O extends object, C extends object, G extends object, R extends object, S extends object, A extends object, N extends object>(
+function complete<P extends object, M extends object, D extends object, T extends object, O extends object, C extends object, G extends object, R extends object, S extends object, A extends object, N extends object, B extends object>(
   pack: P,
   marketplace: M,
   developer: D,
@@ -190,8 +204,9 @@ function complete<P extends object, M extends object, D extends object, T extend
   settingsPages: S,
   setupAccess: A,
   chartNotes: N,
+  blockWords: B,
   label: string,
-): P & M & D & T & O & C & G & R & S & A & N {
+): P & M & D & T & O & C & G & R & S & A & N & B {
   const merge = (into: Record<string, unknown>, from: Record<string, unknown>, at: string) => {
     const out: Record<string, unknown> = { ...into };
     for (const key of Object.keys(from)) {
@@ -208,10 +223,10 @@ function complete<P extends object, M extends object, D extends object, T extend
     return out;
   };
   let out = pack as Record<string, unknown>;
-  for (const partial of [marketplace, developer, timesheet, organization, calendarSubscription, gridImport, gridRange, settingsPages, setupAccess, chartNotes]) {
+  for (const partial of [marketplace, developer, timesheet, organization, calendarSubscription, gridImport, gridRange, settingsPages, setupAccess, chartNotes, blockWords]) {
     out = merge(out, partial as Record<string, unknown>, '');
   }
-  return out as P & M & D & T & O & C & G & R & S & A & N;
+  return out as P & M & D & T & O & C & G & R & S & A & N & B;
 }
 
 // Export names are JavaScript identifiers, not pack keys: `zh` is the zh-Hans
@@ -221,7 +236,7 @@ function complete<P extends object, M extends object, D extends object, T extend
 // Annotated rather than inferred: the inferred type spells the packs' literal
 // types out inline in the emitted declaration, which outgrew what tsc will
 // serialize (TS7056). Each `typeof` is emitted as a reference.
-export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet & typeof enOrganization & typeof enCalendarSubscription & typeof enGridImport & typeof enGridRange & typeof enSettingsPages & typeof enSetupAccess & typeof enChartNotes = complete(
+export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet & typeof enOrganization & typeof enCalendarSubscription & typeof enGridImport & typeof enGridRange & typeof enSettingsPages & typeof enSetupAccess & typeof enChartNotes & typeof enBlockWords = complete(
   enPack,
   enMarketplace,
   enDeveloper,
@@ -233,9 +248,10 @@ export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typ
   enSettingsPages,
   enSetupAccess,
   enChartNotes,
+  enBlockWords,
   'en',
 );
-export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet & typeof zhHansOrganization & typeof zhHansCalendarSubscription & typeof zhHansGridImport & typeof zhHansGridRange & typeof zhHansSettingsPages & typeof zhHansSetupAccess & typeof zhHansChartNotes = complete(
+export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet & typeof zhHansOrganization & typeof zhHansCalendarSubscription & typeof zhHansGridImport & typeof zhHansGridRange & typeof zhHansSettingsPages & typeof zhHansSetupAccess & typeof zhHansChartNotes & typeof zhHansBlockWords = complete(
   zhHansPack,
   zhHansMarketplace,
   zhHansDeveloper,
@@ -247,9 +263,10 @@ export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDev
   zhHansSettingsPages,
   zhHansSetupAccess,
   zhHansChartNotes,
+  zhHansBlockWords,
   'zh-Hans',
 );
-export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet & typeof zhHantOrganization & typeof zhHantCalendarSubscription & typeof zhHantGridImport & typeof zhHantGridRange & typeof zhHantSettingsPages & typeof zhHantSetupAccess & typeof zhHantChartNotes = complete(
+export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet & typeof zhHantOrganization & typeof zhHantCalendarSubscription & typeof zhHantGridImport & typeof zhHantGridRange & typeof zhHantSettingsPages & typeof zhHantSetupAccess & typeof zhHantChartNotes & typeof zhHantBlockWords = complete(
   zhHantPack,
   zhHantMarketplace,
   zhHantDeveloper,
@@ -261,9 +278,10 @@ export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHan
   zhHantSettingsPages,
   zhHantSetupAccess,
   zhHantChartNotes,
+  zhHantBlockWords,
   'zh-Hant',
 );
-export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet & typeof jaOrganization & typeof jaCalendarSubscription & typeof jaGridImport & typeof jaGridRange & typeof jaSettingsPages & typeof jaSetupAccess & typeof jaChartNotes = complete(
+export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet & typeof jaOrganization & typeof jaCalendarSubscription & typeof jaGridImport & typeof jaGridRange & typeof jaSettingsPages & typeof jaSetupAccess & typeof jaChartNotes & typeof jaBlockWords = complete(
   jaPack,
   jaMarketplace,
   jaDeveloper,
@@ -275,9 +293,10 @@ export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typ
   jaSettingsPages,
   jaSetupAccess,
   jaChartNotes,
+  jaBlockWords,
   'ja',
 );
-export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet & typeof koOrganization & typeof koCalendarSubscription & typeof koGridImport & typeof koGridRange & typeof koSettingsPages & typeof koSetupAccess & typeof koChartNotes = complete(
+export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet & typeof koOrganization & typeof koCalendarSubscription & typeof koGridImport & typeof koGridRange & typeof koSettingsPages & typeof koSetupAccess & typeof koChartNotes & typeof koBlockWords = complete(
   koPack,
   koMarketplace,
   koDeveloper,
@@ -289,9 +308,10 @@ export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typ
   koSettingsPages,
   koSetupAccess,
   koChartNotes,
+  koBlockWords,
   'ko',
 );
-export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet & typeof deOrganization & typeof deCalendarSubscription & typeof deGridImport & typeof deGridRange & typeof deSettingsPages & typeof deSetupAccess & typeof deChartNotes = complete(
+export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet & typeof deOrganization & typeof deCalendarSubscription & typeof deGridImport & typeof deGridRange & typeof deSettingsPages & typeof deSetupAccess & typeof deChartNotes & typeof deBlockWords = complete(
   dePack,
   deMarketplace,
   deDeveloper,
@@ -303,9 +323,10 @@ export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typ
   deSettingsPages,
   deSetupAccess,
   deChartNotes,
+  deBlockWords,
   'de',
 );
-export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet & typeof frOrganization & typeof frCalendarSubscription & typeof frGridImport & typeof frGridRange & typeof frSettingsPages & typeof frSetupAccess & typeof frChartNotes = complete(
+export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet & typeof frOrganization & typeof frCalendarSubscription & typeof frGridImport & typeof frGridRange & typeof frSettingsPages & typeof frSetupAccess & typeof frChartNotes & typeof frBlockWords = complete(
   frPack,
   frMarketplace,
   frDeveloper,
@@ -317,9 +338,10 @@ export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typ
   frSettingsPages,
   frSetupAccess,
   frChartNotes,
+  frBlockWords,
   'fr',
 );
-export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet & typeof esOrganization & typeof esCalendarSubscription & typeof esGridImport & typeof esGridRange & typeof esSettingsPages & typeof esSetupAccess & typeof esChartNotes = complete(
+export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet & typeof esOrganization & typeof esCalendarSubscription & typeof esGridImport & typeof esGridRange & typeof esSettingsPages & typeof esSetupAccess & typeof esChartNotes & typeof esBlockWords = complete(
   esPack,
   esMarketplace,
   esDeveloper,
@@ -331,9 +353,10 @@ export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typ
   esSettingsPages,
   esSetupAccess,
   esChartNotes,
+  esBlockWords,
   'es',
 );
-export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet & typeof ptBrOrganization & typeof ptBrCalendarSubscription & typeof ptBrGridImport & typeof ptBrGridRange & typeof ptBrSettingsPages & typeof ptBrSetupAccess & typeof ptBrChartNotes = complete(
+export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet & typeof ptBrOrganization & typeof ptBrCalendarSubscription & typeof ptBrGridImport & typeof ptBrGridRange & typeof ptBrSettingsPages & typeof ptBrSetupAccess & typeof ptBrChartNotes & typeof ptBrBlockWords = complete(
   ptBrPack,
   ptBrMarketplace,
   ptBrDeveloper,
@@ -345,9 +368,10 @@ export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper
   ptBrSettingsPages,
   ptBrSetupAccess,
   ptBrChartNotes,
+  ptBrBlockWords,
   'pt-BR',
 );
-export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet & typeof ruOrganization & typeof ruCalendarSubscription & typeof ruGridImport & typeof ruGridRange & typeof ruSettingsPages & typeof ruSetupAccess & typeof ruChartNotes = complete(
+export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet & typeof ruOrganization & typeof ruCalendarSubscription & typeof ruGridImport & typeof ruGridRange & typeof ruSettingsPages & typeof ruSetupAccess & typeof ruChartNotes & typeof ruBlockWords = complete(
   ruPack,
   ruMarketplace,
   ruDeveloper,
@@ -359,9 +383,10 @@ export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typ
   ruSettingsPages,
   ruSetupAccess,
   ruChartNotes,
+  ruBlockWords,
   'ru',
 );
-export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet & typeof arOrganization & typeof arCalendarSubscription & typeof arGridImport & typeof arGridRange & typeof arSettingsPages & typeof arSetupAccess & typeof arChartNotes = complete(
+export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet & typeof arOrganization & typeof arCalendarSubscription & typeof arGridImport & typeof arGridRange & typeof arSettingsPages & typeof arSetupAccess & typeof arChartNotes & typeof arBlockWords = complete(
   arPack,
   arMarketplace,
   arDeveloper,
@@ -373,6 +398,7 @@ export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typ
   arSettingsPages,
   arSetupAccess,
   arChartNotes,
+  arBlockWords,
   'ar',
 );
 

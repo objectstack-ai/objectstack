@@ -118,6 +118,7 @@ const ar = {
     reset: "إعادة تعيين",
     confirm: "تأكيد",
     close: "إغلاق",
+    dismissNamed: 'إغلاق {{title}}',
     back: "رجوع",
     next: "التالي",
     previous: "السابق",
@@ -352,6 +353,23 @@ const ar = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'أكمل الحقول المطلوبة',
     requiredPromptDescription: 'هذا التغيير يجعل الحقول أدناه مطلوبة. املأها لحفظه.',
+    capabilitiesLoading: 'جارٍ تحميل القدرات…',
+    storedValue: { vector: '[متجه]', grid: '[جدول]' },
+    geolocation: {
+      locating: 'جارٍ تحديد الموقع…',
+      useCurrent: 'استخدام الموقع الحالي',
+      viewOnMap: 'عرض على الخريطة',
+      latitude: 'خط العرض',
+      longitude: 'خط الطول',
+      accuracy: 'الدقة: ±{{meters}} م',
+    },
+    signature: {
+      clear: 'مسح',
+      none: 'لا يوجد توقيع',
+      hint: 'وقّع أعلاه',
+      alt: 'التوقيع',
+      captured: 'تم التقاط التوقيع',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'فتح {{name}}',
@@ -368,6 +386,14 @@ const ar = {
       alt: 'رمز QR',
       tooLong: 'هذه القيمة أطول من أن تُحوَّل إلى رمز QR.',
       failed: 'تعذّر رسم رمز QR. أخفِه ثم أظهِره مجددًا لإعادة المحاولة.',
+      placeholder: 'أدخل نص رمز QR',
+      length: 'يحتوي رمز QR على {{count}} حرف',
+      length_zero: 'يحتوي رمز QR على {{count}} حرف',
+      length_one: 'يحتوي رمز QR على حرف واحد ({{count}})',
+      length_two: 'يحتوي رمز QR على حرفين ({{count}})',
+      length_few: 'يحتوي رمز QR على {{count}} أحرف',
+      length_many: 'يحتوي رمز QR على {{count}} حرفًا',
+      length_other: 'يحتوي رمز QR على {{count}} حرف',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -881,9 +907,18 @@ const ar = {
     yes: "نعم",
     no: "لا",
     systemFields: "النظام",
+    rowHeight: {
+      current: 'ارتفاع الصف: {{mode}}',
+      compact: 'مضغوط',
+      short: 'قصير',
+      medium: 'متوسط',
+      tall: 'طويل',
+      extraTall: 'طويل جدًا',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "لا صلاحية للعرض",
+      fieldGone: "{{column}} (لم يعد الحقل موجودًا)",
       sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1034,6 +1069,7 @@ const ar = {
     },
     refresh: "تحديث",
     loading: "جارٍ تحميل السجلات…",
+    notPermitted: 'الأذونات غير كافية لعرض القائمة.',
     // objectui#11445 — a count family: each of the six CLDR slots carries its
     // own noun form. The base key, a count-invariant form, answers a call made
     // without a count.
@@ -1069,6 +1105,13 @@ const ar = {
     sittingInQueueHint: "عرض السجلات التي تنتظر في قائمة انتظار ليستلمها أحد فقط",
     userFilters: {
       allRecords: "جميع السجلات",
+      noFields: 'لا توجد حقول للتصفية',
+      removeTab: 'إزالة علامة التبويب',
+      removeNamedTab: 'إزالة علامة التبويب {{label}}',
+      addFilterTab: 'إضافة علامة تبويب للتصفية',
+      addTabHint: 'سمِّ علامة التبويب هذه. تحتفظ بعوامل التصفية المطبَّقة الآن، وتبقى خلال هذه الجلسة فقط.',
+      tabName: 'اسم علامة التبويب',
+      addTab: 'إضافة علامة تبويب',
     },
     search: "بحث",
     filter: "تصفية",
@@ -1422,6 +1465,7 @@ const ar = {
   },
   view: {
     editViewConfig: "تعديل إعدادات العرض",
+    selectView: 'اختيار طريقة عرض',
     showViewConfig: "عرض إعدادات العرض",
     rename: "إعادة تسمية",
     duplicateView: "تكرار العرض",
@@ -1723,6 +1767,7 @@ const ar = {
     preview: "معاينة",
     submitComment: "إرسال (Ctrl+Enter)",
     sendComment: "إرسال",
+    sendReply: "إرسال الرد",
     writeComment: "اكتب تعليقاً…",
     subscribedTooltip: "مشترك — انقر لإلغاء الاشتراك",
     unsubscribedTooltip: "الاشتراك في الإشعارات",
@@ -1988,6 +2033,19 @@ const ar = {
     panelToggles: "اللوحات",
     history: "السجل",
     historyEmpty: "لا يوجد سجل بعد",
+    historyPopulated: 'مُلئ {{count}} حقل',
+    historyPopulated_zero: 'مُلئ {{count}} حقل',
+    historyPopulated_one: 'مُلئ حقل واحد ({{count}})',
+    historyPopulated_two: 'مُلئ حقلان ({{count}})',
+    historyPopulated_few: 'مُلئت {{count}} حقول',
+    historyPopulated_many: 'مُلئ {{count}} حقلًا',
+    historyPopulated_other: 'مُلئ {{count}} حقل',
+    notPermitted: {
+      details: 'الأذونات غير كافية لعرض التفاصيل.',
+      highlights: 'الأذونات غير كافية لعرض الحقول البارزة.',
+      quickActions: 'الأذونات غير كافية لعرض الإجراءات السريعة.',
+      relatedList: 'الأذونات غير كافية لعرض القائمة ذات الصلة.',
+    },
     editRow: "تعديل",
     deleteRow: "حذف",
     deleteRowConfirmation: "حذف “{{name}}”؟",
@@ -2522,7 +2580,7 @@ const ar = {
     },
     objectData: {
       badge: "البيانات",
-      description: "شريحة بيانات محددة عبر الرابط — غير مرتبطة بأي عرض محفوظ.",
+      description: "يعرض فقط السجلات المطابقة لعوامل التصفية أدناه.",
       filteredBy: "مُرشَّح حسب",
       removeFilter: "إزالة عامل التصفية {{field}}",
       saveAsView: "الحفظ كعرض",
@@ -3664,6 +3722,7 @@ const ar = {
       socialButton: "المتابعة باستخدام {provider}",
       orText: "أو تابع باستخدام البريد الإلكتروني",
       ssoButton: "تسجيل الدخول باستخدام SSO",
+      ssoNoProviderText: 'لم يُهيَّأ موفّر دخول موحّد لنطاق البريد الإلكتروني هذا.',
       ssoEmailRequiredText: "أدخل بريد العمل الإلكتروني لتسجيل الدخول باستخدام SSO.",
       ssoOnlyDescription: "سجّل الدخول عبر الدخول الموحّد لمؤسستك",
       noSignInMethodText: "لا تتوفر أي طريقة لتسجيل الدخول. تواصل مع المسؤول.",
@@ -4072,6 +4131,8 @@ const ar = {
     unauthorized: "ليس لديك صلاحية لتنفيذ هذا الإجراء.",
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
+    blockFailed: 'تعذّر عرض المكوّن',
+    namedBlockFailed: 'تعذّر عرض المكوّن «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4785,7 +4846,7 @@ const ar = {
     requiredError: "{{label}} مطلوب",
     placementIncomplete: "اختر {{label}} أيضًا: تتطلب المناصب وحدة عمل. للدعوة دون تعيين، اترك المناصب فارغة.",
     unresolvedParam: 'تعذّر عرض هذه المَعلمة: الحقل الذي تستند إليه غير موجود في بيانات تعريف الكائن، لذا يتعذّر إنشاء عنصر التحكم المطلوب. اطلب من المسؤول تصحيح تعريف الإجراء.',
-    carryOverHint: 'يُنقل دون تغيير (للقراءة فقط)',
+    carryOverHint: 'للقراءة فقط',
     preflight: {
       heading: 'قبل التأكيد',
       waiting: 'املأ {{fields}} لمعرفة ما سيفعله هذا الإجراء.',
@@ -4930,6 +4991,7 @@ const ar = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'قائمة الحساب',
+    unnamed: 'مستخدم',
     profile: "الملف الشخصي",
     connectAiAssistant: "ربط مساعد ذكاء اصطناعي",
     setup: "إعدادات النظام",
@@ -5195,6 +5257,7 @@ const ar = {
   shareDialog: {
     title: 'مشاركة {{label}}',
     thisRecord: 'هذا السجل',
+    thisConversation: 'هذه المحادثة',
     description: 'أنشئ رابطًا يمكن لأي شخص (أو لأشخاص محددين) استخدامه لفتح هذا السجل. يمكن إلغاء الروابط في أي وقت.',
     whoCanAccess: 'من يمكنه الوصول',
     audienceLinkOnly: 'أي شخص لديه الرابط',
@@ -5246,6 +5309,7 @@ const ar = {
     noMessages: 'لا تحتوي هذه المحادثة على رسائل بعد.',
     sharedObject: '{{object}} مشترك',
     redactedFields: 'أخفى المالك بعض الحقول: {{fields}}',
+    readOnlyShared: 'للقراءة فقط · تمت المشاركة عبر ObjectStack',
     linkedRecord: 'سجل مرتبط',
     linkedUser: 'مستخدم مرتبط',
   },
@@ -6488,6 +6552,7 @@ const ar = {
   filterBuilder: {
     currency: 'العملة',
     currencyNeedsAnd: 'لا تُقارن المبالغ بالعملة المختارة إلا عندما يجب تحقق كل الشروط (AND).',
+    compareWithValue: 'المقارنة مع قيمة',
     and: "و",
     or: "أو",
     clearAll: "مسح الكل",
@@ -6748,6 +6813,7 @@ const ar = {
   flowRunner: {
     title: 'إدخال',
     submitting: 'جارٍ الإرسال…',
+    noDataSource: 'تعرض هذه الخطوة نموذج كائن، ولكن لا يتوفر مصدر بيانات.',
     saveAndContinue: 'حفظ ومتابعة',
     nextStep: 'تم الحفظ — الخطوة التالية',
     completed: 'اكتمل التدفق «{{flow}}»',

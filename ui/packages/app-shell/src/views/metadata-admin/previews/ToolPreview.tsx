@@ -256,7 +256,7 @@ export function ToolPreview({ name, draft, locale }: MetadataPreviewProps) {
           {/* Example invocation */}
           {Object.keys(props).length > 0 && (
             <Section title={tr('engine.toolPreview.exampleCall', locale)} icon={FileJson}>
-              <pre className="m-0 rounded border bg-background p-2.5 text-xs font-mono overflow-auto max-h-[200px]">
+              <pre dir="ltr" className="m-0 rounded border bg-background p-2.5 text-xs font-mono overflow-auto max-h-[200px]">
 {`{
   "tool": "${toolName}",
   "arguments": ${JSON.stringify(exampleArgs, null, 2).replace(/\n/g, '\n  ')}

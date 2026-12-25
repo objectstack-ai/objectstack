@@ -53,6 +53,7 @@ import {
   useRelatedConditions,
   withRelatedConditionFields,
 } from './ListConditionControls';
+import { fieldNamesOf } from './conditionModel';
 
 export interface ListConditionsHostProps {
   /** The object the rows are records of. */
@@ -127,7 +128,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
       defs,
       perms,
       objectName,
-      held: new Set((filters.conditions ?? []).map((c) => c.field)),
+      held: fieldNamesOf(filters.conditions),
       columnOrder: shown,
       draftOnly,
     }),

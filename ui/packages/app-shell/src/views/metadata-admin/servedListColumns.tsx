@@ -174,7 +174,7 @@ export const BADGE_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string,
   },
 };
 
-/** A badge drawn with the value's name in the reader's locale, the raw value on its tooltip. */
+/** A badge drawn with the value's name in the reader's locale, or the raw value where the console has no name for it. */
 function NamedBadge({ value, labelOf }: { value: string; labelOf: BadgeValueLabel }) {
   const locale = useMetadataLocale();
   const name = labelOf(value, locale);
@@ -186,7 +186,7 @@ function NamedBadge({ value, labelOf }: { value: string; labelOf: BadgeValueLabe
     );
   }
   return (
-    <Badge variant="outline" className="text-xs font-normal" title={value}>
+    <Badge variant="outline" className="text-xs font-normal">
       {name}
     </Badge>
   );

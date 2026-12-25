@@ -60,6 +60,7 @@ import {
   assertNamedFieldsReadable,
   assertCallerMembersJudgeable,
   fieldReadUnjudgeableError,
+  mayTellOfField,
   type QueryableFieldsProvider,
   type NamedField,
   type NamedRead,
@@ -132,10 +133,12 @@ import {
   resolveDimensionLabels,
   createOrderLabelResolver,
   answerFilterOptionLabels,
+  answerNotAnOption,
   withLabelFetchCache,
   withServedLabelTargets,
   type DimensionLabelDeps,
   type FilterOptionLabelRequest,
+  type NotAnOptionRequest,
 } from './dimension-labels.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
@@ -3942,13 +3945,14 @@ export class AnalyticsService implements IAnalyticsService {
    *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
-   * query ran, so under the field admission it passed.
+   * query ran, for the fields this caller may be told of. [#45413] So does
+   * `options.notAnOption`, for the filter's values that are none of their field's options.
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
@@ -3977,7 +3981,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
     // The generic-exit gate's object half, then the read admission, on every
     // object the dataset declares, before it is judged or compiled and before
@@ -4527,8 +4531,17 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    const mayTell = mayTellOfField(
+      (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
+      [this.readableFieldsProvider, this.queryableFieldsProvider],
+      context,
+      this.logger,
+    );
     if (labelDeps && options?.filterOptionLabels) {
-      answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, this.logger);
+      await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+    }
+    if (labelDeps && options?.notAnOption) {
+      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
 
     this.enrichResultColumns(result, dataset, selection, context);
