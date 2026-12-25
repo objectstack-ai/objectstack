@@ -11,7 +11,8 @@
  * unedited: the same open-transaction count, the same release on every close,
  * the same guard. Two bodies have changed since the move: `commit` reads the
  * database's answer (see {@link commit}), and `beginTransaction` watches for a
- * statement that costs the whole transaction (see {@link watchTransaction}).
+ * statement that costs the whole transaction (see {@link watchTransaction})
+ * and keeps its savepoints apart (`sql-driver-savepoint-turns.ts`).
  *
  * `releaseTransaction` did NOT move. Its body deletes from the
  * `openTransactions` set (`this.openTransactions.delete(`), and the series
@@ -51,6 +52,7 @@
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
 import { TRANSACTION_LOST, lockConflictRefusal, lostTransactionConflict } from './sql-driver-lock-conflict.js';
+import { keepSavepointsApart, lostBesideSavepoint } from './sql-driver-savepoint-turns.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -78,6 +80,7 @@ export async function beginTransaction(this: Pick<TransactionHost, 'activeTransa
   this.openTransactions.add(trx as unknown as object);
   this.activeTransactions++;
   await watchTransaction(trx);
+  keepSavepointsApart(trx);
   return trx;
 }
 
@@ -284,7 +287,8 @@ interface SqliteConnectionFace {
  *    `ROLLBACK`. The answer's command tag is read for that.
  *
  * On MySQL the COMMIT of a transaction the server has undone is not sent; the
- * connection's guard refuses it like any other statement.
+ * connection's guard refuses it like any other statement. Nor is it sent when a
+ * savepoint rolled back over a write of other code ({@link lostBesideSavepoint}).
  *
  * A SQLite COMMIT refused with `SQLITE_BUSY` leaves the transaction OPEN on the
  * connection. knex hands that connection to the next caller, whose own commit
@@ -295,6 +299,11 @@ export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, 
   const watch = watches.get(transaction as object);
   try {
     const trx = transaction as Knex.Transaction;
+    const lost = lostBesideSavepoint(trx);
+    if (lost) {
+      await trx.rollback();
+      throw lost;
+    }
     const connection: SqliteConnectionFace | undefined = await trx.client?.acquireConnection?.();
     trx.client?.once?.('query-error', () => {
       if (connection?.inTransaction === true) connection.exec?.('ROLLBACK');

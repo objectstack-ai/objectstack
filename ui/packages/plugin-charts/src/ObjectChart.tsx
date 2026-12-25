@@ -5,8 +5,8 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { drillSplitSegment, type DatasetDrillAnswer } from './splitChartDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -575,9 +575,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
-  // The filter of a clicked segment of a split dataset chart, and the parts of
-  // the dataset answer it is written from (`splitChartDrill.ts`).
-  const [splitFilter, setSplitFilter] = useState<Record<string, unknown> | undefined>(undefined);
+  // The filter of a clicked mark of a dataset chart, and the parts of the
+  // dataset answer it is written from (`splitChartDrill.ts`).
+  const [datasetDrillFilter, setDatasetDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
   const [datasetDrill, setDatasetDrill] = useState<DatasetDrillAnswer | undefined>(undefined);
   // P3: semantic per-category colors. The category dimension is usually a
   // select field whose options carry colors (e.g. project health
@@ -904,7 +904,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
                   setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
-                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges });
+                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges, drillScopes: res?.drillScopes });
                   setDatasetFields(Array.isArray(res?.fields) ? res.fields : null);
                   setDatasetObject(typeof res?.object === 'string' && res.object ? res.object : undefined);
               }
@@ -1201,6 +1201,11 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // rows, and every click handler reads it back as `categoryId`.
   // NOTE: declared above any conditional early returns to keep hook order stable.
   const datasetDrillRows = schema.dataset && rawData === fetchedData ? datasetRawRows : undefined;
+  // The object whose records a drill lists: the one the author wrote, else the
+  // one the answer behind the drawn rows names for the dataset. Every step of
+  // the drill reads this value. Without it there is nothing to open.
+  const drillObject = schema.objectName
+    || (schema.dataset && rawData === fetchedData ? datasetObject : undefined);
   const { rows: drillableRows, rawByLabel, rawByBucketId } = useMemo(() => {
     const rawByLabel = new Map<string, unknown>();
     const rawByBucketId = new Map<string, unknown>();
@@ -1262,12 +1267,20 @@ export const ObjectChart = (props: ObjectChartProps) => {
     | { ok: false; refusal: FilterOperatorError }
     | undefined => {
     if (!drillEvent) return undefined;
+    // A dataset query reads a `relationship.field` key and the record list
+    // refuses it, so a dataset chart's filter is written nested, as on a dashboard.
+    const own = schema.dataset
+      ? nestWidgetFilterPaths(schema.filter)
+      : { status: 'resolved' as const, filter: schema.filter };
+    if (own.status !== 'resolved') {
+      return { ok: false, refusal: new FilterOperatorError(`no list condition says the chart filter on "${own.field}" (${own.reason}).`) };
+    }
     try {
       return {
         ok: true,
         filter: composeDrillFilter(
-          schema.filter,
-          splitFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
+          own.filter,
+          datasetDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
         ),
       };
     } catch (error) {
@@ -1275,7 +1288,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, splitFilter, drillDown, groupByField, filterKey]);
+  }, [drillEvent, datasetDrillFilter, drillDown, groupByField, filterKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1307,13 +1320,13 @@ export const ObjectChart = (props: ObjectChartProps) => {
     !onSegmentClick &&
     !!drillEvent &&
     !drillRefused &&
-    !!schema.objectName &&
+    !!drillObject &&
     drillDown?.target === 'navigate' &&
     !!openRecordList &&
-    (!canOpenRecordList || canOpenRecordList(schema.objectName, drillFilter));
+    (!canOpenRecordList || canOpenRecordList(drillObject, drillFilter));
   useEffect(() => {
     if (!navigateOnly) return;
-    openRecordList!(schema.objectName as string, drillFilter);
+    openRecordList!(drillObject as string, drillFilter);
     setDrillEvent(null);
     // Fires on the transition into `navigateOnly` only — the drawer does the
     // same. Widening the deps would re-navigate on every unrelated re-render
@@ -1709,11 +1722,14 @@ export const ObjectChart = (props: ObjectChartProps) => {
       );
   }
 
-  const internalChartClick = isDrillEnabled(drillDown)
+  // A dataset chart whose answer names no object is not offered as clickable.
+  const internalChartClick = isDrillEnabled(drillDown) && (!schema.dataset || drillObject)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
-        if (splitByDimension) {
-          drillSplitSegment(
+        // A chart with one grouping resolves its click only for the filter it
+        // derives; an authored `drillDown.filter` reads the event below.
+        if (splitByDimension || (datasetChart && !drillDown?.filter)) {
+          drillDatasetMark(
             ev,
             {
               rows: datasetRows,
@@ -1723,10 +1739,10 @@ export const ObjectChart = (props: ObjectChartProps) => {
               nullCategoryLabel: tt('chart.nullCategory', '(None)'),
               answer: rawData === fetchedData ? datasetDrill : undefined,
             },
-            { objectName: schema.objectName, authoredFilter: drillDown?.filter, dataSource },
+            { objectName: drillObject, authoredFilter: drillDown?.filter, dataSource },
           ).then((drill) => {
             if (!drill) return;
-            setSplitFilter(drill.filter);
+            setDatasetDrillFilter(drill.filter);
             setDrillEvent(drill.event);
           });
           return;
@@ -1736,7 +1752,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           : labelCategory != null && rawByLabel.has(String(labelCategory))
             ? rawByLabel.get(String(labelCategory))
             : labelCategory;
-        setSplitFilter(undefined);
+        setDatasetDrillFilter(undefined);
         setDrillEvent({
           ...ev,
           // Use the raw value for filter matching; expose label separately for the title.
@@ -1751,7 +1767,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
 
   // `navigateOnly` renders nothing: the effect above has already handed the
   // drill to the host's list page, so the in-place drawer must not flash.
-  const drillDrawer = !onSegmentClick && drillEvent && !drillRefused && schema.objectName && !navigateOnly ? (() => {
+  const drillDrawer = !onSegmentClick && drillEvent && !drillRefused && drillObject && !navigateOnly ? (() => {
     const merged = drillFilter ?? {};
     // `schema.title` is the drill drawer's heading FALLBACK, and it is not a
     // plain string: `@objectstack/spec`'s `ChartConfigSchema.title` is
@@ -1786,11 +1802,21 @@ export const ObjectChart = (props: ObjectChartProps) => {
           ...(splitByDimension ? { series: drillEvent.seriesLabel as string | undefined } : {}),
         }
       : drillEvent;
-    const title = resolveDrillTitle(drillDown, titleEvent, pickLocalized(schema.title, language) || 'Details');
+    // Without a second grouping the series is a measure, by its machine name.
+    // `${event.series}` in an authored title stays that name. The heading this
+    // chart writes itself says the measure's label instead, and only when there
+    // are several measures to tell apart.
+    const measures = datasetChart && !splitByDimension ? datasetChart.series : undefined;
+    const measure = measures && measures.length > 1 ? measures.find((s) => s.dataKey === drillEvent.series) : undefined;
+    const headingEvent = measures
+      ? { ...titleEvent, series: measure?.label === measure?.dataKey ? undefined : measure?.label }
+      : titleEvent;
+    const title = interpolate(drillDown?.title ?? '', titleEvent).trim()
+      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || 'Details');
     const target = drillDown?.target ?? 'drawer';
     const tableSchema: ObjectDataTableSchema = {
       type: 'object-data-table',
-      objectName: schema.objectName,
+      objectName: drillObject,
       filter: merged,
       pagination: true,
       pageSize: drillDown?.maxRows,
@@ -1809,14 +1835,13 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // its list route can say that filter exactly (`canOpenRecordList`).
     const escapeHatch =
       openRecordList &&
-      schema.objectName &&
-      (!canOpenRecordList || canOpenRecordList(schema.objectName, merged)) ? (
+      (!canOpenRecordList || canOpenRecordList(drillObject, merged)) ? (
       <Button
         type="button"
         variant="ghost"
         size="sm"
         data-testid="drill-open-in-list"
-        onClick={() => { openRecordList(schema.objectName!, merged); setDrillEvent(null); }}
+        onClick={() => { openRecordList(drillObject, merged); setDrillEvent(null); }}
       >
         {tt('dashboard.openInList', 'Open in list')}
         <ArrowUpRight className="ml-1 h-3.5 w-3.5" />

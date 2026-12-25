@@ -151,8 +151,12 @@ describe('MasterDetailForm — a late header record still drives parent-scoped l
     await waitFor(() => expect(qty().disabled).toBe(false));
     // A create form reads no record.
     expect(ds.findOne).not.toHaveBeenCalled();
-    // The live path is the same as an edit form's.
+    // A new line is not judged, whatever the header says (objectstack#45082):
+    // the server exempts an insert from `readonlyWhen`.
     fireEvent.change(status, { target: { value: 'paid' } });
-    await waitFor(() => expect(qty().disabled).toBe(true));
+    await statusInput(container, 'paid');
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no lock follows: there is no later state to wait for
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(qty().disabled).toBe(false);
   }, 15000);
 });

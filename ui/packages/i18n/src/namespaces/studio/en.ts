@@ -1706,6 +1706,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
   'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.recordId': 'Record ID',
   'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
   'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
@@ -1733,6 +1734,33 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.add.step': 'Add step',
   'engine.inspector.add.action': 'Add action',
   'engine.inspector.add.nav': 'Add nav item',
+  // The Related tab (RelatedPanel): what anchors at this item, by type.
+  'engine.related.emptyTitle': 'No related metadata',
+  'engine.related.emptyDescription': 'No metadata types are configured to anchor at {type}. You can register one via {call}.',
+  'engine.related.searchPlaceholder': 'Search related…',
+  'engine.related.scanning': 'Scanning…',
+  'engine.related.items': '{count} items',
+  'engine.related.itemsOne': '{count} item',
+  'engine.related.editInForm': 'Edit in Form tab',
+  'engine.related.new': 'New {type}',
+  'engine.related.loading': 'Loading {type}…',
+  'engine.related.failed': 'Failed: {message}',
+  'engine.related.noMatches': 'No matches.',
+  'engine.related.empty': 'Nothing here yet.',
+  'engine.related.colName': 'Name',
+  'engine.related.colLabel': 'Label',
+  'engine.related.unnamed': '(unnamed)',
+  'engine.related.group.__object_field': 'Fields',
+  'engine.related.group.__object_index': 'Indexes',
+  'engine.related.group.__object_validation': 'Embedded Validations',
+  'engine.related.group.hook': 'Hooks',
+  'engine.related.group.page': 'Pages',
+  'engine.related.group.view': 'Views',
+  'engine.related.group.flow': 'Flows',
+  'engine.related.group.permission': 'Permissions',
+  'engine.related.group.action': 'Actions',
+  'engine.related.group.dashboard': 'Dashboards',
+  'engine.related.group.report': 'Reports',
   // References side panel (ResourceEditPage) empty state.
   'engine.edit.refsScanning': 'Scanning references…',
   'engine.edit.refsEmptyTitle': 'No references found',
@@ -2337,6 +2365,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.readOnly': 'This package is read-only here: it cannot be edited, disabled or deleted in the console.',
   'engine.packages.detail.codeReadOnlyDisableable': 'This package is loaded from code, so it is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again. Change it in its source and deploy again.',
   'engine.packages.detail.readOnlyDisableable': 'This package is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceReadOnly': 'This app was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnly': 'This module was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnlyDisableable': 'This module was installed from the marketplace, so it cannot be changed here, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceUpgrade': 'Upgrade it in the marketplace.',
+  'engine.packages.detail.marketplaceModuleUpgrade': 'It is upgraded together with its app: upgrade the app in the marketplace.',
+  'engine.packages.detail.marketplaceCustomize': 'Customize it in App Studio.',
+  'engine.packages.detail.marketplaceUninstall': 'When you no longer need it, uninstall it from the list.',
   'engine.packages.detail.actions': 'Actions',
   'engine.packages.detail.edit': 'Edit',
   'engine.packages.edit.title': 'Edit package',
@@ -3078,7 +3113,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': 'The label has no Latin letters to make an API name from. Type one: lowercase letters, digits and underscores.',
   'engine.studio.data.addFieldApiNameTaken': 'Another field is already named {name}. Type a different API name.',
   'engine.studio.data.editFieldProps': 'Edit field properties',
-  'engine.studio.data.columnMenu': 'Sort and hide',
+  'engine.studio.data.columnMenu': 'Sort, filter and hide',
   'engine.studio.data.draftObjectTitle': 'Unpublished new object',
   'engine.studio.data.draftObjectHint':
     'The Records grid queries real data, but this object has no table until it’s published. Design fields and groups in “Form · Layout” first, then publish it from Overview › Pending — after publishing, this becomes its live data grid.',
@@ -6104,6 +6139,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': 'The column that identifies a record holds numbers too long to be copied exactly. Choose a text column in the source.',
   'engine.studio.sync.reason.unavailable': 'The sync could not start because the server could not record it. Try again in a moment.',
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
+  'engine.inspector.flow.runAs.user': 'User',
+  'engine.inspector.flow.runAs.userHelp':
+    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',
+  'engine.inspector.flow.runAs.system': 'System',
+  'engine.inspector.flow.runAs.systemHelp':
+    'Steps are not limited by permission sets or record scope rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
 };
 
 export default STUDIO_EN;

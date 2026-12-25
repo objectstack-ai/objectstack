@@ -76,9 +76,11 @@ import { Button, cn } from '@object-ui/components';
 import { Check, X, Loader2 } from 'lucide-react';
 import {
   useInlineEdit,
+  useOpenRowEdit,
   usePredicateScope,
   useRecordContext,
   useSafeFieldLabel,
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
   notExecutedSaveMessage,
@@ -93,12 +95,14 @@ import {
   collectRequiredWhenPromptFields,
   hasFieldEditWidget,
   RequiredFieldsDialog,
+  UploadInFlightNotice,
   type RequiredFieldsDialogField,
   type RequiredWhenPromptField,
 } from '@object-ui/fields';
 import { isComputedDetailField } from './fieldEnrichment';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
+import { useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   ConcurrentUpdateDialog,
   isConcurrentUpdateError,
@@ -229,6 +233,15 @@ function cleanError(err: any): string {
 }
 
 /**
+ * The whole refusal as one sentence: the one the server marked for the person
+ * where it carries one (`declaredUserMessage`, the reader the New and Edit
+ * forms ask first), else {@link cleanError}'s text.
+ */
+function refusalSentence(err: unknown): string {
+  return declaredUserMessage(err) ?? cleanError(err);
+}
+
+/**
  * Attribute a rejected inline save to the FIELDS it is about, or answer `null`
  * when it is not field-scoped (objectui#6868 deliverable 2).
  *
@@ -269,7 +282,7 @@ function attributeInlineRefusal(
   // Field-scoped by the call shape, but the envelope carried no per-field text
   // — fall back to the envelope's top-level reason rather than marking an input
   // with no reason next to it (the rule `form.tsx` applies to the same case).
-  const message = extractWriteErrorMessage(err) || cleanError(err);
+  const message = declaredUserMessage(err) ?? (extractWriteErrorMessage(err) || cleanError(err));
   return [{ field: inFlightField, message }];
 }
 
@@ -386,6 +399,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
 }) => {
   const { t } = useDetailTranslation();
   const inline = useInlineEdit();
+  // objectstack#44729 — a file still uploading is not in the draft yet.
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
   const [conflict, setConflict] = React.useState<ConcurrentUpdateConflict | null>(null);
   const [conflictBusy, setConflictBusy] = React.useState(false);
 
@@ -539,7 +555,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       if (!attributed) {
         setRecordRefusal(null);
         inline.setFieldErrors(null);
-        inline.setError(cleanError(err));
+        inline.setError(refusalSentence(err));
         return;
       }
       const { fieldLevel, recordLevel } = splitRefusal(attributed, isRecordField);
@@ -549,7 +565,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         ...fieldLevel.map((r) => `${labelForField(r.field)}: ${r.message}`),
         ...recordLevel,
       ];
-      const error = lines.length > 0 ? lines.join('; ') : cleanError(err);
+      const error = lines.length > 0 ? lines.join('; ') : refusalSentence(err);
       setRecordRefusal(recordLevel.length > 0 ? { error, messages: recordLevel } : null);
       inline.setFieldErrors(
         fieldLevel.length > 0 ? Object.fromEntries(fieldLevel.map((r) => [r.field, r.message])) : null,
@@ -609,6 +625,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   // list cell beside the drawer, another tab): the draft stays as typed and
   // Save writes it over the record as it is now, so the bar says so.
   const editing = !!inline?.editing;
+  // The page's own re-read waits for the session, its save included. A `field`
+  // face's host holds it itself: it outlives this bar, which its layers remount.
+  useOpenRowEdit(recordId, editing && face === 'bar' && canAtomic && !onFieldSave);
   const dataVersion = typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
   const [editBase, setEditBase] = React.useState<{ version: string | undefined } | null>(null);
   React.useEffect(() => {
@@ -620,7 +639,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   }, [editing, dataVersion]);
 
   const handleSave = React.useCallback<InlineEditSave>(async (handed) => {
-    if (!inline) return;
+    // Refused here, not only on the button, so the keyboard and the in-place
+    // editor's save are refused too; the notice says why (objectstack#44729).
+    if (!inline || uploading) return;
     const draft = handed ?? inline.draft;
     const entries = Object.entries(draft);
     // No edits staged → just leave edit mode (matches the old empty-save path).
@@ -687,7 +708,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     } finally {
       inline.setSaving(false);
     }
-  }, [inline, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion]);
+  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion]);
 
   const closeConflict = React.useCallback(() => {
     conflictWriteRef.current = null;
@@ -971,6 +992,11 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
             {t('detail.inlineEditRecordChanged')}
           </div>
         )}
+        {uploadGate?.uploading && (
+          <div className="mr-auto">
+            <UploadInFlightNotice gate={uploadGate} />
+          </div>
+        )}
         {/* The lock REASON is surfaced by DetailView's approval-lock band; here
             we only disable Save so a locked record can't be written. */}
         <Button
@@ -987,16 +1013,16 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           variant="default"
           size="sm"
           onClick={() => void handleSave()}
-          disabled={inline.saving || locked}
+          disabled={inline.saving || locked || uploading}
           className="h-11 gap-2 sm:h-9"
           title={locked ? lockedHint : undefined}
         >
-          {inline.saving ? (
+          {inline.saving || uploading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Check className="h-4 w-4" />
           )}
-          <span>{inline.saving ? t('detail.saving') : t('detail.save')}</span>
+          <span>{inline.saving ? t('detail.saving') : uploading ? uploadGate?.busyLabel : t('detail.save')}</span>
         </Button>
       </div>
       {requiredAsk && renderRequiredAsk(requiredAsk)}

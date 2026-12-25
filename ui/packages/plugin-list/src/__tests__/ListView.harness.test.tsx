@@ -4478,3 +4478,70 @@ describe('ListView.refreshOnlyDisplay-36002', () => {
     expect(screen.getByTestId('toolbar-display-trigger')).toBeInTheDocument();
   });
 });
+
+// ── ListView.userConditionChip-45048 ───────────────────────────────────────────
+
+/**
+ * objectstack#45048 — a condition on a `user` field names the person whether or
+ * not the definition writes `reference` out: the type fixes the target
+ * (`sys_user`). The chip printed the raw id for the short spelling.
+ *
+ * Controls: the written-out spelling, and a lookup, which keeps its own target.
+ * A `reference` that is no name leaves that chip its id and the list standing.
+ */
+describe('ListView.userConditionChip-45048', () => {
+  restoreAfterBlock();
+
+  const RECORDS: Record<string, Array<Record<string, unknown>>> = {
+    work_order: [{ id: 'w1', name: 'Replace belt' }],
+    sys_user: [{ id: 'usr_omar', name: 'Omar Haddad' }],
+    account: [{ id: 'acc_1', name: 'Globex' }],
+  };
+
+  function mountWith(field: Record<string, unknown>, value: string) {
+    const find = vi.fn(async (object: string) => {
+      if (!RECORDS[object]) throw new Error(`Object '${object}' not found`);
+      return { data: RECORDS[object], total: RECORDS[object].length };
+    });
+    const dataSource = {
+      find,
+      findOne: vi.fn(async () => null),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async (object: string) => ({
+        name: object,
+        nameField: 'name',
+        fields: { name: { type: 'text', label: 'Name' }, ...(object === 'work_order' ? { target: { label: 'Target', ...field } } : {}) },
+      })),
+    };
+    render(
+      <SchemaRendererProvider dataSource={dataSource as never}>
+        <ListView
+          schema={{ type: 'list-view', objectName: 'work_order', viewType: 'grid', columns: ['name'] } as unknown as ListViewSchema}
+          dataSource={dataSource as never}
+          initialFilters={{ id: 'root', logic: 'and', conditions: [{ id: 'c1', field: 'target', operator: 'equals', value }] } as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    return find;
+  }
+
+  it.each([
+    ['a `user` field without `reference`', { type: 'user' }, 'usr_omar', 'Omar Haddad'],
+    ['control: a `user` field that writes it out', { type: 'user', reference: 'sys_user' }, 'usr_omar', 'Omar Haddad'],
+    ['control: a lookup, by its own target', { type: 'lookup', reference: 'account' }, 'acc_1', 'Globex'],
+  ])('%s: the chip shows the name', async (_name, field, id, shown) => {
+    mountWith(field, id);
+    const chip = await screen.findByTestId('filter-chip-target');
+    await waitFor(() => expect(chip).toHaveTextContent(shown));
+    expect(chip).not.toHaveTextContent(id);
+  });
+
+  it('a `reference` that is no name: the chip keeps the id and the list still draws', async () => {
+    const find = mountWith({ type: 'lookup', reference: { object: 'account' } }, 'acc_1');
+    const chip = await screen.findByTestId('filter-chip-target');
+    await waitFor(() => expect(find).toHaveBeenCalledWith('work_order', expect.anything()));
+    expect(chip).toHaveTextContent('acc_1');
+  });
+});

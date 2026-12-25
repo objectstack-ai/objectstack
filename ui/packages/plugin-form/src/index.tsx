@@ -804,9 +804,9 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
     },
     {
       name: 'title',
-      type: 'string',
+      type: ['string', 'object'],
       description:
-        'Heading of the panel. Defaults to "Line Items" in the active UI language. A plain string, drawn as authored.',
+        'Heading of the panel. Defaults to "Line Items" in the active UI language. Accepts either a plain string or an inline per-locale map (`{ en: "Invoice lines", "zh-CN": "发票明细" }`), and the panel resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry.',
     },
     {
       name: 'readonly',

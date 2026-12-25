@@ -50,9 +50,10 @@ import { UnitCodeField } from '../UnitCodeField.js';
 import { useBooleanValueLabel } from '../booleanValueLabel.js';
 import { isImeKey } from '../imeKey.js';
 import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
-import { SchemaRendererContext } from '@object-ui/react';
+import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
+import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
@@ -63,7 +64,9 @@ import {
   computeRow,
   currencyOfColumn,
   currencyWidth,
+  isRowArithmetic,
   isUntouchedNewRow,
+  cellsNotCopied,
   planLookupAutofill,
   sumColumn,
   UNTOUCHED_NEW_ROW,
@@ -604,6 +607,13 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  child object's served definition hands it over through
    *  {@link columnHelpByField}. A column it does not name draws no button. */
   columnHelp?: ColumnHelp;
+  /** Columns of the child object the grid works out on every edit but does not
+   *  draw (objectstack#45096): the field `totalField` names when `columns`
+   *  leaves it out, and the computed fields it reads. The host that holds the
+   *  child schema hands them over, so the total follows the lines; its label
+   *  names what the total adds. No cell, header or chooser entry is drawn for
+   *  one. Absent: an amount that is not a column stays as the row holds it. */
+  offGridColumns?: readonly GridColumn[];
 };
 
 /**
@@ -774,6 +784,7 @@ function GridFieldBody({
   newRowValues,
   newRowRequiredShown,
   columnHelp,
+  offGridColumns,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -855,6 +866,7 @@ function GridFieldBody({
     return null;
   };
   const cellIdBase = React.useId();
+  const onPaper = usePrintPage() !== null;
   // The tenant default currency (ADR-0053) — the resolver's last step, and in
   // practice the currency of every `currency` column (objectui#10355, see
   // `columnCurrency`). It decides the stored width of a computed currency
@@ -883,20 +895,28 @@ function GridFieldBody({
       // row, no predicate to judge.
       const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
       if (uiReadonly) return { readonly: true, required: !!c.required };
-      // The hand lock's predicate judges a STORED line only (objectstack#36806,
-      // S5): a create is not judged, as the create dialog does not judge it,
-      // and a new line seeds only the grid's columns, so an operand that is not
-      // a column is an absent key the fail-closed verdict would lock on.
-      const uiReadonlyWhen = rowHasId(row)
+      // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
+      // permission pass: locked on every row, a new one too, for the server
+      // refuses the whole save over it. `requiredWhen` is still judged.
+      const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
+      // The two predicates below judge a STORED line only. The server exempts an insert from
+      // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
+      // fixed", and the record form does not judge it on a create either
+      // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
+      // a new line seeds only the grid's columns, so an operand that is not a
+      // column is an absent key the fail-closed verdict would lock on.
+      const stored = rowHasId(row);
+      const readonlyWhen = stored ? c.readonlyWhen : undefined;
+      const uiReadonlyWhen = stored
         ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
         : undefined;
-      if (!c.readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
-        return { readonly: false, required: !!c.required };
+      if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
+        return { readonly: writeDenied, required: !!c.required };
       }
       const s = resolveFieldRuleState(
-        { readonlyWhen: c.readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
+        { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
         ruleRecordOf(booleanColumns, row),
-        { required: !!c.required, readonly: false },
+        { required: !!c.required, readonly: writeDenied },
         undefined,
         contextRecord ? { parent: contextRecord } : undefined,
       );
@@ -915,6 +935,13 @@ function GridFieldBody({
   const columns: GridColumn[] = allColumns.filter(
     (c) => !c.defaultHidden || c.required || extraShown.has(c.name),
   );
+  // Every column an edit works out. One that is not drawn is included only when
+  // this grid can evaluate it: its stored value would otherwise turn blank
+  // where nobody sees it, and leave the total (objectstack#45096).
+  const workedOutColumns: GridColumn[] = [
+    ...columns,
+    ...[...allColumns, ...(offGridColumns ?? [])].filter((c) => !columns.includes(c) && !!c.expr && isRowArithmetic(c.expr)),
+  ];
   const toggleColumn = useCallback((fieldName: string) => {
     setExtraShown((prev) => {
       const next = new Set(prev);
@@ -992,12 +1019,12 @@ function GridFieldBody({
       const isGhost = rowIdx >= rows.length;
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        emit([...rows, computeRow(columns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies)]);
+        emit([...rows, computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies)]);
         return;
       }
-      emit(rows.map((r, i) => (i === rowIdx ? computeRow(columns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies) : r)), false);
+      emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies) : r)), false);
     },
-    [rows, columns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies],
+    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies],
   );
 
   const applyCell = useCallback(
@@ -1232,12 +1259,14 @@ function GridFieldBody({
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
       const next = [...rows];
+      const left = cellsNotCopied(allColumns, newRowValues);
       // A copy is a line the user made, so it is not an untouched one.
-      next.splice(rowIdx + 1, 0, touched({ ...copy }));
+      const line = touched({ ...copy, ...left });
+      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...workedOutColumns], line, tenantCurrency, columnCurrencies) : line);
       cellVisit.current = null;
       emit(next);
     },
-    [rows, maxRows, emit],
+    [rows, maxRows, emit, allColumns, workedOutColumns, newRowValues, tenantCurrency, columnCurrencies],
   );
 
   /** Move a row from one position to another (drag-to-reorder). */
@@ -1260,14 +1289,46 @@ function GridFieldBody({
   const showTotal = !!totalField;
   const total = showTotal ? sumColumn(rows, totalField!) : 0;
   // The total of a number column reads with that column's decimals
-  // (objectstack#44864); an amount of money keeps its plain total.
-  const totalColumn = allColumns.find((c) => c.name === totalField);
+  // (objectstack#44864); an amount of money keeps its plain total. The sum is
+  // exact, so only computed amounts bring a residue of their own into it.
+  const totalColumn = [...allColumns, ...(offGridColumns ?? [])].find((c) => c.name === totalField);
   const totalText = totalColumn?.type === 'number'
-    ? gridNumberText(totalColumn, withoutResidue(total), displayLocale)
+    ? gridNumberText(totalColumn, totalColumn.computed ? withoutResidue(total) : total, displayLocale)
     : total.toLocaleString(displayLocale);
   // Align the running total under the column it sums (not blindly under the
   // last column). The label sits right-aligned immediately to its left.
-  const totalColIndex = showTotal ? Math.max(0, columns.findIndex((c) => c.name === totalField)) : -1;
+  const totalColIndex = showTotal ? columns.findIndex((c) => c.name === totalField) : -1;
+  // A total whose column is not drawn stands under none (objectstack#45096):
+  // one cell across the table, where the label names the amount it adds.
+  const totalOf = totalColumn?.label && totalColumn.label !== totalLabel ? `${totalLabel} · ${totalColumn.label}` : totalLabel;
+  /** The footer total. `actionCells`: the cells a line has after its last column. */
+  const totalFoot = (actionCells: number) => (
+    <tfoot className="border-t border-border bg-muted/40">
+      {totalColIndex < 0 ? (
+        <tr>
+          <td colSpan={1 + columns.length + actionCells} className="px-3 py-2 text-end">
+            {/* Under no column, so it stays in view while a wide grid scrolls. */}
+            <div className="sticky end-3 inline-block">
+              <span className="text-xs font-medium text-muted-foreground">{totalOf}</span>
+              <span className="ms-3 font-medium text-foreground tabular-nums" data-testid="line-items-total">{totalText}</span>
+            </div>
+          </td>
+        </tr>
+      ) : (
+        <tr>
+          <td colSpan={1 + totalColIndex} className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">
+            {totalLabel}
+          </td>
+          <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
+            {totalText}
+          </td>
+          {columns.length - totalColIndex - 1 + actionCells > 0 && (
+            <td colSpan={columns.length - totalColIndex - 1 + actionCells} />
+          )}
+        </tr>
+      )}
+    </tfoot>
+  );
 
   // Column chooser — reveal/hide the optional (default-hidden) columns. Only
   // rendered when there are optional columns to manage.
@@ -1319,6 +1380,22 @@ function GridFieldBody({
 
   // ── Read-only / view rendering ────────────────────────────────────────────
   if (readonly) {
+    const cellText = (c: GridColumn, value: any) => displayText(c, value, displayLocale, currencyOf(c));
+    // On a print page a heading and a short value stay in one piece while the
+    // table fits its frame (objectstack#44908, `gridPaper.ts`).
+    const paper = onPaper
+      ? paperSheet(cellIdBase, columns.map((c, i) => ({
+          whole: staysWhole(c),
+          heading: c.label || c.name,
+          cells: [
+            ...rows.map((row) =>
+              c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
+                ? isEmptyCell(row[c.name]) ? '' : null
+                : cellText(c, row[c.name])),
+            ...(showTotal && i === totalColIndex ? [totalText] : []),
+          ],
+        })))
+      : null;
     return (
       <div
         // No input of the field's own renders here, so this surface is the only
@@ -1329,7 +1406,8 @@ function GridFieldBody({
         className={cn('space-y-2', className)}
       >
         {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
-        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly">
+        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly" {...(paper ? { [PAPER_FRAME_ATTRIBUTE]: cellIdBase } : undefined)}>
+        {paper && <style>{paper}</style>}
         <table className="w-full text-sm">
           <thead className="bg-muted border-b border-border">
             <tr>
@@ -1386,7 +1464,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name], row) ?? displayText(c, row[c.name], displayLocale, currencyOf(c))
+                        readOnlyFace(c, row[c.name], row) ?? cellText(c, row[c.name])
                       )}
                     </td>
                   ))}
@@ -1394,24 +1472,7 @@ function GridFieldBody({
               ))
             )}
           </tbody>
-          {showTotal && (
-            <tfoot className="border-t border-border bg-muted/40">
-              <tr>
-                <td
-                  colSpan={1 + totalColIndex}
-                  className="px-3 py-2 text-right text-xs font-medium text-muted-foreground"
-                >
-                  {totalLabel}
-                </td>
-                <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums">
-                  {totalText}
-                </td>
-                {columns.length - totalColIndex - 1 > 0 && (
-                  <td colSpan={columns.length - totalColIndex - 1} />
-                )}
-              </tr>
-            </tfoot>
-          )}
+          {showTotal && totalFoot(0)}
         </table>
         </div>
       </div>
@@ -2073,24 +2134,7 @@ function GridFieldBody({
               })
             )}
           </tbody>
-          {showTotal && (
-            <tfoot className="border-t border-border bg-muted/40">
-              <tr>
-                <td
-                  colSpan={1 + totalColIndex}
-                  className="px-3 py-2 text-right text-xs font-medium text-muted-foreground"
-                >
-                  {totalLabel}
-                </td>
-                <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
-                  {totalText}
-                </td>
-                {(columns.length - totalColIndex - 1 + (hasRowActions ? 1 : 0)) > 0 && (
-                  <td colSpan={columns.length - totalColIndex - 1 + (hasRowActions ? 1 : 0)} />
-                )}
-              </tr>
-            </tfoot>
-          )}
+          {showTotal && totalFoot(hasRowActions ? 1 : 0)}
         </table>
       </div>
 

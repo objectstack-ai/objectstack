@@ -125,7 +125,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "Выберите хотя бы один триггер. Активный веб-хук без триггеров никогда ничего не отправляет. Чтобы сохранить его без триггеров, отключите «Активен»."
       }
     },
     _relatedLists: {

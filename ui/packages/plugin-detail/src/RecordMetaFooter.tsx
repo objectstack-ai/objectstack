@@ -12,6 +12,7 @@ import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { SystemFieldName } from '@objectstack/spec/browser-safe';
 import { AUDIT_FIELD_BY_ROLE } from '@object-ui/types';
 import type { FieldMetadata } from '@object-ui/types';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { hasCellValue } from './emptiness';
@@ -60,9 +61,8 @@ interface TFn {
 
 function toDate(value: unknown): Date | null {
   if (!value) return null;
-  if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
-  if (typeof value === 'string' || typeof value === 'number') {
-    const d = new Date(value);
+  if (value instanceof Date || typeof value === 'string' || typeof value === 'number') {
+    const d = toDisplayDate(value);
     return isNaN(d.getTime()) ? null : d;
   }
   return null;
@@ -107,21 +107,6 @@ function formatRelativeTime(date: Date, t: TFn): string {
   if (hours < 24) return t('detail.hoursAgo', { count: hours });
   const days = Math.floor(hours / 24);
   return t('detail.daysAgo', { count: days });
-}
-
-function formatAbsolute(date: Date, locale: string): string {
-  try {
-    // The tag is DECLARED (objectui#9786). A literal `undefined` here is the
-    // one thing `useDisplayLocale`'s own doc comment tells a caller not to do:
-    // it means the MACHINE's locale, which is neither the tenant's regional
-    // default nor the active UI language.
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(date);
-  } catch {
-    return date.toISOString();
-  }
 }
 
 interface UserRefProps {
@@ -203,7 +188,11 @@ const MetaEntry: React.FC<MetaEntryProps> = ({ label, user, date, objectSchema, 
             {formatRelativeTime(date, t)}
           </time>
         </TooltipTrigger>
-        <TooltipContent side="top">{formatAbsolute(date, locale)}</TooltipContent>
+        <TooltipContent side="top">
+          {/* The face a `datetime` cell of the same record draws: the display
+              zone (objectstack#44988), the DECLARED locale (objectui#9786). */}
+          {formatDateTime(date, { locale, style: 'compact' })}
+        </TooltipContent>
       </Tooltip>
     </TooltipProvider>
   ) : null;

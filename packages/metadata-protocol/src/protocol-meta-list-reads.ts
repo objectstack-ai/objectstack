@@ -20,7 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { isNameHolderRow, shippedItemsFirst } from './protocol-own-package-item.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
@@ -1062,10 +1062,10 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             const shippers = shippersOf.get(itemName)!;
             if (shippers.has(bound)) return true;
             // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of the
-            // name ({@link isOwnPackageItemRow}) is a holder of its own beside
+            // name ({@link isNameHolderRow}) is a holder of its own beside
             // the shippers, listed as a second shipper's item is (ADR-0048
             // §3.3), never dropped as a dependent's copy of the shipper's.
-            if (isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
+            if (isNameHolderRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
             if (shippers.size > 1) {
                 return ![...shippers].some((shipper) =>
                     isServedOverrideRowOf({ type: request.type, package_id: bound, metadata: it }, shipper, installed)
@@ -1216,6 +1216,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         items = [...(items as unknown[]).filter((it) => !servesEnvironmentOwnDoc(it)), ...environmentOwnDocs];
     }
 
+    // [#44110] A package's own item is listed after the shipped one of its name.
+    items = shippedItemsFirst(host.engine, request.type, items as unknown[]);
+
     // [#21761] Each listed item's lock is selected from ITS address, by the
     // selection the by-name reads and the `_lock` gate make
     // ({@link overlayLockLayerAt}), over the rows read above: the strictest
@@ -1271,14 +1274,14 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             a = perPackageLayerEnvelope(request.type, it, itemPackageId, a, lockRowsByName.get(String(itemName)) ?? [], installed);
         }
         // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of a name
-        // another package ships ({@link isOwnPackageItemRow}) wears no other
+        // another package ships ({@link isNameHolderRow}) wears no other
         // package's envelope on any layer: the lookup's fallback is the
         // shipper's artifact, which would serve the item under the shipper's
         // package and lock, where the by-name read at its address serves it
         // under its own.
         if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
             && (a as { _packageId?: unknown })._packageId !== itemPackageId
-            && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            && isNameHolderRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
             a = undefined;
         }
         // [#43741] …and in a list read by package, a DRAFT of that package

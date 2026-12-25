@@ -170,6 +170,12 @@ const zh = {
     ungroupedSection: '其他',
   },
   actions: {
+    nav: {
+      notConfigured: '此菜单项没有配置要执行的操作。',
+      loadFailed: '无法加载操作“{{name}}”。',
+      notDefined: '操作“{{name}}”未定义。',
+      runFailed: '操作“{{name}}”执行失败。',
+    },
     decisionOutput: {
       help: '作为决策输出传递给流程。',
     },
@@ -666,6 +672,7 @@ const zh = {
     selectRow: '选择行',
     selectAllRows: '选择所有行',
     rowActions: '行操作',
+    filterByColumn: '按这一列筛选',
     hideColumn: '隐藏列',
     pageInfo: '第 {{current}} 页，共 {{total}} 页',
     firstPage: '第一页',
@@ -1129,6 +1136,10 @@ const zh = {
     dropBlocked: '{{from}}中的卡片不能移到{{to}}。',
     cardTitlePlaceholder: '输入卡片标题…',
     uncategorized: '未分类',
+    laneFull: '已满',
+    boardLabel: '看板',
+    swimlaneBoardLabel: '带泳道的看板',
+    loadError: '看板数据加载失败：{{message}}',
     loadMore: '加载更多',
     columns: '列',
     requiredFieldsTitle: '填写必填字段',
@@ -1179,6 +1190,9 @@ const zh = {
     unconfigured: {
       noDateAxis: '时间线需要日期轴 —— 该视图未声明任何日期字段，而对象绑定的时间线不会虚构一个。请声明以下之一：{{fields}}。第一个是 spec 写法，其余为遗留别名。',
     },
+    loadError: '时间线加载失败：{{message}}',
+    loading: '正在加载时间线…',
+    itemTitle: '时间线条目',
   },
   gantt: {
     column: {
@@ -1317,8 +1331,8 @@ const zh = {
     addView: '添加视图',
     moreViews: '还有 {{count}} 个',
     manageViews: '管理视图',
-    manageAllViews: '管理所有视图…',
-    manageViewsDescription: '对该对象的所有视图进行重新排序、重命名、固定或删除。',
+    manageAllViews: '管理共享视图…',
+    manageViewsDescription: '对该对象的共享视图进行重新排序、重命名、固定或删除。你自己的视图在视图切换菜单的“我的视图”中重命名和删除。',
     searchViews: '搜索视图',
     addNewView: '新建视图',
     done: '完成',
@@ -1413,6 +1427,7 @@ const zh = {
     bodyTableRow: '第 {{row}} 行',
     bodyTablesReadOnlyBulk: '编辑时这些明细表保持只读：要和主记录一起保存，需要在它们的对象上开启批量写入。主记录本身的字段仍可编辑和保存。',
     discardInlineEditsMessage: '此记录的字段有未保存的更改。放弃这些更改以编辑整条记录，或继续编辑并先保存。',
+    editWaitsForUpload: '文件还在上传，传完后才能编辑。',
     writeStrippedTitle: '已保存，但部分字段未生效',
     writeWarningsTitle: '已保存，但有警告',
     writeStrippedReadonly: '以下字段为只读，未生效：{{fields}}',
@@ -1974,6 +1989,13 @@ const zh = {
     drillTooMany: '与该值关联的记录过多，无法在此列出。请缩小仪表盘筛选范围后重试。',
     drillUnavailable: '无法在此列出该值对应的记录。',
     drillFailed: '无法加载该值对应的记录，请稍后重试。',
+    dataLoadFailed: '数据加载失败',
+    metricLoadFailed: '指标加载失败',
+    pivot: {
+      unsupportedAggregation: '不支持聚合方式“{{aggregation}}”，此透视表可使用：{{supported}}。',
+      drillHeader: '查看明细，{{field}}：{{value}}',
+      drillCell: '查看明细，{{row}}，{{column}}',
+    },
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3093,6 +3115,17 @@ const zh = {
       gridOnly: '如需一次更改多条记录的负责人，请切换到表格视图。',
     },
     objectView: {
+      installedItems: {
+        queue: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        queue_one: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        queue_other: '已安装的应用有 {{count}} 个工作队列正在生效，未列在此处。',
+        assignmentRule: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        assignmentRule_one: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        assignmentRule_other: '已安装的应用有 {{count}} 条分配规则正在生效，未列在此处。',
+        sharingRule: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+        sharingRule_one: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+        sharingRule_other: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: '本系统由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
@@ -4478,6 +4511,8 @@ const zh = {
     noAppsConfiguredDescription: '当前没有任何已注册的应用。请创建您的第一个应用，或在系统设置中进行配置。',
     appNotAvailable: '应用不可用',
     appNotAvailableDescription: '此应用不可用 —— 请稍后重试。',
+    componentNotRegistered: '组件未注册',
+    componentNotRegisteredDescription: '没有为 {{ref}} 注册组件。请确认提供此界面的插件已安装，并已调用 {{call}}。',
     appNotFound: '无法打开此应用',
     appNotFoundDescription: '服务器未返回你的账号可访问的此应用。',
     appUnreachable: '无法连接到服务器',
@@ -6284,6 +6319,23 @@ const zh = {
       retry: '重试加载地图',
       listLabel: '位置',
       listEmpty: '没有可列出的位置。',
+      loading: '正在加载地图…',
+      searchPlaceholder: '搜索位置…',
+      showMyLocation: '显示我的位置',
+      yourLocation: '你的位置',
+      geolocationUnavailable: '此浏览器不支持定位。',
+      locationFailed: '无法获取位置。',
+      detailsTitle: '位置详情',
+      detailsLabel: '位置详情',
+      closeDetails: '关闭详情',
+      untitledMarker: '标记',
+      clusterCount: '{{count}} 个标记',
+      clusterCount_one: '{{count}} 个标记',
+      clusterCount_other: '{{count}} 个标记',
+      canvasLabel: '地图',
+      closePopup: '关闭弹窗',
+      resetBearing: '拖动可旋转地图，点击恢复正北朝上',
+      toggleAttribution: '显示或隐藏地图来源',
     },
     timeline: {
       sourceUnresolved: '无法解析此时间线的数据源',
@@ -6294,6 +6346,9 @@ const zh = {
       apiRefused: '此组件的 API 数据源被拒绝',
       apiUnreadable: '无法读取此组件的 API 数据源',
       unavailable: '页面的这一部分无法显示。',
+      unknownType: '未知的组件类型：{{type}}',
+      unknownTypeSuggestion: '未知的组件类型：{{type}}。你要找的是“{{suggestion}}”吗？',
+      pluginLoadFailed: '插件加载失败：{{message}}',
     },
     metadataViewer: {
       missingKey: '此视图缺少 {{key}}。',
