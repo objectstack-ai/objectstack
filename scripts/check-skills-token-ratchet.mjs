@@ -1794,8 +1794,11 @@ export const CEILINGS = new Map([
   // the working-time clock of an approval (objectstack-automation, the platform catalog), the
   // copy-paste example's second `export` statement, the Error Handling lead-in on abort and
   // `onError` (the Before-vs-After table) and "go through `ctx.api`" in Best Practices (the
-  // `ctx.api` section). 42368 -> 42322 bytes; pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42322 / 4)
+  // `ctx.api` section). The contract review's round (record 8077405404, S1: what a caught
+  // `LOCK_CONFLICT` costs on PostgreSQL and on MySQL, 30 s as a default) is paid by three trims: the
+  // registration example's file-name comment, "(method 1)" and "above".
+  // 42368 -> 42324 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42324 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 10581],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
@@ -2911,8 +2914,8 @@ export const CEILINGS = new Map([
   // inside the file, no raise: the table of the object's allowed search set and the sentence
   // on `searchable: false` (objectstack-data § Search Fields says both, and the file points
   // there), and the mirror for a related record's title (the same section, and trap 2 of the
-  // data SKILL.md). 18273 -> 18271 bytes; pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18271 / 4)
+  // data SKILL.md). 18273 -> 18272 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18272 / 4)
   ['skills/objectstack-ui/rules/list-views.md', 4568],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
@@ -3452,17 +3455,18 @@ export const CEILINGS = new Map([
   // letter B). PAID DOWN FIRST: the old sentence is replaced. CHECKED: the file was read whole;
   // no sentence restates another of this file. 7578 -> 7722 bytes; the measured remainder,
   // pinned AT the measurement.
-  // 1931 -> 2179 (#44628, lines 14 and 15): a new last section, "A file that keeps arriving:
+  // 1931 -> 2191 (#44628, lines 14 and 15): a new last section, "A file that keeps arriving:
   // a named import mapping": one type-checked `defineMapping` example, where it is registered and
   // which request applies it, and one bullet each for `children`, `absentLines` and
   // `blankKeyFields`. No skill taught a named import mapping. Raise path the standing ruling
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the Quick
   // start's second seed (its `env` is a row of the field table) and the `applyOn` example block
   // (its one new line, `columns: { status: { applyOn: 'create' } }`, moved into the sentence
-  // above it). The section is 1386 bytes and the cuts take 393 net; 7722 -> 8715 bytes; the measured
-  // remainder (+248), pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8715 / 4)
-  ['skills/objectstack-data/references/seeds.md', 2179], // was 1931 (#44791), 1895 before it
+  // above it). The section is 1435 bytes and the cuts take 393 net; 7722 -> 8764 bytes; the measured
+  // remainder (+260), pinned AT the measurement. Of the 1435, 49 came in the contract review's
+  // round (record 8077405404, S2): a document with no line in the file keeps its stored lines.
+  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8764 / 4)
+  ['skills/objectstack-data/references/seeds.md', 2191], // was 1931 (#44791), 1895 before it
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
   // 1340 -> 4389 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,

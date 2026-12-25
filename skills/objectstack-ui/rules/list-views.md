@@ -108,12 +108,12 @@ Operators (no others): `equals`, `not_equals`, `contains`,
 `greater_than_or_equal`, `less_than_or_equal`, `in`, `not_in` (list values),
 `is_empty`, `is_not_empty`, `is_null`, `is_not_null`, `before`, `after`, `between` (`[min, max]`).
 
-A rule compares two stored fields of the record:
+A rule compares two stored fields:
 `{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }`, with
-`equals`, `not_equals`, the four orderings, `before` or `after`. Both are the list's own
-object's and of one kind (a date and a datetime are two); a formula, a list, a file or a
-related record's field is refused (`filter-field-comparison-refused`). Nothing is
-converted: compare home amounts, or base quantities. An ordering never matches where
+`equals`, `not_equals`, the four orderings, `before` or `after`. Both are the list's
+object's and of one kind (a date and a datetime are two); a formula, a list or a file as
+`$field` is refused (`filter-field-comparison-refused`), a related record's by the schema. Nothing is
+converted: compare home amounts or base quantities. An ordering never matches where
 either field is empty.
 
 A group holds flat rules only and never `or: []`; `$or`,

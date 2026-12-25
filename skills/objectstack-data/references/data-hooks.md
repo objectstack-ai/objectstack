@@ -202,8 +202,9 @@ body: {
 - `language: 'expression'` is a pure CEL formula for a computed value or
   predicate — no IO, no `ctx.api`.
 - A write that waits for a record another transaction holds (PostgreSQL, MySQL) throws
-  `e.code` `LOCK_CONFLICT` shortly before the run's 30 s wall-clock limit and is not carried
-  out later. A hook lets it end the hook: every later write of the request is refused too.
+  `e.code` `LOCK_CONFLICT` shortly before the run's wall-clock limit (default 30 s) and is not
+  carried out later. A hook lets it end the hook: caught, PostgreSQL still refuses the request,
+  MySQL stores it without that write.
 
 ### What lives on the sandbox `ctx`
 
@@ -678,7 +679,6 @@ these at startup: no `register*Hook` boilerplate. A string-named `handler` (depr
 
 <!-- os:check -->
 ```ts
-// objectstack.config.ts
 import { defineStack } from '@objectstack/spec';
 
 export default defineStack({
@@ -701,7 +701,7 @@ ctx.ql.registerHook('beforeInsert', async (hookCtx) => { /* ... */ },
 ```
 
 **3. Hook files — `src/objects/{object}.hook.ts`.** One `defineHook({ ... })` per
-file, default-exported, then listed in the stack's `hooks` array (method 1).
+file, default-exported, then listed in the stack's `hooks` array.
 
 ---
 
@@ -722,8 +722,8 @@ where the write is made.
 
 ## Error Handling
 
-A throw aborts and rolls back, or is logged under `onError: 'log'` (Before vs After,
-above); neither gives the hook's own code.
+A throw aborts and rolls back, or is logged under `onError: 'log'` (Before vs After);
+neither gives the hook's own code.
 
 ### Declared refusals (`refusals`)
 
