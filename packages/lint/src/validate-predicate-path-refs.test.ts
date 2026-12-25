@@ -754,11 +754,12 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 95 today, an ADDITION of ONE: #41535 shows the agent form's older
     // single `writeBack.field` row only while it holds a value
     // (`data.field != null`), beside the new `writeBack.fields` rows.
-    // It is 99 today, an ADDITION of FOUR: #44830 declares the job form, whose
+    // It is 102 today, an ADDITION of SEVEN: #44830 declares the job form, whose
     // schedule rows are each shown for their own kind (`data.type == 'cron'`
     // twice, `'interval'` and `'once'`). They reach the literal-comparison
-    // census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(99);
+    // census below. Its `pull`, `body` and `handler` rows are shown by whether
+    // the job runs code; each compares with `null` only.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(102);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);

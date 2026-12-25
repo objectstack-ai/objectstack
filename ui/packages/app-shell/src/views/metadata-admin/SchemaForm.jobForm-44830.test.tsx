@@ -16,6 +16,11 @@
  *    text typed into an empty box is written as the bare text;
  *  - a value left from another member keeps its own control;
  *  - two members that share a `type` offer the key that tells them apart;
+ *  - the retry box greys in no default it would refuse;
+ *  - a retry block with no retry count, left with a switch in its default
+ *    position, is taken out of the job;
+ *  - a job without code offers no box for code, and a job with code shows it
+ *    read-only and asks for no import;
  *  - New lists `pull`, without which the save door refuses the job;
  *  - CONTROL: a composite over a plain object reads its rows as before.
  */
@@ -40,8 +45,24 @@ afterEach(cleanup);
 
 type Json = Record<string, unknown>;
 
-// `io: 'input'`: the server serves a slot that takes text in its authored form.
-const SCHEMA = z.toJSONSchema(getMetadataTypeSchema('job')!, { unrepresentable: 'any', io: 'input' }) as Json;
+/**
+ * What the server serves for a job: the OUTPUT derivation, where the cron
+ * expression's text arm is an empty node wearing the erased-authoring mark
+ * (`markErasedAuthoringInput` in metadata-protocol, which this package cannot
+ * import; `SchemaForm.erasedArmMark-9830.test.tsx` holds the reader's side).
+ */
+function servedJobSchema(): Json {
+  const schema = z.toJSONSchema(getMetadataTypeSchema('job')!, { unrepresentable: 'any' }) as Json;
+  const { schedule } = schema.properties as { schedule: { anyOf?: Json[]; oneOf?: Json[] } };
+  const cron = (schedule.anyOf ?? schedule.oneOf)!
+    .map((member) => member.properties as Record<string, { const?: unknown; anyOf?: Json[] }>)
+    .find((properties) => properties.type!.const === 'cron')!;
+  const textArm = cron.expression!.anyOf!.find((arm) => Object.keys(arm).length === 0)!;
+  textArm['x-objectstack-erased-authoring-input'] = { version: 1, type: 'string' };
+  return schema;
+}
+
+const SCHEMA = servedJobSchema();
 
 function renderJob(value: Json) {
   const onChange = vi.fn();
@@ -53,7 +74,7 @@ function renderJob(value: Json) {
       onChange={onChange}
     />,
   );
-  return () => onChange.mock.calls.at(-1)![0] as { schedule: Json };
+  return () => onChange.mock.calls.at(-1)![0] as Json & { schedule: Json };
 }
 
 describe('the job form over the served schema (objectstack#44830)', () => {
@@ -127,6 +148,51 @@ describe('the job form over the served schema (objectstack#44830)', () => {
     expect(screen.getByLabelText(/^Row grant/)).toHaveAttribute('role', 'combobox');
     expect(screen.getByLabelText(/^Row b/)).toHaveValue(4);
     expect(screen.getByLabelText(/^Row a/)).toHaveAttribute('type', 'number');
+  });
+
+  it('a default outside the box\'s own bounds is not shown as the value in force', () => {
+    renderJob({ name: 'nightly', schedule: { type: 'cron' }, retryPolicy: {} });
+    fireEvent.click(screen.getByText('Time limit and retries'));
+    expect(screen.getByLabelText(/^Number of retries/)).not.toHaveAttribute('placeholder');
+    // CONTROL: a default the box accepts still greys in.
+    expect(screen.getByLabelText(/^First wait/)).toHaveAttribute('placeholder', '1000');
+  });
+
+  it('⭐ a switch turned on and off again leaves no retry block behind', () => {
+    const written = renderJob({ name: 'nightly', schedule: { type: 'cron' }, retryPolicy: { jitter: true } });
+    fireEvent.click(screen.getByText('Time limit and retries'));
+    fireEvent.click(screen.getByLabelText(/^Vary the wait/));
+    expect(written()).toEqual({ name: 'nightly', schedule: { type: 'cron' } });
+  });
+
+  it('⭐ clearing the number of retries clears the block, unless it holds another answer', () => {
+    const block = (retryPolicy: Json) => {
+      const written = renderJob({ name: 'nightly', schedule: { type: 'cron' }, retryPolicy });
+      fireEvent.click(screen.getByText('Time limit and retries'));
+      fireEvent.change(screen.getByLabelText(/^Number of retries/), { target: { value: '' } });
+      cleanup();
+      return written().retryPolicy;
+    };
+    expect(block({ maxRetries: 3 })).toBeUndefined();
+    expect(block({ maxRetries: 3, jitter: false })).toBeUndefined();
+    expect(block({ maxRetries: 3, jitter: true })).toEqual({ jitter: true });
+    // A number equal to its default may be half typed.
+    expect(block({ maxRetries: 3, backoffMs: 1000 })).toEqual({ backoffMs: 1000 });
+  });
+
+  it('⭐ a job without code offers no box for code', () => {
+    renderJob({ name: 'nightly', schedule: { type: 'cron' } });
+    expect(screen.queryByText('Code from a package')).toBeNull();
+    expect(screen.getByLabelText(/^Mapping/)).toBeInTheDocument();
+  });
+
+  it('⭐ a job with code shows it read-only and asks for no import', () => {
+    renderJob({ name: 'nightly', schedule: { type: 'cron' }, handler: 'sync_orders' });
+    fireEvent.click(screen.getByText('Code from a package'));
+    expect(screen.getByLabelText(/^Handler/)).toHaveValue('sync_orders');
+    expect(screen.getByLabelText(/^Handler/)).toHaveAttribute('readonly');
+    expect(screen.queryByLabelText(/^Mapping/)).toBeNull();
+    expect(screen.queryByText('Script')).toBeNull();
   });
 
   it('CONTROL: a composite over a plain object reads its rows as before', () => {

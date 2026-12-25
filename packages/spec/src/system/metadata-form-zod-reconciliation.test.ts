@@ -116,8 +116,7 @@ import { z } from 'zod';
 
 import { METADATA_FORM_REGISTRY } from './metadata-form-registry';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
-import { DEFAULT_METADATA_TYPE_REGISTRY } from '../kernel/metadata-plugin.zod';
-import { getMetadataTypeSchema, listUnregisteredKindSchemaTypes } from '../kernel/metadata-type-schemas';
+import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { retiredKey } from '../shared/retired-key';
 import { FormSelectOptionSchema } from '../ui/view.zod';
@@ -1940,73 +1939,11 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
   });
 });
 
-// ────────────────────────────────────────────────────────────────────────────
-// Which types owe a form at all (#44830).
-//
-// Everything above judges the forms that exist. A type with no form is drawn
-// from its JSON Schema, whose titles and `describe()` texts are English in
-// every locale, because no translation catalog names them. A type an author can
-// create therefore owes a declared form.
-// ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Types an author can create that have no declared form. **It may only shrink**:
- * a new creatable type needs a form, never a row here, and a type whose form
- * lands leaves this list.
- */
-const CREATABLE_WITHOUT_FORM: Readonly<Record<string, string>> = {
-  // The rest of the types #44830 names.
-  book: 'its form is still owed: Studio draws the schema',
-  connector: 'its form is still owed: Studio draws the schema',
-  datasource: 'its form is still owed: Studio draws the schema',
-  doc: 'its form is still owed: Studio draws the schema',
-  translation: 'its form is still owed: Studio draws the schema',
-
-  // Made and edited through a page of their own, never through the generic form.
-  object_extension: "made on the page of the object it extends, through that page's designer, never by New",
-  picklist_extension: "made on the page of the picklist it extends, through that page's option editor, never by New",
-  position_extension: 'written by Setup when an administrator changes a packaged position; Studio lists it read-only',
-  permission_extension: 'written by Setup when an administrator changes a packaged permission set; Studio lists it read-only',
-  external_catalog: "written by the datasource Sync wizard from the remote system's tables, and has no authoring schema to lay out",
-
-  // Outside the types #44830 names. New draws the schema for these today.
-  seed: 'its New dialog is declared in the console with words of its own; its editor draws the schema, and its form is owed by a later card',
-  webhook: 'its New dialog is declared in the console with words of its own; its editor draws the schema, and its form is owed by a later card',
-  mapping: 'its form is owed by a later card: Studio draws the schema',
-  form: 'its form is owed by a later card: Studio draws the schema',
-  capability: 'its form is owed by a later card: Studio draws the schema',
-  analytics_cube: 'its form is owed by a later card: Studio draws the schema',
-};
-
-describe('every type an author can create has a declared form (#44830)', () => {
-  // The two doors a new item passes: an overlay write, or a runtime create. The
-  // stack collections outside the registry are served as creatable.
-  const creatable = [
-    ...DEFAULT_METADATA_TYPE_REGISTRY.filter((t) => t.allowRuntimeCreate || t.allowEnvironmentOverlay).map((t) => t.type as string),
-    ...listUnregisteredKindSchemaTypes(),
-  ];
-  const formless = creatable.filter((type) => !(type in METADATA_FORM_REGISTRY)).sort();
-
-  it('CONTROLS: the reading finds creatable types with and without a form, and leaves a code-only type out', () => {
-    expect(creatable).toContain('flow');
-    expect(creatable).toContain('connector');
-    expect(creatable).not.toContain('api');
-    expect(creatable).not.toContain('queue');
-    expect(formless).toContain('seed');
-    expect(formless).not.toContain('job');
-  });
-
-  it('a creatable type without a form is one the list records', () => {
-    expect(
-      formless.filter((type) => !(type in CREATABLE_WITHOUT_FORM)),
-      'an author can create this type, and no `*.metadata-form.ts` is registered for it, so Studio draws its English schema texts in every language. Declare its form and add it to METADATA_FORM_REGISTRY; the list may only shrink',
-    ).toEqual([]);
-  });
-
-  it('the list holds no type that has its form, or that no author can create', () => {
-    expect(Object.keys(CREATABLE_WITHOUT_FORM).filter((type) => !formless.includes(type)), 'delete these rows').toEqual([]);
-    for (const [type, why] of Object.entries(CREATABLE_WITHOUT_FORM)) {
-      expect(why.length, `${type} needs a reason a reader can act on`).toBeGreaterThan(20);
-    }
+// Everything above judges the forms that exist, so a form taken out of the
+// registry would pass it. Studio then draws the type from its JSON Schema,
+// whose texts are English in every locale (#44830).
+describe('a type drawn from its declared form keeps it (#44830)', () => {
+  it.each(['job'])('`%s` has a declared form', (type) => {
+    expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

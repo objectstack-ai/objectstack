@@ -7,9 +7,9 @@ import { defineMetadataForm } from '../ui/view.zod';
  *
  * A job saved through the metadata API runs a `pull` and nothing else: a job
  * that runs code (`body` / `handler`) is authored in a package, and the save
- * door refuses it here (`isPullOnlyJob`, ADR-0153 D11). So the pull comes
- * before the code, and the code section says it only shows what a packaged job
- * runs.
+ * door refuses it here (`isPullOnlyJob`, ADR-0153 D11). So a job with code
+ * shows it read-only and shows no pull, and a job without code is asked for its
+ * pull and shows no code: a box there would take a value every save refuses.
  *
  * `schedule` is a union on `type`. The form lists every member's key and shows
  * each one for its own `type`, so a stored value of another member stays
@@ -67,6 +67,8 @@ export const jobForm = defineMetadataForm({
           field: 'pull',
           label: 'Import',
           type: 'composite',
+          required: true,
+          visibleWhen: 'data.body == null && data.handler == null',
           helpText: 'The mapping whose data each run brings in.',
           fields: [
             { field: 'mapping', label: 'Mapping', type: 'text', required: true, helpText: 'Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how.' },
@@ -109,6 +111,8 @@ export const jobForm = defineMetadataForm({
           field: 'body',
           label: 'Script',
           type: 'composite',
+          readonly: true,
+          visibleWhen: 'data.body != null',
           helpText: 'The script the job runs in place of an import.',
           fields: [
             { field: 'language', type: 'select', required: true, helpText: 'Jobs run JavaScript only.', options: [
@@ -119,7 +123,7 @@ export const jobForm = defineMetadataForm({
             { field: 'memoryMb', label: 'Memory limit (MB)', type: 'number', helpText: 'The most memory one run may use, in megabytes, up to 256.' },
           ],
         },
-        { field: 'handler', type: 'text', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set.' },
+        { field: 'handler', type: 'text', readonly: true, visibleWhen: 'data.handler != null', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set.' },
       ],
     },
   ],

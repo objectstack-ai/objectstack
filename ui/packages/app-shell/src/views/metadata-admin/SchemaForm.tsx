@@ -3016,7 +3016,13 @@ function FieldControl({
     const min = fieldSpec?.min ?? schemaNumber('minimum');
     const max = fieldSpec?.max ?? schemaNumber('maximum');
     const step = schemaNumber('multipleOf');
-    const defaultValue = schemaNumber('default');
+    // A default the box itself refuses is no value in force: a job must state
+    // `maxRetries` of 1 or more, and the shared policy's default is 0.
+    const declaredDefault = schemaNumber('default');
+    const defaultValue =
+      declaredDefault === undefined || declaredDefault < (min ?? -Infinity) || declaredDefault > (max ?? Infinity)
+        ? undefined
+        : declaredDefault;
     return (
       <Input
         id={id}
@@ -3211,16 +3217,30 @@ function summariseComposite(obj: Record<string, unknown>, specs: FormFieldSpec[]
  * is legal there and the key's presence is read (a view's `pagination: {}` is
  * the pager at its default size, `selection: {}` the default selection), so
  * such a composite keeps `{}`.
+ *
+ * `rows` are the sub-rows the layout declares. Where one of them says
+ * `required: true` and is blank, the composite is no value either once nothing
+ * but switches in their default position is left in it: a switch turned on and
+ * off again writes `false`, never unset, so a job's `retryPolicy` was left as
+ * `{ jitter: false }`, which the save refuses and no control could take back
+ * (objectstack#44830). ⚠️ Switches only: a number or a text equal to its
+ * default may be half typed.
  */
 export function compositeWith(
   obj: Record<string, unknown>,
   key: string,
   v: unknown,
   schema: JsonSchema | undefined,
+  rows: readonly FormFieldSpec[] = [],
 ): Record<string, unknown> | undefined {
   const next: Record<string, unknown> = { ...obj, [key]: v };
   if (v === undefined || v === '') delete next[key];
   if (Object.keys(next).length === 0 && emptyObjectRefused(schema)) return undefined;
+  if (rows.some((row) => row.required === true && isUnsetFieldValue(next[row.field]))) {
+    const props = (schema?.properties ?? {}) as Record<string, JsonSchema | undefined>;
+    const atRest = (k: string) => typeof next[k] === 'boolean' && next[k] === props[k]?.default;
+    if (Object.keys(next).every(atRest)) return undefined;
+  }
   return next;
 }
 
@@ -3330,7 +3350,7 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema))}
+        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema, specs))}
       />
     );
   });
