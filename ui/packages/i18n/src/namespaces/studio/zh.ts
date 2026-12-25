@@ -2270,6 +2270,10 @@ const STUDIO_ZH: Record<string, string> = {
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
   // (#25922 slice S4).
+  // No page reads the rows `engine.datasource.*` since objectstack#44832: the
+  // Datasources page reads `setupAccess.datasources` (`../setup-access/`). 19.0.0
+  // released them on a public subpath, so they stay here until a breaking change
+  // takes them away. ⛔ A word of that page is changed there, not here.
   'engine.datasource.deleteTitle': '删除数据源“{item}”？',
   'engine.datasource.deleteBody': '连接 {name} 将被移除。此操作不可撤销。',
   'engine.datasource.delete': '删除',
@@ -2296,11 +2300,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.datasource.nameInvalid': '仅限小写字母、数字和下划线，且不能以数字开头。',
   'engine.datasource.label': '显示名',
   'engine.datasource.labelPlaceholder': '便于识别的名称',
-  'engine.datasource.package': '所属软件包',
-  'engine.datasource.packageHint': '数据源保存在这个软件包里，从它同步出来的对象也建在这里。',
-  'engine.datasource.packageNone': '数据源要保存在软件包里，现在还没有能放它的软件包。请先新建一个，这里已填写的内容会保留。',
-  'engine.datasource.packagePick': '还没有保存。请选择把这个数据源保存到哪个软件包：',
-  'engine.datasource.packageRefused': '没有保存：数据源要放在可以修改的软件包里，但没有找到这样的软件包。请新建或换一个软件包，再创建数据源。',
   'engine.datasource.driver': '驱动',
   'engine.datasource.driverPlaceholder': '选择驱动',
   'engine.datasource.schemaMode': '结构模式',
@@ -2417,14 +2416,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.externalDatasource.import.source': '生成的源码',
   'engine.externalDatasource.import.importing': '正在导入…',
   'engine.externalDatasource.import.writable': '允许写入此对象（否则只读）',
-  'engine.externalDatasource.scope.title': '这些数据属于谁？',
-  'engine.externalDatasource.scope.intro': '本系统把各组织的数据分开。请说明哪些组织能看到这些数据，选好后才能导入。',
-  'engine.externalDatasource.scope.shared': '共享：所有组织都能看到全部数据',
-  'engine.externalDatasource.scope.sharedOwnColumn':
-    '这些表自带组织列：{tables}。选“共享”后，所有组织都能看到它们的全部数据。',
-  'engine.externalDatasource.scope.byColumn': '分开：每一行只属于一个组织',
-  'engine.externalDatasource.scope.columnLabel': '存放组织 ID 的列',
-  'engine.externalDatasource.scope.columnEveryTable': '所选的每张表都必须有这一列。',
   'engine.studio.data.tab.more': '更多',
   'engine.studio.data.nameLabel': '对象名称',
   'engine.studio.data.idLabel': '标识',

@@ -2508,6 +2508,10 @@ const STUDIO_EN: Record<string, string> = {
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
   // (#25922 slice S4).
+  // No page reads the rows `engine.datasource.*` since objectstack#44832: the
+  // Datasources page reads `setupAccess.datasources` (`../setup-access/`). 19.0.0
+  // released them on a public subpath, so they stay here until a breaking change
+  // takes them away. ⛔ A word of that page is changed there, not here.
   // objectui#13333 — the datasource list's delete confirm and the type-level
   // action confirm, both in-app dialogs naming what they act on.
   'engine.datasource.deleteTitle': 'Delete datasource "{item}"?',
@@ -2541,11 +2545,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.datasource.nameInvalid': 'Lowercase letters, digits, and underscores; must not start with a digit.',
   'engine.datasource.label': 'Label',
   'engine.datasource.labelPlaceholder': 'Human-friendly name',
-  'engine.datasource.package': 'Owning package',
-  'engine.datasource.packageHint': 'The datasource is saved in this package, and the objects you sync from it are created there too.',
-  'engine.datasource.packageNone': 'A datasource is saved in a package, and there is none that can hold it yet. Create one first; what you have typed here is kept.',
-  'engine.datasource.packagePick': 'Nothing is saved yet. Choose the package to save this datasource in:',
-  'engine.datasource.packageRefused': 'Nothing was saved: a datasource needs a package you can change, and none was found. Create a package or choose another one, then create the datasource again.',
   'engine.datasource.driver': 'Driver',
   'engine.datasource.driverPlaceholder': 'Choose a driver',
   'engine.datasource.schemaMode': 'Schema mode',
@@ -2673,15 +2672,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
-  'engine.externalDatasource.scope.title': 'Whose data is this?',
-  'engine.externalDatasource.scope.intro':
-    "This deployment keeps each organization's data apart. Say who may see these rows; the import cannot go on without it.",
-  'engine.externalDatasource.scope.shared': 'Shared: every organization sees all rows',
-  'engine.externalDatasource.scope.sharedOwnColumn':
-    'These tables have their own organization column: {tables}. Shared lets every organization see all their rows.',
-  'engine.externalDatasource.scope.byColumn': 'Separate: each row belongs to one organization',
-  'engine.externalDatasource.scope.columnLabel': 'Column that holds the organization ID',
-  'engine.externalDatasource.scope.columnEveryTable': 'Every selected table must have this column.',
   'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',
