@@ -42,9 +42,12 @@ import {
   UNSAFE_createMemoryHistory as createMemoryHistory,
 } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
-// Paid during collection, not inside a case's clock: the console's preview
-// chrome loads it lazily (`check:test-source-alias`).
+// Paid during collection, not inside a case's clock: the console's pages
+// load these lazily (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 vi.mock('../../context/RecentItemsProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -63,11 +66,22 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   DashboardDesignPage: () => <div data-testid="dashboard-design-page" />,
 }));
 
-vi.mock('../../layout/ConsoleLayout', () => ({
-  ConsoleLayout: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid="console-layout">{children}</div>
-  ),
-}));
+// The shell's own hold on the design mode, arrival read included, over a bare frame.
+vi.mock('../../layout/ConsoleLayout', async () => {
+  const { useDesignModeController } = await import('../../layout/designMode');
+  const { useDesignModeArrival } = await import('../../layout/useDesignModeArrival');
+  return {
+    ConsoleLayout: ({ children }: { children?: React.ReactNode }) => {
+      const mode = useDesignModeController({ appName: 'showcase_app', appBasePath: '/apps/com.example.showcase', enabled: true });
+      useDesignModeArrival(mode, true);
+      return (
+        <div data-testid="console-layout" data-design-mode={mode.active ? 'on' : 'off'}>
+          {children}
+        </div>
+      );
+    },
+  };
+});
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
@@ -130,6 +144,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AppContent } from '../AppContent';
+import { designModeAddDashboardArrival } from '../../layout/designModeArrival';
 
 // The no-landing screen reads the app's stored menu for a caller who can grant
 // access; one double for the whole file, never torn down while a tree is up.
@@ -146,7 +161,7 @@ afterEach(cleanup);
  * the browser's lag between the URL and the committed location, held open.
  * Returns the navigations the router is asked to make, in order.
  */
-function visit(entry: string) {
+function visit(entry: string | { pathname: string; state: unknown }) {
   const history = createMemoryHistory({ initialEntries: [entry], v5Compat: true });
   const asked: string[] = [];
   const spell = (to: unknown): string =>
@@ -228,5 +243,40 @@ describe('the alias app root moves onto the app\'s one address and lands in one 
     release();
     await waitFor(() => expect(history.location.pathname).toBe('/apps/com.example.showcase'));
     expect(history.location.search).toBe('?palette=1');
+  });
+});
+
+/*
+ * A Studio dashboard list's 「New」 opens the app at its root with the arrival
+ * that enters the design mode in the navigation state. The shell clears the
+ * arrival with a `replace` of the root while the root redirects to its landing:
+ * whichever is asked LAST is where the browser stays. With the clear last, the
+ * address was the root again, its one redirect spent, and the skeleton stood
+ * there for good.
+ */
+describe('the app root still lands when the visit enters the design mode (objectstack-ai/objectstack#45397)', () => {
+  const ARRIVAL = designModeAddDashboardArrival('/studio/com.example.showcase/metadata/dashboard');
+
+  it('the arrival is cleared before the root redirects, so the app opens on its landing with the mode on', async () => {
+    serve([SHOWCASE]);
+    const { history, asked, release } = visit({ pathname: '/apps/com.example.showcase', state: ARRIVAL });
+    await askedWhileHeld(asked, 1);
+    expect(asked).toEqual(['/apps/com.example.showcase', '/apps/com.example.showcase/showcase_task']);
+    release();
+    await screen.findByTestId('object-view', undefined, { timeout: 5000 });
+    expect(history.location.pathname).toBe('/apps/com.example.showcase/showcase_task');
+    expect(history.location.state).toBeNull();
+    expect(screen.getByTestId('console-layout')).toHaveAttribute('data-design-mode', 'on');
+  });
+
+  it('CONTROL: an app with no landing stays at its root, says so, and the arrival is cleared there', async () => {
+    serve([{ ...SHOWCASE, navigation: [] }]);
+    const { history, asked, release } = visit({ pathname: '/apps/com.example.showcase', state: ARRIVAL });
+    await askedWhileHeld(asked, 0);
+    release();
+    await screen.findByTestId('app-no-access-empty-state');
+    expect(asked).toEqual(['/apps/com.example.showcase']);
+    expect(history.location.state).toBeNull();
+    expect(screen.getByTestId('console-layout')).toHaveAttribute('data-design-mode', 'on');
   });
 });

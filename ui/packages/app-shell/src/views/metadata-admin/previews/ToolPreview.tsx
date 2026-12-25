@@ -165,7 +165,7 @@ function RoutedApiConsoleLink({ toolName, locale }: { toolName: string; locale?:
   const segments = componentRefToUrlSegments(API_CONSOLE_REF).join('/');
   return (
     <span className="inline-flex items-center gap-2 min-w-0">
-      <span id={noteId} className="text-[11px] text-muted-foreground text-right">
+      <span id={noteId} className="text-[11px] text-muted-foreground text-end">
         {tr('engine.toolPreview.openApiConsoleNote', locale)}
       </span>
       <Link

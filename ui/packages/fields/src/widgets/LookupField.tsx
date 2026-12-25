@@ -18,6 +18,7 @@ import { cn,
 import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
 import type { DataSource, FormField, QueryParams, LookupColumnDef, LookupFieldMetadata } from '@object-ui/types';
 import { RecordPickerDialog, lookupFiltersToRecord } from './RecordPickerDialog.js';
@@ -2119,6 +2120,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // in form submission, and a stray `name` on a button invites exactly the
   // accidental-submitter semantics #3306 kept it off the SelectTrigger for.
   const { name: _domName, ...triggerDomProps } = toDomProps(props);
+  // Edited in place there is no trigger: the list's search box is the control.
+  const cellSearchProps = inCell && !props.disabled ? inCellSearchProps(triggerDomProps, fieldError) : undefined;
   const triggerButton = (
     <Button
       {...triggerDomProps}
@@ -2336,6 +2339,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
               <div className="relative">
                 <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
+                  {...cellSearchProps}
                   placeholder={t('table.search')}
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
@@ -2599,6 +2603,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           <PeoplePicker
             inline
             embedded
+            searchInputProps={cellSearchProps}
             open
             onOpenChange={() => {}}
             title={lookupField?.label || t('common.select')}

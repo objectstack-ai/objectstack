@@ -2,8 +2,9 @@
 
 /**
  * [ADR-0155 D1, D4] The engine's executor seam for the FIXED-READ LEAVES
- * (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds` today,
- * ADR-0147's leaf on the card that adds it), built once in the two-leaf shape.
+ * (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`, and
+ * `UnitSharedRecordIds` of ADR-0170 D3; ADR-0147's leaf on the card that adds
+ * it), built once for all of them.
  *
  * A fixed-read leaf arrives composed: the engine composes nothing for it. The
  * seam checks where it sits, on which verb and for whom, recognises the two
@@ -39,6 +40,9 @@
  *    delegator (ADR-0090 D10, `onBehalfOf.userId`); a system context
  *    (`isSystem: true`) is the one exemption. Absence is never system. ⛔ The
  *    check compares and never replaces: the recipient stays the producer's.
+ *    `UnitSharedRecordIds` names the person its units were read for, and the
+ *    same rule holds that person; its units and its organization are the
+ *    producer's statement, which the seam does not judge.
  *  - **The two classes (D4, ② as ruled)** — {@link fixedReadLeafClassOf}.
  *  - **The declaration (D4, Q2 as ruled).** The leaf reaches the driver only
  *    when its `DriverCapabilities.fixedReadLeaves` names it

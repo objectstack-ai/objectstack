@@ -81,7 +81,7 @@ function DefaultErrorFallback({
           </div>
         </Empty>
         {import.meta.env.DEV && (
-          <details className="mt-6 text-left">
+          <details className="mt-6 text-start">
             <summary className="cursor-pointer text-xs text-muted-foreground">
               {t('console.errors.errorDetails')}
             </summary>

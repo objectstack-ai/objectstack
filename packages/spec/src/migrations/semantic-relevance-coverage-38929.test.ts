@@ -484,6 +484,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'object-extension-patched-label-clash-judged',
       'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
       'object-extension-rule-stops-sign-up-refused', 'object-extension-stops-sign-up-refused',
+      'home-amount-extension-result-not-added-refused',
     ],
   },
   {

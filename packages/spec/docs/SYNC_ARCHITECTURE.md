@@ -259,7 +259,8 @@ Complete, production-grade integration with external systems. Includes authentic
 >   stays listed on the run that holds the position, by key and reason, and every pull
 >   of the mapping that does not fail is `degraded` until a pull writes the row or a
 >   full pull ends without refusing it. A full pull with no `paging` declared is not
->   known to be complete, so it removes only the rows it wrote.
+>   known to be complete, so it removes only the rows it wrote; nor is one whose first
+>   answer held no next-page marker (below).
 > - **Paging — every page, then one commit.** `paging.style` says what each call sends as
 >   `query[paging.param]`: `page` 1, 2, …; `offset` the count of records read so far;
 >   `cursor` the value at `paging.nextPath` in the response before, and nothing on the
@@ -270,6 +271,16 @@ Complete, production-grade integration with external systems. Includes authentic
 >   (`paging_cursor_repeated`), or an earlier page answered again
 >   (`paging_not_advancing`, which is what an endpoint that ignores the parameter or
 >   repeats its last page does; declare `nextPath` for the latter).
+> - ⚠️ **A marker that is not there at all may be a misspelt `nextPath`.** When the first
+>   page of a read from the source's start has records and its response has no key at
+>   `nextPath`, the rows it read are written, but the pull cannot tell whether the source
+>   has more. The run ends `degraded` with a warning naming the path, marks no row deleted
+>   for being absent (a full pull under `deletePolicy: 'mark'` records
+>   `deletes: unjudged, next page marker not found`) and commits no read position, so
+>   nothing is lost once the path is corrected. A key that is there, `null`, `false` or
+>   empty text included, ends the read as complete. A source that leaves the key out when
+>   everything fits on one page reads as a misspelt path until it has a second page. An
+>   incremental pull that starts from a committed position is not judged this way.
 > - ⚠️ **Prefer `cursor`.** It is the safe style: a `page` / `offset` list can shift while
 >   its pages are read. A record that moves onto a page already read is not read, the
 >   position is committed past it, and no later incremental pull asks for it. A full pull
@@ -280,7 +291,8 @@ Complete, production-grade integration with external systems. Includes authentic
 >   for one **removed** at the source: every later record moves up one.
 > - ⚠️ **Without `paging`, one response per pull.** A paged endpoint then yields its first
 >   page only, and an incremental pull over a newest-first one commits a position past
->   the pages it never read. Declare `paging` for every endpoint that pages.
+>   the pages it never read. A pull that read records this way logs a warning. Declare
+>   `paging` for every endpoint that pages, and `style: 'none'` for one that does not.
 > - **Drift — a field the source dropped refuses the pull.** Every source field
 >   `fieldMapping` reads (each name a `join` lists; none for `constant`) is judged before
 >   the first write, and one that is gone refuses the whole pull (`source_column_missing`)

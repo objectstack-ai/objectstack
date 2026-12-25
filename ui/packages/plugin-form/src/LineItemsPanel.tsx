@@ -29,7 +29,7 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -91,9 +91,11 @@ const useLineItemsTranslation = createSafeTranslation(
  * What the panel's error banner shows. A failure the server described is shown
  * in its words (`message`). One it did not describe is shown as the panel's own
  * fallback for the operation that failed (`op`), resolved when the banner
- * renders, so it reads the session locale (objectui#11145).
+ * renders, so it reads the session locale (objectui#11145). `failedSave` is the
+ * error of a save, for the one refusal that has a sentence in place of the
+ * server's: more changes than one save takes (objectstack#45358).
  */
-type PanelError = { message: string } | { op: 'load' | 'save' } | { notExecuted: unknown };
+type PanelError = { message: string; failedSave?: unknown } | { op: 'load' | 'save' } | { notExecuted: unknown };
 
 function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   // The environment was still starting and executed nothing: the lines stay,
@@ -103,7 +105,8 @@ function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   const message = (e as { message?: string } | null | undefined)?.message;
   // Truthiness, as the `||` this replaces: an empty message falls through to
   // the fallback.
-  return message ? { message } : { op };
+  if (!message) return { op };
+  return op === 'save' ? { message, failedSave: e } : { message };
 }
 
 export interface LineItemsPanelSchema {
@@ -1048,7 +1051,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             {'notExecuted' in error
               ? notExecutedSaveMessage(error.notExecuted, t)
               : 'message' in error
-                ? error.message
+                ? saveTooLargeMessage(error.failedSave, t) ?? error.message
                 : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}
           </p>
         )}

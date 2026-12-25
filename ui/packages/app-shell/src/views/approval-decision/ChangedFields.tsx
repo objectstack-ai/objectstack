@@ -183,7 +183,7 @@ export function ChangedFieldsCard({ model, request, className }: {
         aria-hidden
       >
         <span />
-        <span className="text-right">{tr('changedFieldsBefore', 'Before')}</span>
+        <span className="text-end">{tr('changedFieldsBefore', 'Before')}</span>
         <span />
         <span>{tr('changedFieldsRequested', 'Requested')}</span>
       </div>
@@ -197,7 +197,7 @@ export function ChangedFieldsCard({ model, request, className }: {
             <dt className="text-xs text-muted-foreground">{labelOf(field.key)}</dt>
             <dd className="contents">
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 @md:contents">
-                <span className="min-w-0 break-words text-muted-foreground @md:text-right" data-changed-before>
+                <span className="min-w-0 break-words text-muted-foreground @md:text-end" data-changed-before>
                   <span className="sr-only">{tr('changedFieldsBefore', 'Before')}: </span>
                   <ChangedValue objectName={model.objectName} fields={fields} fieldKey={field.key} value={field.prior} record={before} />
                 </span>

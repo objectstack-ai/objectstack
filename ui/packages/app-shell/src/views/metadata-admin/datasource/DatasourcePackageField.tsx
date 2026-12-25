@@ -93,7 +93,7 @@ export function DatasourcePackageField({
       <div className="flex flex-col gap-2 sm:flex-row">
         {options.length > 0 && (
           <Select value={value} onValueChange={onChange}>
-            <SelectTrigger className="min-w-0 text-left sm:flex-1" data-testid="datasource-package">
+            <SelectTrigger className="min-w-0 text-start sm:flex-1" data-testid="datasource-package">
               <SelectValue placeholder={t('engine.packageAsk.title', locale)} />
             </SelectTrigger>
             <SelectContent>

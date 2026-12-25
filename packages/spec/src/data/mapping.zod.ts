@@ -625,9 +625,11 @@ export const MappingSchema = lazySchema(() => strictObject({
       nextPath: z.string().min(1).optional().describe(
         'Dot path, within the action\'s result, to the next cursor (`cursor`, where it is required) or to '
         + 'the "more pages" marker (`page` / `offset`, optional: without it a pull stops at the first page '
-        + 'that carries no records). Absent, null, false or empty text there ends the read, so a misspelt path '
-        + 'reads as a source with one page, and a full pull that marks deletes then marks every row past that page, '
-        + 'until a later pull reads the row again. Refused beside `none`',
+        + 'that carries no records). Absent, null, false or empty text there ends the read. When the first page of a '
+        + 'read from the source\'s start has records and nothing at all at this path, the path may be misspelt: the '
+        + 'run ends `degraded` with a warning naming the path, marks no row deleted for being absent and commits no '
+        + 'read position. A source that leaves the key out when everything fits on one page reads the same. Refused '
+        + 'beside `none`',
       ),
     }).superRefine((paging, ctx) => {
       if (paging.style === 'none') {

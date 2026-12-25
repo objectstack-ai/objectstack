@@ -258,7 +258,7 @@ function SlackSetupBody({ apiFetch }: { apiFetch: Fetch }) {
                             : t('slackSetup.proposedLink')}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{formatAt(link.confirmedAt)}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-end">
                           <Button variant="ghost" size="sm" disabled={busy} data-testid={`slack-setup-remove-${link.id}`}
                             onClick={() => setRemoval({ kind: 'link', link })}>
                             {t('slackSetup.remove')}
