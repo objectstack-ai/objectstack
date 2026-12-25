@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PackageSourceItem } from '@objectstack/metadata-protocol';
 import { loadConfig } from '../utils/config.js';
-import { FILE_OVERLAY_ENV } from '../utils/package-directories.js';
 import type { CompileProjectOptions, ProjectCompile } from './compile.js';
 import { StudioFiles, type StudioFilesEngine } from './store.js';
 
@@ -56,22 +55,12 @@ const artifact = (): any => JSON.parse(fs.readFileSync(artifactPath(), 'utf8'));
 async function build(options: CompileProjectOptions): Promise<ProjectCompile> {
   builds += 1;
   if (refuse) return { ok: false, output: refuse };
-  const overlay = path.join(root, 'overlay.json');
-  if (options.overlay) {
-    fs.writeFileSync(overlay, JSON.stringify(options.overlay));
-    process.env[FILE_OVERLAY_ENV] = overlay;
-  }
-  try {
-    const { config } = await loadConfig(path.join(root, 'objectstack.config.ts'));
-    const text = JSON.stringify({
-      manifest: config.manifest,
-      packages: (config.packages ?? []).map(({ manifest, ...body }: any) => ({ manifest: { ...manifest, ...body } })),
-    });
-    return { ok: true, text, dispose: async () => {}, install: async () => fs.writeFileSync(options.artifactPath, text) };
-  } finally {
-    delete process.env[FILE_OVERLAY_ENV];
-    fs.rmSync(overlay, { force: true });
-  }
+  const { config } = await loadConfig(path.join(root, 'objectstack.config.ts'), { overlay: options.overlay });
+  const text = JSON.stringify({
+    manifest: config.manifest,
+    packages: (config.packages ?? []).map(({ manifest, ...body }: any) => ({ manifest: { ...manifest, ...body } })),
+  });
+  return { ok: true, text, dispose: async () => {}, install: async () => fs.writeFileSync(options.artifactPath, text) };
 }
 
 const open = (): StudioFiles => new StudioFiles({
@@ -264,6 +253,16 @@ describe('a change made to the files by hand', () => {
     await store.filesChanged();
     expect(said.filter((line) => line.includes('✗ broken'))).toHaveLength(1);
     expect(registry.get(ID)!.manifest.objects[0].label).toBe('Leave Request');
+  });
+
+  it('that takes the package out of its own index.ts is not served, naming the file', async () => {
+    await published();
+    fs.writeFileSync(at('index.ts'), read('index.ts').replace(`id: '${ID}'`, "id: 'com.acme.other'"));
+    await store.filesChanged();
+    await store.filesChanged();
+    expect(said.filter((line) => line.includes(`packages/${ID}/index.ts declares manifest.id 'com.acme.other'`))).toHaveLength(1);
+    expect(store.holds(ID)).toBe(true);
+    expect(artifact().packages.map((p: any) => p.manifest.id)).toContain(ID);
   });
 
   it('that adds a package is taken too', async () => {

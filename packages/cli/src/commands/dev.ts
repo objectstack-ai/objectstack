@@ -17,7 +17,7 @@ import {
   formatMtimeGap,
 } from '../utils/dev-restart.js';
 import { writeStudioFilesChannel } from '../studio-files/plugin.js';
-import { packageDirectoriesOf } from '../utils/package-directories.js';
+import { projectPackagesOf } from '../utils/package-directories.js';
 import {
   isOrganizationOwnershipRequiredMessage,
   upgradeDevelopmentDatabase,
@@ -733,7 +733,7 @@ export default class Dev extends Command {
           artifactPath,
           configPath,
           srcDir: path.resolve(process.cwd(), 'src'),
-          packageDirs: packageDirectoriesOf(process.cwd()).map(({ entry }) => path.dirname(entry)),
+          packageDirs: projectPackagesOf(process.cwd()).map(({ entry }) => path.dirname(entry)),
         });
         if (stale) {
           const relArtifact = path.relative(process.cwd(), artifactPath);
@@ -1203,7 +1203,7 @@ export default class Dev extends Command {
       const watchPaths: string[] = [opts.configPath];
       if (fs.existsSync(srcDir)) watchPaths.push(srcDir);
       if (opts.watchPackages) {
-        watchPaths.push(...packageDirectoriesOf(opts.cwd).map(({ entry }) => path.dirname(entry)));
+        watchPaths.push(...projectPackagesOf(opts.cwd).map(({ entry }) => path.dirname(entry)));
       }
 
       const watcher = chokidar.watch(watchPaths, {

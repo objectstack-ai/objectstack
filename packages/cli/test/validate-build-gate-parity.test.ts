@@ -410,6 +410,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
       'authoringRuleUnionStack',
       'normalizeStackInput',
       'loadConfig',
+      'readFileOverlay',
       'ObjectStackDefinitionSchema',
     ],
   // [#18677] Was "Input to the compile-only per-package rule walk — a real

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — four real boots (two `os dev`, two `os start` / `os dev` on the files) and one real build, with a real compile child behind each publish; the two projects run side by side
+// test-budget: 100 — five real boots (two `os dev`, then two `os start` and one `os dev` on the files) and two real builds, with a real compile child behind each publish; the two projects run side by side, and so do the last three boots
 
 /**
  * `os dev --studio-files`, on the shipped command, over the doors Studio uses.
@@ -7,9 +7,10 @@
  * One project with the switch on: a package created in it gets its
  * `packages/ID/index.ts`; a publish writes one file per item and is served by
  * the same process, records kept; an edit to a file is served too; no published
- * definition is in `sys_metadata`. Then the files alone, on an empty database:
- * `os build` and `os start` serve the same app, and a copy of the project under
- * `os dev --studio-files` can go on publishing it.
+ * definition is in `sys_metadata`. Then `os build` and `os start` serve the app
+ * on the project's own development database, records included, and, from a copy
+ * of the files alone, on an empty one; that copy under `os dev --studio-files`
+ * can go on publishing it.
  *
  * And one project without the switch: the same calls leave the project's files
  * alone and store the definitions, as they always have.
@@ -96,8 +97,14 @@ async function call(live: Live, method: string, path: string, body?: unknown): P
   return { status: response.status, body: parsed };
 }
 
-async function signIn(live: Live): Promise<void> {
-  const answer = await call(live, 'POST', '/auth/sign-in/email', { email: 'admin@objectos.ai', password: 'admin123' });
+/** One command to its end: `0`, or everything it printed. */
+function run(cwd: string, args: string[], input?: string): 0 | string {
+  const done = spawnSync(process.execPath, [CLI, ...args], { cwd, env: childEnv({ ...ENV, NODE_ENV: undefined }), encoding: 'utf8', input });
+  return done.status === 0 ? 0 : `${done.stdout}\n${done.stderr}`;
+}
+
+async function signIn(live: Live, password = 'admin123'): Promise<void> {
+  const answer = await call(live, 'POST', '/auth/sign-in/email', { email: 'admin@objectos.ai', password });
   if (typeof answer.body?.token !== 'string') throw new Error(`sign-in answered ${answer.status}: ${JSON.stringify(answer.body)}`);
   live.token = answer.body.token;
 }
@@ -173,6 +180,15 @@ async function withSwitch(): Promise<void> {
   facts.unchanged = (await publish(live)).body?.data;
   facts.filesAfterNothing = files(root);
 
+  // A field with data taken out: asked about first, as in a stored package.
+  const { reason: _reason, ...kept } = (await served(live, 'object', OBJECT)).fields;
+  const without = { ...await served(live, 'object', OBJECT), fields: kept };
+  const asked = await call(live, 'PUT', at('object', OBJECT, '&mode=draft'), without);
+  facts.dropAsked = { status: asked.status, error: JSON.stringify(asked.body), files: files(root), rows: stored(root) };
+  facts.dropConfirmed = (await call(live, 'PUT', at('object', OBJECT, '&mode=draft&force=true'), without)).status;
+  facts.dropPublished = (await publish(live)).body?.data?.outcome;
+  facts.filesAfterDrop = files(root);
+
   // A type with no file, and a file edited while a draft of it is open.
   await call(live, 'PUT', at('page', 'leave_page', '&mode=draft'), { name: 'leave_page', label: 'Page', type: 'app', regions: [] });
   facts.page = (await publish(live)).body?.data;
@@ -193,24 +209,35 @@ async function withSwitch(): Promise<void> {
   facts.rowsAtTheEnd = stored(root);
   await stop(live);
 
-  // The files alone: a copy of the project, on databases that never saw it.
+  // The project itself, built and started on its own development database. The
+  // development sign-in is refused there until its password is set.
+  const database = `file:${join(root, '.objectstack', 'data', 'objectstack.db')}`;
+  facts.buildInPlace = run(root, ['build']);
+  facts.password = run(root, ['user', 'set-password', 'admin@objectos.ai', '--password-stdin', '--database-url', database], 'a-long-Password-1\n');
+  // And the files alone: a copy of the project, on databases that never saw it.
   const copy = project();
   cpSync(join(root, 'packages'), join(copy, 'packages'), { recursive: true });
-  const built = spawnSync(process.execPath, [CLI, 'build'], { cwd: copy, env: childEnv({ ...ENV, NODE_ENV: undefined }), encoding: 'utf8' });
-  facts.build = built.status === 0 ? 0 : `${built.stdout}\n${built.stderr}`;
-  const [started, cloned] = await Promise.all([
+  facts.build = run(copy, ['build']);
+  const [own, started, cloned] = await Promise.all([
+    boot(root, ['start'], { OS_DATABASE_URL: database }),
     boot(copy, ['start'], { OS_DATABASE_URL: `file:${join(copy, 'start.db')}` }),
     boot(copy, ['dev', '--studio-files', '--no-compile']),
   ]);
   const signedUp = await call(started, 'POST', '/auth/sign-up/email', { email: 'first@example.com', password: 'a-long-Password-1', name: 'First' });
   started.token = signedUp.body?.token ?? '';
   facts.started = { app: (await served(started, 'app', 'leave_app'))?.label, days: (await served(started, 'object', OBJECT))?.fields?.days?.label };
+  await signIn(own, 'a-long-Password-1');
+  facts.startedInPlace = {
+    app: (await served(own, 'app', 'leave_app'))?.label, days: (await served(own, 'object', OBJECT))?.fields?.days?.label,
+    names: (await call(own, 'GET', `/data/${OBJECT}`)).body?.records?.map((r: any) => r.name).sort(),
+    created: (await call(own, 'POST', `/data/${OBJECT}`, { name: 'Cleo', days: 3 })).status,
+  };
   await signIn(cloned);
   facts.cloned = (await served(cloned, 'app', 'leave_app'))?.label;
   await call(cloned, 'PUT', at('app', 'leave_app', '&mode=draft'), { ...await served(cloned, 'app', 'leave_app'), label: 'Time off' });
   facts.clonePublish = (await publish(cloned)).body?.data?.outcome;
   facts.cloneFile = readFileSync(join(copy, 'packages', PACKAGE, 'apps', 'leave_app.app.ts'), 'utf8');
-  await Promise.all([stop(started), stop(cloned)]);
+  await Promise.all([stop(own), stop(started), stop(cloned)]);
 }
 
 async function withoutSwitch(): Promise<void> {
@@ -259,6 +286,15 @@ describe('os dev --studio-files', () => {
     expect(facts.filesAfterNothing).toEqual(facts.filesAfterField);
   });
 
+  it('asks before it drops a field that holds data, and writes nothing until it is confirmed', () => {
+    expect(facts.dropAsked).toMatchObject({ status: 409, error: expect.stringMatching(/DESTRUCTIVE_CHANGE.*reason/), rows: [] });
+    expect(facts.dropAsked.files).toEqual(facts.filesAfterNothing);
+    expect([facts.dropConfirmed, facts.dropPublished]).toEqual([200, 'published']);
+    expect(changed(facts.filesAfterNothing, facts.filesAfterDrop)).toEqual([OBJECT_FILE]);
+    expect(facts.filesAfterField[OBJECT_FILE]).toContain('reason');
+    expect(facts.filesAfterDrop[OBJECT_FILE]).not.toContain('reason');
+  });
+
   it('deletes the file of a deleted item and stops serving it', () => {
     expect(facts.deleted).toBe(200);
     expect(facts.filesAfterDelete).toEqual([`${PACKAGE}/apps/leave_app.app.ts`, `${PACKAGE}/index.ts`, OBJECT_FILE]);
@@ -270,6 +306,11 @@ describe('os dev --studio-files', () => {
     expect(facts.conflict).toMatchObject({ outcome: 'refused', failed: [{ code: 'METADATA_CONFLICT', error: expect.stringContaining(`packages/${OBJECT_FILE}`) }] });
     expect(facts.afterConflict).toContain("label: 'Working days'");
     expect(facts.afterConflict).not.toContain('Lost');
+  });
+
+  it('builds and starts on the project\'s own development database, with its records', () => {
+    expect([facts.buildInPlace, facts.password]).toEqual([0, 0]);
+    expect(facts.startedInPlace).toEqual({ app: 'Leave', days: 'Working days', names: ['Ana', 'Ben'], created: 201 });
   });
 
   it('gives files that build, start and can be published from, on an empty database', () => {

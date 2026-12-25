@@ -19,7 +19,7 @@ import {
   PackageSourceRefusal, type PackageSourceChange, type PackageSourceFiles, type PackageSourceItemRef,
 } from '@objectstack/metadata-protocol';
 import { expandViewContainer } from '@objectstack/spec/ui';
-import { PACKAGES_DIRECTORY, packageDirectoriesOf, type FileOverlay } from '../utils/package-directories.js';
+import { notAPackage, PACKAGES_DIRECTORY, packageDirectoriesOf, type FileOverlay } from '../utils/package-directories.js';
 import { compileProject, type CompileProjectOptions, type ProjectCompile } from './compile.js';
 import { definingFile, newPackageEntry, planPackageWrite, type PackageTexts, type PackageWrites } from './package-source.js';
 
@@ -195,9 +195,19 @@ export class StudioFiles implements PackageSourceFiles {
         return;
       }
       try {
+        // A folder that stops declaring its package is left out of a build, which
+        // would take a package this server runs away with no word about it.
+        const artifact: unknown = JSON.parse(built.text);
+        const packages = definedItems(artifact);
+        const undeclared = packageDirectoriesOf(this.options.root).filter(({ id }) => this.served.has(id) && !packages.has(id));
+        if (undeclared.length > 0) {
+          this.refusedState = key;
+          this.options.log.error(`the change in ${PACKAGES_DIRECTORY}/ is not served: ${undeclared.map((d) => notAPackage(d)).join(' ')}`);
+          return;
+        }
         const gone = [...this.served.keys()].filter((id) => !state.has(id));
         await built.install();
-        await this.serve(JSON.parse(built.text), true);
+        await this.serve(artifact, true);
         this.refusedState = undefined;
         this.options.log.info(`took the change in ${PACKAGES_DIRECTORY}/ (${Date.now() - started} ms)`);
         for (const id of gone) this.options.log.error(`${this.directoryOf(id)} is gone; restart the server to stop serving '${id}'`);

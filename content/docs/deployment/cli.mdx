@@ -236,10 +236,16 @@ with the name of the item or the file:
 Packages that were already in the database stay there. The flag needs a project
 (`objectstack.config.ts`) and does not combine with `--artifact`.
 
-Any folder named after a package id, `packages/<id>/index.ts` with
+A package folder, `packages/<id>/index.ts` that ends in
 `export default defineStack({ manifest: { id: '<id>', … } })`, is loaded by
-every command that reads the project, with or without the flag. A folder whose
-name is not a package id, such as `packages/web`, is not.
+every command that reads the project, with or without the flag. An error in it
+fails the build, as an error in the config does. To keep such a folder out of
+the project, rename it.
+
+Every other folder is left out, and none of its code runs. You see a warning if
+the folder is named like a package id but its `index.ts` declares another id or
+no package, or if `objectstack.config.ts` exports a plain object instead of what
+`defineStack` returns. A folder such as `packages/web` is not looked at.
 
 ##### A 17.x or 18.0 pre-release development database is upgraded in place
 

@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { FILE_OVERLAY_ENV, type FileOverlay } from '../utils/package-directories.js';
+import type { FileOverlay } from '../utils/package-directories.js';
 
 export type ProjectCompile =
   | {
@@ -45,12 +45,13 @@ export async function compileProject(options: CompileProjectOptions): Promise<Pr
   try {
     const output = path.join(scratch, path.basename(options.artifactPath));
     const env: NodeJS.ProcessEnv = { ...options.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+    const args = [options.binPath, 'compile', '--output', output];
     if (options.overlay) {
       const overlayFile = path.join(scratch, 'overlay.json');
       await fs.writeFile(overlayFile, JSON.stringify(options.overlay));
-      env[FILE_OVERLAY_ENV] = overlayFile;
+      args.push('--file-overlay', overlayFile);
     }
-    const run = await runNode([options.binPath, 'compile', '--output', output], options.root, env);
+    const run = await runNode(args, options.root, env);
     if (run.code !== 0) {
       await dispose();
       return { ok: false, output: refusalText(run.output) };

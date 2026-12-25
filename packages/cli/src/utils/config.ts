@@ -13,8 +13,7 @@ import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
 import {
-  PACKAGES_DIRECTORY, PackageDirectoryRefusal, fileOverlayOf, fileOverlayPlugin, packageDirectoriesOf,
-  refuseMisnamedPackageDirectory,
+  PACKAGES_DIRECTORY, PackageDirectoryRefusal, fileOverlayPlugin, notAPackage, packageDirectoriesOf, type FileOverlay,
 } from './package-directories.js';
 
 export interface LoadedConfig {
@@ -770,6 +769,8 @@ export interface LoadConfigOptions {
    * @default false
    */
   authoredSource?: boolean;
+  /** Read the project as these files would leave it: how a Studio publish is judged before one is written. */
+  overlay?: FileOverlay;
 }
 
 /**
@@ -819,43 +820,60 @@ function authoredArgumentOf(value: unknown): unknown {
  * which rewrites one config's own source.
  *
  * @param plugins esbuild plugins to bundle with (the authored-source shim)
+ * @param overlay the files as a Studio publish would leave them
  */
 export async function bundleConfigModule(
   absolutePath: string,
   plugins?: Plugin[],
+  overlay?: FileOverlay,
 ): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports }> {
-  const overlay = fileOverlayOf();
-  const own = await bundleModule(absolutePath, [...(plugins ?? []), ...(overlay ? [fileOverlayPlugin(overlay)] : [])]);
+  const overlaid = overlay ? [fileOverlayPlugin(overlay)] : [];
+  const own = await bundleModule(absolutePath, [...(plugins ?? []), ...overlaid]);
   if (plugins?.length) return own;
   const root = path.dirname(absolutePath);
   const alreadyLoaded = new Set(own.loadedFiles);
+  const directories = packageDirectoriesOf(root, overlay).filter(({ entry }) => !alreadyLoaded.has(entry));
+  if (directories.length === 0) return own;
+  // A folder that was there for another reason must not stop a build it was
+  // never part of, so it is left out with a warning. A Studio publish into it
+  // is another matter: left out, it would be answered as published.
+  const leaveOut = (why: string, judged: boolean): void => {
+    if (judged) throw new PackageDirectoryRefusal(why);
+    printWarningToStderr(`Not loaded as a package of this project: ${why}`);
+  };
+  const base: unknown = own.mod?.default ?? own.mod;
+  if (!hasStackProvenance(base)) {
+    const declared = directories.filter(({ id, declares }) => declares === id);
+    if (declared.length > 0) {
+      leaveOut(
+        `${declared.map(({ id }) => `${PACKAGES_DIRECTORY}/${id}`).join(', ')}. ${path.basename(absolutePath)} must export what `
+          + '`defineStack({ … })` returns for that: its default export is a plain object.',
+        declared.some(({ pending }) => pending),
+      );
+    }
+    return own;
+  }
   const stacks: ObjectStackDefinition[] = [];
   const loadedFiles = [...own.loadedFiles];
   const logicExports = new Map(own.logicExports);
-  for (const directory of packageDirectoriesOf(root, overlay)) {
-    if (alreadyLoaded.has(directory.entry)) continue;
-    const loaded = await bundleModule(directory.entry, overlay ? [fileOverlayPlugin(overlay)] : [], root);
-    const exported: unknown = loaded.mod?.default;
-    if (!hasStackProvenance(exported)) {
-      printWarningToStderr(
-        `${path.relative(root, directory.entry)} is not loaded: its folder is named like a package of this project, `
-          + 'but it does not export `defineStack({ manifest: { … } })` as its default.',
-      );
+  for (const directory of directories) {
+    if (directory.declares !== directory.id) {
+      leaveOut(notAPackage(directory), directory.pending);
       continue;
     }
-    refuseMisnamedPackageDirectory(directory, exported, root);
+    const loaded = await bundleModule(directory.entry, overlaid, root);
+    const exported: unknown = loaded.mod?.default;
+    // What the text declares can still be overridden by a value spread after it.
+    const id = hasStackProvenance(exported) ? (exported as ObjectStackDefinition).manifest?.id : undefined;
+    if (id !== directory.id) {
+      leaveOut(notAPackage(directory, id), directory.pending);
+      continue;
+    }
     stacks.push(exported as ObjectStackDefinition);
     loadedFiles.push(...loaded.loadedFiles);
     for (const [value, from] of loaded.logicExports) logicExports.set(value, from);
   }
   if (stacks.length === 0) return own;
-  const base: unknown = own.mod?.default ?? own.mod;
-  if (!hasStackProvenance(base)) {
-    throw new PackageDirectoryRefusal(
-      `${path.basename(absolutePath)} must export what \`defineStack({ … })\` returns for the packages in `
-        + `${PACKAGES_DIRECTORY}/ to be part of this project: its default export is a plain object.`,
-    );
-  }
   // The project's own stack last: the artifact keeps its identity (`manifest`).
   const composed = composeStacks([...stacks, base as ObjectStackDefinition], { manifest: 'preserve' });
   return { mod: { ...own.mod, default: composed }, loadedFiles, logicExports };
@@ -991,6 +1009,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   const { mod, loadedFiles, logicExports } = await bundleConfigModule(
     absolutePath,
     options?.authoredSource ? [authoredSourcePlugin(absolutePath)] : undefined,
+    options?.overlay,
   );
 
   const baseConfig = mod.default || mod;
