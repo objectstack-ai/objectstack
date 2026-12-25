@@ -741,8 +741,10 @@ connection or a hook that breaks. It stops there, and the records created
 before it stay. A [`fault` edge](#fault-edges--handling-a-failed-node) can read
 `outputVariable` to see how far it came: `created` is 0 when nothing was written.
 A `timeoutMs` on the step is the exception. The step then fails while it is still
-writing: it goes on creating records, and `outputVariable` is not set yet when the
-`fault` path starts.
+writing: it goes on creating records, and when the `fault` path starts
+`outputVariable` does not hold this step's result yet. It holds what it held
+before the step, which in a loop is the result of the pass before. Read
+`$error.message` to tell a timeout apart.
 
 What to know before you rely on it:
 
