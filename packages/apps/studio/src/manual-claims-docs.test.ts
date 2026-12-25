@@ -112,8 +112,8 @@ describe('the Studio manual is named in every platform language', () => {
     const own = SetupAppTranslations[locale]?.books?.studio_manual;
     expect(own?.label).toBeTruthy();
     for (const group of STUDIO_MANUAL_BOOK.groups) expect(own?.groups?.[group.key]?.label, group.key).toBeTruthy();
-    // `en` is a copy of the source; every other language has a name of its own.
-    if (locale === 'en') expect(served('en')).toEqual(STUDIO_MANUAL_BOOK);
-    else expect(own?.label).not.toBe(SetupAppTranslations[locale]?.apps?.studio?.label);
+    expect(served(locale).label).toBe(own?.label);
+    // The page lists the manual under the app, so the two do not read the same.
+    expect(own?.label).not.toBe(SetupAppTranslations[locale]?.apps?.studio?.label);
   });
 });
