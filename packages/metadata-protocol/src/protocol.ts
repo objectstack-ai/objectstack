@@ -9089,13 +9089,11 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#29898] The save doors refuse an `object` (or an `object_extension`)
-     * whose field is bound to a picklist no loaded package declares: it would
-     * be served with no options, and every value of it refused. The judgement
-     * the boot and `os validate` make (`picklist-reference-unknown`), at the
-     * runtime door. Known, and not refused: a list the engine's registry
-     * resolves (`resolvePicklistOptions`; a registry that cannot resolve
-     * refuses nothing), and a binding the object already holds, which is not
-     * this write's. No pending arm: no draft can declare a picklist.
+     * whose field is bound to a picklist no loaded package declares, as the
+     * boot and `os validate` do (`picklist-reference-unknown`). Not refused: a
+     * list the engine's registry resolves (`resolvePicklistOptions`; one that
+     * cannot resolve refuses nothing), and a binding the object already holds.
+     * No pending arm: no draft can declare a picklist.
      *
      * Asked in draft and in publish mode by {@link saveMetaItem} (except a
      * `migrate-stored` re-save), by {@link promoteDraftForPublish} on the draft
