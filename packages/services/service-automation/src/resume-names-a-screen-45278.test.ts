@@ -100,11 +100,11 @@ const cleanups: Array<() => Promise<void> | void> = [];
 beforeEach(() => { ran = []; failNext = false; });
 afterEach(async () => { for (const clean of cleanups.splice(0).reverse()) await clean(); });
 
-/** Boots processes over one new database. */
-function database(): () => Promise<AutomationEngine> {
+/** Boots processes over one new database. `afterRead` is told of each run a process read there. */
+function database(): (afterRead?: () => Promise<void>) => Promise<AutomationEngine> {
     const dir = mkdtempSync(join(tmpdir(), 'names-a-screen-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    return async () => {
+    return async (afterRead) => {
         const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.db') }, useNullAsDefault: true });
         await driver.connect();
         cleanups.push(() => driver.disconnect());
@@ -113,7 +113,16 @@ function database(): () => Promise<AutomationEngine> {
         ql.registry.registerObject(SysAutomationRun as never, '@objectstack/service-automation', '@objectstack/service-automation');
         await installDefaultOrganization(ql);
         await ql.syncSchemas();
-        return engineOver(new ObjectStoreSuspendedRunStore(ql as never, logger));
+        const store = new ObjectStoreSuspendedRunStore(ql as never, logger);
+        if (afterRead) {
+            const load = store.load.bind(store);
+            store.load = async (runId) => {
+                const read = await load(runId);
+                await afterRead();
+                return read;
+            };
+        }
+        return engineOver(store);
     };
 }
 
@@ -301,6 +310,25 @@ describe('an answer that names its form, in two processes over one database', ()
         expect(await shown(a, runId)).toBe('manager');
         expect(await b.resume(runId, { variables: { reason: 'approved' }, screenNodeId: 'manager' })).toMatchObject({ success: true });
         expect(ran).toEqual([['decided', 'approved']]);
+    });
+
+    it('that was judged while its form still showed, is refused by the pause it would take', async () => {
+        const boot = database();
+        const other = await boot();
+        let meanwhile: (() => Promise<unknown>) | undefined;
+        const late = await boot(async () => {
+            const move = meanwhile;
+            meanwhile = undefined;
+            await move?.();
+        });
+        const runId = await start(other, 'claim');
+        // The other process takes the first copy between the two reads of the second.
+        meanwhile = async () => expect(await other.resume(runId, { variables: { amount: '120' }, screenNodeId: 'amount' }))
+            .toMatchObject({ success: true, status: 'paused' });
+        expect(await late.resume(runId, { variables: {}, screenNodeId: 'amount' })).toMatchObject(MOVED_ON);
+        expect(meanwhile).toBeUndefined();
+        expect(await shown(other, runId)).toBe('confirm');
+        expect(ran).toEqual([]);
     });
 
     it('sent to both at once, is taken once', async () => {
