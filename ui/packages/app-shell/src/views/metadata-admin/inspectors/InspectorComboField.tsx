@@ -56,6 +56,8 @@ export interface InspectorComboOption {
   hint?: string;
   /** Optional group heading; options sharing a group render together. */
   group?: string;
+  /** Kept off the list until its value or label is typed in full (objectstack#45137). */
+  typedOnly?: boolean;
 }
 
 /**
@@ -117,6 +119,9 @@ export interface InspectorComboOption {
  * field's label (紧急) and pressing Enter binds that field, never a name
  * nothing declares. With no match at all the row is the only one, and Enter
  * still commits the typed text.
+ *
+ * A value typed in full is that value (objectstack#45137): the option it names
+ * leads every other match, an option whose label reads the same included.
  */
 export type InspectorComboFieldNaming =
   | { label: string; ariaLabel?: never; id?: never }
@@ -160,6 +165,7 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
 };
 
 function matches(option: InspectorComboOption, q: string): boolean {
+  if (option.typedOnly) return !!q.trim() && matchRank(option, q) <= 0;
   if (!q) return true;
   const needle = q.toLowerCase();
   return (
@@ -170,13 +176,15 @@ function matches(option: InspectorComboOption, q: string): boolean {
 }
 
 /**
- * How closely an option matches the typed text, lower first: 0 — its label or
- * value is the text; 1 — one starts with it; 2 — one contains it; 3 — only its
- * group heading does. Case-insensitive, as {@link matches} is.
+ * How closely an option matches the typed text, lower first: -1 — its value is
+ * the text exactly as typed; 0 — its label or value is the text; 1 — one starts
+ * with it; 2 — one contains it; 3 — only its group heading does.
+ * Case-insensitive from 0 on, as {@link matches} is.
  */
 export function matchRank(option: InspectorComboOption, q: string): number {
   const needle = q.trim().toLowerCase();
   if (!needle) return 0;
+  if (option.value === q.trim()) return -1;
   const texts = [option.label.toLowerCase(), option.value.toLowerCase()];
   if (texts.some((s) => s === needle)) return 0;
   if (texts.some((s) => s.startsWith(needle))) return 1;

@@ -8,9 +8,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { DriverOptions } from '@objectstack/spec/data';
+import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import { planStoredExpressions } from './engine-top-level.js';
-import { enrolSecretRows, expectingInputsAsRead, onFreshRow, storesAnExpression, type FreshRowWrite } from './stored-expression-fresh-row.js';
+import {
+  enrolSecretRows, expectingInputsAsRead, onFreshMatchedRows, onFreshRow, storesAnExpression, type FreshMatchedRowsWrite, type FreshRowWrite,
+} from './stored-expression-fresh-row.js';
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const PLAN = planStoredExpressions({
@@ -182,5 +184,60 @@ describe('[#44638] the sealed credential rows of the same write', () => {
     expect(enrolSecretRows(engine as never, driver as never, rows, undefined)).toBe(rows);
     const elsewhere = { getDriverForObject: () => ({}) };
     expect(enrolSecretRows(elsewhere as never, driver as never, rows, { transaction: TX } as DriverOptions)).toBe(rows);
+  });
+});
+
+describe('[#44793] the matched rows of a predicate write, read again', () => {
+  const AST = { object: 'line', where: { title: 'Bolt' } } as QueryAST;
+  const line = (id: string, counted: number) => ({ id, counted });
+
+  /** One predicate write; `now` is what the second read finds, in id order. */
+  async function again(first: Record<string, unknown>[] | null, now: Record<string, unknown>[], over: Partial<FreshMatchedRowsWrite> = {}, supports: Record<string, unknown> = { lockRows: true }) {
+    const s = scene({}, supports);
+    const reads: { reach: QueryAST; locked: boolean }[] = [];
+    const matched = await onFreshMatchedRows({
+      engine: s.engine as never, driver: s.driver as never, schema: { name: 'line', fields: {} }, context: undefined, driverOptions: undefined,
+      ast: AST, first, idLimit: 2,
+      read: async (reach, locked) => { reads.push({ reach, locked }); s.log.push('read'); return now; },
+      ...over,
+    }, async (m) => { s.log.push('write'); return m; });
+    return { matched, reads, log: s.log };
+  }
+
+  it('one locked read in id order, kept to the rows of the first and handed on in its order', async () => {
+    const first = [line('l2', 1), line('l1', 1)];
+    const { matched, reads, log } = await again(first, [line('l1', 5), line('l2', 6)]);
+    expect(reads).toEqual([{
+      reach: { object: 'line', where: { $and: [{ title: 'Bolt' }, { id: { $in: ['l2', 'l1'] } }] }, orderBy: [{ field: 'id', order: 'asc' }] },
+      locked: true,
+    }]);
+    expect(matched.rows).toEqual([line('l2', 6), line('l1', 5)]);
+    expect(matched.rows.map(matched.firstReadOf)).toEqual(first);
+    expect(log).toEqual(['begin', 'unit true', 'read', 'write', 'unit closed', 'commit true']);
+  });
+
+  it('past the ids one statement binds, the condition runs alone and a new row comes last', async () => {
+    const first = [line('l3', 1), line('l1', 1), line('l2', 1)];
+    const { matched, reads } = await again(first, [line('l0', 9), line('l1', 5), line('l3', 7)]);
+    expect(reads[0]!.reach.where).toEqual(AST.where);
+    expect(matched.rows.map((r) => r.id)).toEqual(['l3', 'l1', 'l0']);
+    expect(matched.firstReadOf(matched.rows[2]!)).toBeUndefined();
+  });
+
+  it('a first read that matched nothing is not repeated, and opens nothing', async () => {
+    const { matched, reads, log } = await again([], [line('l1', 5)]);
+    expect([matched.rows, reads, log]).toEqual([[], [], ['write']]);
+  });
+
+  it('is the first read where nothing read the rows before', async () => {
+    const { matched, reads } = await again(null, [line('l1', 5)]);
+    expect(reads[0]!.reach.where).toEqual(AST.where);
+    expect(matched.rows).toEqual([line('l1', 5)]);
+  });
+
+  it('is unlocked, by the condition as it stands, where no lock can be held', async () => {
+    const { reads, log } = await again([line('l1', 1)], [line('l1', 5)], {}, {});
+    expect(reads).toEqual([{ reach: { object: 'line', where: { $and: [{ title: 'Bolt' }, { id: 'l1' }] } }, locked: false }]);
+    expect(log).toEqual(['read', 'write']);
   });
 });

@@ -118,6 +118,10 @@ await ctx.api.object('stock').update(
 );
 ```
 
+When the write also stores a computed value, `ctx.previous` in an `after*` hook
+is the record as the write replaced it, with what other people stored since the
+`before*` hooks ran.
+
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
 MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
@@ -497,8 +501,10 @@ open, join it and roll back with it. Its bounds:
   service inside. A refused unit stored nothing and can be run again:
   `409 ERR_TRANSACTION_BUSY` (it did not get its turn),
   `409 ERR_TRANSACTION_TIME_LIMIT` or `409 ERR_TRANSACTION_ENDED`.
-  `500 ERR_TRANSACTION_OUTCOME_UNKNOWN` means that the answer to the commit was
-  lost: look for the records before you save them again.
+  When the answer to the commit is lost, the platform asks the database whether
+  the unit was stored and answers with that. `500 ERR_TRANSACTION_OUTCOME_UNKNOWN`
+  means that it could not find out: look for the records before you save them
+  again.
 
 ### `async: true` after hooks run after the commit
 

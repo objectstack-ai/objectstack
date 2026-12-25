@@ -3,7 +3,8 @@
 /**
  * objectstack#44574 — the reads of Studio that have a fetch of their own (flow
  * states, runs, node types, connectors, the activation ledger, sharing rules,
- * agent runs, datasources and more) go out through the console's shared fetch,
+ * agent runs, datasources, the changes panel, packages and more), the two asked
+ * by a listed POST included, go out through the console's shared fetch,
  * so the data adapter waits for a system that is still starting and sends them
  * again. An answer that is no declared "still starting" is never waited on, and
  * the writes beside the reads are sent once.
@@ -22,13 +23,18 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveOrganizationStorage, TokenStorage } from '@object-ui/auth';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { DraftChangesPanel } from '../../preview/DraftChangesPanel';
+import { readDraftChecks } from '../../preview/flowDraftChecks';
 import {
   confirmSuggestedBinding,
   dismissSuggestedBinding,
   listSuggestedBindings,
   reopenSuggestedBinding,
 } from '../../services/suggestedBindingsApi';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
+import { fetchPendingDrafts, PENDING_DRAFTS_POLL_MS, usePendingDrafts } from '../../preview/usePendingDrafts';
 import { readFlowRuntimeRows } from '../studio-design/FlowOffMark';
+import { AccessExplainPanel } from './AccessExplainPanel';
 import { readAgentActivation, readCatalogLedger, writeAgentActivation, writeCatalogActivation } from './catalog-activation';
 import { DatasourceResourcePage } from './datasource/DatasourceResourcePage';
 import { generateObjectDraft, importRemoteTable, listRemoteTables, refreshCatalog, validateDatasource } from './external/api';
@@ -37,6 +43,7 @@ import { ReferenceCombobox } from './inspectors/FlowReferenceField';
 import { fetchStoreRetrieval } from './knowledgeRetrieval';
 import { sendMetadataThrough } from './metadataClientFactory';
 import { readPackageAccessCensus } from './packageAccessCensus';
+import { deletePackage, packagesApiJson, readPackageLifecycle, revertPackage, setPackageEnabled } from './packageActions';
 import {
   AGENT_BATCH_POLL_MS,
   fetchAgentBatch,
@@ -47,6 +54,7 @@ import {
   useAgentBatches,
 } from './previews/agent-batch-api';
 import { fetchAgentBackground, fetchAgentRuns, fetchAgentWebSearch, runAgent, updateAgentBackground } from './previews/agent-run-api';
+import { renderEmailTemplate } from './previews/email-template-render';
 import { fetchFlowRuns } from './previews/FlowRunsPanel';
 import { PagePreview } from './previews/PagePreview';
 import { useActionDescriptors } from './previews/useFlowNodePalette';
@@ -78,10 +86,23 @@ const ANSWERS: Record<string, unknown> = {
   '/api/v1/datasources': { datasources: [{ name: 'warehouse', driver: 'postgres', schemaMode: 'external', origin: 'runtime', active: true }] },
   '/api/v1/datasources/erp/external/tables': { tables: [{ name: 'orders' }] },
   '/api/v1/security/package-access-census': { package: 'app.crm', adjustments: [] },
+  '/api/v1/meta/_drafts': { drafts: [{ type: 'dashboard', name: 'sales', packageId: null }] },
+  '/api/v1/meta/dashboard': { items: [] },
+  '/api/v1/meta/dashboard/sales': { type: 'dashboard', name: 'sales', item: { name: 'sales', label: 'Sales' } },
+  '/api/v1/meta/flow/nightly': { item: { name: 'nightly', _diagnostics: { warnings: [{ message: 'No trigger.' }] } } },
+  '/api/v1/packages/app.crm': { writable: true },
+  '/api/v1/email/render': { subject: 'Welcome', html: '', text: '', version: 'published', locale: 'en-US' },
   [`${AGENT}/batches`]: { batches: [BATCH] },
   [`${AGENT}/batches/b1`]: BATCH,
 };
-const up = (path: string) => json({ success: true, data: ANSWERS[path] ?? {} });
+/** Doors read here that answer with no envelope. */
+const BARE = /^\/api\/v1\/(?:meta\/(?:_drafts|dashboard|flow)|security\/explain)/;
+const EXPLAIN = '/api/v1/security/explain';
+const EXPLAINED = { allowed: true, object: 'ticket', operation: 'read', principal: { positions: [], permissionSets: [] }, layers: [] };
+const up = (path: string) => {
+  const body = path === EXPLAIN ? EXPLAINED : (ANSWERS[path] ?? {});
+  return json(BARE.test(path) ? body : { success: true, data: body });
+};
 
 const server = { sent: [] as Array<{ path: string; init: RequestInit }>, answer: up as (path: string) => Response };
 const sentTo = (path: string) => server.sent.filter((s) => s.path === path);
@@ -140,6 +161,12 @@ const pagePreview: Read = () => {
   return () => sentTo('/api/v1/data/ticket').length > 0 && document.body.textContent?.includes('Broken lamp');
 };
 
+const explainPanel: Read = () => {
+  render(<AccessExplainPanel open onOpenChange={() => {}} defaultObject="ticket" />);
+  fireEvent.click(screen.getByRole('button', { name: /explain$/i }));
+  return () => screen.queryByTestId('explain-verdict');
+};
+
 /** Name, the read, the path it asks, and whether the answer of a system that is up has arrived. */
 const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ['the flow states', calling(readFlowRuntimeRows), '/api/v1/automation/_status', (rows) => rows?.[0]?.name === 'nightly'],
@@ -160,6 +187,10 @@ const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ["an agent's background state", calling(() => fetchAgentBackground('helper')), `${AGENT}/background`, (result) => !!result],
   ["an agent's web search", calling(() => fetchAgentWebSearch('helper')), `${AGENT}/web-search`, (result) => !!result],
   ["an agent's batches", calling(() => fetchAgentBatches({ agentName: 'helper' })), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
+  ["what a flow draft's publish would say", calling(() => readDraftChecks([{ type: 'flow', name: 'nightly', packageId: null }])), '/api/v1/meta/flow/nightly', (checks) => checks?.length === 1],
+  ["a package's own row", calling(() => readPackageLifecycle('app.crm')), '/api/v1/packages/app.crm', (facts) => facts?.writable === true],
+  ['why a person has access', explainPanel, EXPLAIN, (verdict) => !!verdict],
+  ['the preview of an email template', calling(() => renderEmailTemplate({ template: 'welcome', data: {} })), '/api/v1/email/render', (result) => result?.kind === 'rendered'],
   ['one batch', calling(() => fetchAgentBatch({ agentName: 'helper' }, 'b1')), `${AGENT}/batches/b1`, (result) => result?.kind === 'ok'],
 ];
 
@@ -214,6 +245,20 @@ it("the page preview's sample records wait too", async () => {
   expect(sentTo('/api/v1/meta/object/ticket')).toHaveLength(1);
 });
 
+it.each([
+  ['whether a pending change is new', 'review', '/api/v1/meta/dashboard', 'New'],
+  ["a pending change's contents", 'confirm', '/api/v1/meta/dashboard/sales', 'Publishing adds this item.'],
+] as const)('the changes panel, its list read: %s waits too', async (_name, posture, path, text) => {
+  server.answer = (p) => (p === path && sentTo(path).length < 2 ? starting() : up(p));
+  render(<DraftChangesPanel open onOpenChange={() => {}} posture={posture} onPublish={() => {}} />);
+  await pass(4_900);
+  expect(sentTo(path)).toHaveLength(1);
+  expect(screen.queryByText(text)).toBeNull();
+  await pass(5_000);
+  expect(sentTo(path)).toHaveLength(2);
+  expect(screen.queryByText(text)).not.toBeNull();
+});
+
 const REQUEST = { object: 'ticket', recordIds: ['t1'] } as never;
 const WRITES: Array<[string, () => Promise<unknown>, string]> = [
   ['switch a catalog item', () => writeCatalogActivation('position', 'clerk', true), 'POST'],
@@ -230,7 +275,11 @@ const WRITES: Array<[string, () => Promise<unknown>, string]> = [
   ['read the remote catalog again', () => refreshCatalog('erp'), 'POST'],
   ['check a datasource', () => validateDatasource('erp'), 'POST'],
   ['import a remote table', () => importRemoteTable('erp', { name: 'orders' } as never), 'POST'],
-  // A question asked by POST through a door the adapter does not list as a read.
+  ['take a package back', () => revertPackage('app.crm'), 'POST'],
+  ['disable a package', () => setPackageEnabled('app.crm', false), 'PATCH'],
+  ['delete a package', () => deletePackage('app.crm', 'structure'), 'DELETE'],
+  ['move items into a package', () => packagesApiJson('/api/v1/packages/app.crm/move-in', { method: 'POST', body: '{}' }), 'POST'],
+  // A question asked by POST whose door may write (it makes a store's empty tables), so it is no listed read.
   ['the knowledge index state', () => fetchStoreRetrieval(undefined), 'POST'],
 ];
 
@@ -273,4 +322,107 @@ it('the poll of a running batch: one read waits at a time, and leaving ends the 
   unmount();
   await pass(30_000);
   expect(server.sent).toHaveLength(5);
+});
+
+describe('the list of pending drafts (objectstack#44574)', () => {
+  const DRAFTS = '/api/v1/meta/_drafts';
+  let ledger: unknown[] = [];
+  let tries = 0;
+  /** The system answers from the given request on, with the drafts it holds then. */
+  const upFrom = (nth: number) => () => (++tries < nth ? starting() : json({ drafts: ledger }));
+  const draft = (name: string) => ({ type: 'dashboard', name, packageId: 'app.crm' });
+  const mount = () => renderHook(() => usePendingDrafts({ packageId: 'app.crm' }));
+  const hidden = (value: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  beforeEach(() => { ledger = [draft('sales')]; tries = 0; });
+  afterEach(() => { Reflect.deleteProperty(document, 'hidden'); });
+
+  it('two readers wait for one request, sent again until the system answers', async () => {
+    server.answer = upFrom(3);
+    const surfaces = [mount(), mount()];
+    let called: unknown;
+    void fetchPendingDrafts('app.crm').then((rows) => { called = rows; }, () => {});
+    await pass(4_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([null, null]);
+    await pass(5_200);
+    expect(sentTo(DRAFTS)).toHaveLength(3);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([1, 1]);
+    expect(called).toHaveLength(1);
+  });
+
+  it.each([
+    ['a publish', () => emitMetadataRefresh()],
+    ['a saved draft', (refresh: (o: { afterSave: boolean }) => Promise<void>) => { void refresh({ afterSave: true }); }],
+  ] as const)('%s during the wait: one new request, the older one ends', async (_name, happen) => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    ledger = [draft('sales'), draft('costs')];
+    act(() => happen(result.current.refresh));
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current).toMatchObject({ count: 2, behindSave: false });
+    expect(sentTo(DRAFTS)[0].init.signal?.aborted).toBe(true);
+    await pass(20_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(2);
+  });
+
+  it('a refresh that is after no save joins the waiting request', async () => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    act(() => { void result.current.refresh(); });
+    await pass(3_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    await pass(200);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(1);
+  });
+
+  it('the wait ends with its last reader, not with the first', async () => {
+    server.answer = starting;
+    const [one, two] = [mount(), mount()];
+    await pass(1_000);
+    one.unmount();
+    await pass(5_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    two.unmount();
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+  });
+
+  it('a check that waits is dropped when the tab is hidden, and asks once on the way back', async () => {
+    server.answer = upFrom(1);
+    const { result } = mount();
+    await pass(0);
+    expect(result.current.count).toBe(1);
+    server.answer = starting;
+    await pass(PENDING_DRAFTS_POLL_MS);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    hidden(true);
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    ledger = [];
+    server.answer = upFrom(1);
+    hidden(false);
+    await pass(0);
+    expect(result.current.count).toBe(0);
+  });
+
+  it('a wait that ran out leaves the count unknown, and the pulse of Retry reads again', async () => {
+    server.answer = starting;
+    const { result } = mount();
+    await pass(59_000);
+    const spent = sentTo(DRAFTS).length;
+    expect(result.current.count).toBeNull();
+    server.answer = upFrom(1);
+    act(() => emitMetadataRefresh());
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(spent + 1);
+    expect(result.current.count).toBe(1);
+  });
 });

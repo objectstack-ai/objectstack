@@ -441,6 +441,26 @@ describe('operation message catalog — sharing write denial and approvals recal
 });
 
 /**
+ * The delegation write guard's sentence (plugin-approvals): someone other than
+ * the delegator changed an out-of-office delegation. The call site is pinned in
+ * `packages/plugins/plugin-approvals/src/sys-approval-delegation-inert-shapes.integration.test.ts`.
+ */
+describe('operation message catalog — an out-of-office delegation that belongs to someone else', () => {
+  const KEY = 'approval_delegation_not_delegator';
+
+  it('every locale words it, placeholder-free, its own, and naming no API name or wire vocabulary', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(catalogs.map(([, catalog]) => catalog[KEY])).size).toBe(catalogs.length);
+    for (const [locale, catalog] of catalogs) {
+      expect(catalog[KEY], `${locale} defines ${KEY}`).toBeTypeOf('string');
+      expect(catalog[KEY], locale).not.toMatch(/[{}]|FORBIDDEN|sys_|_id\b|valid_until|delegator_id/);
+      expect(catalog[KEY], locale).not.toBe(catalog.record_write_denied);
+    }
+  });
+});
+
+/**
  * The queue refusal's two sentences: `record_queue_change_denied` for a change
  * of an existing record's queue, `record_queue_assign_denied` for a create into
  * a queue the caller does not belong to. The call sites are pinned in
@@ -857,6 +877,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     const title = 'Q{{object}}';
     expect(renderOperationMessage({ messageKey: 'record_closed', params: { object: '发票', title } }, { locale: 'zh-CN', translate }))
       .toBe(`发票《${title}》已归档`);
+  });
+});
+
+describe('operation message catalog — a write that is stored and could not be answered', () => {
+  const NAMED = ['record_saved_unanswered', 'record_deleted_unanswered'] as const;
+
+  it('every locale says it, the named form with {{object}} alone and the opaque form with nothing', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of NAMED) {
+        expect(catalog[key]?.match(/\{\{\w+\}\}/g), `${locale}.${key}`).toEqual(['{{object}}']);
+        const opaque = catalog[`${key}_opaque`];
+        expect(opaque, `${locale}.${key}_opaque`).toBeTypeOf('string');
+        expect(opaque, locale).not.toContain('{{');
+        if (locale !== 'en') expect(opaque, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en[`${key}_opaque`]);
+        // It is a hook's doing, which is nothing the reader can act on.
+        expect(catalog[key] + opaque, locale).not.toMatch(/hook|ctx\.|result\b.*cannot be carried/i);
+      }
+      expect(catalog.record_saved_unanswered, locale).not.toBe(catalog.record_deleted_unanswered);
+    }
   });
 });
 

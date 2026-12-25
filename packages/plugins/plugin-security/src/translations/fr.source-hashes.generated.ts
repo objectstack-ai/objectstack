@@ -18,6 +18,4 @@
  */
 
 export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_user_permission_set.fields.permission_set_package.help": "f82676b45357ad48",
-  "objects.sys_user_permission_set.fields.permission_set_package.label": "4b0224196e5cc035",
 };
