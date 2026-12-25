@@ -1,6 +1,7 @@
 ---
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
+'@objectstack/spec': patch
 ---
 
 fix(ui): a locked field in an action dialog shows its value, a lookup by the record's name
@@ -16,3 +17,5 @@ An action param with `carryOver: true` was drawn as a folded block: the reader h
 - The sentence about carrying the value over is gone. The lock reads "Read-only" to assistive technology.
 
 The value is still sent exactly as the record holds it, and still cannot be edited in the dialog. No key is added to or removed from the language packs: `actionDialog.carryOverHint` keeps its name and now reads "Read-only".
+
+The liveness ledger shipped with `@objectstack/spec` names the console's new reader of `carryOver`. Its verdict stays `live`.
