@@ -31,9 +31,12 @@
  *   cap holds, every read at the service's page size, and none answered twice
  *   (the revocation count is exact);
  * - what the sweep reads does not change with the number of live grants;
- * - a read that fails rejects the sweep before any revocation, no grant
- *   deleted: a page of the rules past the cap, each grouped read, and the grant
- *   read after the page holding every orphan (so the orphans were already read);
+ * - a page that fails rejects the sweep before any revocation, no grant
+ *   deleted: a page of the rules past the cap, and the grant read after the
+ *   page holding every orphan (so the orphans were already read);
+ * - a grouped read that fails does not end the sweep: every grant is read
+ *   instead, so a database that refuses that statement at each start does not
+ *   keep the orphans answering;
  * - on a table whose equality folds case or trailing spaces, where a grouped
  *   read can hide an orphan behind a live rule, exactly the orphans still go;
  * - the production page size is unchanged: a service built without the seam
@@ -70,6 +73,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
+import { findOrphanedRuleGrants, type ServedRules } from './orphaned-rule-grants.js';
 
 /** Rows per keyset page, set through the service's test seam. */
 const PAGE = 10;
@@ -259,11 +263,14 @@ interface Bench {
   /** Stores rules and grants, in place of the ones before. */
   store(ruleIds: string[], grants: Record<string, unknown>[]): Promise<void>;
   sweep(served?: { declared?: string[]; organizations?: string[] | null; refused?: string }): Promise<number>;
+  /** Gives a stored rule another name than the one {@link store} gave it. */
+  name(ruleId: string, name: string): Promise<void>;
   /** The ids of the grants still stored. */
   left(): Promise<string[]>;
   /** The statements sent and the rows they returned, since the last store. */
   cost(): { statements: number; rows: number };
-  failOnRead(n: number): void;
+  /** Fails these reads of the grants (1-based), grouped ones and pages counted together. */
+  failOnReads(...reads: number[]): void;
   close(): Promise<void>;
 }
 
@@ -285,18 +292,18 @@ async function openBench(columns = 'text'): Promise<Bench> {
   let statements = 0;
   let rows = 0;
   let reads = 0;
-  let failing = 0;
+  let failing: number[] = [];
   knex.on('query', () => { statements += 1; });
   knex.on('query-response', (answer: unknown) => { rows += Array.isArray(answer) ? answer.length : 0; });
   // Every read of the grants, grouped or not, counted together.
   for (const verb of ['find', 'aggregate'] as const) {
     const read = (engine as any)[verb].bind(engine);
     (engine as any)[verb] = async (object: string, ...rest: unknown[]) => {
-      if (object === 'sys_record_share' && ++reads === failing) throw new Error('SQLITE_IOERR: disk I/O error');
+      if (object === 'sys_record_share' && failing.includes(++reads)) throw new Error('SQLITE_IOERR: disk I/O error');
       return read(object, ...rest);
     };
   }
-  const reset = () => { statements = 0; rows = 0; reads = 0; failing = 0; };
+  const reset = () => { statements = 0; rows = 0; reads = 0; failing = []; };
   return {
     async store(ruleIds, grants) {
       for (const table of ['sys_record_share', 'sys_sharing_rule']) await knex(table).delete();
@@ -321,9 +328,10 @@ async function openBench(columns = 'text'): Promise<Bench> {
       else service.setDeclaredRuleScopes(organizations);
       return service.sweepOrphanedRuleGrants();
     },
+    name: async (id, name) => { await knex('sys_sharing_rule').where({ id }).update({ name }); },
     left: async () => (await knex('sys_record_share').select('id').orderBy('id')).map((r: { id: string }) => r.id),
     cost: () => ({ statements, rows }),
-    failOnRead: (n) => { failing = n; },
+    failOnReads: (...which) => { failing = which; },
     close: async () => { await db.disconnect(); },
   };
 }
@@ -337,19 +345,21 @@ describe('what the sweep reads follows the rules, not the grants', () => {
   afterAll(async () => { await bench.close(); });
 
   it('sixteen times the live grants cost the same statements and the same rows', async () => {
-    const live = ['rule_a', 'rule_b', 'rule_c'];
+    const stored = ['rule_a', 'rule_b', 'rule_c'];
+    const declared = ['share_red', 'share_blue'];
     const costOf = async (perRule: number) => {
-      await bench.store(live, [...live, 'share_declared'].flatMap((rule) =>
+      await bench.store(stored, [...stored, ...declared].flatMap((rule) =>
         Array.from({ length: perRule }, (_, i) => inOrg(`${rule}_${pad(i)}`, rule))));
-      expect(await bench.sweep({ declared: ['share_declared'], organizations: [ORG] })).toBe(0);
+      expect(await bench.sweep({ declared, organizations: [ORG] })).toBe(0);
       const cost = bench.cost();
-      expect(await bench.left()).toHaveLength(4 * perRule);
+      expect(await bench.left()).toHaveLength(5 * perRule);
       return cost;
     };
     const few = await costOf(25);
     expect(await costOf(400)).toEqual(few);
-    // The three rules' ids, a group per rule the grants name, one per organization of the declared one.
-    expect(few).toEqual({ statements: 7, rows: 9 });
+    // Rows: the three stored rules, a group per rule the grants name, one per declared rule and organization.
+    // Of the statements, three read the grants; one of those serves every declared rule.
+    expect(few).toEqual({ statements: 7, rows: 10 });
   });
 });
 
@@ -370,9 +380,24 @@ describe('which grants go', () => {
 
   it('a declared rule keeps its grants in the organizations it is served in and loses the others', async () => {
     const grants = [inOrg('a', 'share_red', 'org_a'), inOrg('b', 'share_red', 'org_b'), inOrg('c', 'share_red', 'org_c'), inOrg('d', 'share_red', null)];
-    await bench.store([], grants);
-    expect(await bench.sweep({ declared: ['share_red'], organizations: ['org_a', 'org_b'] })).toBe(2);
-    expect(await bench.left()).toEqual(['a', 'b']);
+    await bench.store([], [...grants, inOrg('e', 'share_blue', 'org_b'), inOrg('f', 'share_blue', 'org_d')]);
+    expect(await bench.sweep({ declared: ['share_red', 'share_blue'], organizations: ['org_a', 'org_b'] })).toBe(3);
+    expect(await bench.left()).toEqual(['a', 'b', 'e']);
+  });
+
+  it('a declaration a stored rule of its name replaces in one organization loses its grants there alone', async () => {
+    await bench.store(['share_red_row'], [inOrg('a', 'share_red', 'org_a'), inOrg('b', 'share_red'), inOrg('c', 'share_red_row')]);
+    await bench.name('share_red_row', 'share_red');
+    expect(await bench.sweep({ declared: ['share_red'], organizations: ['org_a', ORG] })).toBe(1);
+    expect(await bench.left()).toEqual(['a', 'c']);
+  });
+
+  it('hundreds of vanished rules among hundreds of live ones: every orphan goes, and only they', async () => {
+    const live = Array.from({ length: 700 }, (_, i) => `rule_live_${pad(i)}`);
+    const gone = Array.from({ length: 450 }, (_, i) => `rule_gone_${pad(i)}`);
+    await bench.store(live, [...gone, ...live].map((rule) => inOrg(`g_${rule}`, rule)));
+    expect(await bench.sweep()).toBe(gone.length);
+    expect(await bench.left()).toEqual(live.map((rule) => `g_${rule}`));
   });
 
   it('organizations that could not be read revoke no declared grant, and a vanished rule still loses its own', async () => {
@@ -389,25 +414,44 @@ describe('which grants go', () => {
     expect(warn).toHaveBeenCalledWith('[sharing-rule] revoked rule grants whose rule row no longer exists', { grants: 1 });
   });
 
-  it('whichever read of the grants fails, nothing is revoked', async () => {
-    const grants = [
-      inOrg('a', 'rule_gone'), inOrg('b', null), inOrg('c', 'share_red', 'org_a'), inOrg('d', 'share_red', 'org_z'),
-    ];
+  describe('a read of the grants that fails', () => {
     const served = { declared: ['share_red'], organizations: ['org_a'] };
-    let n = 0;
-    for (;;) {
-      await bench.store([], grants);
-      bench.failOnRead(n + 1);
-      const outcome = await bench.sweep(served).then((revoked) => revoked, (error: Error) => error);
-      if (outcome === 3) break; // past the last read: the sweep answered
-      expect(outcome).toBeInstanceOf(Error);
-      expect((outcome as Error).message).toContain('SQLITE_IOERR');
+    const store = () => bench.store([], [
+      inOrg('a', 'rule_gone'), inOrg('b', null), inOrg('c', 'share_red', 'org_a'), inOrg('d', 'share_red', 'org_z'),
+    ]);
+    const grouped = [1, 2, 3];
+
+    it.each(grouped)('grouped read %i: every grant is read instead, exactly the orphans go, and it is said', async (n) => {
+      await store();
+      bench.failOnReads(n);
+      expect(await bench.sweep(served)).toBe(3);
+      expect(await bench.left()).toEqual(['c']);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('reads every rule grant instead'),
+        { error: 'SQLITE_IOERR: disk I/O error' },
+      );
+    });
+
+    it('a page: the sweep rejects and nothing is revoked, whichever page it is', async () => {
+      let read = grouped.length + 1;
+      for (; ; read += 1) {
+        await store();
+        bench.failOnReads(read);
+        const outcome = await bench.sweep(served).then((revoked) => revoked, (error: Error) => error);
+        if (outcome === 3) break; // past the last read: the sweep answered
+        expect(String(outcome)).toContain('SQLITE_IOERR');
+        expect(await bench.left()).toEqual(['a', 'b', 'c', 'd']);
+      }
+      // A page and a closing read for each of the three sets of orphans.
+      expect(read - 1 - grouped.length).toBe(6);
+    });
+
+    it('a grouped read and then a page: the sweep rejects and nothing is revoked', async () => {
+      await store();
+      bench.failOnReads(1, 2);
+      await expect(bench.sweep(served)).rejects.toThrow('SQLITE_IOERR');
       expect(await bench.left()).toEqual(['a', 'b', 'c', 'd']);
-      n += 1;
-    }
-    // Three grouped reads, and a page and a closing read for each of the three sets of orphans.
-    expect(n).toBe(9);
-    expect(await bench.left()).toEqual(['c']);
+    });
   });
 });
 
@@ -428,4 +472,30 @@ describe.each([
       expect(await bench.left()).toEqual([live]);
     },
   );
+});
+
+/**
+ * The folds SQLite has no collation for, as MySQL applies them: the search is
+ * asked directly, over a list that groups and matches by the fold.
+ */
+describe.each<[string, (text: string) => string, string, string]>([
+  ['accents and case', (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), 'resume', 'r\u00e9sum\u00e9'],
+  ['case, the Turkish way', (text) => text.toLocaleLowerCase('tr'), 'division', 'DIVISION'.replaceAll('I', '\u0130')],
+  ['full-width digits', (text) => text.normalize('NFKC').toLowerCase(), '123', '\uff11\uff12\uff13'],
+])('a database that folds %s', (_folds, fold, live, lookalike) => {
+  const served: ServedRules = { everywhere: new Set([live]), inOrganizations: new Map() };
+
+  it.each([['first', [lookalike, live]], ['last', [live, lookalike]]])('the look-alike stored %s is the one orphan', async (_where, ids) => {
+    const rows = ids.map((source_id, i) => ({ id: `g_${i}`, source: 'rule', source_id, organization_id: ORG }));
+    const named = (where: any) => rows.filter((row) =>
+      !where.source_id || where.source_id.$in.some((id: string) => fold(id) === fold(row.source_id)));
+    const orphans = await findOrphanedRuleGrants({
+      find: async (_object, options: any) => {
+        const [where, after] = options.filter.$and ?? [options.filter];
+        return named(where).filter((row) => !after || row.id > after.id.$gt);
+      },
+      aggregate: async (query: any) => [...new Map(named(query.where).reverse().map((row) => [fold(row.source_id), row])).values()],
+    }, served);
+    expect(orphans).toEqual([{ id: `g_${ids.indexOf(lookalike)}`, sourceId: lookalike }]);
+  });
 });

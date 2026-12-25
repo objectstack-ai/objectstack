@@ -2088,8 +2088,8 @@ export class SharingRuleService implements ISharingRuleService {
    * a rule list cut short holds live rules out of the live set, and their
    * grants would be revoked as orphans. The grants are then judged by the rules
    * they name, not one by one, and only the orphans are read
-   * (`orphaned-rule-grants.ts`): the start waits for this sweep, so its cost
-   * must not follow the size of the grant table.
+   * (`orphaned-rule-grants.ts`): the start waits for this sweep, so it must
+   * not read the whole grant table row by row.
    *
    * [#39851] All or nothing: the orphans are collected in full and revoked only
    * once the last read is in, so a read that fails rejects the sweep before any
@@ -2149,6 +2149,12 @@ export class SharingRuleService implements ISharingRuleService {
       ...(typeof engine.aggregate === 'function'
         ? { aggregate: (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }) }
         : {}),
+      groupedReadFailed: (error) => this.logger?.warn?.(
+        '[sharing-rule] the database did not answer which sharing rules the stored grants name, so the ' +
+          'orphaned-grant sweep reads every rule grant instead; on a large sys_record_share the start takes ' +
+          'longer. Remedy: if the error below is a statement timeout, raise it for this connection.',
+        { error: error instanceof Error ? error.message : String(error) },
+      ),
     }, { everywhere: live, inOrganizations: liveDeclared });
     let revoked = 0;
     let revokedRefused = 0;
