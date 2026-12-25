@@ -488,10 +488,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       }
       if (deferreds.isOver()) {
         if (deferreds.commitUnderWay) {
-          const fault = `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer within ${COMMIT_WAIT_MS}ms more, so it is not known whether its work is stored`;
-          return args.origin.kind === 'action'
-            ? markRunnerOwnFault(new SandboxError(fault, unknownCommitSentence(args.origin.name, wallCeiling), { status: 500 }))
-            : new SandboxError(fault);
+          if (args.origin.kind === 'action') {
+            return markRunnerOwnFault(new SandboxError(
+              `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
+              unknownCommitSentence(args.origin.name, wallCeiling),
+              { status: 500 },
+            ));
+          }
+          return new SandboxError(
+            `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
+          );
         }
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
