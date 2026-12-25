@@ -65,7 +65,7 @@ import { describeCallerlessPermissionSetUses, isFederatedObject, PackageScopedNa
 import type { CallerlessPermissionSetUse } from '@objectstack/core';
 import { isPairOf, itemDiscriminator } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { externalBindingDatasourceRefusal, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
+import { externalBindingDatasourceRefusal, injectedSystemColumnDefs, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
 import { METADATA_ITEM_NAME_PATTERN } from '@objectstack/spec/shared';
 import { PLATFORM_CAPABILITY_NAMES } from '@objectstack/spec/security';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
@@ -75,6 +75,7 @@ import { MetadataProtectionFields, findNamespaceObjectNameClashes, validateObjec
 // walk and agrees with this door by pin, not by sharing it.) ⛔ Never a second
 // walk here.
 import { collectPicklistReferences } from '@objectstack/metadata/picklist-references';
+import { otherPackagesExtensionsOf } from './protocol-authoring-gate.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 
 /** The lock family `body` carries: each member with a value, and nothing else. */
@@ -890,15 +891,17 @@ export async function unknownPicklistBindingSaveRefusal(
 /**
  * The body of `ObjectStackProtocolImplementation#summaryReadSaveRefusal`: an
  * `object` (or an `object_extension`) with a roll-up that names a column the
- * platform never returns is refused, by the engine's own judgement
+ * platform never returns, or one no field declares, is refused, by the engine's own judgement
  * (`ObjectQL#summaryReadRefusal`, which also keeps such a roll-up from being
  * computed), so a door and the recompute cannot disagree.
  *
  * The child is judged as the publish will have it: the body itself for a
  * roll-up over its own object, an object or an extension of the same batch
- * (`pending`), else the engine's registered definition. On a draft save, a column of an object
+ * (`pending`), else the engine's registered definition. An object body is the
+ * whole object: its fields are its own, the platform's columns and the ones
+ * extensions add, and never one the body drops. On a draft save, a column of an object
  * that is itself still a draft, the child or one the `filter` reaches, is
- * judged at the publish. A child nothing knows is judged on
+ * judged at the publish, and so is a name no field declares yet. A child nothing knows is judged on
  * nothing: the engine judges it when it is registered.
  *
  * Unlike {@link unknownPicklistBindingSaveRefusal}, a roll-up the object
@@ -927,17 +930,22 @@ export async function summaryReadSaveRefusal(
     if (rollUps.length === 0) return undefined;
     const object = singularType === OBJECT_EXTENSION_TYPE && typeof extend === 'string' && extend !== '' ? extend : name;
 
-    // Laid over what is registered, whose fields include the ones extensions add.
     const registry = this.engine.registry as { getObject?(name: string): unknown } | undefined;
     const declared = new Map<string, unknown>();
-    const declare = (of: string, body: unknown) => {
+    // In the order the registry folds them: the platform's columns, the body's own, the extensions'.
+    const replace = (of: string, body: { fields?: unknown }) => {
+        const added = otherPackagesExtensionsOf(registry, of, '').map((extension) => extension.fields as object | undefined);
+        declared.set(of, { ...body, fields: Object.assign(injectedSystemColumnDefs(body), body.fields, ...added) });
+    };
+    const extendWith = (of: string, more: unknown) => {
         const known = (declared.get(of) ?? registry?.getObject?.(of)) as { fields?: object } | undefined;
-        declared.set(of, { ...known, ...(body as object), fields: { ...known?.fields, ...(body as { fields?: object }).fields } });
+        declared.set(of, { ...known, fields: { ...known?.fields, ...(more as object | undefined) } });
     };
     const batch = Array.isArray(pending) ? pending as Array<{ name?: unknown; extend?: unknown; fields?: unknown } | null> : [];
-    for (const body of batch) if (typeof body?.name === 'string' && typeof body.extend !== 'string') declare(body.name, body);
-    for (const body of batch) if (typeof body?.extend === 'string') declare(body.extend, { fields: body.fields });
-    declare(object, { fields });
+    for (const body of batch) if (typeof body?.name === 'string' && typeof body.extend !== 'string') replace(body.name, body);
+    if (singularType === 'object') replace(object, item);
+    for (const body of batch) if (typeof body?.extend === 'string') extendWith(body.extend, body.fields);
+    if (singularType === OBJECT_EXTENSION_TYPE) extendWith(object, fields);
     const drafts = pending === 'drafts'
         ? new Set((await this.listDrafts({ type: 'object' })).drafts.map((draft) => draft.name))
         : undefined;
@@ -948,6 +956,7 @@ export async function summaryReadSaveRefusal(
         if (typeof child === 'string' && child !== object && drafts?.has(child)) continue;
         const refusal = this.engine.summaryReadRefusal(object, field, def!.summaryOperations, declared);
         if (!refusal || (refusal.object !== object && drafts?.has(refusal.object))) continue;
+        if (drafts && refusal.withheld === false && refusal.field) continue;
         issues.push({ path: `fields.${field}.summaryOperations.${refusal.key}`, message: refusal.message, code: 'custom' });
     }
     if (issues.length === 0) return undefined;

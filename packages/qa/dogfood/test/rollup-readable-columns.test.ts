@@ -96,6 +96,11 @@ const REFUSED: Array<[string, Record<string, unknown>, string, string]> = [
   ['an internal column as the one that names the parent', { relationshipField: 'hidden_order' }, 'relationshipField', 'qa_line.hidden_order'],
   ['a password field as the one that names the parent', { relationshipField: 'pin' }, 'relationshipField', 'qa_line.pin'],
   ['the sum of an internal column', { function: 'sum', field: 'rank' }, 'field', 'qa_line.rank'],
+  ['the sum of a column no field declares', { function: 'sum', field: 'absent' }, 'field', 'qa_line.absent'],
+  ['a filter on a column no field declares', { filter: { absent: 'x' } }, 'filter', 'qa_line.absent'],
+  ['a condition on a related object on a column no field declares', { filter: { owner_ref: { absent: 'x' } } }, 'filter', 'qa_person.absent'],
+  ['a comparison with a column no field declares', { filter: { order: { $eq: { $field: 'absent' } } } }, 'filter', 'qa_line.absent'],
+  ['a column no field declares as the one that names the parent', { relationshipField: 'absent' }, 'relationshipField', 'qa_line.absent'],
   ['the minimum of an internal column', { function: 'min', field: 'rank' }, 'field', 'qa_line.rank'],
 ];
 

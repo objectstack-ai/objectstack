@@ -8,13 +8,14 @@
  * (`recomputeSummaries`), and one that cannot be computed answers such a write
  * with an error every time. Two questions, in this order:
  *
- *  - does it name a column the platform never returns. The engine's own answer
- *    ({@link summaryReadRefusal}), which leaves such a roll-up out, and two
- *    things more: the `field` of a `count`, which reads none, and a has-a-value
- *    check on a credential column are refused here;
+ *  - does it name a column the platform never returns, or one no field
+ *    declares. The engine's own answer ({@link summaryReadRefusal}), which
+ *    leaves such a roll-up out, and two things more: a column never returned as
+ *    the `field` of a `count`, which reads none, and a has-a-value check on a
+ *    credential column are refused here;
  *  - would the recompute run: `relationshipField`, or the reference the engine
  *    finds where it is left out, holds the id of one record of the object that
- *    declares the roll-up, each name is a column of the object it is read on,
+ *    declares the roll-up,
  *    the function takes the field's type (`isAggregateCompatibleWithFieldType`),
  *    each operator of the filter is a declared one (`FieldOperatorsSchema`), a
  *    `{ $field }` comparand is one the drivers compile
@@ -29,15 +30,13 @@
 
 import {
   FieldOperatorsSchema, LOGICAL_OPERATORS, NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS, crossFieldComparisonVerdict,
-  isAggregateCompatibleWithFieldType, isFilterAST, parseFilterAST, referenceTargetOf, summaryFunctionReadsField,
+  isAggregateCompatibleWithFieldType, referenceTargetOf, summaryFunctionReadsField,
   summaryRelationOf,
 } from '@objectstack/spec/data';
-import { relationConditionSites, resolveTenantFieldName } from '@objectstack/core';
-import { declaredColumnSet } from './declared-read-columns.js';
+import { resolveTenantFieldName } from '@objectstack/core';
 import { declaredMultiValued, judgeWhereAdmission } from './engine-top-level.js';
-import { collectFilterReads } from './internal-field-evaluation-guard.js';
 import { collectCredentialFields } from './secret-fields.js';
-import { summaryReadRefusal } from './summary-read-guard.js';
+import { filterConditionsOf, filterReadsOf, summaryReadRefusal } from './summary-read-guard.js';
 
 /** A `summaryOperations` value, and the object that declares it. */
 export interface RollUpDeclaration {
@@ -65,7 +64,6 @@ export interface RollUpRefusal {
 
 type SchemaOf = (name: string) => unknown;
 interface FieldMeta { type: string; multiple?: boolean }
-interface ColumnRead { key: RollUpRefusal['key']; object: string; column: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -85,20 +83,6 @@ function referencedBy(field: unknown): string | undefined {
 function comparableFieldsOf(schema: unknown): Record<string, FieldMeta> {
   const tenant = resolveTenantFieldName(schema);
   return Object.fromEntries(Object.entries(fieldsOf(schema)).filter(([name]) => name !== tenant));
-}
-
-/** `filter`, and each condition it puts on a related object, with the object it is read on. */
-function conditionsOf(
-  object: string, filter: unknown, schemaOf: SchemaOf, seen: ReadonlySet<unknown> = new Set(),
-): Array<{ object: string; condition: unknown }> {
-  if (filter === null || filter === undefined || seen.has(filter)) return [];
-  const condition = isFilterAST(filter) ? parseFilterAST(filter) : filter;
-  const within = new Set([...seen, filter]);
-  return [
-    { object, condition },
-    ...relationConditionSites(fieldsOf(schemaOf(object)) as never, condition as never)
-      .flatMap((site) => conditionsOf(site.target, site.condition, schemaOf, within)),
-  ];
 }
 
 /**
@@ -151,29 +135,20 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
   const child = schemaOf(object);
   if (child === null || child === undefined) return undefined;
 
-  const conditions = conditionsOf(object, filter, schemaOf);
-  const reads = conditions.flatMap(({ object: on, condition }): ColumnRead[] => {
-    const names = new Set<string>();
-    collectFilterReads(condition, names);
-    return [...names].map((column) => ({ key: 'filter', object: on, column }));
-  });
-  if (relationshipField !== undefined) reads.unshift({ key: 'relationshipField', object, column: relationshipField });
-  if (field !== undefined) reads.unshift({ key: 'field', object, column: field });
-  const withheld = (read: ColumnRead): RollUpRefusal =>
-    ({ ...read, withheld: true, reason: `it names '${read.column}' of '${read.object}', a column the platform never returns` });
-  // Asked as a function that reads its field, so the `field` of a `count` is judged too.
-  const left = summaryReadRefusal(parent, '', { ...rollUp, function: 'max' }, schemaOf);
-  if (left && left.field !== '') return withheld({ key: left.key, object: left.object, column: left.field });
-  // The engine takes a has-a-value check on a credential column; this save does not.
-  const checked = reads.find((read) => read.key === 'filter' && collectCredentialFields(schemaOf(read.object) as never).includes(read.column));
-  if (checked) return withheld(checked);
-
+  // The engine's own answer first; then a `count`'s `field`, asked as a function that reads it.
   const aggregated = summaryFunctionReadsField(rollUp.function);
-  for (const read of reads) {
-    if (read.key === 'field' && !aggregated) continue;
-    const declared = declaredColumnSet(schemaOf(read.object) as never);
-    if (!declared || declared.has(read.column)) continue;
-    return { ...read, withheld: false, reason: `'${read.object}' has no field '${read.column}'` };
+  const left = summaryReadRefusal(parent, '', rollUp, schemaOf);
+  const beside = left || aggregated ? undefined : summaryReadRefusal(parent, '', { object, function: 'max', field, relationshipField }, schemaOf);
+  const refused = left ?? (beside?.withheld ? beside : undefined);
+  if (refused) {
+    const { key, object: on, field: column, withheld, reason } = refused;
+    return { key, ...(column === '' ? {} : { object: on, column }), withheld, reason };
+  }
+  const conditions = filterConditionsOf(object, filter, schemaOf);
+  // The engine takes a has-a-value check on a credential column; this save does not.
+  const checked = filterReadsOf(conditions).find((read) => collectCredentialFields(schemaOf(read.object) as never).includes(read.column));
+  if (checked) {
+    return { key: 'filter', ...checked, withheld: true, reason: `it names '${checked.column}' of '${checked.object}', a column the platform never returns` };
   }
 
   // The engine takes a written name as the foreign key without asking what it is,
@@ -193,6 +168,10 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
     };
   }
 
+  // The engine judges a path by the column it starts at; the recompute aggregates no path.
+  if (aggregated && field?.includes('.')) {
+    return { key: 'field', object, column: field, withheld: false, reason: `'${object}' has no field '${field}'` };
+  }
   const type = aggregated && field !== undefined ? fieldsOf(child)[field]?.type : undefined;
   if (type !== undefined && !isAggregateCompatibleWithFieldType(rollUp.function, type)) {
     return { key: 'field', object, column: field!, withheld: false, reason: `'${rollUp.function}' cannot aggregate '${field}' of '${object}', a ${type} field` };

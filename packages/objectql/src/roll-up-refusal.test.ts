@@ -63,6 +63,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
 
   it.each<[string, Partial<RollUpDeclaration>, string, string | undefined]>([
     ['a field the child does not have', { function: 'max', field: 'nope' }, 'field', 'nope'],
+    ['a path as the field', { function: 'sum', field: 'cost.value' }, 'field', 'cost.value'],
     ['a relationship field the child does not have', { relationshipField: 'nope' }, 'relationshipField', 'nope'],
     ['an ordinary column as the relationship field', { relationshipField: 'place' }, 'relationshipField', 'place'],
     ['the child\'s id as the relationship field', { relationshipField: 'id' }, 'relationshipField', 'id'],
@@ -73,6 +74,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['a function that does not take the field\'s type', { function: 'max', field: 'place' }, 'field', 'place'],
     ['a filter key the child does not have', { filter: { nope: 1 } }, 'filter', 'nope'],
     ['a filter key the related object does not have', { filter: { person_id: { nope: 1 } } }, 'filter', 'nope'],
+    ['a filter that cannot be read', { filter: 'place' as never }, 'filter', undefined],
     ['a dotted filter key', { filter: { 'person_id.email': 'a' } }, 'filter', undefined],
     ['a formula as a filter key', { filter: { long: true } }, 'filter', undefined],
     ['an operator there is none of', { filter: { person_id: { email: { $near: 'a' } } } }, 'filter', undefined],
@@ -88,6 +90,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
   it.each<[string, Partial<RollUpDeclaration>]>([
     ['a count', {}],
     ['a relationship field the engine finds', { relationshipField: undefined }],
+    ['a count beside a field the child does not have', { field: 'nope' }],
     ['a written reference beside a list', { object: 'party', relationshipField: 'host_id' }],
     ['the reference the engine finds beside a list', { object: 'party', relationshipField: undefined }],
     ['a user field, on users', { parent: 'sys_user', relationshipField: 'host_id' }],

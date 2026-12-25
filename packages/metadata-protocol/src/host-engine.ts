@@ -64,7 +64,7 @@ export interface MetadataHostEngine extends IDataEngine {
    * metadata-only store, which computes none: see `summaryReadSaveRefusal`.
    */
   summaryReadRefusal?(parent: string, field: string, operations: unknown, declared?: ReadonlyMap<string, unknown>):
-    { readonly key: 'relationshipField' | 'field' | 'filter'; readonly object: string; readonly message: string } | undefined;
+    { readonly key: 'relationshipField' | 'field' | 'filter'; readonly object: string; readonly field?: string; readonly withheld?: boolean; readonly message: string } | undefined;
   /**
    * [#32527] The engine's capture of an object's stored computed fields
    * before a door makes a change to it live, and the fill that change owes

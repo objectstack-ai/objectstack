@@ -17,12 +17,16 @@
  *    is on every read (`credential-evaluation-guard.ts`).
  *
  * Each is judged by the column its path starts at, as a filter key is:
- * `meta.code` reads the column `meta`.
+ * `meta.code` reads the column `meta`. A roll-up names
+ * declared columns only: a field its object declares, or a column the platform
+ * provisions (`declaredColumnSet`). An object with no field map to ask is not
+ * judged on this.
  *
  * ⛔ No rule of its own and no walk over a filter: the three places are handed
  * to the engine's own judgements, in the forms that bind a system caller too
  * (`assertNoInternalFieldEvaluated`, `assertNoCredentialEvaluated`,
- * `rejectCredentialAggregation`).
+ * `rejectCredentialAggregation`). Which columns a filter reads, and on which
+ * object, is `filterReadsOf`, by the walk of the internal-column guard.
  *
  * Asked in three places, about the same query:
  *
@@ -39,10 +43,12 @@
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
-import { summaryRelationOf } from '@objectstack/spec/data';
+import { relationConditionSites } from '@objectstack/core';
+import { isFilterAST, parseFilterAST, summaryRelationOf } from '@objectstack/spec/data';
 import { assertNoCredentialEvaluated } from './credential-evaluation-guard.js';
+import { declaredColumnSet } from './declared-read-columns.js';
 import { rejectCredentialAggregation } from './engine-count-aggregate.js';
-import { assertNoInternalFieldEvaluated } from './internal-field-evaluation-guard.js';
+import { assertNoInternalFieldEvaluated, collectFilterReads } from './internal-field-evaluation-guard.js';
 
 /** Why a roll-up is not computed. */
 export interface SummaryReadRefusal {
@@ -52,6 +58,10 @@ export interface SummaryReadRefusal {
   readonly object: string;
   /** The column, the first when the key names several; empty when the roll-up could not be judged. */
   readonly field: string;
+  /** `true`: the platform never returns the column. `false`: no field declares it, or the roll-up could not be judged. */
+  readonly withheld: boolean;
+  /** What is wrong, one clause without its full stop. */
+  readonly reason: string;
   /** What is wrong and what to do, in one sentence each. */
   readonly message: string;
 }
@@ -82,6 +92,32 @@ const PLACE: Record<SummaryReadRefusal['key'], string> = {
   filter: 'filters on',
 };
 
+type SchemaOf = (name: string) => unknown;
+
+/** `filter`, and each condition it puts on a related object, with the object it is read on. */
+export function filterConditionsOf(
+  object: string, filter: unknown, schemaOf: SchemaOf, seen: ReadonlySet<unknown> = new Set(),
+): Array<{ object: string; condition: unknown }> {
+  if (filter === null || filter === undefined || seen.has(filter)) return [];
+  const condition = isFilterAST(filter) ? parseFilterAST(filter) : filter;
+  const within = new Set([...seen, filter]);
+  const fields = (schemaOf(object) as { fields?: unknown } | undefined)?.fields ?? {};
+  return [
+    { object, condition },
+    ...relationConditionSites(fields as never, condition as never)
+      .flatMap((site) => filterConditionsOf(site.target, site.condition, schemaOf, within)),
+  ];
+}
+
+/** Every column those conditions read, a `{ $field }` comparand included, with the object it is read on. */
+export function filterReadsOf(conditions: ReadonlyArray<{ object: string; condition: unknown }>): Array<{ object: string; column: string }> {
+  return conditions.flatMap(({ object, condition }) => {
+    const names = new Set<string>();
+    collectFilterReads(condition, names);
+    return [...names].map((column) => ({ object, column }));
+  });
+}
+
 /**
  * Why the roll-up `parent.summaryField` declares with `operations` may not be
  * computed, or `undefined` when it may. `schemaOf` answers an object's
@@ -97,16 +133,16 @@ export function summaryReadRefusal(
   parent: string,
   summaryField: string,
   operations: unknown,
-  schemaOf: (name: string) => unknown,
+  schemaOf: SchemaOf,
 ): SummaryReadRefusal | undefined {
   if (!isPlainRecord(operations)) return undefined;
   const { object: child, function: fn, field, filter, relationshipField } = operations;
   if (!child || !fn) return undefined;
   const rollUp = `Roll-up '${parent}.${summaryField}'`;
-  const unjudged = (key: SummaryReadRefusal['key'], why: string): SummaryReadRefusal => ({
-    key, object: String(child), field: '',
-    message: `${rollUp} is not computed: whether the columns its ${key} names may be read cannot be told (${why}).`,
-  });
+  const unjudged = (key: SummaryReadRefusal['key'], why: string): SummaryReadRefusal => {
+    const reason = `whether the columns its ${key} names may be read cannot be told (${why})`;
+    return { key, object: String(child), field: '', withheld: false, reason, message: `${rollUp} is not computed: ${reason}.` };
+  };
   if (typeof child !== 'string' || typeof fn !== 'string') return unjudged('field', 'its object and function are not names');
   if (relationshipField && typeof relationshipField !== 'string') return unjudged('relationshipField', 'it is not a name');
   if (fn !== 'count' && field && typeof field !== 'string') return unjudged('field', 'it is not a name');
@@ -142,10 +178,28 @@ export function summaryReadRefusal(
     return {
       key: place,
       ...hit,
+      withheld: true,
+      reason: `it names '${hit.field}' of '${hit.object}', a column the platform never returns`,
       message: `${rollUp} ${PLACE[place]} '${hit.object}.${hit.field}', a column the platform never returns (declared `
         + '`internal: true`, or a secret or password field), so the roll-up is not computed. '
         + 'Use a column that reads return'
         + (place === 'filter' ? '; on a secret or password field a has-a-value check ({ "$null": true | false }) is accepted.' : '.'),
+    };
+  }
+
+  const reads = [
+    ...(key === undefined ? [] : [{ key: 'relationshipField' as const, object: child, column: column(key) }]),
+    ...(fn === 'count' || !field ? [] : [{ key: 'field' as const, object: child, column: column(field as string) }]),
+    ...(isPlainRecord(filter) ? filterReadsOf(filterConditionsOf(child, filter, schemaOf)) : []).map((name) => ({ key: 'filter' as const, ...name })),
+  ];
+  for (const { key: place, object, column: name } of reads) {
+    const declared = declaredColumnSet(schemaOf(object) as never);
+    if (!declared || declared.has(name)) continue;
+    const reason = `'${object}' has no field '${name}'`;
+    return {
+      key: place, object, field: name, withheld: false, reason,
+      message: `${rollUp} ${PLACE[place]} '${object}.${name}', and ${reason}, so the roll-up is not computed. `
+        + 'Name a field the object declares.',
     };
   }
   return undefined;

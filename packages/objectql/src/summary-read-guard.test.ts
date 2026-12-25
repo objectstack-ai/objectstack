@@ -83,6 +83,24 @@ describe('a roll-up names no column the platform never returns: the engine', () 
     }
   });
 
+  it('leaves out a roll-up that names a field its object does not declare, and keeps one on a column the platform provisions', () => {
+    const { computed, engine, errors } = engineOf(line, order({
+      summed: over({ function: 'sum', field: 'rank' }),
+      keyed: over({ relationshipField: 'parent' }),
+      filtered: over({ filter: { $or: [{ amount: 1 }, { rank: 1 }] } }),
+      compared: over({ filter: { amount: { $gt: { $field: 'rank' } } } }),
+      reached: over({ filter: { order: { rank: 1 } } }),
+      counted: over({ field: 'rank' }),
+      recent: over({ filter: { created_at: { $gte: '{today}' }, id: { $ne: 'a' }, created_by: { $ne: null } } }),
+    }));
+    expect(computed()).toEqual(['counted', 'recent']);
+    expect(errors).toHaveLength(5);
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { order: { rank: 1 } } })))
+      .toMatchObject({ key: 'filter', object: 'qa_order', field: 'rank', withheld: false, reason: "'qa_order' has no field 'rank'" });
+    const open = new Map<string, unknown>([['qa_line', { name: 'qa_line' }]]);
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({ function: 'sum', field: 'rank' }), open)).toBeUndefined();
+  });
+
   it('refuses a name that is not a string, for it cannot be judged', () => {
     const { computed, errors } = engineOf(line, order({
       keyed: over({ relationshipField: ['mark'] }), summed: over({ function: 'sum', field: ['rank'] }), all: over({}),
