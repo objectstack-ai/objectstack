@@ -33,8 +33,9 @@
  * [#44891] SQL Server reads some texts with no letter and no digit as 0: an
  * empty text and spaces over every number type but `decimal`, a bare sign over
  * the integers, `bit` and `money`, any blank and a currency sign over `money`.
- * Another text that is no number (`'abc'`, `'1abc'`) it refuses with a fault of
- * its own, which leaves as a 500. Measured on SQL Server 2022.
+ * A `bit` also reads `'true'` and `'false'`, in any case, as the 1 and the 0
+ * they name. Another text that is no number (`'abc'`, `'1abc'`) it refuses with
+ * a fault of its own, which leaves as a 500. Measured on SQL Server 2022.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -64,7 +65,8 @@
  * table, records nothing, so the next statement asks again.
  *
  * SQL Server does round a number text over a `decimal` or a `float` key
- * (`'1.4'` reaches the row keyed 1 of a `decimal(20,0)`); that is not judged.
+ * (`'1.4'` reaches the row keyed 1 of a `decimal(20,0)`), and over a `bit` every
+ * whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`); neither is judged.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -180,12 +182,13 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined):
 /** What a column's type says of the texts it is compared with; `undefined` when it says nothing. */
 type ColumnKind = KeyColumn | 'uuid' | undefined;
 
-/** The dialects that match a column name in any case, so theirs are kept in lower case. SQL Server's collation can say otherwise. */
+/** The dialects that match a column name in any case, so theirs are kept in lower case. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
 
 /** The columns of a table that say something, under their names as {@link ANY_CASE} keeps them. */
 interface KeyColumns {
-  readonly numbers: ReadonlyMap<string, KeyColumn>;
+  /** On SQL Server also under the exact spelling, where `undefined` is a column that is no number. */
+  readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
 }
@@ -331,13 +334,16 @@ async function tableColumns(
     // wait on a pool the transaction holds.
     const rows = await read((host.keyCatalog ?? options?.transaction ?? client) as Pick<Knex, 'raw'>, path, builder, options);
     if (rows.length === 0) return undefined;
-    const numbers = new Map<string, KeyColumn>();
+    const numbers = new Map<string, KeyColumn | undefined>();
     const uuids = new Set<string>();
     for (const [spelled, kind] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (kind === 'uuid') uuids.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
     }
+    // Under a case-sensitive collation a text `id` may stand beside a number `ID`:
+    // each is judged by its own type under its exact spelling, any other spelling by the fold.
+    if (dialect === 'mssql') for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
     const columns: KeyColumns = { numbers, uuids };
     byTable.set(key, columns);
     return columns;
@@ -351,7 +357,7 @@ async function tableColumns(
 }
 
 function kindOf(columns: KeyColumns | undefined, column: string): KeyColumn | undefined {
-  return columns?.numbers.get(column) ?? columns?.numbers.get(column.toLowerCase());
+  return columns?.numbers.get(columns.numbers.has(column) ? column : column.toLowerCase());
 }
 
 /** A column as a joined statement spells it, without its table. */

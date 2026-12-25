@@ -23,6 +23,7 @@ const SCHEMA = 'os44891';
 const NUMBERS = 'os44891_numbers';
 const CHILDREN = 'os44891_children';
 const TEXTS = 'os44891_texts';
+const CASE_SENSITIVE = 'os44891_case_sensitive';
 const BYPASS = { bypassTenantAudit: true } as never;
 const BLANKS = ['', ' ', '   ', '\t', '\n', '\u00a0', '\u3000'];
 const FIELDS = { id: { type: 'text' }, title: { type: 'text' } };
@@ -141,6 +142,53 @@ if (!MSSQL_FEDERATION_CELL.available) {
       });
     }
 
+    it('a bit key: `true` and `false` name 1 and 0, and every whole number but 0 reaches 1', async () => {
+      await createTables('bit');
+      for (const [id, key] of [['false', '0'], ['FALSE', '0'], [' false ', '0'], ['true', '1'], ['2', '1'], ['-5', '1']] as const) {
+        expect(await titles(NUMBERS, { id }), JSON.stringify(id)).toEqual([key]);
+        expect(await titles(CHILDREN, { parent: id }), `parent ${JSON.stringify(id)}`).toEqual([key]);
+      }
+      for (const id of ['yes', 'f', '1.4']) {
+        await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+      }
+    });
+
+    it('two columns whose names differ in case only are each judged by their own type', async () => {
+      const { connection, ...config } = MSSQL_FEDERATION_CELL.config() as { connection: Record<string, unknown> };
+      await run(`drop database if exists ${CASE_SENSITIVE}`);
+      await run(`create database ${CASE_SENSITIVE} collate Latin1_General_100_CS_AS`);
+      const twins = new SqlDriver({ ...config, connection: { ...connection, database: CASE_SENSITIVE } } as never);
+      (twins as unknown as { logger: unknown }).logger = { warn() {}, error() {}, info() {}, debug() {} };
+      try {
+        for (const [text, number] of [['id', 'ID'], ['ID', 'id']] as const) {
+          const table = `twins_${text === 'id' ? 'text_id' : 'number_id'}`;
+          await twins.getKnex().raw(`create table ${table} (${text} nvarchar(50), ${number} int, title nvarchar(50))`);
+          await twins.getKnex().raw(`insert into ${table} values ('', 0, 'kept'), ('a', 1, 'a')`);
+          const over = (column: string) => {
+            const name = `${table}_by_${column}`;
+            twins.registerExternalObject({ name, external: { remoteName: table, columnMap: { [column]: 'id' } }, fields: FIELDS } as never);
+            return name;
+          };
+          const byText = over(text);
+          const byNumber = over(number);
+          const found = async (object: string, id: string) =>
+            (await twins.find(object, { where: { id } } as never, BYPASS)).map((row) => row.title);
+          expect(await found(byText, ''), byText).toEqual(['kept']);
+          expect(await found(byText, '-'), byText).toEqual([]);
+          expect(await twins.delete(byText, '-', BYPASS), byText).toBe(false);
+          expect(await twins.update(byText, '', { title: 'changed' }, BYPASS), byText).toMatchObject({ title: 'changed' });
+          for (const id of ['', ' ', '-']) {
+            await expect(found(byNumber, id), `${byNumber} ${JSON.stringify(id)}`).rejects.toMatchObject(refusedFilter);
+            await expect(twins.delete(byNumber, id, BYPASS), `${byNumber} ${JSON.stringify(id)}`).rejects.toMatchObject(refusedWrite);
+          }
+          expect(await found(byNumber, '0'), byNumber).toEqual(['changed']);
+        }
+      } finally {
+        await twins.disconnect();
+        await run(`drop database if exists ${CASE_SENSITIVE}`);
+      }
+    });
+
     it('a text key keeps an empty text and a space as ordinary keys', async () => {
       await createTables('int');
       for (const id of ['', ' ', '-']) {
@@ -223,15 +271,15 @@ if (!MSSQL_FEDERATION_CELL.available) {
 }
 
 describe('the SQL Server rule, with no server', () => {
-  /** A host with a knex client of its own, whose catalog answers `type` for the key. */
-  const over = (type: string) => {
+  /** A host with a knex client of its own, whose catalog answers `type` for the key, or `columns` for the table. */
+  const over = (type: string, columns: Record<string, string> = { ID: type }, key = 'id') => {
     const db = knex({ client: 'mssql' });
-    const raw = vi.fn(async () => [{ column_name: 'ID', type_name: type, digits: null }]);
+    const raw = vi.fn(async () => Object.entries(columns).map(([column_name, type_name]) => ({ column_name, type_name, digits: null })));
     (db.client as { raw: unknown }).raw = raw;
     const host = {
       knex: db,
       getBuilder: (object: string) => forObject(db(object), object),
-      remoteColumn: (_object: string, _field: string, column: string) => column,
+      remoteColumn: () => key,
       physicalTableByObject: { [NUMBERS]: NUMBERS },
       managedObjectFields: new Map(),
       valueShapeFields: { [NUMBERS]: { parent: { type: 'lookup' } } },
@@ -239,7 +287,7 @@ describe('the SQL Server rule, with no server', () => {
     const keys = (id: unknown) => assertExactKeys(host, NUMBERS, [id]);
     const filter = async (id: unknown) => {
       await primeKeyColumnTypes(host, NUMBERS, { id });
-      assertExactKeyText(host, NUMBERS, 'id', 'id', '=', id, { id });
+      assertExactKeyText(host, NUMBERS, 'id', key, '=', id, { id });
     };
     return { raw, keys, filter };
   };
@@ -261,6 +309,23 @@ describe('the SQL Server rule, with no server', () => {
       for (const id of [...BLANKS, '-']) {
         await expect(keys(id), `${type} ${JSON.stringify(id)}`).resolves.toBeUndefined();
         await expect(filter(id), `${type} ${JSON.stringify(id)}`).resolves.toBeUndefined();
+      }
+    }
+  });
+
+  it('judges a column by its own type beside one whose name differs in case only', async () => {
+    for (const [text, number] of [['id', 'ID'], ['ID', 'id'], ['Id', 'ID']] as const) {
+      for (const order of [[text, number], [number, text]]) {
+        const columns = Object.fromEntries(order.map((name) => [name, name === text ? 'nvarchar' : 'int']));
+        const byText = over('nvarchar', columns, text);
+        const byNumber = over('int', columns, number);
+        for (const id of BLANKS) {
+          const label = `${order.join()} ${JSON.stringify(id)}`;
+          await expect(byText.keys(id), label).resolves.toBeUndefined();
+          await expect(byText.filter(id), label).resolves.toBeUndefined();
+          await expect(byNumber.keys(id), label).rejects.toMatchObject(refusedWrite);
+          await expect(byNumber.filter(id), label).rejects.toMatchObject(refusedFilter);
+        }
       }
     }
   });

@@ -116,9 +116,10 @@ lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`,
 refused the same way over any number column, decimals included, because MySQL reads it as
 the number it starts with, or as 0. SQL Server reads an empty key as 0 too, so over any
 number column there a key with no letter and no digit (`""`, `" "`, `"-"`) is refused the same
-way; any other text that is no number answers the database's own error. A fraction is not
-refused on SQL Server, and over a decimal key the database rounds it. When the remote key is
-text, `"1.0"`, `"7e22"`, `"1abc"` and `""` are ordinary keys.
+way. Over a `bit` key `"true"` and `"false"` name 1 and 0; any other text that is no number
+answers the database's own error. A fraction is not refused on SQL Server, and over a decimal
+key the database rounds it. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""`
+are ordinary keys.
 
 **A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
 keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
