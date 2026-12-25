@@ -437,8 +437,17 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   },
   create_record: {
     objectName: { label: '对象' },
-    fields: { label: '字段值', help: '写入新记录的字段值。' },
-    outputVariable: { label: '输出变量' },
+    collection: {
+      label: '按列表逐项创建',
+      help: '留空则只创建一条记录。填写列表后,每一项创建一条记录,最多 10,000 条:求值为列表的公式(如 people),或以 JSON 数组写出的各项。',
+    },
+    iteratorVariable: { label: '当前项变量', help: '填写列表后:在下方字段值中引用当前项的名称(留空为 item)。' },
+    indexVariable: { label: '索引变量', help: '填写列表后:在下方字段值中引用当前位置(从 0 开始)的可选名称。' },
+    fields: { label: '字段值', help: '写入新记录的字段值。填写列表后,每一项各计算一次。' },
+    outputVariable: {
+      label: '输出变量',
+      help: '存放创建的记录。填写列表后,存放 total(总数)、created(已创建)、refused(被拒绝)、ids 和 refusals(拒绝原因)。',
+    },
   },
   update_record: {
     objectName: { label: '对象' },
@@ -1059,6 +1068,8 @@ export function translateValidationMessage(
     if (expected === 'string' && received === 'undefined') {
       return t('engine.validation.expectedStringUndefined', locale);
     }
+    // objectstack#45235 — nothing was given: that it is required, not a type mismatch.
+    if (received === 'undefined') return t('engine.validation.fieldRequired', locale);
     return tFormat('engine.validation.expectedType', locale, { expected, received });
   }
   const optionMatch = raw.match(/^Invalid option: expected one of (.+)$/);
@@ -1092,6 +1103,12 @@ export interface SchemaIssueDetail {
   format?: string;
   /** `invalid_format` with `format: 'regex'`: the pattern, as Zod reports it. */
   pattern?: string;
+  /**
+   * The draft holds no value where the issue points, and the message is Zod's
+   * own. A choice, a fixed value or a union reports the same words for a
+   * missing value as for a wrong one, so only the draft can tell them apart.
+   */
+  missing?: true;
 }
 
 /**
@@ -1130,6 +1147,7 @@ export function translateSchemaIssue(
   locale?: SupportedLocale | string,
 ): string {
   const d = issue.detail;
+  if (d?.missing) return t('engine.validation.fieldRequired', locale);
   if (d?.code === 'too_small' && d.origin === 'string' && typeof d.minimum === 'number' && d.inclusive !== false) {
     const row = tOptional('engine.validation.spec.stringTooShort', locale);
     if (row) return row.replace('{minimum}', String(d.minimum));

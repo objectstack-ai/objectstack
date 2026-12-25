@@ -674,7 +674,21 @@ export const ru: PlatformTranslationData = {
         cloudflare_models: { label: 'Другие модели', help: 'Другие идентификаторы моделей этого провайдера, по одному в строке. Модель выше идёт первой.' },
         siliconflow_models: { label: 'Другие модели', help: 'Другие идентификаторы моделей этого провайдера, по одному в строке. Модель выше идёт первой.' },
         openrouter_models: { label: 'Другие модели', help: 'Другие идентификаторы моделей этого провайдера, по одному в строке. Модель выше идёт первой.' },
-        structured_output_provider: { label: 'Провайдер', help: 'Включённый провайдер. Оставьте пустым, чтобы использовать провайдера по умолчанию.' },
+        structured_output_provider: {
+          label: 'Провайдер',
+          help: 'Включённый провайдер. Оставьте пустым, чтобы использовать провайдера по умолчанию.',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek (совместим с OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (совместим с OpenAI)',
+            cloudflare: 'Cloudflare AI Gateway (совместим с OpenAI)',
+            siliconflow: 'SiliconFlow (совместим с OpenAI)',
+            openrouter: 'OpenRouter (совместим с OpenAI)',
+          },
+        },
         structured_output_model: { label: 'Модель', help: 'Одна из моделей этого провайдера. Оставьте пустым, чтобы использовать его первую модель.' },
         embedder_provider: {
           label: 'Провайдер',

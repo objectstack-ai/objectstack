@@ -17,7 +17,8 @@
  *      the cell; Esc, selected or editing, goes back to the stored value.
  *   3. A row holding a refused cell sends its next commit together with it,
  *      as one update (a rule that needs two fields changed together).
- *   4. A commit made while the record's save runs is sent after it, alone.
+ *   4. A commit made while the record's save runs is sent after it, alone, also
+ *      when the list is left meanwhile (objectstack#45227).
  *   5. A refusal naming a field the list cannot edit offers to open the record.
  *   6. A client-sorted row a save updated stays where it is until the rows load.
  *   7. No staged fallback (objectstack#35827): without the provider, or
@@ -223,6 +224,72 @@ describe('data-table autosave — a commit during a running save waits for it', 
     await act(async () => { calls[0].resolve(); });
     await waitFor(() => expect(onRowSave).toHaveBeenCalledTimes(2));
     expect(onRowSave.mock.calls[1][1]).toEqual({ stage: 'won' });
+  });
+});
+
+describe('data-table autosave — the list is left while a commit waits for a running save (objectstack#45227)', () => {
+  /** A first save of Name on the wire, held by the test. */
+  async function firstSaveRunning() {
+    const save = deferredSave();
+    const t = renderTable(save.onRowSave);
+    t.typeAndEnter(0, 0, 'Alpha 2');
+    await waitFor(() => expect(save.onRowSave).toHaveBeenCalledTimes(1));
+    return { ...save, ...t, sent: () => save.calls.map((call) => call.changes) };
+  }
+  const land = (t: Awaited<ReturnType<typeof firstSaveRunning>>, n: number) => act(async () => { t.calls[n].resolve(); });
+  const refuse = (t: Awaited<ReturnType<typeof firstSaveRunning>>, n: number) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    return act(async () => { t.calls[n].reject(new Error('Server unavailable')); });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a value typed again in the cell being saved is sent once, after that save', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 0, 'Alpha 3');
+    t.unmount();
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }]);
+    await land(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 3' }]);
+    await land(t, 1);
+    expect(t.onRowSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('it is sent once also when that save is refused', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 0, 'Alpha 3');
+    t.unmount();
+    await refuse(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 3' }]);
+    // Its own refusal starts nothing more.
+    await refuse(t, 1);
+    expect(t.onRowSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('a value in another cell of the row goes alone after a save that landed', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 1, 'won');
+    t.unmount();
+    await land(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { stage: 'won' }]);
+  });
+
+  it('it goes together with the refused cell, as it does while the list is open', async () => {
+    const t = await firstSaveRunning();
+    t.typeAndEnter(0, 1, 'won');
+    t.unmount();
+    await refuse(t, 0);
+    expect(t.sent()).toEqual([{ name: 'Alpha 2' }, { name: 'Alpha 2', stage: 'won' }]);
+  });
+
+  it('with nothing typed since, a single save is not sent again, landed or refused', async () => {
+    const landed = await firstSaveRunning();
+    landed.unmount();
+    await land(landed, 0);
+    expect(landed.onRowSave).toHaveBeenCalledTimes(1);
+    const refused = await firstSaveRunning();
+    refused.unmount();
+    await refuse(refused, 0);
+    expect(refused.onRowSave).toHaveBeenCalledTimes(1);
   });
 });
 

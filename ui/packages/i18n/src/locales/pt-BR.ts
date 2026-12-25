@@ -163,6 +163,12 @@ const pt = {
     ungroupedSection: "Outros",
   },
   actions: {
+    nav: {
+      notConfigured: "Este item de menu não está configurado para executar uma ação.",
+      loadFailed: "Não foi possível carregar a ação “{{name}}”.",
+      notDefined: "A ação “{{name}}” não está definida.",
+      runFailed: "Não foi possível executar a ação “{{name}}”.",
+    },
     decisionOutput: {
       help: 'Entregue ao fluxo como saída da decisão.',
     },
@@ -1122,6 +1128,10 @@ const pt = {
       attachments: "Anexos: {{count}}",
     },
     uncategorized: "Sem categoria",
+    laneFull: "Cheia",
+    boardLabel: "Quadro Kanban",
+    swimlaneBoardLabel: "Quadro Kanban com raias",
+    loadError: "Erro ao carregar os dados do quadro Kanban: {{message}}",
     loadMore: "Carregar mais",
     columns: "colunas",
     addCard: "Adicionar cartão",
@@ -1181,6 +1191,9 @@ const pt = {
     unconfigured: {
       noDateAxis: "Eixo de datas da linha do tempo necessário: esta vista não declara nenhum campo de data e uma linha do tempo vinculada a um objeto não inventa nenhum. Declare um de: {{fields}}. O primeiro é a grafia da spec; os restantes são aliases legados.",
     },
+    loadError: "Erro ao carregar a linha do tempo: {{message}}",
+    loading: "Carregando linha do tempo…",
+    itemTitle: "Item da linha do tempo",
   },
   gantt: {
     viewMode: {
@@ -2001,6 +2014,13 @@ const pt = {
     drillTooMany: 'Há registros demais relacionados a este valor para listá-los aqui. Restrinja os filtros do painel e tente novamente.',
     drillUnavailable: 'Os registros deste valor não podem ser listados aqui.',
     drillFailed: 'Não foi possível carregar os registros deste valor. Tente novamente mais tarde.',
+    dataLoadFailed: "Não foi possível carregar os dados",
+    metricLoadFailed: "Não foi possível carregar a métrica",
+    pivot: {
+      unsupportedAggregation: "Agregação “{{aggregation}}” não compatível: esta tabela dinâmica aceita {{supported}}.",
+      drillHeader: "Ver detalhes de {{field}}: {{value}}",
+      drillCell: "Ver detalhes de {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Painel",
@@ -4433,6 +4453,8 @@ const pt = {
     noAppsConfiguredDescription: "Nenhum aplicativo está registrado. Crie seu primeiro aplicativo ou visite as configurações do sistema para ajustá-lo.",
     appNotAvailable: "Aplicativo indisponível",
     appNotAvailableDescription: "Este aplicativo não está disponível — tente novamente em instantes.",
+    componentNotRegistered: "Componente não registrado",
+    componentNotRegisteredDescription: "Nenhum componente está registrado para {{ref}}. Verifique se o plugin que fornece esta tela está instalado e chamou {{call}}.",
     appNotFound: "Não é possível abrir este aplicativo",
     appNotFoundDescription: "O servidor não retornou este aplicativo para a sua conta.",
     appUnreachable: "Não foi possível acessar o servidor",
@@ -5948,6 +5970,20 @@ const pt = {
       revertAction: 'Desfazer',
       reverted: 'Desfeito — a alteração foi revertida.',
       revertFailed: 'Falha ao desfazer',
+      revertPartial: 'A operação de desfazer está incompleta. Desfeito: {{reverted}}. Não desfeito: {{failed}}.',
+      revertedKept: 'Desfeito — as alterações posteriores foram mantidas.',
+      keptAll: 'Nada foi desfeito — as alterações posteriores foram mantidas.',
+      changedSince: {
+        title: 'Alterações posteriores podem ser perdidas',
+        description:
+          'Estes itens foram alterados depois desta etapa, ou não é possível saber se foram. Desfazê-los restaura o que havia antes da etapa e remove qualquer alteração posterior.',
+        edited: 'Editado',
+        deleted: 'Excluído',
+        recreated: 'Excluído e criado novamente',
+        unknown: 'Não é possível saber se foi alterado',
+        replace: 'Desfazer tudo',
+        keep: 'Manter as alterações posteriores',
+      },
       revertUnavailable:
         'Armazenamento de commits temporariamente inacessível — a reversão pode não ter sido aplicada. Reabra este histórico para verificar antes de tentar novamente.',
     },
@@ -6414,6 +6450,24 @@ const pt = {
       retry: "Tentar carregar o mapa novamente",
       listLabel: "Locais",
       listEmpty: "Nenhum local para listar.",
+      loading: "Carregando mapa…",
+      searchPlaceholder: "Buscar locais…",
+      showMyLocation: "Mostrar minha localização",
+      yourLocation: "Sua localização",
+      geolocationUnavailable: "A geolocalização não está disponível neste navegador.",
+      locationFailed: "Não foi possível obter a localização.",
+      detailsTitle: "Detalhes do local",
+      detailsLabel: "Detalhes do local",
+      closeDetails: "Fechar detalhes",
+      untitledMarker: "Marcador",
+      clusterCount: "{{count}} marcadores",
+      clusterCount_one: "{{count}} marcador",
+      clusterCount_many: "{{count}} de marcadores",
+      clusterCount_other: "{{count}} marcadores",
+      canvasLabel: "Mapa",
+      closePopup: "Fechar pop-up",
+      resetBearing: "Arraste para girar o mapa; clique para voltar ao norte",
+      toggleAttribution: "Mostrar ou ocultar a atribuição",
     },
     timeline: {
       sourceUnresolved: "Não foi possível resolver a fonte de dados desta linha do tempo",
@@ -6424,6 +6478,9 @@ const pt = {
       apiRefused: "A fonte de dados de API deste componente foi recusada",
       apiUnreadable: "Não foi possível ler a fonte de dados de API deste componente",
       unavailable: "Esta parte da página não pode ser exibida.",
+      unknownType: "Tipo de componente desconhecido: {{type}}",
+      unknownTypeSuggestion: "Tipo de componente desconhecido: {{type}}. Você quis dizer “{{suggestion}}”?",
+      pluginLoadFailed: "Não foi possível carregar o plugin: {{message}}",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} nesta visualização.",

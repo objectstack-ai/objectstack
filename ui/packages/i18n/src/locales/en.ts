@@ -191,6 +191,13 @@ const en = {
     ungroupedSection: 'Other',
   },
   actions: {
+    // objectstack#44828 — a menu item whose action could not run.
+    nav: {
+      notConfigured: 'This menu item is not configured to run an action.',
+      loadFailed: 'Could not load action "{{name}}".',
+      notDefined: 'Action "{{name}}" is not defined.',
+      runFailed: 'Action "{{name}}" failed to run.',
+    },
     decisionOutput: {
       help: 'Handed to the flow as a decision output.',
     },
@@ -1440,6 +1447,12 @@ const en = {
     dropBlocked: 'A card in {{from}} cannot be moved to {{to}}.',
     cardTitlePlaceholder: 'Enter card title…',
     uncategorized: 'Uncategorized',
+    // objectstack#44828 — the badge of a lane over its `limit`, the board's
+    // accessible names, and its failed load.
+    laneFull: 'Full',
+    boardLabel: 'Kanban board',
+    swimlaneBoardLabel: 'Kanban board with swimlanes',
+    loadError: 'Error loading kanban data: {{message}}',
     loadMore: 'Load more',
     columns: 'columns',
     requiredFieldsTitle: 'Complete required fields',
@@ -1490,6 +1503,11 @@ const en = {
     unconfigured: {
       noDateAxis: 'Timeline date axis required — this view declares no date field, and an object-bound timeline will not invent one. Declare one of: {{fields}}. The first is the spec spelling; the rest are legacy aliases.',
     },
+    // objectstack#44828 — the object timeline's loading and failure states, and
+    // its record drawer's heading.
+    loadError: 'Error loading timeline: {{message}}',
+    loading: 'Loading timeline…',
+    itemTitle: 'Timeline Item',
   },
   gantt: {
     column: {
@@ -2385,6 +2403,14 @@ const en = {
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',
     drillUnavailable: 'The records behind this value can’t be listed from here.',
     drillFailed: 'The records behind this value couldn’t be loaded. Try again later.',
+    // objectstack#44828 — a failed read that gave no message of its own.
+    dataLoadFailed: 'Failed to load data',
+    metricLoadFailed: 'Failed to load metric',
+    pivot: {
+      unsupportedAggregation: 'Unsupported aggregation “{{aggregation}}” — this pivot table renders {{supported}}.',
+      drillHeader: 'Drill into {{field}}: {{value}}',
+      drillCell: 'Drill into {{row}}, {{column}}',
+    },
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -5172,6 +5198,10 @@ const en = {
     noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your system.',
     appNotAvailable: 'App not available',
     appNotAvailableDescription: 'This app is not available — try again in a moment.',
+    // objectstack#44828 — a menu item naming a screen nothing registered;
+    // `{{ref}}` and `{{call}}` are drawn as code.
+    componentNotRegistered: 'Component not registered',
+    componentNotRegisteredDescription: 'No component is registered for {{ref}}. Ensure the plugin that provides this surface is installed and has called {{call}}.',
     appNotFound: "This app can't be opened",
     appNotFoundDescription: 'The server did not return this app for your account.',
     appUnreachable: "Couldn't reach the server",
@@ -5446,6 +5476,20 @@ const en = {
       revertAction: 'Revert',
       reverted: 'Reverted — the change has been undone.',
       revertFailed: 'Revert failed',
+      revertPartial: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+      revertedKept: 'Reverted — the later edits were kept.',
+      keptAll: 'Nothing was reverted — the later edits were kept.',
+      changedSince: {
+        title: 'Later changes could be lost',
+        description:
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+        edited: 'Edited',
+        deleted: 'Deleted',
+        recreated: 'Deleted and created again',
+        unknown: 'Cannot tell whether it was changed',
+        replace: 'Revert everything',
+        keep: 'Keep the later edits',
+      },
       // The WRITE half of the same fact. Not "try again": the revert may have
       // landed before the 503, and re-issuing appends a second revert commit.
       revertUnavailable:
@@ -7247,6 +7291,26 @@ const en = {
       retry: 'Try the map again',
       listLabel: 'Locations',
       listEmpty: 'No locations to list.',
+      // objectstack#44828 — the map's other words: MapLibre's own (`canvasLabel`,
+      // `closePopup`, `resetBearing`, `toggleAttribution`) go in through its
+      // `locale` option.
+      loading: 'Loading map…',
+      searchPlaceholder: 'Search locations…',
+      showMyLocation: 'Show my location',
+      yourLocation: 'Your location',
+      geolocationUnavailable: 'Geolocation is not available in this browser.',
+      locationFailed: 'Unable to retrieve location.',
+      detailsTitle: 'Location Details',
+      detailsLabel: 'Location details',
+      closeDetails: 'Close details',
+      untitledMarker: 'Marker',
+      clusterCount: '{{count}} markers',
+      clusterCount_one: '{{count}} marker',
+      clusterCount_other: '{{count}} markers',
+      canvasLabel: 'Map',
+      closePopup: 'Close popup',
+      resetBearing: 'Drag to rotate map, click to reset north',
+      toggleAttribution: 'Toggle attribution',
     },
     timeline: {
       sourceUnresolved: 'This timeline’s data source could not be resolved',
@@ -7263,6 +7327,11 @@ const en = {
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',
+      // objectstack#44828 — what the person who BUILDS the page reads there.
+      // `{{type}}` and `{{suggestion}}` are drawn in bold.
+      unknownType: 'Unknown component type: {{type}}',
+      unknownTypeSuggestion: "Unknown component type: {{type}} — did you mean '{{suggestion}}'?",
+      pluginLoadFailed: 'Failed to load plugin: {{message}}',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is

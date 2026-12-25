@@ -794,6 +794,48 @@ export function placingGroupOverrides(
   };
 }
 
+/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
+export const operandsOf = (expr: unknown): string[] =>
+  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
+
+/**
+ * The columns a line grid works out for its total without drawing them
+ * (`GridField`'s `offGridColumns`, objectstack#45096): the child field
+ * `amountField` names, when `columns` leaves it out, and every computed field
+ * its expression reads, however deep, that `columns` leaves out too. A formula
+ * the grid does not hold keeps the value the server last stored, so the total
+ * stood still while the lines moved, and a new line added nothing.
+ *
+ * In memory only: nothing here is drawn, offered in the column chooser or
+ * judged by the row form's offer, and the author's `columns` are untouched.
+ */
+export function offGridAmountColumns(
+  columns: readonly GridColumn[] | undefined,
+  amountField: string | undefined,
+  childSchema: ChildObjectSchemaLike | null | undefined,
+): GridColumn[] {
+  const fields = childSchema?.fields;
+  if (!amountField || !fields || typeof fields !== 'object') return [];
+  const listed = new Map((columns ?? []).map((c) => [c.name, c]));
+  const seen = new Set<string>();
+  const out: GridColumn[] = [];
+  const visit = (name: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const d = (fields as Record<string, any>)[name];
+    const computed = isExpressionComputedField(d);
+    const expr = listed.get(name)?.expr ?? (computed ? expressionSource(d) : undefined);
+    if (!listed.has(name) && d && typeof d === 'object' && (computed || name === amountField)) {
+      const col: GridColumn = { name, label: d.label || name, type: fieldTypeToColumnType(columnValueType(d)) };
+      if (computed) Object.assign(col, { computed, expr }, typeof d.scale === 'number' ? { scale: d.scale } : undefined);
+      out.push(withNumberField(col, d));
+    }
+    operandsOf(expr).forEach(visit);
+  };
+  visit(amountField);
+  return out;
+}
+
 export interface DerivedDetail {
   childObject: string;
   relationshipField: string;

@@ -161,6 +161,12 @@ const de = {
     ungroupedSection: "Sonstiges",
   },
   actions: {
+    nav: {
+      notConfigured: "Für diesen Menüpunkt ist keine Aktion konfiguriert.",
+      loadFailed: "Die Aktion „{{name}}“ konnte nicht geladen werden.",
+      notDefined: "Die Aktion „{{name}}“ ist nicht definiert.",
+      runFailed: "Die Aktion „{{name}}“ konnte nicht ausgeführt werden.",
+    },
     decisionOutput: {
       help: 'Wird dem Flow als Entscheidungsausgabe übergeben.',
     },
@@ -1103,6 +1109,10 @@ const de = {
       attachments: "Anhänge: {{count}}",
     },
     uncategorized: "Nicht kategorisiert",
+    laneFull: "Voll",
+    boardLabel: "Kanban-Board",
+    swimlaneBoardLabel: "Kanban-Board mit Swimlanes",
+    loadError: "Fehler beim Laden der Kanban-Daten: {{message}}",
     loadMore: "Mehr laden",
     columns: "Spalten",
     addCard: "Karte hinzufügen",
@@ -1162,6 +1172,9 @@ const de = {
     unconfigured: {
       noDateAxis: "Zeitachse für die Timeline erforderlich — diese Ansicht deklariert kein Datumsfeld, und eine objektgebundene Timeline erfindet keines. Deklarieren Sie eines von: {{fields}}. Das erste ist die Spec-Schreibweise, die übrigen sind veraltete Aliase.",
     },
+    loadError: "Fehler beim Laden der Zeitleiste: {{message}}",
+    loading: "Zeitleiste wird geladen…",
+    itemTitle: "Zeitleisteneintrag",
   },
   gantt: {
     viewMode: {
@@ -1954,6 +1967,13 @@ const de = {
     drillTooMany: 'Mit diesem Wert sind zu viele Datensätze verknüpft, um sie hier aufzulisten. Schränken Sie die Dashboard-Filter ein und versuchen Sie es erneut.',
     drillUnavailable: 'Die Datensätze hinter diesem Wert können hier nicht aufgelistet werden.',
     drillFailed: 'Die Datensätze hinter diesem Wert konnten nicht geladen werden. Versuchen Sie es später erneut.',
+    dataLoadFailed: "Daten konnten nicht geladen werden",
+    metricLoadFailed: "Kennzahl konnte nicht geladen werden",
+    pivot: {
+      unsupportedAggregation: "Aggregation „{{aggregation}}“ wird nicht unterstützt: Diese Pivot-Tabelle verwendet {{supported}}.",
+      drillHeader: "Details zu {{field}}: {{value}}",
+      drillCell: "Details zu {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Dashboard",
@@ -4353,6 +4373,8 @@ const de = {
     noAppsConfiguredDescription: "Es sind keine Anwendungen registriert. Erstellen Sie Ihre erste App oder richten Sie Ihr System in den Systemeinstellungen ein.",
     appNotAvailable: "App nicht verfügbar",
     appNotAvailableDescription: "Diese App ist nicht verfügbar — versuchen Sie es in einem Moment erneut.",
+    componentNotRegistered: "Komponente nicht registriert",
+    componentNotRegisteredDescription: "Für {{ref}} ist keine Komponente registriert. Stellen Sie sicher, dass das Plugin für diese Ansicht installiert ist und {{call}} aufgerufen hat.",
     appNotFound: "Diese App kann nicht geöffnet werden",
     appNotFoundDescription: "Der Server hat diese App für Ihr Konto nicht zurückgegeben.",
     appUnreachable: "Der Server ist nicht erreichbar",
@@ -5801,6 +5823,20 @@ const de = {
       revertAction: 'Rückgängig',
       reverted: 'Rückgängig gemacht — die Änderung wurde zurückgenommen.',
       revertFailed: 'Rückgängig machen fehlgeschlagen',
+      revertPartial: 'Das Rückgängigmachen ist unvollständig. Rückgängig gemacht: {{reverted}}. Nicht rückgängig gemacht: {{failed}}.',
+      revertedKept: 'Rückgängig gemacht — die späteren Änderungen wurden beibehalten.',
+      keptAll: 'Nichts wurde rückgängig gemacht — die späteren Änderungen wurden beibehalten.',
+      changedSince: {
+        title: 'Spätere Änderungen könnten verloren gehen',
+        description:
+          'Diese Elemente wurden nach diesem Schritt geändert, oder es lässt sich nicht feststellen, ob sie geändert wurden. Beim Rückgängigmachen wird der Stand vor dem Schritt wiederhergestellt und eine spätere Änderung geht verloren.',
+        edited: 'Bearbeitet',
+        deleted: 'Gelöscht',
+        recreated: 'Gelöscht und neu erstellt',
+        unknown: 'Unklar, ob es geändert wurde',
+        replace: 'Alles rückgängig machen',
+        keep: 'Spätere Änderungen beibehalten',
+      },
       revertUnavailable:
         'Commit-Speicher vorübergehend nicht erreichbar — das Rückgängigmachen wurde möglicherweise nicht angewendet. Öffnen Sie diesen Verlauf erneut, um dies zu prüfen, bevor Sie es noch einmal versuchen.',
     },
@@ -6258,6 +6294,23 @@ const de = {
       retry: "Karte erneut laden",
       listLabel: "Orte",
       listEmpty: "Keine Orte vorhanden.",
+      loading: "Karte wird geladen…",
+      searchPlaceholder: "Orte suchen…",
+      showMyLocation: "Meinen Standort anzeigen",
+      yourLocation: "Ihr Standort",
+      geolocationUnavailable: "Die Standortbestimmung ist in diesem Browser nicht verfügbar.",
+      locationFailed: "Der Standort konnte nicht ermittelt werden.",
+      detailsTitle: "Ortsdetails",
+      detailsLabel: "Ortsdetails",
+      closeDetails: "Details schließen",
+      untitledMarker: "Markierung",
+      clusterCount: "{{count}} Markierungen",
+      clusterCount_one: "{{count}} Markierung",
+      clusterCount_other: "{{count}} Markierungen",
+      canvasLabel: "Karte",
+      closePopup: "Pop-up schließen",
+      resetBearing: "Ziehen, um die Karte zu drehen; klicken, um sie nach Norden auszurichten",
+      toggleAttribution: "Quellenangaben ein- oder ausblenden",
     },
     timeline: {
       sourceUnresolved: "Die Datenquelle dieser Zeitleiste konnte nicht aufgelöst werden",
@@ -6268,6 +6321,9 @@ const de = {
       apiRefused: "Die API-Datenquelle dieser Komponente wurde abgelehnt",
       apiUnreadable: "Die API-Datenquelle dieser Komponente konnte nicht gelesen werden",
       unavailable: "Dieser Teil der Seite kann nicht angezeigt werden.",
+      unknownType: "Unbekannter Komponententyp: {{type}}",
+      unknownTypeSuggestion: "Unbekannter Komponententyp: {{type}}. Meinten Sie „{{suggestion}}“?",
+      pluginLoadFailed: "Plugin konnte nicht geladen werden: {{message}}",
     },
     metadataViewer: {
       missingKey: "{{key}} fehlt für diese Ansicht.",
