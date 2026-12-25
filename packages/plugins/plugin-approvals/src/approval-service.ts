@@ -8731,6 +8731,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           title: 'approvalEscalatedTitle', body: 'approvalEscalatedBody', params: subject,
         }),
       });
+      // [#40977] As in `reassign`: whoever was replaced can no longer act on it.
+      await this.notifier.clearActNoticesOfLeavers(raw.id, pendingSlateOf(row), escalatees);
     }
     const autoDecision = action === 'auto_approve' || action === 'auto_reject';
     // [#39155, ruling 7447189384] The auto-decision the sweep could not apply.

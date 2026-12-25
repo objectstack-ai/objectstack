@@ -13,4 +13,6 @@ The new approver's one approval now stands for every slot it replaced, as it doe
 
 Where `escalateTo` is a position several people hold, each holder gets a slot, as with a `position` approver when a step opens: `unanimous` waits for all of them, and `quorum` and `per_group` count them by `minApprovals`.
 
-`first_response` steps are unchanged. A request that such an approval already sent back to the replaced approvers is not repaired by itself: an administrator reassigns it once more, and the new approver's approval finishes it.
+Whoever was replaced no longer keeps an unread notice asking them to act on the request, on every kind of step.
+
+How a `first_response` step is counted is unchanged. A request that such an approval already sent back to the replaced approvers is not repaired by itself: an administrator reassigns it once more, and the new approver's approval finishes it.

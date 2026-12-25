@@ -155,6 +155,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
   let now = Date.parse('2026-10-11T09:00:00.000Z');
   const emits: Emitted[] = [];
   const warnings: string[] = [];
+  const messaging: any = { emit: async (input: Emitted) => { emits.push(input); } };
 
   const open = async (key: string, approvers: any[], extra: Record<string, unknown> = {}, org = ORG): Promise<any> => {
     await engine.insert('crm_deal', { id: `D_${key}`, title: key }, { context: SYSTEM } as any);
@@ -195,6 +196,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       objectDef('sys_member', ['user_id', 'organization_id', 'role']),
       objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
       objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
+      objectDef('sys_notification', ['topic', 'source_object', 'source_id']),
       objectDef('crm_deal', ['title']),
       ...(await packageObjects()),
     ];
@@ -222,7 +224,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
         warn: (msg: string) => { warnings.push(String(msg)); }, info: () => {}, error: () => {}, debug: () => {},
       } as any,
     });
-    svc.attachMessaging({ emit: (async (input: Emitted) => { emits.push(input); }) as any });
+    svc.attachMessaging(messaging);
   });
 
   afterAll(async () => {
@@ -531,6 +533,36 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       if (behavior === 'per_group') return expect(out).toEqual(FINISHED);
       expect(out).toEqual([false, 'pending', [A]]);
       expect(after(await approve(row.id, A))).toEqual(FINISHED);
+    });
+
+    it('whoever is replaced has no notice left to act on; an approver who stays keeps theirs', async () => {
+      let filed: Array<{ id: string; topic: string; who: string }> = [];
+      const unreadOf = (who: string) => filed.filter((n) => n.who === who).map((n) => n.topic).sort();
+      // Each notice filed as the messaging service files it: one event, unread for its audience.
+      svc.attachMessaging({
+        emit: async (input: Emitted) => {
+          const id = `n_${filed.length}`;
+          await engine.insert('sys_notification', {
+            id, topic: input.topic, source_object: input.source?.object, source_id: input.source?.id, organization_id: ORG,
+          }, { context: SYSTEM } as any);
+          filed.push(...input.audience.map((who) => ({ id, topic: input.topic, who })));
+          return { notificationId: id };
+        },
+        markRead: async (who: string, ids: readonly string[]) => {
+          filed = filed.filter((n) => n.who !== who || !ids.includes(n.id));
+          return { success: true, readCount: ids.length };
+        },
+      } as any);
+      try {
+        const row = await openTimed('bell', users(B, D, NEW), DESK, { behavior: 'unanimous' });
+        for (const who of [B, D, NEW]) expect(unreadOf(who), who).toEqual(['approval.requested']);
+        expect([...(await timeOut(row.id)).pending_approvers].sort()).toEqual([A, NEW].sort());
+        for (const who of [B, D]) expect(unreadOf(who), who).toEqual([]);
+        expect(unreadOf(NEW)).toEqual(['approval.escalated', 'approval.requested']);
+        expect(unreadOf(A)).toEqual(['approval.escalated']);
+      } finally {
+        svc.attachMessaging(messaging);
+      }
     });
 
     it('an approval that lands while the sweep is at the request keeps its slot and what it recorded', async () => {
