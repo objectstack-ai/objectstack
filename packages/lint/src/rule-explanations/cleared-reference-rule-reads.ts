@@ -13,8 +13,9 @@ export const CLEARED_REFERENCE_RULE_READS_EXPLANATION: RuleExplanation = {
       'reference, so that object\'s validation rules run on it. They are given no related record there, because ' +
       'the person deleting may have no right to read one, and a rule\'s answer would tell them something about ' +
       'it. A rule that reads through a reference (`record.contract.status`) then cannot be evaluated. A rule ' +
-      'with no answer refuses the write, so the delete is refused, and the person deleting reads a sentence ' +
-      'about a rule they did not write.',
+      'with no answer refuses the write, so the delete is refused. The person deleting reads only that other ' +
+      'records still depend on this one, and to contact their administrator; the rule, the reference and the ' +
+      'repairs are in the `developerMessage` of the answer.',
     'The reference the rule reads through does not have to be the one that is cleared. An order whose rule ' +
       'reads `record.contract.account` refuses the delete of its opportunity too: that delete clears ' +
       '`opportunity`, and the rule still reads through `contract`.',

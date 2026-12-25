@@ -13,9 +13,10 @@
  * a deleter something about a record they cannot read). So a rule that reads
  * one hop through ANY reference meets the bare id, faults, and refuses the
  * update, and with it the delete (`referentialClearRefusal`). The person who
- * reads that refusal deleted a record and wrote none of the metadata. Both
- * halves are in the metadata, so the author hears it here, with the repairs the
- * refusal prescribes, in its words.
+ * deletes reads only that other records still depend on the record, and to
+ * contact their administrator; the rule, the reference and the repairs are in the
+ * refusal's `developerMessage`. Both halves are in the metadata, so the author
+ * hears it here, with the repairs that `developerMessage` prescribes, in its words.
  *
  * ## What is judged
  *
