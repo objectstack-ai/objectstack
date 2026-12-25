@@ -124,8 +124,8 @@
  * must name an `approval` node (`APPROVAL_NODE_TYPE`), at any depth. A node of
  * another type and an id the flow does not declare are each an orphan, with
  * its own diagnosis — a `screen` node pointed at its `screens.<node_id>.title`.
- * Under it, `groups.<group>` must name a `group` one of the node's approvers
- * carries.
+ * Under it, `groups.<group>` must name a group the node's request can show by
+ * its written text (`approvalGroupsOf`).
  * The reverse slip, a `screens` or `refusals` key written over an approval
  * node, is pointed at `approvals.<node_id>.label` rather than told only that
  * the node is not a screen.
@@ -2922,9 +2922,9 @@ export function validateTranslationReferences(
                 `${inLocale} · flow "${flowName}" · approval step "${nodeId}" · group "${group}"`,
                 `${flowPath}.approvals.${nodeId}.groups.${group}`,
                 `Translations are keyed to approver group "${group}" of approval step "${nodeId}" in flow ` +
-                  `"${flowName}", which no approver of the step carries.` +
+                  `"${flowName}", but the step's request shows no group by that name.` +
                   suggest(group, groups),
-                `Approver-group translations are keyed by the \`group\` of the step's approvers.`,
+                `Key it by the \`group\` of an approver or fallback approver; the groups a \`resolveAs\` expression forms have no key.`,
               );
             }
             continue;

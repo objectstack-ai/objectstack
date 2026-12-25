@@ -115,6 +115,24 @@ describe('what the walker harvests from an approval flow (#24916)', () => {
     ]);
   });
 
+  it('asks for the groups of the fallback approvers, and not for the group of an expression that forms one per result', () => {
+    const config = {
+      behavior: 'per_group',
+      approvers: [
+        { type: 'expression', value: 'current.units', resolveAs: 'department', group: 'units' },
+        { type: 'expression', value: 'current.reviewers', group: 'reviewers' },
+      ],
+      onEmptyApprovers: 'fallback',
+      fallbackApprovers: [{ type: 'position', value: 'coo', group: 'backstop' }],
+    };
+    expect(flowKeys({ flows: [{ ...expenseApproval, nodes: [{ id: 'signoff', type: 'approval', label: 'Sign-off', config }] }] })).toEqual([
+      'flows.expense_approval.label',
+      'flows.expense_approval.approvals.signoff.label',
+      'flows.expense_approval.approvals.signoff.groups.reviewers',
+      'flows.expense_approval.approvals.signoff.groups.backstop',
+    ]);
+  });
+
   it('skips an approval node with no id: the request could not name it', () => {
     const flow = { ...expenseApproval, nodes: [{ type: 'approval', label: 'Anonymous Review' }] };
     expect(flowKeys({ flows: [flow] })).toEqual(['flows.expense_approval.label']);

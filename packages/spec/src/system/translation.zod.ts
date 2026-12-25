@@ -2117,15 +2117,18 @@ const appTranslationDataShape = () => ({
    *   approvers carry a free-text `group`, which the approval request shows
    *   beside each approver and on each group's tally. The key is that text as
    *   the flow writes it, and the value is the name the reader sees; the
-   *   stored group stays what the engine tallies by.
+   *   stored group stays what the engine tallies by. `fallbackApprovers` carry
+   *   groups the same way. An `expression` approver whose `resolveAs` is a
+   *   department, position or team is the exception: each result forms a group
+   *   of its own when the request opens, so no key names it.
    * - ⛔ **The decision dialog's output labels are NOT here.** A typed
    *   `decisionOutputs[]` entry's `label` is copy the decision dialog draws,
    *   recorded as owed in `flows-translation-face.test.ts`; it waits on a
    *   reader for that dialog, not on this key.
    *
    * `objectstack validate` refuses a key over an unknown flow, an unknown
-   * node, a node that is not an `approval`, or a group none of the node's
-   * approvers carries, and points a `screens` or `refusals` key written over
+   * node, a node that is not an `approval`, or a group the node's request
+   * never shows by that text, and points a `screens` or `refusals` key written over
    * an approval node at this group. This is the
    * spec half of a contract-first split: the reader that renders the step
    * label in the reader's locale is `plugin-approvals`'s, a downstream change.
@@ -2404,8 +2407,8 @@ const appTranslationDataShape = () => ({
       ),
       groups: z.record(z.string(), z.string()).optional().describe(
         "Translated approver-group names, keyed by the group as the flow writes it (an approver's `group`) — the "
-        + 'name an approval request shows beside each approver and on the tally of a step that needs one approval '
-        + 'from every group',
+        + 'name an approval request shows beside each approver and on the tally of a step that needs approval from '
+        + 'every group. The groups an expression forms from departments, positions or teams have no key',
       ),
     })).optional().describe("Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node"),
     // [ruling 7076440876] Any other node's display label, the step name a

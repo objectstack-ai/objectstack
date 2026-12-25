@@ -2592,7 +2592,7 @@ describe('validateTranslationReferences — flow approval steps (`approvals.<nod
   });
 
   describe('`groups.<group>` names a group one of the step\'s approvers carries', () => {
-    const grouped = (groups: Record<string, string>) => ({
+    const grouped = (groups: Record<string, string>, config: Record<string, unknown> = {}) => ({
       flows: [
         {
           name: 'expense',
@@ -2608,6 +2608,7 @@ describe('validateTranslationReferences — flow approval steps (`approvals.<nod
                   { type: 'position', value: 'cfo', group: 'finance' },
                   { type: 'position', value: 'counsel', group: 'legal' },
                 ],
+                ...config,
               },
             },
           ],
@@ -2626,6 +2627,26 @@ describe('validateTranslationReferences — flow approval steps (`approvals.<nod
       expect(findings[0].rule).toBe(TRANSLATION_TARGET_UNKNOWN);
       expect(findings[0].path).toBe('translations[0]["zh-CN"].flows.expense.approvals.signoff.groups.finanse');
       expect(findings[0].message).toContain('Did you mean "finance"?');
+    });
+
+    it('accepts a group only the fallback approvers carry', () => {
+      const config = {
+        onEmptyApprovers: 'fallback',
+        fallbackApprovers: [{ type: 'position', value: 'coo', group: 'backstop' }],
+      };
+      expect(validateTranslationReferences(grouped({ finance: '财务', backstop: '后备' }, config))).toEqual([]);
+    });
+
+    it.each(['department', 'position', 'team'])('refuses the group of an expression expanded to a %s, which the request keys per result', (resolveAs) => {
+      const approvers = [{ type: 'expression', value: 'current.units', resolveAs, group: 'units' }];
+      const findings = validateTranslationReferences(grouped({ units: '部门' }, { approvers }));
+      expect(findings.map((f) => f.path)).toEqual(['translations[0]["zh-CN"].flows.expense.approvals.signoff.groups.units']);
+      expect(findings[0].hint).toContain('a `resolveAs` expression forms have no key');
+    });
+
+    it.each([undefined, 'user'])('accepts the group of an expression that names people (resolveAs: %s)', (resolveAs) => {
+      const approvers = [{ type: 'expression', value: 'current.reviewers', resolveAs, group: 'reviewers' }];
+      expect(validateTranslationReferences(grouped({ reviewers: '评审' }, { approvers }))).toEqual([]);
     });
   });
 

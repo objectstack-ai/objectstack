@@ -245,7 +245,8 @@ submit:
   `resolveAs: 'user' (default) | 'department' | 'position' | 'team'` re-expands
   each resolved id through the same graph lookups the static types use — and
   with `behavior: 'per_group'`, each intermediate value (e.g. each returned
-  department) forms its own sign-off group.
+  department) forms its own sign-off group. Those groups are known only when the
+  request opens, so a translation cannot name them.
 
 ## Approving across organizations [#cross-org-approvers]
 
