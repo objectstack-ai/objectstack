@@ -41,7 +41,9 @@ import { keepInstalledAppColumns, printKeptInstalledColumns } from '../../utils/
 import {
   incompleteAnswer,
   installedPackagesOf,
+  limitDestructiveWhileUnread,
   printInstalledPackages,
+  refusalWhileUnread,
   unreadInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -411,6 +413,8 @@ export default class MigrateApply extends Command {
       const limits = flags.json ? new Map<ManagedDriftEntry, string>() : collectDriftApplyLimits(stack, drift);
       // [#30636] …and every entry on a table the sync refuses (withheld below).
       if (!flags.json) await addRefusedTableLimits(limits, drift, pending);
+      // [#44990] …and every destructive entry while an installed package is unread (refused below).
+      if (!flags.json) limitDestructiveWhileUnread(limits, drift, stack.composition);
       // [#24958] Each drop gate below reads at most once per run: the listing
       // and the gate share that read, so they cannot answer differently.
       const gateReads = new DropGateReads();
@@ -517,6 +521,32 @@ export default class MigrateApply extends Command {
         }
         // The refusal sentence itself is printed once, on stderr, by `run()`'s
         // shared choke point — not duplicated here.
+        return;
+      }
+
+      // ── [#44990] REFUSE DESTRUCTIVE CHANGES WHILE AN INSTALLED PACKAGE IS UNREAD ──
+      //
+      // Placed by the rule above: below the report, above the prompt and both
+      // writes. The fields its install record declares are kept already
+      // (`installed-app-columns.ts`); a record that cannot be parsed declares
+      // none, and what the package changed on an existing field is unknown, so
+      // a destructive entry can still delete data it uses once it loads.
+      // Without the flag, or with no destructive entry, the run goes on: what
+      // it applies then (a relaxed NOT NULL, a dropped default) deletes nothing,
+      // and is planned the other way once the package is read.
+      const destructiveRefused = allowDestructive && grouped.destructive.length > 0
+        ? refusalWhileUnread(stack.composition, 'a column one of them uses may be among the destructive changes.')
+        : null;
+      if (destructiveRefused !== null) {
+        if (flags.json) {
+          await emitJson({
+            ...target, created: [], applied: [], skipped: drift, pending,
+            message: 'refused_installed_packages_not_read', detail: destructiveRefused,
+          }, 1, { compact: true });
+          return;
+        }
+        printError(destructiveRefused);
+        this.exit(1);
         return;
       }
 

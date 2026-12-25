@@ -11,6 +11,11 @@
  *
  * And one rule of `plan` / `apply`: a leftover column in the installed app's OWN
  * table is listed and kept, whatever the flags; every other entry is as before.
+ *
+ * While the app is unread, only a write that would lose its data or place
+ * something for good is refused: destructive `apply`, `packageless-overlays
+ * --apply`, `stored-references bind`, and the protocol switch for the forms the
+ * app itself ships.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +36,7 @@ import MigrateStoredForms from './stored-forms.js';
 import MigrateStoredReferencesBind from './stored-references/bind.js';
 import MigrateStoredReferences from './stored-references/index.js';
 import MigrateUnmappedColumns from './unmapped-columns.js';
+import { formNamesOfManifest } from '../../utils/unread-installed-forms.js';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at
 // MODULE LOAD: the commands reach them through dynamic `import()`s inside
@@ -397,8 +403,6 @@ describe('an installed app the release does not load (#44990)', () => {
   it.each([
     ['security-catalog-overlays', MigrateSecurityCatalogOverlays, [], 'nothing here refuses the cold boot'],
     ['packageless-overlays', MigratePackagelessOverlays, [], 'nothing to move'],
-    ['stored-forms', MigrateStoredForms, [], 'The upgrade can switch'],
-    ['protocol', MigrateProtocol, ['--to', '19'], 'The deployment can switch'],
     ['stored-references', MigrateStoredReferences, [], 'nothing to review'],
   ] as Array<[string, Runnable, string[], string]>)('%s names it and does not say there is nothing to do', async (_name, command, argv, allClear) => {
     const { payload } = await run(command, ...argv, '--json');
@@ -410,10 +414,61 @@ describe('an installed app the release does not load (#44990)', () => {
     expect(printed).toContain('in what could be read, but 1 installed package(s) could not be read (named above).');
   }, CASE_TIMEOUT_MS);
 
-  it('stored-references bind names it before it writes', async () => {
-    const { printed } = await run(MigrateStoredReferencesBind, '--table', 'sys_sharing_rule', '--id', 'r_both', '--package', INST, '--yes');
+  it('security-catalog-overlays exits 1 over an empty list: what the cold boot refuses is not known', async () => {
+    const listed = await run(MigrateSecurityCatalogOverlays, '--json');
+    expect(listed.payload).toMatchObject({ listed: 0, installedPackages: NOT_READ() });
+    expect(listed.exitCode).toBe(1);
+    expect((await run(MigrateSecurityCatalogOverlays, '--apply', '--yes', '--json')).exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
+  it('packageless-overlays --apply is refused and moves nothing', async () => {
+    const before = await stored();
+    const applied = await run(MigratePackagelessOverlays, '--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: NOT_READ() });
+    expect(applied.payload.message).toContain(`${INST}@1.4.0`);
+    expect(applied.exitCode).toBe(1);
+    const shown = await run(MigratePackagelessOverlays, '--apply', '--yes');
+    expectNamed(shown.printed);
+    expect(shown.printed).toContain('Refused: 1 installed package(s) could not be read');
+    expect(await stored()).toEqual(before);
+  }, CASE_TIMEOUT_MS);
+
+  it('stored-references bind is refused before it writes', async () => {
+    // The host app is a candidate this boot does know, and still not the only one.
+    const refused = await run(MigrateStoredReferencesBind, '--table', 'sys_sharing_rule', '--id', 'r_both', '--package', HOST, '--yes', '--json');
+    expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: NOT_READ() });
+    expect(refused.exitCode).toBe(1);
+    const { printed } = await run(MigrateStoredReferencesBind, '--table', 'sys_sharing_rule', '--id', 'r_both', '--package', HOST, '--yes');
     expectNamed(printed);
     expect(await sql(db, "SELECT package_id FROM sys_sharing_rule WHERE id = 'r_both'")).toEqual([{ package_id: null }]);
+  }, CASE_TIMEOUT_MS);
+
+  it('apply --allow-destructive is refused over a destructive change, and plan offers no command that drops it', async () => {
+    const plan = await run(MigratePlan);
+    expect(plan.printed).toContain('hst_deal.inst_score');
+    expect(plan.printed).toContain('"os migrate apply" refuses destructive changes while an installed package could not be read');
+    expect(plan.printed).not.toContain('add --allow-destructive');
+    expect(plan.printed).not.toContain('to drop it');
+
+    const refused = await run(MigrateApply, '--allow-destructive', '--yes', '--json');
+    expect(refused.payload).toMatchObject({ message: 'refused_installed_packages_not_read', applied: [], created: [], installedPackages: NOT_READ() });
+    expect(refused.payload.skipped.map((d: any) => d.column).sort()).toEqual(['old_stage']);
+    expect(refused.payload.keptInstalledColumns).toEqual([expect.objectContaining({ column: 'inst_score', reason: 'app_not_read' })]);
+    expect(refused.exitCode).toBe(1);
+    const shown = await run(MigrateApply, '--allow-destructive', '--yes');
+    expect(shown.printed).toContain('Refused: 1 installed package(s) could not be read');
+    expect(shown.exitCode).toBe(1);
+    expect(await sql(db, 'SELECT inst_score, old_stage FROM hst_deal')).toEqual([{ inst_score: 42, old_stage: 'won' }]);
+
+    // Without the flag the run goes on, and still drops nothing.
+    const plain = await run(MigrateApply, '--yes', '--json');
+    expect(plain.exitCode).toBe(0);
+    expect(plain.payload.applied).toEqual([]);
+    expect(await columnsOf('hst_deal')).toEqual(expect.arrayContaining(['inst_score', 'old_stage']));
+    // With nothing destructive in the plan the flag alone refuses nothing.
+    await sql(db, 'ALTER TABLE hst_deal DROP COLUMN old_stage');
+    await sql(db, 'ALTER TABLE hst_deal DROP COLUMN inst_score');
+    expect((await run(MigrateApply, '--allow-destructive', '--yes', '--json')).exitCode).toBe(0);
   }, CASE_TIMEOUT_MS);
 
   it('plan and apply name it, and an otherwise clean database is not "in sync"', async () => {
@@ -433,14 +488,6 @@ describe('an installed app the release does not load (#44990)', () => {
     expect(applied.payload).toMatchObject({ message: 'in_sync_partial', installedPackages: NOT_READ(), keptInstalledColumns: [] });
   }, CASE_TIMEOUT_MS);
 
-  it('apply --allow-destructive keeps the live field its install record declares, and drops the host\'s own leftover', async () => {
-    const kept = [{ table: 'hst_deal', column: 'inst_score', package: INST, version: '1.4.0', reason: 'app_not_read' }];
-    const { payload } = await run(MigrateApply, '--allow-destructive', '--yes', '--json');
-    expect(payload).toMatchObject({ installedPackages: NOT_READ(), keptInstalledColumns: kept });
-    expect(payload.applied).toEqual([expect.objectContaining({ table: 'hst_deal', column: 'old_stage' })]);
-    expect(await sql(db, 'SELECT inst_score FROM hst_deal')).toEqual([{ inst_score: 42 }]);
-  }, CASE_TIMEOUT_MS);
-
   it('keeps a column by its key when the field carries another name, and one under an earlier key of a field', async () => {
     await sql(db, 'ALTER TABLE hst_deal ADD COLUMN inst_points float');
     install({ loads: false, manifest: { ...instManifest, objectExtensions: [{ extend: 'hst_deal', fields: {
@@ -456,6 +503,7 @@ describe('an installed app the release does not load (#44990)', () => {
     const both = await run(MigrateUnmappedColumns, '--object', 'hst_deal');
     expect(both.printed).toMatch(new RegExp(`inst_score .*a field of the installed app ${INST}, KEPT`));
     expect(both.printed).toContain('Convert the values of the columns not marked KEPT');
+    expect(both.printed).toContain('then, once each installed app can be read, run "os migrate apply --allow-destructive" to drop them.');
     await sql(db, 'ALTER TABLE hst_deal DROP COLUMN old_stage');
     const alone = await run(MigrateUnmappedColumns, '--object', 'hst_deal');
     expect(alone.printed).toContain('There is nothing to convert: an installed app uses each of these columns.');
@@ -468,6 +516,76 @@ describe('an installed app the release does not load (#44990)', () => {
     expect(payload.code).toBe('OBJECT_NOT_FOUND');
     expect(payload.error).toContain(`The installed package ${INST}@1.4.0 was built for another protocol major`);
   }, CASE_TIMEOUT_MS);
+});
+
+describe('the protocol-19 switch while an installed app is unread (#44990)', () => {
+  const HELD = [{ form: 'inst_task.contact', package: INST, version: '1.4.0', file: `${INST}.json` }];
+  const switched = async () => (await sql(db, "SELECT id FROM sys_migration WHERE id = 'adr-0159-form-type-switch'")).length > 0;
+
+  it('waits for a form the unread app ships: preview and --apply exit 1, nothing is written, and the way out is named', async () => {
+    install({ loads: false });
+    const before = await stored();
+    const forms = await run(MigrateStoredForms, '--json');
+    expect(forms.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+
+    const preview = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(preview.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+    expect(preview.exitCode).toBe(1);
+
+    const applied = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expect(applied.exitCode).toBe(1);
+    expectNamed(applied.printed);
+    expect(applied.printed).toContain(`1 stored form(s) are or may be its own ('inst_task.contact' of ${INST}@1.4.0)`);
+    expect(applied.printed).toContain('deployment/cli#when-this-release-cannot-load-an-installed-app');
+    expect(await stored()).toEqual(before);
+    expect(await switched()).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for a row already in the unread app\'s customization package, where --apply used to fail after a clean preview', async () => {
+    install({ loads: false });
+    await sql(db, `UPDATE sys_metadata SET package_id = '${INST}.custom' WHERE id = 'm_form'`);
+    const preview = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(preview.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+    expect(preview.exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
+  it('switches when no stored form is the unread app\'s, and names the app', async () => {
+    install({ loads: false });
+    // The environment's own form, on the host app's object; the app's form row is gone.
+    await sql(db, `UPDATE sys_metadata SET name = 'hst_deal.intake',
+      metadata = replace(replace(metadata, 'inst_task.contact', 'hst_deal.intake'), 'inst_task', 'hst_deal') WHERE id = 'm_form'`);
+    const applied = await run(MigrateProtocol, '--to', '19', '--apply', '--yes', '--json');
+    expect(applied.payload, JSON.stringify(applied.payload).slice(0, 600)).toMatchObject({ switched: true, installedPackages: NOT_READ() });
+    expect(applied.exitCode).toBe(0);
+    expect(await switched()).toBe(true);
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for a form that would become the environment\'s own while a record cannot be read at all, and only then', async () => {
+    mkdirSync(ledger, { recursive: true });
+    writeFileSync(join(ledger, 'com.example.torn.json'), '{"manifestId": "com.exa');
+    const held = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(held.payload).toMatchObject({
+      canSwitch: false, formsOfUnreadPackages: [{ form: 'inst_task.contact', package: null, file: 'com.example.torn.json' }],
+    });
+    expect(held.exitCode).toBe(1);
+    const shown = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expect(shown.printed).toContain("'inst_task.contact', which may be of the app recorded in com.example.torn.json");
+    expect(await switched()).toBe(false);
+
+    await sql(db, "DELETE FROM sys_metadata WHERE id = 'm_form'");
+    const applied = await run(MigrateProtocol, '--to', '19', '--apply', '--yes', '--json');
+    expect(applied.payload.installedPackages.notRead).toEqual([expect.objectContaining({ file: 'com.example.torn.json', reason: 'unreadable_file' })]);
+    expect(applied.payload.switched).toBe(true);
+    expect(applied.exitCode).toBe(0);
+  }, CASE_TIMEOUT_MS);
+
+  it('reads the form names of a manifest built before protocol 19, and of a bundle\'s members', () => {
+    const old = { views: [{ object: 'a_task', list: { type: 'grid' }, form: { type: 'simple' }, formViews: { contact: { type: 'simple' } } }] };
+    expect(formNamesOfManifest(old).sort()).toEqual(['a_task.contact', 'a_task.form']);
+    expect(formNamesOfManifest({ packages: [{ manifest: old }, { manifest: { forms: [{ name: 'b.new' }] } }] }).sort())
+      .toEqual(['a_task.contact', 'a_task.form', 'b.new']);
+    expect(formNamesOfManifest(undefined)).toEqual([]);
+  });
 });
 
 describe('organization-ownership --apply (#44990)', () => {
@@ -508,6 +626,22 @@ describe('organization-ownership --apply (#44990)', () => {
     expect((await sql(db, 'pragma table_info("inst_task")')).find((c) => c.name === 'organization_id').notnull).toBe(1);
   }, CASE_TIMEOUT_MS);
 
+  it('completes while the app does not load and nobody holds its set, and a second run after it loads adds its constraint', async () => {
+    const constraint = async () => (await sql(db, 'pragma table_info("inst_task")')).find((c) => c.name === 'organization_id').notnull;
+    await sql(db, "DELETE FROM sys_user_permission_set WHERE id = 'ups1'");
+    install({ loads: false });
+    const first = await ceremony('first');
+    expect(first.exitCode).toBe(0);
+    expectNamed(first.printed);
+    expect(first.printed).toContain('Once it loads, run this command again');
+    expect(await sql(db, "SELECT organization_id FROM inst_task WHERE id = 't2'")).toEqual([{ organization_id: ORG }]);
+    expect(await constraint()).toBe(0);
+
+    install({ loads: true });
+    expect((await ceremony('second')).exitCode).toBe(0);
+    expect(await constraint()).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
   it('blocks on the grant while the app does not load, and says not to remove it', async () => {
     install({ loads: false });
     const { printed, exitCode } = await ceremony('unread');
@@ -528,8 +662,8 @@ describe('where the installed apps were read from (#44990)', () => {
     expect(payload.error).toContain('OS_HOME');
   }, CASE_TIMEOUT_MS);
 
-  it('protocol --apply names an unread app before it moves a form', async () => {
-    install({ loads: false });
+  it('protocol --apply names an unread app that ships none of the forms before it moves one', async () => {
+    install({ loads: false, manifest: { ...instManifest, forms: [], views: [] } });
     const { printed } = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
     expectNamed(printed);
     expect(printed.indexOf('this answer is INCOMPLETE')).toBeLessThan(printed.indexOf('Moving the stored forms'));

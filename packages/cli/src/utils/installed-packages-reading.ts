@@ -20,7 +20,8 @@
  * composing it: its `init()` declares a table, and a boot that does not hold its
  * DDL back would create it. A composition `serve` mounts no door on (a runtime
  * host kernel) serves no ledger either: {@link InstalledPackagesProbe.reading}
- * stays `null`, which every face says is NOT covered, never "none".
+ * stays `null`, which every `os migrate` face says is NOT covered, never "none"
+ * (`os audit verify` carries the `null` in its `--json` only).
  */
 
 import chalk from 'chalk';
@@ -313,4 +314,48 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
 export function incompleteAnswer(composition: ReadComposition, found: string): string | null {
   const unread = unreadInstalledPackages(composition);
   return unread === 0 ? null : `${found} in what could be read, but ${unread} installed package(s) could not be read (named above).`;
+}
+
+/** The error a write is refused with while an installed package could not be read. */
+export const INSTALLED_PACKAGES_NOT_READ = 'installed_packages_not_read';
+
+/**
+ * The packages a write is refused over. Not the ones a run that composed no
+ * deployment left unexamined: nothing is wrong with those, no other version of
+ * them would change it, and that run reaches the metadata tables alone.
+ */
+export const refusedOver = (composition: ReadComposition): InstalledPackageNotRead[] =>
+  (installedPackagesOf(composition)?.notRead ?? []).filter((pkg) => pkg.message !== NOTHING_COMPOSED_HERE);
+
+/**
+ * [#44990] Why a write is refused over an incomplete reading, or `null` when
+ * every installed package was read. Only a write that would lose data or place
+ * something for good on the missing answer asks this; every other run goes on
+ * and names the package. `because` completes "…could not be read, so …".
+ */
+export function refusalWhileUnread(composition: ReadComposition, because: string): string | null {
+  const notRead = refusedOver(composition);
+  if (notRead.length === 0) return null;
+  const named = notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
+  return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} Nothing was written. Install a `
+    + 'version of each that this release loads, or uninstall it, then run this again.';
+}
+
+/**
+ * [#44990] Say on each destructive entry of a drift report that `os migrate
+ * apply` refuses it for now, in the place of a driver's own apply limit: the
+ * column may be one the unread package uses, so no line may name the command
+ * that drops it.
+ */
+export function limitDestructiveWhileUnread<D extends { category: string }>(
+  limits: Map<D, string>,
+  drift: readonly D[],
+  composition: ReadComposition,
+): void {
+  if (refusedOver(composition).length === 0) return;
+  for (const entry of drift) {
+    if (entry.category !== 'destructive' || limits.has(entry)) continue;
+    limits.set(entry, '"os migrate apply" refuses destructive changes while an installed package could not be read (named above): '
+      + 'the package may declare what this finding misses.');
+  }
 }

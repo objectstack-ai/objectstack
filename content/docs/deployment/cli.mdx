@@ -1604,7 +1604,8 @@ report does not cover these apps' data.
   one of your tables reads as orphaned.
 - **An app this release cannot load is named**, with the reason: it was built for
   another protocol major, its metadata was refused, or its record cannot be
-  read. The run then says that its answer is incomplete.
+  read. The run then says that its answer is incomplete, and a few
+  writes are [refused until it loads](#when-this-release-cannot-load-an-installed-app).
 - **A deployment that consists of installed apps alone is not covered by `plan`,
   `apply` and `unmapped-columns`.** With no `objectstack.config.ts` and no
   compiled artifact these three examine only the platform's metadata tables, and
@@ -1629,6 +1630,43 @@ read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,
 looked at, which does not mean that none is installed. `plan` and `apply` list
 the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 `app_not_read`; they are never in `changes`, `applied` or `skipped`.
+
+##### When this release cannot load an installed app
+
+These runs stop, write nothing and exit `1` while an installed app could not be
+read, because they would delete its data or place something for good without
+knowing it:
+
+| Command | Stops when | `--json` |
+|---|---|---|
+| `os migrate apply --allow-destructive` | the plan holds a destructive change | `message: refused_installed_packages_not_read` |
+| `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
+| `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
+| `os migrate protocol --to 19`, the preview included | a stored form that would move or be removed belongs to the app; or, where the record itself cannot be read, a form would become the environment's own | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
+
+`os migrate security-catalog-overlays` finishes its work and exits `1`, since
+what the cold boot refuses is not fully known. `os migrate stored-forms` answers
+`canSwitch: false` for the same forms as `protocol`. Every other run, plain
+`os migrate apply` included, goes on and names the app.
+
+To go on, install a version of the app that this release loads. A running
+server of this release takes it with
+[`os package install`](#os-package-install). Before the switch to protocol 19 no
+such server starts on the deployment's database, so use one on an empty
+database, with the deployment's own `OS_HOME`:
+
+1. Stop the deployment.
+2. Start the new release on a database file that does not exist yet:
+   `OS_HOME=HOME_OF_THE_DEPLOYMENT os dev --artifact dist/objectstack.json --database file:/tmp/empty.db --port 3999`
+3. Install the app's version for this release into it:
+   `os package install ./app.json --url http://localhost:3999 --email admin@objectos.ai --password admin123`.
+   This replaces the app's record in the install ledger.
+4. Stop that server, delete its database file, and run the command again.
+5. Once the deployment serves the new release, install the same version there
+   again if you want its sample data: an install loads it into the database of
+   the server it runs on, and that was the empty one.
+
+If the app has no version for this release, stay on the release you are running.
 
 #### `os migrate multi-value-columns`
 

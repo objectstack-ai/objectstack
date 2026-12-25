@@ -6,8 +6,10 @@ import chalk from 'chalk';
 import { printHeader, printSuccess, printWarning, printError, printInfo, emitJson, errorCodeFields, isExitSignal } from '../../../utils/format.js';
 import { bootSchemaStack } from '../../../utils/schema-migrate.js';
 import {
+  INSTALLED_PACKAGES_NOT_READ,
   installedPackagesOf,
   printInstalledPackages,
+  refusalWhileUnread,
 } from '../../../utils/installed-packages-reading.js';
 import { describeUnloadableHostConfig } from '../../../utils/schema-migration-plugins.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../../utils/migrate-occupancy-gate.js';
@@ -122,9 +124,20 @@ export default class MigrateStoredReferencesBind extends Command {
     let exitCode = 1;
     try {
       const unloadable = describeUnloadableHostConfig(stack.composition);
+      // [#44990] The reference may be the unread package's, and a bound row is never asked about again.
+      const refused = refusalWhileUnread(stack.composition, 'not every candidate for this reference is known.');
       if (unloadable !== null) {
         if (json) await emitJson({ error: 'host_config_unloadable', message: unloadable }, 0, { compact: true });
         else printError(unloadable);
+      } else if (refused !== null) {
+        if (json) {
+          await emitJson({
+            error: INSTALLED_PACKAGES_NOT_READ, message: refused, installedPackages: installedPackagesOf(stack.composition),
+          }, 0, { compact: true });
+        } else {
+          printInstalledPackages(stack.composition, 'It is no candidate for this reference here.');
+          printError(refused);
+        }
       } else {
         const engine = stack.kernel.getService('objectql') as (StoredReferenceEngine & { registry?: StoredReferenceRegistry }) | undefined;
         if (typeof engine?.find !== 'function' || typeof engine.update !== 'function' || !engine.registry) {

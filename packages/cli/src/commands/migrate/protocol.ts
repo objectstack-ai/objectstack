@@ -24,6 +24,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import { formsOfUnreadPackages, formsOfUnreadPackagesText } from '../../utils/unread-installed-forms.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -306,6 +307,9 @@ export default class MigrateProtocol extends Command {
       : listStoredFormsOf(protocol as Protocol);
 
     const before = await census();
+    // [#44990] The forms of an installed app that could not be read. The switch waits
+    // for them: moved without the app they land, for good, where they do not belong.
+    const unreadForms = formsOfUnreadPackages(stack.composition, before);
     const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
 
     // ── Preview ────────────────────────────────────────────────────────────
@@ -313,7 +317,7 @@ export default class MigrateProtocol extends Command {
       const holds = protocolHolds(before);
       const runRefused = storedFormRunRefusal(before, (protocol as { engine?: unknown }).engine);
       const bodyRefusals = storedFormBodyRefusals(before);
-      const canSwitch = before.precheck.canSwitch && runRefused === undefined && bodyRefusals.length === 0;
+      const canSwitch = before.precheck.canSwitch && runRefused === undefined && bodyRefusals.length === 0 && unreadForms.length === 0;
       if (json) {
         reads.notice(true);
         await emitJson({
@@ -323,6 +327,7 @@ export default class MigrateProtocol extends Command {
           counts: before.precheck.counts,
           holds,
           bodyRefusals,
+          formsOfUnreadPackages: unreadForms,
           forms: before.forms,
           drafts: before.drafts,
           sharedSlugs: before.sharedSlugs,
@@ -345,6 +350,10 @@ export default class MigrateProtocol extends Command {
         printWarning(protocolBodyRefusalText(to, before));
         return 1;
       }
+      if (unreadForms.length > 0) {
+        printWarning(formsOfUnreadPackagesText(to, unreadForms));
+        return 1;
+      }
       const incomplete = incompleteAnswer(stack.composition, `Nothing that holds the switch to protocol ${to} was found`);
       if (incomplete !== null) {
         printWarning(incomplete);
@@ -360,12 +369,14 @@ export default class MigrateProtocol extends Command {
     const engine = (protocol as { engine?: unknown }).engine;
     const runRefused = storedFormRunRefusal(before, engine);
     const bodyRefusals = storedFormBodyRefusals(before);
-    if (!before.precheck.canSwitch || runRefused !== undefined || bodyRefusals.length > 0) {
+    if (!before.precheck.canSwitch || runRefused !== undefined || bodyRefusals.length > 0 || unreadForms.length > 0) {
       const holds = protocolHolds(before);
-      const message = runRefused ?? (before.precheck.canSwitch ? protocolBodyRefusalText(to, before) : protocolRefusalText(to, holds));
+      const message = runRefused ?? (!before.precheck.canSwitch
+        ? protocolRefusalText(to, holds)
+        : bodyRefusals.length > 0 ? protocolBodyRefusalText(to, before) : formsOfUnreadPackagesText(to, unreadForms));
       if (json) {
         reads.notice(true);
-        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, bodyRefusals, duration: timer.elapsed() });
+        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, bodyRefusals, formsOfUnreadPackages: unreadForms, duration: timer.elapsed() });
         return 1;
       }
       this.printPreamble(stack, reads);

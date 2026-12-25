@@ -22,6 +22,7 @@ import {
   incompleteAnswer,
   installedPackagesOf,
   printInstalledPackages,
+  unreadInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -314,7 +315,9 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows, stack.driver) : [];
     const deleted = outcomes.filter((o) => o.outcome === 'deleted').length;
     const failed = outcomes.filter((o) => o.outcome === 'failed').length;
-    const exitCode = (apply ? failed > 0 : rows.length > 0) ? 1 : 0;
+    // [#44990] A script reads exit 0 as "the cold boot refuses nothing", which an
+    // unread installed package leaves unknown.
+    const exitCode = (apply ? failed > 0 : rows.length > 0) || unreadInstalledPackages(composition) > 0 ? 1 : 0;
 
     if (json) {
       reads.notice(true);

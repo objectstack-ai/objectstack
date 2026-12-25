@@ -22,8 +22,10 @@ import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
+  INSTALLED_PACKAGES_NOT_READ,
   installedPackagesOf,
   printInstalledPackages,
+  refusalWhileUnread,
 } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -341,6 +343,22 @@ export default class MigratePackagelessOverlays extends Command {
     if (unloadable !== null) {
       if (json) await emitJson({ error: 'host_config_unloadable', message: unloadable }, 0, { compact: true });
       else printError(unloadable);
+      return 1;
+    }
+    // [#44990] A name the unread package ships may be one a loaded package ships
+    // too, and the row would move into that one's customization for good.
+    const refused = apply
+      ? refusalWhileUnread(stack.composition, 'a row stored over a name one of them ships could be moved into another package.')
+      : null;
+    if (refused !== null) {
+      if (json) {
+        await emitJson({
+          error: INSTALLED_PACKAGES_NOT_READ, message: refused, installedPackages: installedPackagesOf(stack.composition),
+        }, 0, { compact: true });
+      } else {
+        printInstalledPackages(stack.composition, 'A row stored over a name it ships counts as environment metadata here.');
+        printError(refused);
+      }
       return 1;
     }
     const protocol = stack.kernel.getService('protocol') as MigrationProtocol | undefined;
