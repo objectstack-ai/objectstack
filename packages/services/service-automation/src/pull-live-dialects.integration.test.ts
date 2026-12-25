@@ -287,8 +287,8 @@ function declareCell(cell: Cell): void {
         });
 
         it.each([
-            ['incremental', DATASOURCE()], ['full', DATASOURCE({ full: true, deletedField: undefined })],
-        ])('two mappings fill one object, %s: after the rows of one are purged, the next pull of the other writes them all again', async (_what, mapping) => {
+            ['incremental', DATASOURCE(), 1], ['full', DATASOURCE({ full: true, deletedField: undefined }), 3],
+        ])('two mappings fill one object, %s: after the rows of one are purged, the next pull of the other writes them all again', async (_what, mapping, readNext) => {
             const h = await rig(cell, mapping);
             for (const [no, ms] of [['A', 1], ['B', 2], ['C', 3]] as const) await h.put(no, ms);
             await h.pull();
@@ -302,7 +302,7 @@ function declareCell(cell: Cell): void {
             expect(await h.copies()).toEqual(before);
             // Once: the pull after it reads from the position again.
             const again = await h.pull();
-            expect(again.pulled).toBe(mapping.datasourceSource.full ? 3 : 1);
+            expect(again.pulled).toBe(readNext);
         });
 
         it('connector: a pull that was reading while another mapping\'s rows were purged does not hold the position it reached', async () => {
