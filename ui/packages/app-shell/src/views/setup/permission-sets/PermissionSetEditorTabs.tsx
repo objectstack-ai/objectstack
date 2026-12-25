@@ -202,7 +202,7 @@ function FieldRows({
   const restore = (field: string, cell: 'readable' | 'editable') =>
     app && onChange?.(withCellRestored(definition, app, 'field', `${object}.${field}`, cell));
   return (
-    <div className="space-y-2 py-1 pl-4" data-testid="permission-set-field-rows">
+    <div className="space-y-2 py-1 ps-4" data-testid="permission-set-field-rows">
       <table className="w-full max-w-lg text-xs">
         <thead>
           <tr className="text-muted-foreground">
@@ -487,7 +487,7 @@ export function ObjectPermissionsTab({
                             data-testid="permission-set-fields-toggle"
                           >
                             {expanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                            {restricted > 0 ? c('obj.fieldsRestricted', { n: restricted }) : c('obj.fieldsAll')}
+                            {restricted > 0 ? c('obj.fieldsRestricted', { count: restricted }) : c('obj.fieldsAll')}
                           </button>
                         )}
                       </TableCell>
@@ -586,7 +586,7 @@ export function SystemFunctionsTab({
                     </Badge>
                   )}
                 </div>
-                {cap.description && <div className="text-xs text-muted-foreground">{cap.description}</div>}
+                {cap.description && <div className="text-xs text-muted-foreground"><span dir="auto">{cap.description}</span></div>}
               </div>
               <MarkedCell
                 adjust={adjust}
@@ -626,7 +626,10 @@ function ruleText(rule: RecordRule, c: PermissionSetsC, fieldLabel: (object: str
   const attr = (USER_ATTRS as readonly string[]).includes(simple.userField)
     ? c(`rules.attr.${simple.userField}` as PermissionSetsCopyKey)
     : simple.userField;
-  return `${fieldLabel(rule.object, simple.field)} ${c(simple.op === '==' ? 'rules.equals' : 'rules.notEquals')} ${c('rules.currentAttr', { attr })}`;
+  return c(simple.op === '==' ? 'rules.whenEquals' : 'rules.whenNotEquals', {
+    field: fieldLabel(rule.object, simple.field),
+    value: c('rules.currentAttr', { attr }),
+  });
 }
 
 function RuleDialog({
@@ -675,7 +678,7 @@ function RuleDialog({
             } as RecordRule);
           }}
         >
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{c(editing ? 'rules.editTitle' : 'rules.addTitle')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -779,7 +782,7 @@ export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps)
                     <TableCell>{label(r.object)}</TableCell>
                     <TableCell className="whitespace-nowrap">{kindLabel(r)}</TableCell>
                     <TableCell>
-                      <span className={cn(!simple && 'font-mono text-xs')}>{ruleText(r, c, fieldLabel)}</span>
+                      <span dir={simple ? undefined : 'ltr'} className={cn(!simple && 'font-mono text-xs')}>{ruleText(r, c, fieldLabel)}</span>
                       {!simple && onChange && <div className="text-xs text-muted-foreground">{c('rules.notSimple')}</div>}
                     </TableCell>
                     {onChange && (

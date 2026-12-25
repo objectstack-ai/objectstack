@@ -658,7 +658,7 @@ function AddExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="permission-set-exceptions-add-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.addTitle', { set: setLabel })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
@@ -809,7 +809,7 @@ function FixExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-md" data-testid="permission-set-exceptions-fix-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.fixTitle', { name })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">

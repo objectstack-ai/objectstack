@@ -16,4 +16,4 @@ The words are a new group of the namespace `@object-ui/i18n/namespaces/setup-acc
 
 The Studio namespace (`@object-ui/i18n/namespaces/studio`) loses `engine.setup.accessDirectory.notAllowed`, released in 19.0.0, from both locales it ships: en, zh. No code reads it. If a deployment overrides it, that override no longer applies: move the text to `setupAccess.directory.notAllowed`, the key the page reads now.
 
-Still in English outside Chinese: one permission set's page (with the same list and the same banner) and the datasource pages in Setup.
+Still in English outside Chinese: the datasource pages in Setup.
