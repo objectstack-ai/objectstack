@@ -106,6 +106,7 @@ import {
   filterCounts,
   inFilter,
   delegatePlaceableUnits,
+  holdsInUnit,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
@@ -445,9 +446,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [positions.positions, name, delegable, givesAdministrator],
   );
 
-  const holding = React.useMemo(
-    () => new Set(rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
-    [rows, nowMs],
+  // Where departments exist a holder may be added in another one, so the dialog lists them too (objectstack#44073).
+  const leftOut = React.useMemo(
+    () => new Set(unitsRegistered ? [] : rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
+    [rows, nowMs, unitsRegistered],
   );
   const readOnly = !canAdd && !canRemove;
 
@@ -657,7 +659,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           nowMs={nowMs}
           organizationMembersOnly={memberOrganization !== null}
           administrator={givesAdministrator(name)}
-          loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
+          loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding: leftOut, unitsRegistered })}
+          holdsIn={(userId, unitId) => holdsInUnit(rows, userId, unitId, activeOrganizationId, nowMs)}
           loadUnits={unitsRegistered ? () => readAnchorUnits(adapter, placeable) : undefined}
           unitRequired={placeable !== null}
           said={said}

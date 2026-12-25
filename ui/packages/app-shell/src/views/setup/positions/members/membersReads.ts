@@ -12,8 +12,8 @@
  *  - the departments' names from `sys_business_unit`, where the composition
  *    registers it;
  *  - the people the admin may add: the active organization's members
- *    (`readOrganizationMemberIds`, as the holder list read them) who do not
- *    hold the position yet.
+ *    (`readOrganizationMemberIds`, as the holder list read them), less the
+ *    people the caller leaves out.
  *
  * A refused read of the rows or the people rejects: the tab says the read
  * failed, in the server's words, and never draws an empty list for it. A
@@ -136,7 +136,7 @@ export interface MemberCandidates {
 
 /**
  * The people who may be added: the members of `organizationId` (or, where the
- * server judges no membership, every user) who do not hold the position.
+ * server judges no membership, every user), less those in `holding`.
  * A refused read rejects.
  */
 export async function readCandidates(

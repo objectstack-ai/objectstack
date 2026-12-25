@@ -29,7 +29,7 @@ Metadata-protocol: semantic
 
 **Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant only in another position or a membership role.
 
-**Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. One person holds a position once in an organization, so the ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or use a second position.
+**Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. The ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or assign the same position in the other unit too. The version before the upgrade refuses the same position in a second unit, so to prepare there, use a second position.
 
 **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
 

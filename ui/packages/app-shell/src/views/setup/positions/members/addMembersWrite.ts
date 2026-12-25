@@ -70,7 +70,7 @@ export async function addMembers(
 ): Promise<AddMembersOutcome> {
   const { position, rows, activeOrganizationId, zone, nameOf, c } = opts;
   const validUntil = choice.endDay ? validUntilForEndDay(choice.endDay, zone) : null;
-  const plan = planAdditions(choice.userIds, rows, Date.now(), activeOrganizationId);
+  const plan = planAdditions(choice.userIds, rows, choice.businessUnitId, Date.now(), activeOrganizationId);
   const failures: string[] = [];
   let conflict = plan.length < new Set(choice.userIds).size;
   const added: string[] = [];

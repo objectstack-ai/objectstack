@@ -300,24 +300,49 @@ export function matchesSearch(query: string, haystack: ReadonlyArray<string | nu
 
 // ── Adding ───────────────────────────────────────────────────────────
 
+/**
+ * The person's rows in the department an assignment is written for (`null`: no
+ * department named). One person holds one position once in each department, and
+ * at most once without one (objectstack#44073), so only these rows stand in the
+ * way of a new one there.
+ */
+function rowsInUnit(rows: readonly MemberRow[], userId: string, unitId: string | null, organizationId: string | null): MemberRow[] {
+  return rows.filter(
+    (r) => r.userId === userId && r.businessUnitId === unitId && (organizationId === null || r.organizationId === organizationId),
+  );
+}
+
+/** Whether `userId` still holds (or will hold) the position these rows assign, in that department. */
+export function holdsInUnit(
+  rows: readonly MemberRow[],
+  userId: string,
+  unitId: string | null,
+  organizationId: string | null,
+  nowMs: number,
+): boolean {
+  return rowsInUnit(rows, userId, unitId, organizationId).some((r) => isHolding(r, nowMs));
+}
+
 /** One person to add, and the ended row the add takes the place of, if any. */
 export interface PlannedAddition {
   userId: string;
-  /** The person's ended row of this position in the active organization: removed before the new row is written. */
+  /** The person's ended row of this position in the same department of the active organization: removed before the new row is written. */
   replaces: string | null;
 }
 
 /**
- * What adding `userIds` writes. A person who still holds the position (a
- * current or scheduled row) is skipped: the add would do nothing. A person
- * whose row in this organization has ended gets a fresh row in its place
- * (the unique index is `(user_id, position, organization_id)`, so a second
- * row would be refused): the ended row is removed first, then the new row is
- * written, so the new row's `granted_by` and `created_at` name this add.
+ * What adding `userIds` in department `unitId` (`null`: none named) writes. A
+ * person who still holds the position there (a current or scheduled row) is
+ * skipped: the add would do nothing. A person whose row there has ended gets a
+ * fresh row in its place (the server keeps one row per person, position,
+ * department and organization, so a second one would be refused): the ended row
+ * is removed first, then the new row is written, so the new row's `granted_by`
+ * and `created_at` name this add. A row in another department is left alone.
  */
 export function planAdditions(
   userIds: readonly string[],
   rows: readonly MemberRow[],
+  unitId: string | null,
   nowMs: number,
   activeOrganizationId: string | null,
 ): PlannedAddition[] {
@@ -326,9 +351,7 @@ export function planAdditions(
   for (const userId of userIds) {
     if (seen.has(userId)) continue;
     seen.add(userId);
-    const own = rows.filter(
-      (r) => r.userId === userId && (activeOrganizationId === null || r.organizationId === activeOrganizationId),
-    );
+    const own = rowsInUnit(rows, userId, unitId, activeOrganizationId);
     if (own.some((r) => isHolding(r, nowMs))) continue;
     out.push({ userId, replaces: own.find((r) => statusOf(r, nowMs) === 'ended')?.id ?? null });
   }
@@ -520,8 +543,8 @@ const removalOp = (id: string): MemberBatchOp => ({ object: MEMBER_OBJECT, actio
 /**
  * Re-adding a person whose row of `position` has ended (`replaces`): one
  * batch that removes the ended row and writes the fresh one, so the unique
- * `(user_id, position, organization_id)` index never answers a duplicate and
- * a refusal of either leaves the ended row as it was.
+ * index never answers a duplicate of the ended row and a refusal of either
+ * leaves the ended row as it was.
  */
 export function planReAdd(
   position: string,
@@ -541,11 +564,12 @@ export type MovePlanRefusal = 'samePosition' | 'alreadyHolds';
 
 /**
  * Moving the person of `row` to `target`: one batch that removes `row` and
- * writes the person's row of `target` — after removing the person's ended row
- * of `target`, if they have one, which the unique index would otherwise
- * refuse. `targetRows` are the person's rows of `target` the caller reads;
- * one that still holds (or will hold) the position makes the move nothing to
- * do, and it is refused here, before any write.
+ * writes the person's row of `target` in the chosen department, after removing
+ * the person's ended row of `target` there, if they have one, which the unique
+ * index would otherwise refuse. `targetRows` are the person's rows of `target`
+ * the caller reads; one that still holds (or will hold) the position in that
+ * department makes the move nothing to do, and it is refused here, before any
+ * write. One in another department stays beside the new row.
  */
 export function planMove(
   row: MemberRow,
@@ -557,9 +581,7 @@ export function planMove(
   zone: string,
 ): MemberBatchPlan | MovePlanRefusal {
   if (target === currentPosition) return 'samePosition';
-  const own = targetRows.filter(
-    (r) => r.userId === row.userId && (row.organizationId === null || r.organizationId === row.organizationId),
-  );
+  const own = rowsInUnit(targetRows, row.userId, choice.businessUnitId, row.organizationId);
   if (own.some((r) => isHolding(r, nowMs))) return 'alreadyHolds';
   const ended = own.find((r) => statusOf(r, nowMs) === 'ended');
   const plan: MemberBatchPlan = { operations: [removalOp(row.id)], steps: ['removal'] };

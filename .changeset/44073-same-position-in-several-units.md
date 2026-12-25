@@ -1,0 +1,28 @@
+---
+'@objectstack/plugin-security': patch
+'@objectstack/metadata-protocol': patch
+'@objectstack/driver-mongodb': patch
+'@objectstack/cli': patch
+'@objectstack/plugin-sharing': patch
+'@objectstack/platform-objects': patch
+'@object-ui/app-shell': patch
+---
+
+feat(plugin-security): one person can hold the same position in several business units
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+Skills-docs: none — `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule; no published skill teaches the assignment's key
+
+**One person holds a position once in each business unit.** `sys_user_position` was unique by `(user_id, position, organization_id)`, so "sales manager of East" and "sales manager of South" could not both be given to one person. The key is now `(user_id, position, business_unit_id, organization_id)`. Each assignment applies in its own unit, and they add up.
+
+- **The same position in the same unit** is refused the second time, as before (409 `UNIQUE_VIOLATION`).
+- **An assignment without a unit** applies in every unit the person belongs to. A second one would only repeat the first, and removing one would leave the other in force, so there is at most one per person, position and organization. It can stand beside assignments that name a unit. A SQL UNIQUE treats an empty unit as distinct from every other, so the wider key alone would admit a second one: the runtime index `uniq_sys_user_position_unitless`, on `(user_id, position, organization_id)` where `business_unit_id` is empty, refuses it. `metadata-protocol` builds it at schema sync on SQL, and `driver-mongodb` at collection sync. MySQL before 8.0.13 and MariaDB before 10.3 have no form for it: they keep the old key and refuse a second unit, and one `error` line says so each boot.
+- **An upgraded database** keeps the old key until that index stands, so it is never without a rule over its rows. The old key goes with the next schema sync that applies safe changes, or with `os migrate apply`, which lists it; until then a second unit is still refused with 409. `os migrate plan` lists the new index and `os migrate duplicates` lists what would block it. No row is changed or deleted: a database that already holds two assignments without a unit for one person, position and organization keeps both, the build is refused, and the log names them.
+- **Setup → Positions → Members**: Add members lists the people who hold the position already too, so they can be added in another department. In the department chosen there they show as "already holds it" and cannot be picked. Moving a person to another position compares by department in the same way.
+- **A renamed position** (`renamedFrom`) carries its holders unit by unit. A row stays on the old name only when the person already holds the new one in the same unit.
+- **`os migrate record-depth`** proposes the same position in the other unit (`assign_in_second_unit`) where it proposed a second position.
+
+**Dates of a business unit membership written without a time zone** are read by the write rules as they are stored, in UTC. The rules read them in the server process's own zone before, so on a host that is not on UTC a membership whose end lay within that offset could be taken for ended, or a start and an end for the wrong order.
+
+The help of Primary Assignment says, in every platform language, that the next unit a person joins after the main one has ended becomes the main one.

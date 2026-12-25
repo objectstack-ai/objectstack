@@ -409,14 +409,45 @@ describe('Add members', () => {
     fireEvent.click(within(option).getByRole('checkbox'));
   };
 
-  it("offers the organization's members who do not hold the position, an ended holder included", async () => {
+  /** Who the dialog lists, and whether each may be picked for the department chosen in it. */
+  const listed = () =>
+    Object.fromEntries(
+      screen
+        .getAllByTestId('position-members-add-option')
+        .map((o) => [
+          o.getAttribute('data-user'),
+          within(o).getByRole('checkbox').hasAttribute('disabled') ? o.textContent!.includes('already') : 'pickable',
+        ]),
+    );
+
+  it("lists the organization's members; who holds the position in the chosen department is said to, and cannot be picked (objectstack#44073)", async () => {
     await mount();
     await openAdd();
-    const offered = screen.getAllByTestId('position-members-add-option').map((o) => o.getAttribute('data-user'));
-    expect(offered.sort()).toEqual(['u_4', 'u_5']);
+    // Following each person's own department: u_1 and the delegate u_3 hold it that way; u_2 holds it in East.
+    expect(listed()).toEqual({ u_1: true, u_2: 'pickable', u_3: true, u_4: 'pickable', u_5: 'pickable' });
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_east' } });
+    expect(listed()).toEqual({ u_1: 'pickable', u_2: true, u_3: 'pickable', u_4: 'pickable', u_5: 'pickable' });
   });
 
-  it("adds several people with an end day, a department and a note; an ended row is replaced by the person's fresh one in one batch", async () => {
+  it('adds a holder in another department: one new row, and the row in the first department stays (objectstack#44073)', async () => {
+    await mount();
+    await openAdd();
+    pick('u_2');
+    // Picked while it could be; East is where u_2 holds it, so nothing is left to add there.
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_east' } });
+    expect(screen.getByTestId('position-members-add-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+
+    await waitFor(() => expect(screen.queryByTestId('position-members-add-dialog')).toBeNull());
+    expect(adapter.create).toHaveBeenCalledTimes(1);
+    expect(adapter.create).toHaveBeenCalledWith('sys_user_position', { user_id: 'u_2', position: 'sales_mgr', business_unit_id: 'bu_south' });
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+    expect(rows.filter((r) => r.user_id === 'u_2').map((r) => r.business_unit_id)).toEqual(['bu_east', 'bu_south']);
+  });
+
+  it("adds several people with an end day, a department and a note; an ended row in that department is replaced by the person's fresh one in one batch", async () => {
+    rows = rows.map((r) => (r.id === 'up_4' ? { ...r, business_unit_id: 'bu_south' } : r));
     await mount();
     await openAdd();
     pick('u_4');

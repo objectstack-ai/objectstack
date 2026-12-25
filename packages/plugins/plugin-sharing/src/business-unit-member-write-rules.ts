@@ -46,11 +46,17 @@
  * as stored (`storedHookRow`), so an app hook that shapes the answer of the
  * write does not change it. The middleware below opens a transaction around
  * every create and every update that names a flag or a person, so the new
- * primary and the old one change together or not at all. None is opened when
- * the caller already has one, or where the table is not on the default
- * datasource (the engine's transaction covers that one only); there a move that
- * fails part-way leaves two primary memberships and an error, and the next
- * write that names one of them settles it.
+ * primary and the old one change together or not at all. When the caller
+ * already has one, the move joins it and shares its fate. Two cases have no
+ * transaction at all: the table is not on the default datasource (the engine's
+ * transaction covers that one only), or the default datasource's driver
+ * declares none. In those two the new membership and the switched-off one are
+ * two writes: a failure between them leaves two primary memberships and an
+ * error, and the next write that names one of them settles it.
+ *
+ * Inside a transaction the engine refuses a hook's write to an object on
+ * another datasource. So a code-registered hook on this object that writes one
+ * makes the create of a membership fail, whether or not it names a flag.
  *
  * ## Whose read judges the unit
  *
@@ -77,10 +83,13 @@
  *
  * Out of scope: rows stored before the rules. `backfillPrimaryBu` counts the
  * people with several primary memberships at boot. Nor is a lock taken: two
- * transactions that each name another department primary can both land.
+ * writes at the same moment can both store a primary membership for one person.
+ * They may each name one, or be two creates that name none, for a person who has
+ * no primary membership or whose primary one has ended.
  */
 
 import { isGrantExpired, storedHookRow } from '@objectstack/core';
+import { utcInstantMs } from '@objectstack/spec/data';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import { resolveThrownHttpError, validationFailure } from '@objectstack/types';
 
@@ -139,13 +148,24 @@ const isTrue = (v: unknown): boolean => v === true || v === 1 || v === '1' || v 
 const isFalse = (v: unknown): boolean => v === false || v === 0 || v === '0' || v === 'false';
 
 /**
+ * The instant a date of a membership is stored as, in epoch ms: `null` for no
+ * date, `NaN` for one that cannot be read. A payload may write a date and time
+ * without a zone; the column stores it as UTC, so it is read as UTC here, never
+ * in the server process's own zone.
+ */
+function storedInstant(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  return utcInstantMs(v) ?? new Date(v as string | number | Date).getTime();
+}
+
+/**
  * The membership has ended at `nowMs`. `isUnitMembershipActive`, which every
  * reader of the dates asks, does not tell that from one that has not begun, so
  * this asks core's reading of a past end, made of the same parts: a membership
  * has ended AT its end, one with no end never has, and an end that cannot be
  * read is past.
  */
-const hasEnded = (row: Row, nowMs: number): boolean => isGrantExpired({ valid_until: row.effective_to }, nowMs);
+const hasEnded = (row: Row, nowMs: number): boolean => isGrantExpired({ valid_until: storedInstant(row.effective_to) }, nowMs);
 
 function refuse(field: string, message: string): Error {
   return validationFailure(message, [{ field, code: 'invalid_value', message }]);
@@ -286,10 +306,7 @@ function unknownUnit(ctx: any, data: Row, unitId: string): Error {
 }
 
 function assertPeriod(row: Row): void {
-  const time = (v: unknown): number => {
-    if (v === null || v === undefined || v === '') return NaN;
-    return v instanceof Date ? v.getTime() : new Date(v as string | number).getTime();
-  };
+  const time = (v: unknown): number => storedInstant(v) ?? NaN;
   // An end that is no date compares false here; the field's own validation refuses it.
   if (time(row.effective_to) < time(row.effective_from)) {
     throw refuse('effective_to', 'Effective To is before Effective From. A membership cannot end before it starts.');
@@ -334,8 +351,7 @@ async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
   const row = { ...previous, ...data };
   const changed = (key: string): boolean => has(data, key) && idOf(data[key]) !== idOf(previous[key]);
 
-  const instant = (v: unknown): number | null => (v == null || v === '' ? null : new Date(v as string | number | Date).getTime());
-  if (['effective_from', 'effective_to'].some((key) => has(data, key) && instant(data[key]) !== instant(previous[key]))) {
+  if (['effective_from', 'effective_to'].some((key) => has(data, key) && storedInstant(data[key]) !== storedInstant(previous[key]))) {
     assertPeriod(row);
   }
 

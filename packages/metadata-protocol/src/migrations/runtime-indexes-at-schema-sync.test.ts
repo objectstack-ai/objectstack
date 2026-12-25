@@ -7,9 +7,10 @@ import { ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME, ACTIVATION_LEDGER_TABLE } fro
 import { NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME, NOTIFICATION_PREFERENCE_TABLE } from './notification-preference-identity-index.js';
 import { createRuntimeIndexesAtSchemaSync, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './runtime-indexes-at-schema-sync.js';
 import { SYS_SETTING_IDENTITY_INDEX_NAME, SYS_SETTING_TABLE } from './sys-setting-identity-index.js';
+import { USER_POSITION_TABLE, USER_POSITION_UNITLESS_INDEX_NAME } from './user-position-unitless-index.js';
 
 /**
- * [#42938] The three indexes as a kernel's schema sync builds them, on a real
+ * [#42938] These indexes as a kernel's schema sync builds them, on a real
  * SQLite database (`node:sqlite`) over an engine whose driver serves the tables
  * the way `SqlDriver` does: `execute`, `config.client` and `schemaDdlDeferred`.
  * What each index admits and refuses is pinned in its own suite.
@@ -22,6 +23,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         SYS_SETTING_IDENTITY_INDEX_NAME,
         NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
         ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME,
+        USER_POSITION_UNITLESS_INDEX_NAME,
     ];
     const exec = async (sql: string): Promise<unknown> => {
         statements.push(sql);
@@ -45,6 +47,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         db.exec('CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)');
         db.exec('CREATE TABLE sys_notification_preference (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, topic TEXT, channel TEXT)');
         db.exec('CREATE TABLE sys_metadata_activation (id TEXT PRIMARY KEY, metadata_type TEXT, package_id TEXT, name TEXT)');
+        db.exec('CREATE TABLE sys_user_position (id TEXT PRIMARY KEY, user_id TEXT, position TEXT, business_unit_id TEXT, organization_id TEXT)');
         for (const sql of Object.values(declared)) db.exec(sql);
     };
     const tenantSetting = (id: string) =>
@@ -56,15 +59,16 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
     });
     afterEach(() => db.close());
 
-    it('builds all three after a pass, so a second tenant-level row for one setting is refused', async () => {
+    it('builds all of them after a pass, so a second tenant-level row for one setting is refused', async () => {
         createTables();
         const log = logger();
         expect(await createRuntimeIndexesAtSchemaSync(engineOver(driver()), log)()).toEqual({
             [SYS_SETTING_TABLE]: 'created',
             [NOTIFICATION_PREFERENCE_TABLE]: 'created',
             [ACTIVATION_LEDGER_TABLE]: 'created',
+            [USER_POSITION_TABLE]: 'created',
         });
-        for (const index of INDEXES) expect(definition(index), index).toMatch(/COALESCE\(user_id, ''\)|WHERE package_id IS NULL/);
+        for (const index of INDEXES) expect(definition(index), index).toMatch(/COALESCE\(user_id, ''\)|WHERE (package_id|business_unit_id) IS NULL/);
         tenantSetting('a');
         expect(() => tenantSetting('b')).toThrow(/UNIQUE/);
         expect(log.error).not.toHaveBeenCalled();
@@ -105,7 +109,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(definition(SYS_SETTING_IDENTITY_INDEX_NAME)).toContain("COALESCE(user_id, '')");
     });
 
-    it('colliding rows refuse that index alone: reported once, no row touched, the other two built', async () => {
+    it('colliding rows refuse that index alone: reported once, no row touched, the others built', async () => {
         createTables();
         tenantSetting('a');
         tenantSetting('b');
@@ -116,6 +120,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
             [SYS_SETTING_TABLE]: 'conflict',
             [NOTIFICATION_PREFERENCE_TABLE]: 'created',
             [ACTIVATION_LEDGER_TABLE]: 'created',
+            [USER_POSITION_TABLE]: 'created',
         });
         expect((await ensure())[SYS_SETTING_TABLE]).toBe('refused-earlier');
         expect(log.error).toHaveBeenCalledTimes(1);
@@ -142,9 +147,9 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(statements).toEqual([]);
     });
 
-    it('[#43078, #43198] readRuntimeIndexObstacle: the servers that can build none of the three, and no other dialect is asked', async () => {
+    it('[#43078, #43198] readRuntimeIndexObstacle: the servers that can build none of them, and no other dialect is asked', async () => {
         const server = (version: string) => async (sql: string) => { statements.push(sql); return [[{ version }], []]; };
-        const tables = [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE];
+        const tables = [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE, USER_POSITION_TABLE];
         for (const table of tables) {
             for (const [version, named] of [
                 ['10.2.44-MariaDB', 'no INVISIBLE columns before 10.3'],
@@ -194,6 +199,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
             [SYS_SETTING_TABLE]: 'failed',
             [NOTIFICATION_PREFERENCE_TABLE]: 'created',
             [ACTIVATION_LEDGER_TABLE]: 'created',
+            [USER_POSITION_TABLE]: 'created',
         });
         expect(lines[1]).toContain('the runtime index build on "sys_setting" stopped');
         expect((await ensure())[SYS_SETTING_TABLE]).toBe('refused-earlier');
@@ -209,7 +215,7 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         const log = logger();
         const unreadable = { get execute(): never { throw fault; } };
         expect(new Set(Object.values(await createRuntimeIndexesAtSchemaSync(engineOver(unreadable), log)()))).toEqual(new Set(['failed']));
-        expect(log.error).toHaveBeenCalledTimes(3);
+        expect(log.error).toHaveBeenCalledTimes(4);
         for (const [message, error] of log.error.mock.calls as Array<[string, Error]>) {
             expect(error.message).toContain('no such column: v');
             expect(`${message} ${error.message}`).not.toContain(SENTINEL);
@@ -227,15 +233,15 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
     });
 
     it('readRuntimeIndexStanding: the declared index of the same name is `missing`, and an absent table costs no refused statement', async () => {
-        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE]) {
+        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE, USER_POSITION_TABLE]) {
             expect(await readRuntimeIndexStanding(exec, table, 'better-sqlite3'), table).toEqual({ verdict: 'table-absent' });
         }
         createTables();
-        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE]) {
+        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE, USER_POSITION_TABLE]) {
             expect(await readRuntimeIndexStanding(exec, table, 'better-sqlite3'), table).toEqual({ verdict: 'missing' });
         }
         await createRuntimeIndexesAtSchemaSync(engineOver(driver()), logger())();
-        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE]) {
+        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE, USER_POSITION_TABLE]) {
             expect(await readRuntimeIndexStanding(exec, table, 'better-sqlite3'), table).toEqual({ verdict: 'stands' });
         }
         const refusing = async () => { throw new Error('connection reset'); };

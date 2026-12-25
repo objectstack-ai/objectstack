@@ -102,6 +102,16 @@ given there
 The unit's own **Effective From** and **Effective To** say when it existed and
 decide nothing.
 
+Nobody can be added to a unit that is switched off or moved into it: the save is
+refused, and an active unit is chosen instead. The members it already has can
+still be edited or removed.
+
+**Switch a unit off instead of deleting it.** A unit that was in use is not
+deleted while something still names it: its members, the units below it, a
+position held there, or a record that names it as its owning unit. The refusal
+says what stands in the way. With **Active** off, the unit keeps its place in
+the tree and the records keep the unit they belong to.
+
 Keep the tree shallow and honest to your real structure; you'll revisit it
 only on reorgs. Why the tree matters:
 [access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
@@ -130,6 +140,21 @@ Placing a person in the org tree is a separate record: a **Business Unit
 Member** row (`sys_business_unit_member` — user + business unit, one marked
 *primary*). Depth-based visibility and `unit_and_subordinates` sharing resolve
 through this membership, so don't skip it.
+
+#### One primary unit per person
+
+A person can belong to several units and has at most one **primary** one in an
+organization. It is the person's own department and company: it is where their
+own location is looked up, for example.
+
+- The first unit a person joins becomes the primary one, also when **Primary
+  Assignment** is left unticked in the form. So does the next one they join after
+  the primary membership has ended.
+- To change it, turn on **Primary Assignment** on the other membership. It goes
+  off on the old one in the same save.
+- Turning it off, or removing the primary membership, chooses no other one. The
+  person then has no primary unit until you turn it on somewhere.
+- A membership cannot end before it starts.
 
 #### A membership counts within its dates
 
@@ -226,16 +251,20 @@ View All / Modify All ignore the unit, and `own_and_reports` follows the
 manager chain. The depth reaches the people of the unit: someone who belongs to
 two units brings the records they own to both managers.
 
-One person holds a position once, so you cannot assign the same position to
-them in a second unit. Set the unit on the assignment, anchor it at a unit above
-both, or assign a second position with the same permission sets
+One person can hold the same position in several units, one assignment for each:
+"sales manager of East" and "sales manager of South" are two rows, and the depth
+applies in both units. The same position in the same unit is refused the second
+time, and so is a second assignment of it without a unit. An assignment without
+a unit can stand beside the others: it adds the person's own units to them
 ([details](/docs/permissions/positions#record-depth-with-several-positions)).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
-holders on its **Members** tab. Holders added there carry no business-unit anchor; to
-anchor an assignment to a unit, open the user's record page, go to its
-**Positions** tab and choose **New**: the assignment form there takes the
-position and the business unit.
+holders on its **Members** tab. Choose the department there to anchor the
+assignment to a unit; **Follows each person** leaves it without one. A person who
+holds the position already in the chosen department cannot be picked. To give
+them the position in another department too, choose that department. The user's
+own record page takes the same two answers, on its **Positions** tab under
+**New**.
 
 An app's own positions start with no holders, so after an install some of its
 features stay closed, for you too. Open the app: while one of its positions has
@@ -480,7 +509,7 @@ the notification settings page lists no Slack channel.
 | Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)), and after that end or remove their business unit memberships and remove assignments. **Remove Member** also ends their API keys, calendar links and connected apps (OAuth clients, AI clients included) of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
 | "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
-| Someone changed departments | Hand over the records that stay with the old department, then end or remove that Business Unit Member row and add the new one; re-anchor their User Position rows. The records they keep count in the new department |
+| Someone changed departments | Hand over the records that stay with the old department, then add the new Business Unit Member row with **Primary Assignment** on, and end or remove the old one; re-anchor their User Position rows. The records they keep count in the new department |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
 | Make an installed app's object private, or more open, by default | Setup → Access & Sharing → Access Overview → **Change** on the object's row ([above](#change-who-sees-an-apps-records-by-default)) |

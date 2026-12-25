@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#42938] Three runtime-owned unique indexes, built where their tables' DDL is
- * performed: `sys_setting`'s and `sys_notification_preference`'s NULL-safe keys
- * and `sys_metadata_activation`'s package-less key.
+ * [#42938] Runtime-owned unique indexes, built where their tables' DDL is
+ * performed: `sys_setting`'s and `sys_notification_preference`'s NULL-safe keys,
+ * `sys_metadata_activation`'s package-less key and, since #44073,
+ * `sys_user_position`'s key of the assignments without a business unit.
  *
  * ## What was wrong
  *
- * They were built at `kernel:ready` alone, behind the assembly's
+ * The first three were built at `kernel:ready` alone, behind the assembly's
  * `runPlatformMigrations` gate, which every one-shot CLI boot declares off. So
  * `os migrate apply` created the three tables and left the indexes to the first
  * serving boot. The order the documentation recommends for production, an owner
@@ -34,7 +35,7 @@
  *
  * It never writes a row. Rows that collide under a key refuse that one index
  * (ADR-0120 D4), each migration names the key, the count and the query that
- * lists the rows, and the other two are still built. It never throws.
+ * lists the rows, and the others are still built. It never throws.
  */
 
 import { operatorFacingErrorText } from '@objectstack/types';
@@ -81,6 +82,11 @@ import {
     buildSysSettingIdentityIndexSql,
     ensureSysSettingIdentityIndex,
 } from './sys-setting-identity-index.js';
+import {
+    USER_POSITION_TABLE,
+    buildUserPositionUnitlessIndexPresenceSql,
+    ensureUserPositionUnitlessIndex,
+} from './user-position-unitless-index.js';
 
 interface RuntimeIndexMigration {
     table: string;
@@ -117,7 +123,7 @@ function tighterForm(
 }
 
 /**
- * Each of the three is a functional key part on MySQL, a key over an INVISIBLE
+ * Each of them is a functional key part on MySQL, a key over an INVISIBLE
  * generated column on MariaDB 10.3 and later, and one plain statement elsewhere.
  */
 const mysqlFormObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
@@ -170,13 +176,22 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         obstacle: mysqlFormObstacle,
         unenforced: 'the index that keeps one row per (metadata_type, name) among rows naming no package',
     },
+    {
+        table: USER_POSITION_TABLE,
+        ensure: ensureUserPositionUnitlessIndex,
+        standing: (exec, client) => ownNameStanding(exec, buildUserPositionUnitlessIndexPresenceSql(client)),
+        obstacle: mysqlFormObstacle,
+        unenforced:
+            'the index that keeps one assignment per (user_id, position, organization_id) among assignments without a ' +
+            'business unit',
+    },
 ];
 
 /** {@link IndexStanding}, or that the table is not on this database. */
 export type RuntimeIndexStanding = IndexStanding | { verdict: 'table-absent'; detail?: undefined };
 
 /**
- * Does the runtime-owned index of one of these three tables already stand? What
+ * Does the runtime-owned index of one of these tables already stand? What
  * `os migrate plan` and `os migrate apply` ask before they list it. Reads the
  * catalog only, so a table this database does not have costs no refused
  * statement in the driver's log.
@@ -248,7 +263,7 @@ export type RuntimeIndexPassOutcome =
 const REFUSALS: ReadonlySet<string> = new Set(['conflict', 'unsupported', 'failed']);
 
 /**
- * One ensurer per kernel for the three indexes, run after each schema-sync pass
+ * One ensurer per kernel for these indexes, run after each schema-sync pass
  * and once more at `kernel:ready` (module doc). Answers each table's outcome.
  */
 export function createRuntimeIndexesAtSchemaSync(
