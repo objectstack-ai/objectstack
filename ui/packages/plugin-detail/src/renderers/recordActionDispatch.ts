@@ -64,15 +64,17 @@ export function recordActionDispatch(action: ActionDef, record: unknown, objectN
 /**
  * Run a record block's action. The block may be bound to a record of its own,
  * not the page's, so the page a `type: 'modal'` action opens is told that one
- * (objectstack#45410).
+ * (objectstack#45410): `recordId` is the block's own, and right while `record`
+ * is still the one a step to the next record left behind.
  */
 export function runRecordAction(
   runner: ActionRunner,
   action: ActionDef,
   record: unknown,
   objectName?: string,
+  recordId?: string | null,
 ): Promise<ActionResult> {
   const dispatch = recordActionDispatch(action, record, objectName);
-  const stated = statedActionRecord(action, objectName, record);
+  const stated = statedActionRecord(action, objectName, recordId != null ? { id: recordId } : record);
   return stated ? runner.execute(dispatch, stated) : runner.execute(dispatch);
 }

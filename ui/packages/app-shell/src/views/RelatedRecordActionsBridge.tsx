@@ -90,12 +90,13 @@ import {
   useAction,
   useActionTextLocalizer,
   usePredicateScope,
+  usePressedRecord,
   type ActionTextLocalizer,
   type RelatedRecordActionsValue,
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
@@ -385,6 +386,7 @@ export function RelatedRecordActionsBridge({
   locationRef.current = location;
   const phone = usePhoneViewport();
   const { runner } = useAction();
+  const pressedRecord = usePressedRecord() ?? null;
   const [, setSearchParams] = useSearchParams();
   const perms = usePermissions();
   // [#4646] The host predicate scope (`features.*` / `os.user.*` / …), read
@@ -593,14 +595,14 @@ export function RelatedRecordActionsBridge({
         def.actionParams = parent ? prefillParentParams(rawParams, childObject, objects, parent) : rawParams;
       }
       const rowContext = record && typeof record === 'object'
-        ? { record, objectName: childObject }
-        : undefined;
+        ? { record, objectName: childObject, ...statedActionRecord(def, childObject, record) }
+        : withActionRecord(def, pressedRecord);
       const res = await runner.execute(def as ActionDef, rowContext);
       // Refresh open related lists for this child object after a successful
       // mutating action (the row menu handler is otherwise fire-and-forget).
       if (res?.success) notifyRelatedChanged(childObject);
     },
-    [runner, objects],
+    [runner, objects, pressedRecord],
   );
 
   // The related list whose Import was pressed, while its wizard is open.

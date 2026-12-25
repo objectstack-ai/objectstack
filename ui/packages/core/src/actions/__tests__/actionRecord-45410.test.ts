@@ -3,47 +3,58 @@
  * `type: 'modal'` action opens.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { ActionRunner, actionRecordOf, statedActionRecord } from '../index';
+import { describe, it, expect } from 'vitest';
+import { ActionRunner, actionRecordOf, statedActionRecord, withActionRecord, type ActionDef } from '../index';
 
 describe('actionRecordOf', () => {
   it.each([
-    ["the page's own record", { objectName: 'crm_order', record: { id: 'o1' } }, { objectName: 'crm_order', recordId: 'o1' }],
-    ['the record a surface states, over the page\'s', { objectName: 'crm_account', record: { id: 'a1' }, actionRecord: { objectName: 'crm_order', recordId: 'o1' } }, { objectName: 'crm_order', recordId: 'o1' }],
-    ['a numeric key, as the string the record routes take', { objectName: 'crm_order', record: { id: 0 } }, { objectName: 'crm_order', recordId: '0' }],
-    ["the page's address while its record is read, never the one left behind", { objectName: 'crm_order', record: { id: 'left' }, recordId: 'o2', recordPending: true }, { objectName: 'crm_order', recordId: 'o2' }],
-    ['no record: a list, a dashboard', { objectName: 'crm_order' }, undefined],
-    ['no object to read the id against', { record: { id: 'o1' } }, undefined],
-    ['no context', undefined, undefined],
+    ['the record the pressed surface stated', { actionRecord: { objectName: 'crm_order', recordId: 'o1' } }, { objectName: 'crm_order', recordId: 'o1' }],
+    ['a numeric key, as the string the record routes take', { actionRecord: { objectName: 'crm_order', recordId: 0 as unknown as string } }, { objectName: 'crm_order', recordId: '0' }],
+    ["none for the runner's own record, which any block of the page may have written", { objectName: 'crm_order', record: { id: 'o1' }, recordId: 'o1' }, null],
+    ['none where the surface stated none', { objectName: 'crm_order', record: { id: 'o1' }, actionRecord: null }, null],
+    ['none with no object to read the id against', { actionRecord: { objectName: '', recordId: 'o1' } }, null],
+    ['none with no context', undefined, null],
   ])('%s', (_case, context, expected) => {
     expect(actionRecordOf(context)).toEqual(expected);
   });
 });
 
 describe('statedActionRecord', () => {
-  const row = { id: 'o1' };
+  const modal: ActionDef = { type: 'modal', target: 'pick_person' };
+  const o1 = { actionRecord: { objectName: 'crm_order', recordId: 'o1' } };
+  const none = { actionRecord: null };
 
-  it('names the record for an action that opens a page', () => {
-    expect(statedActionRecord({ type: 'modal' }, 'crm_order', row)).toEqual({ actionRecord: { objectName: 'crm_order', recordId: 'o1' } });
+  it.each<[string, ActionDef, string | undefined, unknown, unknown]>([
+    ['the row', modal, 'crm_order', { id: 'o1' }, o1],
+    ['a row keyed by `_id`', modal, 'crm_order', { _id: 'o1' }, o1],
+    ['the row, for the older `actionType` spelling', { type: '', actionType: 'modal' }, 'crm_order', { id: 'o1' }, o1],
+    ['the row, for a page opened by a chained action', { type: 'api', chain: [modal] }, 'crm_order', { id: 'o1' }, o1],
+    ['the row, for a page opened after a failure', { type: 'api', onFailure: modal }, 'crm_order', { id: 'o1' }, o1],
+    ['none for a row with no id', modal, 'crm_order', {}, none],
+    ['none for a row of no object', modal, undefined, { id: 'o1' }, none],
+    ['nothing at all for an action that opens no page', { type: 'api' }, 'crm_order', { id: 'o1' }, undefined],
+  ])('states %s', (_case, action, objectName, record, expected) => {
+    expect(statedActionRecord(action, objectName, record)).toEqual(expected);
   });
 
-  it.each([
-    ['an action that opens no page', { type: 'api' }, 'crm_order', row],
-    ['a row with no id', { type: 'modal' }, 'crm_order', {}],
-    ['no object', { type: 'modal' }, undefined, row],
-  ])('says nothing for %s', (_case, action, objectName, record) => {
-    expect(statedActionRecord(action, objectName, record)).toBeUndefined();
-  });
-
-  it('reaches the modal handler for that dispatch alone', async () => {
+  it('reaches the modal handler for that dispatch alone, chained pages included', async () => {
     const seen: unknown[] = [];
     const runner = new ActionRunner({ objectName: 'crm_account', record: { id: 'a1' } });
-    runner.setModalHandler(vi.fn(async (_schema, context) => { seen.push(actionRecordOf(context)); return { success: true }; }));
-    const action = { type: 'modal', target: 'pick_person' };
+    runner.registerHandler('api', async () => ({ success: true }));
+    runner.setModalHandler(async (_schema, context) => { seen.push(actionRecordOf(context)); return { success: true }; });
+    const chained: ActionDef = { type: 'api', target: '/x', chain: [modal] };
 
-    await runner.execute(action, statedActionRecord(action, 'crm_order', row));
-    await runner.execute(action);
+    await runner.execute(modal, statedActionRecord(modal, 'crm_order', { id: 'o1' }));
+    await runner.execute(chained, statedActionRecord(chained, 'crm_order', { id: 'o1' }));
+    await runner.execute(modal);
 
-    expect(seen).toEqual([{ objectName: 'crm_order', recordId: 'o1' }, { objectName: 'crm_account', recordId: 'a1' }]);
+    expect(seen).toEqual([o1.actionRecord, o1.actionRecord, null]);
+  });
+});
+
+describe('withActionRecord', () => {
+  it('leaves the record a surface already stated', () => {
+    const stated = { actionRecord: null, reportsRefusal: true };
+    expect(withActionRecord({ type: 'modal' }, { objectName: 'crm_order', recordId: 'o1' }, stated)).toBe(stated);
   });
 });

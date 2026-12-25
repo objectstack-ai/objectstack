@@ -335,7 +335,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
     if (!ctaAction?.name) return;
     // The record and its object ride the dispatch, as on `record:quick_actions`
     // (objectstack#42493, objectstack#43062, `./recordActionDispatch`).
-    void runRecordAction(engine.getRunner(), ctaAction, record, objectName);
+    void runRecordAction(engine.getRunner(), ctaAction, record, objectName, recordCtx?.recordId);
   };
 
   return (

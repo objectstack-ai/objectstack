@@ -1291,12 +1291,12 @@ export interface ActionContext {
   reportsSuccess?: boolean;
 
   /**
-   * The record the action was pressed on, when it is not the context's own
-   * `record`: a list's row, a block bound to a record of its own. Set for one
+   * The record the action was pressed on, `null` for none. Set for one
    * dispatch, through `ActionRunner.execute`'s `callContext`, by the surface
-   * that draws that record. The page a `type: 'modal'` action opens reads it.
+   * that draws that record. The page a `type: 'modal'` action opens reads it,
+   * and never `record`: another block of the page may have written that.
    */
-  actionRecord?: ActionRecord;
+  actionRecord?: ActionRecord | null;
 
   /** Additional context data */
   [key: string]: any;

@@ -10,6 +10,10 @@
  * The record an action was pressed on, as the page a `type: 'modal'` action
  * opens is told it (objectstack#45410).
  *
+ * The surface that is pressed says which record it draws. Nothing is inferred
+ * from the runner's `record`: that bag is shared by every block of a page, and a
+ * block bound to a record of its own writes it.
+ *
  * An id is never handed over without the object it belongs to: the pair is
  * complete, or there is no record.
  */
@@ -17,45 +21,51 @@
 import type { ActionContext, ActionRecord } from '@object-ui/types';
 import type { ActionDef } from './ActionRunner.js';
 
-/** The pair, or `undefined` when either half is missing. */
-function recordPair(objectName: unknown, recordId: unknown): ActionRecord | undefined {
-  if (typeof objectName !== 'string' || objectName.trim() === '') return undefined;
-  if (typeof recordId !== 'string' && typeof recordId !== 'number') return undefined;
+/** The pair, or `null` when either half is missing. */
+export function actionRecordPair(objectName: unknown, recordId: unknown): ActionRecord | null {
+  if (typeof objectName !== 'string' || objectName.trim() === '') return null;
+  if (typeof recordId !== 'string' && typeof recordId !== 'number') return null;
   const id = String(recordId);
-  return id === '' ? undefined : { objectName: objectName.trim(), recordId: id };
+  return id === '' ? null : { objectName: objectName.trim(), recordId: id };
+}
+
+/** The record the pressed surface stated for this dispatch, or `null`: it stated none, or that it draws none. */
+export function actionRecordOf(context: ActionContext | undefined): ActionRecord | null {
+  const stated = context?.actionRecord;
+  return stated ? actionRecordPair(stated.objectName, stated.recordId) : null;
+}
+
+/** Whether the action, or one chained after it, opens a page. */
+function opensPage(action: ActionDef): boolean {
+  if ((action.type || action.actionType) === 'modal') return true;
+  return [action.chain, action.onFailure].flat().some((next) => next != null && opensPage(next));
 }
 
 /**
- * The record the action runs from, read off the runner context its handler is
- * given: the one the pressed surface states ({@link statedActionRecord}),
- * else the context's own record.
+ * `callContext` for a dispatch pressed on `record`, `null` for none.
  *
- * The action's `objectName` is not read: it may name another object than the
- * record's on purpose. While the page's record is being read, `record` can be
- * the one left behind, so the id is the page's own `recordId`.
+ * An action that opens no page keeps the `callContext` it came with, so those
+ * dispatches stay exactly as they were. So does one that already states a record.
  */
-export function actionRecordOf(context: ActionContext | undefined): ActionRecord | undefined {
-  if (!context) return undefined;
-  const stated = context.actionRecord;
-  if (stated) return recordPair(stated.objectName, stated.recordId);
-  const own = context.recordPending === true ? undefined : context.record?.id;
-  return recordPair(context.objectName, own ?? context.recordId);
+export function withActionRecord(
+  action: ActionDef,
+  record: ActionRecord | null,
+  callContext?: Partial<ActionContext>,
+): Partial<ActionContext> | undefined {
+  if (!opensPage(action) || (callContext && 'actionRecord' in callContext)) return callContext;
+  return { ...callContext, actionRecord: record };
 }
 
 /**
- * The `callContext` a surface hands `execute` when the record it draws is not
- * the runner context's own: a list's row, a block bound to a record of its own.
- *
- * `undefined` for every action that opens no page, so those dispatches stay
- * exactly as they were, and when the surface cannot name the record. The
- * context's record is then the answer.
+ * {@link withActionRecord} for a surface that draws `record` itself: a list's
+ * row, a block bound to a record of its own. One it cannot name is stated as
+ * none, never left to the record drawn around it.
  */
 export function statedActionRecord(
-  action: Pick<ActionDef, 'type' | 'actionType'>,
+  action: ActionDef,
   objectName: unknown,
   record: unknown,
-): Pick<ActionContext, 'actionRecord'> | undefined {
-  if ((action.type ?? action.actionType) !== 'modal') return undefined;
-  const actionRecord = recordPair(objectName, (record as { id?: unknown } | null | undefined)?.id);
-  return actionRecord ? { actionRecord } : undefined;
+): Partial<ActionContext> | undefined {
+  const row = record as { id?: unknown; _id?: unknown } | null | undefined;
+  return withActionRecord(action, actionRecordPair(objectName, row?.id ?? row?._id));
 }

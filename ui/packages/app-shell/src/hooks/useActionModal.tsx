@@ -288,7 +288,7 @@ export function useActionModal(dataSource?: any) {
         await ensureType('object');
       }
       return new Promise<ActionResult>((resolve) => {
-        setState({ d, from: actionRecordOf(context) ?? null, resolve });
+        setState({ d, from: actionRecordOf(context), resolve });
       });
     },
     [resolveModalTarget, ensureType],

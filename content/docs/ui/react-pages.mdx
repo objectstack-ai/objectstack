@@ -258,8 +258,9 @@ function Page() {
 
 The answer is the same wherever the record is drawn: its own page, a drawer, the inbox, a row
 of a list or of a related list. An action on a related list's row answers the row's record, not
-the record of the page around it. Do not read the id from the address: in the inbox and in a
-drawer the address names something else.
+the record of the page around it. A page that this page opens with an action of its own gets
+the same record. Do not read the id from the address: each place writes it differently, and in
+the inbox the address names the message.
 
 `recordContext` is `null` when the page was opened from no record, for example from the
 navigation, a dashboard or a list's toolbar, so a page that needs one says so. The toolbar of a

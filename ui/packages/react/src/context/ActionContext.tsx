@@ -16,6 +16,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
   ActionRunner,
+  withActionRecord,
   type ActionContext as ActionCtx,
   type ActionDef,
   type ActionResult,
@@ -26,6 +27,7 @@ import {
   type ParamCollectionHandler,
   type ResultDialogHandler,
 } from '@object-ui/core';
+import { usePressedRecord } from './ActionRecordContext.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from './actionRunnerTranslator.js';
 import { useRunnerScopeBindings } from '../hooks/useRunnerScopeBindings.js';
 
@@ -242,9 +244,23 @@ ActionProvider.displayName = 'ActionProvider';
  * Returns the shared ActionRunner execute function, loading state, and more.
  *
  * Falls back to a local ActionRunner if no ActionProvider is present.
+ *
+ * `execute` hands on the record this place draws (`PressedRecordProvider`) to
+ * the page an action opens. A caller of `runner.execute` states it itself.
  */
 export function useAction(): ActionContextValue {
   const ctx = useContext(ActionCtxReact);
+  const pressed = usePressedRecord();
+  const inPlace = useMemo<ActionContextValue | null>(() => {
+    if (!ctx || pressed === undefined) return ctx;
+    return {
+      ...ctx,
+      execute: (action, callContext) => {
+        const stated = withActionRecord(action, pressed, callContext);
+        return stated ? ctx.execute(action, stated) : ctx.execute(action);
+      },
+    };
+  }, [ctx, pressed]);
   if (!ctx) {
     // Graceful fallback: create a local runner
     // This allows action components to work even without an ActionProvider
@@ -260,7 +276,7 @@ export function useAction(): ActionContextValue {
       updateContext: (ctx: Partial<ActionCtx>) => runner.updateContext(ctx),
     };
   }
-  return ctx;
+  return inPlace ?? ctx;
 }
 
 /**

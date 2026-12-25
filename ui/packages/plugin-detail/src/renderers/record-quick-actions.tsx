@@ -417,7 +417,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
           label={(action.label as string) || `Action ${idx + 1}`}
           onRun={async () => {
             if (typeof action.onClick === 'function') await action.onClick();
-            else if (action.name) await runRecordAction(engine.getRunner(), action, ctx?.data, objectName);
+            else if (action.name) await runRecordAction(engine.getRunner(), action, ctx?.data, objectName, ctx?.recordId);
           }}
         />
       ))}

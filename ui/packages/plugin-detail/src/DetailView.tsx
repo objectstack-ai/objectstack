@@ -47,8 +47,8 @@ import { HistoryTimeline } from './HistoryTimeline';
 import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
-import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
+import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope, PressedRecordProvider } from '@object-ui/react';
+import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -1228,7 +1228,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
       </EmptySectionsFold>
     );
 
+  // An action among the nodes this view draws is pressed on its record.
+  const pressedRecord = actionRecordPair(schema.objectName, schema.resourceId ?? data?.id ?? data?._id);
+
   return (
+    <PressedRecordProvider record={pressedRecord}>
     <TooltipProvider>
       <div className={cn('space-y-6', className)}>
         {/* Header - Airtable-inspired layout. Suppressed when the host page
@@ -2333,5 +2337,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
       ))}
       </div>
     </TooltipProvider>
+    </PressedRecordProvider>
   );
 };
