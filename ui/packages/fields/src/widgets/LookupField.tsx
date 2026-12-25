@@ -928,7 +928,10 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Re-source the popover's fetch state from the kernel; all existing read sites
   // (searchQuery / loading / error / totalCount / fetchedOptions) stay unchanged.
   const searchQuery = popoverQuery.search;
-  const loading = popoverQuery.loading;
+  // The candidate query waits for a `{ $record }` hop, so that wait is a load
+  // too: without it a line grid's cell, whose hop is read when it is opened,
+  // would say "no options" before it had asked (objectstack#44929).
+  const loading = popoverQuery.loading || (isOpen && recordReadsPending);
   const totalCount = popoverQuery.total;
   // The fetch error alone gates the list. A create error — a failed inline
   // create, or a quick-created record this picker will not take

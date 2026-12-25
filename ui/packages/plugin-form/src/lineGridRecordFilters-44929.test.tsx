@@ -39,8 +39,11 @@ const LINE = {
         { field: 'status', operator: 'eq', value: 'approved' },
         { field: 'product', operator: 'eq', value: { $record: 'product' } },
         { field: 'family', operator: 'eq', value: { $record: 'product.family' } },
+        // A field of the line that no host draws a column for.
+        { field: 'region', operator: 'eq', value: { $record: 'region' } },
       ],
     },
+    region: { type: 'text', label: 'Region', hidden: true },
     qty: { type: 'number', label: 'Qty' },
   },
 };
@@ -51,12 +54,13 @@ const ORDER = {
 };
 const ROWS: Record<string, Record<string, unknown>[]> = {
   sales_order: [{ id: 'o1', name: 'Order 1' }],
-  order_line: [{ id: 'l1', order: 'o1', product: 'pa', special_price: 'sa', qty: 1 }],
+  order_line: [{ id: 'l1', order: 'o1', product: 'pa', special_price: 'sa', region: 'north', qty: 1 }],
   product: [{ id: 'pa', name: 'Pump A', family: 'pumps' }, { id: 'pb', name: 'Valve B', family: 'valves' }],
   special_price: [
-    { id: 'sa', name: 'Price for A', status: 'approved', product: 'pa', family: 'pumps' },
-    { id: 'sa2', name: 'Draft for A', status: 'draft', product: 'pa', family: 'pumps' },
-    { id: 'sb', name: 'Price for B', status: 'approved', product: 'pb', family: 'valves' },
+    { id: 'sa', name: 'Price for A', status: 'approved', product: 'pa', family: 'pumps', region: 'north' },
+    { id: 'sa3', name: 'Price for A, south', status: 'approved', product: 'pa', family: 'pumps', region: 'south' },
+    { id: 'sa2', name: 'Draft for A', status: 'draft', product: 'pa', family: 'pumps', region: 'north' },
+    { id: 'sb', name: 'Price for B', status: 'approved', product: 'pb', family: 'valves', region: 'north' },
   ],
 };
 
@@ -143,7 +147,7 @@ describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstac
 
     await open(0, 'special_price');
     expect(offered()).toEqual(['Price for A']);
-    expect(filters).toEqual([{ status: 'approved', product: 'pa', family: 'pumps' }]);
+    expect(filters).toEqual([{ status: 'approved', product: 'pa', family: 'pumps', region: 'north' }]);
     expect(hopReads).toEqual([['pa', ['id', 'family']]]);
     await act(async () => { fireEvent.click(cell(0, 'special_price')); });
 
@@ -156,7 +160,7 @@ describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstac
     // The held value heads the list, checked, as in every picker; B's is the only candidate.
     await waitFor(() => expect(offered()).toEqual(['Price for A', 'Price for B']));
     expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false']);
-    expect(filters.slice(1)).toEqual([{ status: 'approved', product: 'pb', family: 'valves' }]);
+    expect(filters.slice(1)).toEqual([{ status: 'approved', product: 'pb', family: 'valves', region: 'north' }]);
     expect(hopReads.slice(1)).toEqual([['pb', ['id', 'family']]]);
   });
 
@@ -166,7 +170,7 @@ describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstac
     await waitFor(() => expect(screen.getAllByTestId('lookup-trigger')).toHaveLength(4));
 
     await open(1, 'special_price');
-    expect(offered()).toEqual(['Price for A', 'Price for B']);
+    expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Price for B']);
     expect(filters).toEqual([{ status: 'approved' }]);
     expect(hopReads).toEqual([]);
   });
@@ -195,7 +199,7 @@ describe('only the derivation from the child object opts a column in (objectstac
       </SchemaRendererContext.Provider>,
     );
     await act(async () => { fireEvent.click(await screen.findByTestId('lookup-trigger')); });
-    await waitFor(() => expect(offered()).toEqual(['Price for A', 'Price for B']));
+    await waitFor(() => expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Price for B']));
     expect(filters).toEqual([{ status: 'approved' }]);
   });
 });
