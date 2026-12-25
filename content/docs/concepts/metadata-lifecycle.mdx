@@ -233,7 +233,7 @@ An installed app's item of these types is changed beside the app's own item, not
 | `picklist` | A `picklist_extension` under the list's name in the same package: `PUT /api/v1/meta/picklist_extension/:name`. Each value it adds ends in `__c`. |
 | `page`, `app`, `dataset`, `doc`, `book`, `mapping`, `form` | A declared override in the same package: the whole item under its own name, with `overrides: {package, basedOn}` ([above](#customizing-an-installed-package-the-paired-custom-override-adr-0146)). |
 
-A kernel package (scope `system` or `cloud`) has no paired package, so none of these ways reaches its items, and neither does a flow's or an action's declared override. A save of such an item that names no package is told so, and to save an item of one's own under a new name instead. The removal of any of these items keeps the managed seal's sentence.
+A kernel package (scope `system` or `cloud`) has no paired package, so none of these ways reaches its items, and neither does a flow's or an action's declared override. A save of such an item that names no package is told so, and to save an item of one's own under a new name instead. What a deployment does add to the platform's own objects goes into its organization customization package: [fields of Users and Organizations](/docs/data-modeling/object-extensions#fields-an-administrator-adds), and [shared views](/docs/ui/views). The removal of any of these items keeps the managed seal's sentence.
 
 The switches are operator-only where one install serves several organizations. The refusal names the same path whichever layer answers it: `403 NOT_OVERRIDABLE` for a write that names no base, and `403 ITEM_LOCKED` for one that names the read-only package. Which writes are refused, and with which code, is unchanged.
 
@@ -304,8 +304,10 @@ The hash is `sha256:` + 64-hex of a canonical JSON serialization of the body, wi
 > statement completes (an engine middleware sees it), so read-your-writes is
 > exact on the node that made the write; a write to any other object does not
 > retire them. Inside an engine transaction the statement completes before the
-> commit, so a read landing between the two can keep the pre-commit rows until
-> the next `sys_metadata` write or the TTL. A **peer's**
+> commit, so a save, publish or delete retires them again when its transaction
+> commits, before it answers; one that runs inside a transaction other code
+> opened does not, and a read landing between the statement and that commit can
+> keep the pre-commit rows until the next `sys_metadata` write or the TTL. A **peer's**
 > write does not either: `metadata.changed` invalidates the MetadataManager
 > caches this note is about, but it does not retire the overlay-read cache. What
 > retires that on a peer is either of two receipt paths that bump the local

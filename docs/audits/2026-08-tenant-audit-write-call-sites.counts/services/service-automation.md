@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 46 |
+| Write call sites | 47 |
 | Object name statically decidable | 39 |
-| Object name chosen at run time | 7 |
+| Object name chosen at run time | 8 |
 | Object name spelled inline | 0 |
 | Object name spelled through a `const` | 39 |
 | Object name is an `object: string` parameter | 1 |
-| Object name is some other run-time expression | 6 |
+| Object name is some other run-time expression | 7 |
 | Against a tenancy-enabled object | 39 |
 | Against an object declaring tenancy off | 0 |
 | Threading a tenant context | 46 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Options argument unreadable | 0 |
+| Options argument unreadable | 1 |
 | …and decidably tenancy-enabled | 0 |
 | Threading a decidably elevated (`isSystem`) context | 34 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 12 |
-| Receiver carried a readable engine type | 38 |
+| Threading a context of undecidable elevation | 13 |
+| Receiver carried a readable engine type | 39 |
 | Receiver erased, placed by the object NAME | 8 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -47,6 +47,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | file | verb | object | tenancy | tenant context | n |
 |---|---|---|---|---|---:|
+| `packages/services/service-automation/src/builtin/create-record-list.ts` | `insert` | `this.objectName` | undecidable | options unreadable | 1 |
 | `packages/services/service-automation/src/builtin/crud-nodes.ts` | `delete` | `objectName` | undecidable | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/builtin/crud-nodes.ts` | `insert` | `objectName` | undecidable | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/builtin/crud-nodes.ts` | `update` | `objectName` | undecidable | context, elevation undecidable | 1 |

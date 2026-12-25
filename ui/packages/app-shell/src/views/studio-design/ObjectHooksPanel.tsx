@@ -129,7 +129,7 @@ export function ObjectHooksPanel({
               type="button"
               onClick={addHook}
               disabled={saving}
-              className="ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
+              className="ms-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
             >
               <Plus className="h-3 w-3" /> {t('engine.studio.new', locale)}
             </button>
@@ -145,7 +145,7 @@ export function ObjectHooksPanel({
                 type="button"
                 onClick={() => setSelected(h.name ?? null)}
                 className={
-                  'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                  'flex w-full items-center gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                   (selected === h.name ? 'bg-muted' : 'hover:bg-muted/50')
                 }
               >

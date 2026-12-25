@@ -30,12 +30,12 @@ describe('the rows of the console pages read with the page (objectstack#44164)',
     expect(src.match(POSITION) ?? []).toEqual([]);
   });
 
-  // The approve and reject column is pinned to a side of the scrolling table, and
-  // the shadow of its seam is drawn for that side.
-  it('pages/system/ApprovalsInboxPage.tsx: every side but the pinned column', () => {
+  // The approve and reject column is pinned to the end of the scrolling table.
+  it('pages/system/ApprovalsInboxPage.tsx: every side, the pinned column included', () => {
     const src = code('pages/system/ApprovalsInboxPage.tsx');
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
-    expect(src.match(/(?:sticky )?(?<=[\s"'`:])(?:left|right)-\d[\w.]*/g)).toEqual(['sticky right-0']);
+    expect(src.match(/(?:sticky )?(?<=[\s"'`:])(?:left|right)-\d[\w.]*/g) ?? []).toEqual([]);
+    expect(src).toContain('sticky end-0');
   });
 
   // Two left-to-right texts side by side in one line, a record's number and its

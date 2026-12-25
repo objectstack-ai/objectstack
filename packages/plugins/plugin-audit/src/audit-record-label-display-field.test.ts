@@ -244,6 +244,8 @@ describe('[#21878] the activity record label is the ADR-0079 title, with the id 
     const row = await rowOfType(OBJ.company, ids.companyEmpty, 'created');
     expect(row.record_label).toBe(ids.companyEmpty);
     expect(labelSources(row)).toEqual([]);
+    // [#45078] The id is the label's floor and no part of the sentence.
+    expect(String(row.summary)).not.toContain(ids.companyEmpty);
   });
 
   it('an empty title floors to the id, never to another populated field', async () => {

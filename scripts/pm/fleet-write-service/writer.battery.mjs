@@ -11,9 +11,10 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-import { exitForResult, packRequest, sendFleetWrite, unconfirmedText } from '../fleet-write/dispatch.mjs';
-import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
-import { ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, statusId } from '../fleet-write/service-route.mjs';
+import { exitForResult, packRequest, relayAnnotationMessage, sendFleetWrite, serviceAnnotations, unconfirmedText } from '../fleet-write/dispatch.mjs';
+import { OPS, RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
+import { ALL_SERVICE_OPS, ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, SERVICE_OPS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, TEXTLESS_OPS, answerName, statusId } from '../fleet-write/service-route.mjs';
+import { FURTHER_PERMISSIONS, PUBLIC_KEEP_MS, WRITE_PERMISSIONS } from './github.mjs';
 import { MINUTE_MAX } from './pace.mjs';
 import { handle } from './receive.mjs';
 import { DELIVERY_FRESH_MS, FleetWriter, START_BY_MS } from './writer.mjs';
@@ -27,7 +28,7 @@ const answerWith = (status, json, headers = {}) => new Response(status === 204 ?
 
 /** GitHub: check runs, comments and labels, kept. `on(call, body)` may answer first. */
 function gitHub({ clock, deliver, on = () => undefined }) {
-  const state = { calls: [], checks: [], comments: [], mints: [], permission: 'write' };
+  const state = { calls: [], checks: [], comments: [], mints: [], revoked: [], permission: 'write' };
   let nextId = 100;
   state.fetch = async (url, init = {}) => {
     const { pathname, searchParams } = new URL(url);
@@ -40,6 +41,11 @@ function gitHub({ clock, deliver, on = () => undefined }) {
     if (first) return first;
     if (call === 'POST /dispatches') {
       await deliver({ action: body.event_type, client_payload: body.client_payload });
+      return answerWith(204);
+    }
+    if (call === REPOSITORY) return answerWith(200, { private: false });
+    if (call === 'DELETE /installation/token') {
+      state.revoked.push(init.headers.authorization.split('_').pop());
       return answerWith(204);
     }
     if (call === 'GET /installation') return answerWith(200, { id: 7 });
@@ -135,15 +141,34 @@ function world({ on, mode = 'write', lose = () => false } = {}) {
 const comment = (text) => ({ op: 'comment', issue: 1, body: String(text) });
 const label = { op: 'labels_add', issue: 1, labels: ['a'] };
 const COMMENT = 'POST /issues/1/comments';
+/** The target itself, read for its `private` flag: the path without the board's own prefix is empty. */
+const REPOSITORY = 'GET ';
+const STAYS = { op: 'pr_update_branch', pull: 5, expected_head_sha: 'a'.repeat(40) };
+const SIGNED = '\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_01ABCDEFGHJKMNPQRSTVWXYZ -->';
+/** One action of each op `write-all` adds. */
+const ADDED = Object.freeze({
+  assign: { op: 'assign', issue: 1, assignees: ['somebody'] },
+  unassign: { op: 'unassign', issue: 1, assignees: ['somebody'] },
+  issue_patch: { op: 'issue_patch', issue: 1, title: 'A new title' },
+  issue_create: { op: 'issue_create', title: 'A card', body: `What it is about.${SIGNED}` },
+  pr_create: { op: 'pr_create', title: 'fix(x): y', head: 'claude/x', base: 'main', body: `What it changes.${SIGNED}`, assignees: ['somebody'], labels: ['a'] },
+  pr_request_reviewers: { op: 'pr_request_reviewers', pull: 5, reviewers: ['somebody'] },
+  pr_ready: { op: 'pr_ready', pull: 5 },
+  pr_draft: { op: 'pr_draft', pull: 5 },
+  automerge_enable: { op: 'automerge_enable', pull: 5 },
+  automerge_disable: { op: 'automerge_disable', pull: 5 },
+});
 
 export const WRITER_BATTERIES = Object.freeze({
   'the route: the service only while it says it is writing, the relay for everything else': 17,
   'one stroke, from the seat to the answer': 8,
   'never twice, and never after "never started"': 23,
-  'what the service refuses': 9,
+  'what the service refuses': 10,
   'the pace: one for the whole App': 15,
   'the status: said while it writes, and silent by itself': 6,
   'the drain, and a service that only records': 9,
+  'the mode write-all: more ops, and the seat reads which': 17,
+  'a private target: the relay, whatever the mode': 10,
 });
 
 /** `paceFile` is a fresh throttle log for the seat side, which paces its one dispatch as every seat does. */
@@ -173,7 +198,7 @@ export function writerBatteries(paceFile) {
     t('…unless the seat says relay', (await sentType(await live(), [comment('x')], { [ROUTE_ENV]: 'relay' })).types, [RELAY_EVENT_TYPE]);
     t('one op outside the list takes the whole stroke to the relay, and the status is not even read', await (async () => {
       const it = await live();
-      const { types } = await sentType(it, [comment('x'), { op: 'assign', issue: 1, assignees: ['somebody'] }]);
+      const { types } = await sentType(it, [comment('x'), STAYS]);
       return [types, it.github.count(`GET /commits/${ANSWER_COMMIT}/check-runs`)];
     })(), [[RELAY_EVENT_TYPE], 0]);
     t('a stroke paced as a batch stays on the relay', (await sentType(await live(), Array.from({ length: 5 }, (_, i) => comment(i)))).types, [RELAY_EVENT_TYPE]);
@@ -196,7 +221,7 @@ export function writerBatteries(paceFile) {
     t('/version names the mode it runs in', [during, await versionSays()], ['trial', 'write']);
     await trial.pass(STATUS_EVERY_MS + 1000);
     t('…and when the trial ends in the mode write, every seat takes the service', (await sentType(trial, [comment('x')])).types, [SERVICE_EVENT_TYPE]);
-    t('⛔ asking for the service forces nothing: one that never spoke, and an op it does not take, stay on the relay', [(await sentType(open(), [comment('x')], own)).types, (await sentType(await live(), [{ op: 'assign', issue: 1, assignees: ['somebody'] }], own)).types], [[RELAY_EVENT_TYPE], [RELAY_EVENT_TYPE]]);
+    t('⛔ asking for the service forces nothing: one that never spoke, and an op it does not take, stay on the relay', [(await sentType(open(), [comment('x')], own)).types, (await sentType(await live(), [STAYS], own)).types], [[RELAY_EVENT_TYPE], [RELAY_EVENT_TYPE]]);
     const quiet = await live();
     quiet.clock.ms += STATUS_FRESH_MS + 1000;
     t('a status gone old: the relay', (await sentType(quiet, [comment('x')])).types, [RELAY_EVENT_TYPE]);
@@ -393,10 +418,17 @@ export function writerBatteries(paceFile) {
     await patient.write('fw-patient', [label], { dead_letter_ms: 360_000 });
     await patient.pass(1000);
     t("a stroke that declares another age limit than the service's is refused", [patient.github.count('POST /issues/1/labels'), patient.github.check('fw-patient').output.title], [0, 'refused: the stroke must declare the service\'s age limit, 120000 ms, zero writes']);
-    const outside = await live({ on: (call, body) => (call.endsWith('/access_tokens') && body.permissions.issues ? answerWith(422, { message: 'no such repository' }) : undefined) });
+    let taken = true;
+    const outside = await live({ on: (call, body) => (!taken && call.endsWith('/access_tokens') && body.permissions.issues ? answerWith(422, { message: 'no such repository' }) : undefined) });
+    await outside.write('fw-inside');
+    await outside.pass(5 * 60_000);
+    taken = false;
+    const mints = () => outside.github.calls.filter(({ call }) => call.endsWith('/access_tokens')).length;
+    const before = mints();
     await outside.write('fw-outside');
     await outside.pass(60_000);
-    t('a target GitHub gives no token for: said at once, not asked again', [outside.github.check('fw-outside').output.title, outside.github.calls.filter(({ call }) => call.endsWith('/access_tokens')).length], ['GitHub gives the service no token for the target (HTTP 422): zero writes', 2]);
+    t('a target GitHub no longer gives a token for: said at once, not asked again', [outside.github.check('fw-outside').output.title, outside.github.count(COMMENT)], ['GitHub gives the service no token for the target (HTTP 422): zero writes', 1]);
+    t('…after one try', mints() - before <= 2, true);
     const seen = [];
     const spied = await live();
     const { fetch } = spied.writer;
@@ -530,8 +562,19 @@ export function writerBatteries(paceFile) {
     await it.write('fw-capped');
     await it.pass(121_000);
     t('a drain ends by itself after two minutes, whatever was asked', it.writer.drainedUntil() <= it.clock.ms, true);
-    it.writer.meta.set('drain', JSON.stringify({ until: it.clock.ms + 60_000, digest: 'the build before' }));
-    t('a new build does not wait for the old one\'s drain', it.writer.drainedUntil(), 0);
+    const deployed = await live();
+    deployed.env.FLEET_WRITE_SERVICE_DEPLOY = '2027-01-05T00:00:00.000Z';
+    await deployed.drain(deployed.clock.ms + 120_000);
+    await deployed.write('fw-over-a-deploy');
+    await deployed.pass(5_000);
+    const before = deployed.github.count(COMMENT);
+    deployed.restart();
+    await deployed.pass(5_000);
+    const restarted = deployed.github.count(COMMENT);
+    deployed.env.FLEET_WRITE_SERVICE_DEPLOY = '2027-01-05T00:01:00.000Z';
+    deployed.restart();
+    await deployed.pass(2_000);
+    t('⛔ the next deploy ends the pause at once, though its source is the same; a restart alone does not', [before, restarted, deployed.github.count(COMMENT)], [0, 0, 1]);
     const replay = await live();
     await replay.drain(replay.clock.ms + 60_000);
     await replay.drain(replay.clock.ms - 60_000);
@@ -557,5 +600,160 @@ export function writerBatteries(paceFile) {
     t('the mode "write" without the App key is the mode "record"', [keyless.answers, keyless.touched], [[[202, 'not writing']], 0]);
   }
 
-  return [routeBattery, strokeBattery, onceBattery, refusalBattery, paceBattery, statusBattery, drainBattery];
+  /** GitHub's answers for the added ops. `more` may answer first. */
+  const board = (more = () => undefined) => (call, body, state) => {
+    const first = more(call, body, state);
+    if (first) return first;
+    const [, verb, kind, number] = /^(\w+) \/(issues|pulls)(?:\/(\d+))?(?:\/(?:assignees|requested_reviewers))?$/.exec(call) ?? [];
+    if (call === 'POST /graphql') {
+      const [, mutation] = /\{ (\w+)\(/.exec(body.query);
+      const pullRequest = { number: 5, isDraft: mutation.startsWith('convert'), autoMergeRequest: mutation.startsWith('enable') ? { enabledAt: 'now', mergeMethod: 'SQUASH' } : null, isInMergeQueue: false, isMergeQueueEnabled: true };
+      return answerWith(200, { data: { [mutation]: { pullRequest } } });
+    }
+    if (call === 'POST /issues/41/labels') return answerWith(200, body.labels.map((name) => ({ name })));
+    if (call === 'GET /pulls') return answerWith(200, [state.card]);
+    if (!verb || (verb === 'GET' && !number)) return undefined;
+    if (verb === 'POST' && !number) state.card = { ...body, number: 41, html_url: `https://github.com/${RELAY_REPO}/${kind}/41`, created_at: new Date(START).toISOString() };
+    const people = verb === 'DELETE' ? [] : [{ login: 'somebody' }];
+    return answerWith(verb === 'POST' ? 201 : 200, { node_id: 'PR_5', title: 'A card', body: '', labels: [], ...state.card, ...(verb === 'PATCH' ? body : {}), number: Number(number ?? 41), assignees: people, requested_reviewers: people, requested_teams: [] });
+  };
+  const all = (more) => live({ mode: 'write-all', on: board(more) });
+
+  async function allBattery(t) {
+    const statusOf = (it) => it.github.checks.find(({ name }) => name === STATUS_NAME);
+    const rounds = {};
+    for (const [op, action] of Object.entries(ADDED)) {
+      const it = await all();
+      const { types, result } = await sentType(it, [action]);
+      rounds[op] = { types, result, mints: it.github.mints, calls: it.github.calls.map(({ call }) => call) };
+    }
+    const each = (read) => Object.values(rounds).map(read);
+    t('these are every op the mode adds', Object.keys(ADDED).sort(), ALL_SERVICE_OPS.filter((op) => !SERVICE_OPS.includes(op)).sort());
+    t('each goes to the service and is written', each(({ types, result }) => [...types, result.state]), each(() => [SERVICE_EVENT_TYPE, 'success']));
+    const SMALL = 'issues,pull_requests,metadata';
+    const minted = ({ mints }) => mints.slice(1).map(({ permissions }) => Object.keys(permissions).join());
+    const more = { pr_ready: ',contents', pr_draft: ',contents', automerge_enable: ',contents,workflows', automerge_disable: ',contents' };
+    t('…with the token of the first four ops, and more only for the ops that spend it', Object.entries(rounds).map(([op, round]) => [op, ...minted(round)]), Object.keys(ADDED).map((op) => [op, `${SMALL}${more[op] ?? ''}`]));
+    const spent = (op) => [OPS[op].permission, ...(OPS[op].alsoSpends ?? [])].map((name) => name.replace('-', '_'));
+    t('…which is never less than the op table says', ALL_SERVICE_OPS.filter((op) => spent(op).some((name) => !{ ...WRITE_PERMISSIONS, ...FURTHER_PERMISSIONS[op] }[name])), []);
+    const both = await all();
+    await both.write('fw-both-states', [ADDED.pr_ready, ADDED.automerge_enable]);
+    await both.write('fw-after-them', [comment('x')]);
+    await both.write('fw-again', [ADDED.pr_ready]);
+    await both.write('fw-and-again', [ADDED.pr_ready, comment('y')]);
+    await both.pass(20_000);
+    t('⛔ a token that can do more serves its one stroke: the small one is kept for the others, and the next ready gets a new one', [both.rows().map(({ conclusion }) => conclusion), minted(both.github)], [Array(4).fill('success'), [SMALL, `${SMALL},contents,workflows`, `${SMALL},contents`, `${SMALL},contents`]]);
+    const wide = (it) => it.github.mints.flatMap(({ permissions }, i) => (permissions.contents ? [String(i + 1)] : []));
+    t('⛔ …and each of those, and no other, is revoked after its stroke', [both.github.revoked.length, both.github.revoked], [3, wide(both)]);
+    const broken = await all((call) => {
+      if (call === 'POST /graphql') return answerWith(502, {});
+      return call === 'DELETE /installation/token' && broken.stuck ? answerWith(500, {}) : undefined;
+    });
+    await broken.write('fw-broken-state', [ADDED.pr_ready]);
+    await broken.pass(5000);
+    const revoked = [...broken.github.revoked];
+    broken.stuck = true;
+    await broken.write('fw-stuck', [ADDED.pr_ready]);
+    await broken.write('fw-behind-it', [comment('x')]);
+    await broken.pass(10_000);
+    t('⛔ …also after a stroke that failed; and one GitHub does not take back changes no answer and holds up nobody', [revoked, wide(broken).slice(0, 1), broken.rows().map(({ conclusion }) => conclusion)], [wide(broken).slice(0, 1), revoked, ['timed_out', 'timed_out', 'success']]);
+    t('the seat reads the number of a new card off the answer, and lists nothing to find it', [rounds.issue_create.result.annotations.rows.map(({ number }) => number), rounds.issue_create.result.readBack.state, rounds.issue_create.calls.includes('GET /issues')], [[41], 'landed', false]);
+    t('⛔ the number counts on the first lines alone: a summary that quotes such a line names no card', [serviceAnnotations(`${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}\n\nx`).length, serviceAnnotations(`### x\n${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}`)], [1, []]);
+
+    const stay = [[STAYS], [{ op: 'sub_issue_add', issue: 1, sub_issue: 2 }], [ADDED.assign, STAYS]];
+    t('ops outside the list stay on the relay, alone or beside one of these', await Promise.all(stay.map(async (actions) => (await sentType(await all(), actions)).types)), stay.map(() => [RELAY_EVENT_TYPE]));
+    t('in the mode "write" none of them moves', await Promise.all(Object.values(ADDED).map(async (action) => (await sentType(await live({ on: board() }), [action])).types)), each(() => [RELAY_EVENT_TYPE]));
+    const usual = await live({ on: board() });
+    const calls = usual.github.calls.length;
+    await usual.write('fw-early-bird', [ADDED.issue_create]);
+    await usual.pass(1000);
+    t('…and one sent all the same is refused, zero writes', [usual.github.check('fw-early-bird').output.title, usual.github.calls.slice(calls).some(({ call }) => call === 'POST /issues')], ['refused: the service does not take this stroke, zero writes', false]);
+
+    const listed = async (text) => {
+      const it = await all();
+      statusOf(it).output.text = text;
+      return [(await sentType(it, [comment('x')])).types[0], (await sentType(it, [ADDED.assign])).types[0], (await sentType(it, [STAYS])).types[0]];
+    };
+    t('a status without the list, from a service of before: the four ops', await listed(undefined), [SERVICE_EVENT_TYPE, RELAY_EVENT_TYPE, RELAY_EVENT_TYPE]);
+    t('⛔ whatever a status lists, a seat sends no op its own checkout does not know the service for', await listed('takes: comment, assign, pr_update_branch'), [SERVICE_EVENT_TYPE, SERVICE_EVENT_TYPE, RELAY_EVENT_TYPE]);
+
+    const back = await all();
+    const before = statusOf(back).output.text;
+    back.env.FLEET_WRITE_SERVICE_MODE = 'write';
+    back.env.FLEET_WRITE_SERVICE_DEPLOY = 'the next one';
+    back.restart();
+    await back.write('fw-meanwhile', [ADDED.assign]);
+    await back.pass(0);
+    t('switched back: the first stroke after the deploy is refused, and the status lists the four at once', [before.includes('assign'), statusOf(back).output.text, back.github.check('fw-meanwhile').conclusion], [true, 'takes: comment, comment_edit, labels_add, labels_remove', 'failure']);
+    let tried = 0;
+    const mute = await live({ on: (call, body) => { if (mute.env.FLEET_WRITE_SERVICE_DEPLOY && body?.output?.text) { tried += 1; return answerWith(500, {}); } return undefined; } });
+    mute.env.FLEET_WRITE_SERVICE_DEPLOY = 'the next one';
+    mute.restart();
+    await mute.write('fw-mute');
+    await mute.pass(60_000);
+    t('…and a status GitHub does not take after a deploy is tried again later each time, not at every look', [tried < 6, mute.github.count(COMMENT)], [true, 1]);
+
+    const lost = await all((call, body, state) => {
+      if (call !== 'POST /issues') return undefined;
+      state.made = (state.made ?? 0) + 1;
+      throw new Error('timed out');
+    });
+    const maybe = await lost.send('fw-lost-card', [ADDED.issue_create]);
+    lost.restart();
+    await lost.write('fw-lost-card', [ADDED.issue_create]);
+    await lost.pass(60_000);
+    t('⛔ a card made without an answer: UNCONFIRMED, exit 6, and the service never makes it again', [exitForResult(maybe), unconfirmedText(maybe).includes('read the target'), lost.github.made], [6, true, 1]);
+  }
+
+  async function privateBattery(t) {
+    const target = (answered) => ({ on: (call) => (call === REPOSITORY ? answered() : undefined) });
+    const hidden = target(() => answerWith(200, { private: true }));
+    const typesOf = async (options, actions = [comment('x')]) => (await sentType(await live(options), actions, { [ROUTE_ENV]: 'service' })).types;
+    t('⛔ the seat takes the relay in every mode, for every op with a text, alone or beside one without', [await typesOf({ ...hidden, mode: 'trial' }), await typesOf(hidden), await typesOf(hidden, [label, comment('x')])], Array(3).fill([RELAY_EVENT_TYPE]));
+    const all = Object.entries(ADDED);
+    const moved = await Promise.all(all.map(async ([op, action]) => [op, ...(await typesOf({ ...hidden, mode: 'write-all' }, [action]))]));
+    t('⛔ …the added ones included; labels and people move', [await typesOf(hidden, [label]), moved], [[SERVICE_EVENT_TYPE], all.map(([op]) => [op, ['issue_patch', 'issue_create', 'pr_create'].includes(op) ? RELAY_EVENT_TYPE : SERVICE_EVENT_TYPE])]);
+    t('⛔ no op without a text has a key for one', TEXTLESS_OPS.flatMap((op) => [...OPS[op].required, ...OPS[op].optional]).filter((key) => !['issue', 'pull', 'labels', 'assignees', 'reviewers', 'team_reviewers'].includes(key)), []);
+    t('⛔ …and so for a target that cannot be read, or an answer that says neither', [await typesOf(target(() => answerWith(404, {}))), await typesOf(target(() => answerWith(502, {}))), await typesOf(target(() => answerWith(200, {})))], Array(3).fill([RELAY_EVENT_TYPE]));
+
+    const old = await live(hidden);
+    const stored = [];
+    const { exec } = old.storage.sql;
+    old.storage.sql.exec = (query, ...values) => { stored.push(...values); return exec(query, ...values); };
+    await old.write('fw-old-checkout', [label, comment(PLANTED)]);
+    await old.pass(5000);
+    t('⛔ one an old checkout sends all the same is refused with zero writes, and told the way', [old.github.count(COMMENT), old.github.check('fw-old-checkout').conclusion, old.github.check('fw-old-checkout').output.title], [0, 'failure', 'refused: strokes for a private repository stay on the relay (send it again with OS_FLEET_ROUTE=relay), zero writes']);
+    t('⛔ …and its text is never stored, not for a moment', [stored.includes('fw-old-checkout'), JSON.stringify(stored).includes('PLANTED')], [true, false]);
+    const unread = await live(target(() => { throw new Error('timed out'); }));
+    await unread.write('fw-unread');
+    await unread.pass(5000);
+    t('⛔ …nor is one whose target the service cannot read written', [unread.github.count(COMMENT), unread.github.check('fw-unread').conclusion], [0, 'failure']);
+
+    const tokenless = await live({ on: (call, body) => (call.endsWith('/access_tokens') && body.permissions.issues ? answerWith(500, {}) : undefined) });
+    await tokenless.write('fw-tokenless');
+    const heldNow = tokenless.rows()[0].payload;
+    await tokenless.pass(5000);
+    t('⛔ …nor one it gets no token to ask about, and its text is not stored', [tokenless.github.count(COMMENT), tokenless.github.check('fw-tokenless').conclusion, heldNow], [0, 'failure', null]);
+
+    let closed = false;
+    const known = await live(target(() => answerWith(200, { private: closed })));
+    const reads = () => known.github.count(REPOSITORY);
+    for (const id of ['a', 'b']) await known.write(`fw-known-${id}`);
+    await known.pass(5000);
+    const twice = [reads(), known.github.count(COMMENT)];
+    closed = true;
+    await known.pass(PUBLIC_KEEP_MS);
+    await known.write('fw-known-c');
+    await known.pass(5000);
+    t('a target that read as public is asked again after ten minutes, not for every stroke', [twice, reads(), known.github.count(COMMENT)], [[1, 2], 2, 2]);
+    let away = false;
+    const through = await live(target(() => (away ? answerWith(502, {}) : answerWith(200, { private: false }))));
+    await through.write('fw-before');
+    away = true;
+    await through.write('fw-during');
+    await through.pass(5000);
+    t('…so a short outage turns no stroke for it away', through.github.count(COMMENT), 2);
+  }
+
+  return [routeBattery, strokeBattery, onceBattery, refusalBattery, paceBattery, statusBattery, drainBattery, allBattery, privateBattery];
 }

@@ -74,10 +74,6 @@ export interface BulkActionDialogProps {
    * widgets (candidate search) + the confirm step's id→label resolution.
    */
   dataSource: BulkExecutorOptions['dataSource'] & {
-    find?: (
-      resource: string,
-      query?: Record<string, unknown>,
-    ) => Promise<{ data?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>;
     // ⚠️ The id is a `string`, not `string | number` (objectui#9511). This is a
     // hand-restated face, so it does not follow `DataSource` on its own — and
     // because it declares `findOne` as a PROPERTY rather than a method, it is
@@ -196,7 +192,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // confirm step — the params step needs no preloaded option list because the
   // picker widgets fetch their own candidates (#3064).
   const [lookupLabels, setLookupLabels] = useState<Record<string, Record<string, string>>>({});
-  const { run, undo, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
+  const { run, undo, undoable, retry, progress, result, reset } = useBulkExecutor({ resource, dataSource, objectFields, runAction, runAggregate });
   const [retrying, setRetrying] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [undoneAt, setUndoneAt] = useState<number | null>(null);
@@ -359,15 +355,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     URL.revokeObjectURL(url);
   }, [result, def?.name]);
 
-  // Undo is only meaningful for `update` runs where at least one row landed.
-  // For delete / custom we never captured a snapshot, so the executor will
-  // refuse the undo — but we hide the button up-front to avoid dead UI.
-  const canUndo =
-    !!def
-    && def.operation === 'update'
-    && !!result
-    && result.succeeded > 0
-    && undoneAt === null;
+  // Undo is offered only when the executor can put back everything the run
+  // wrote: an `update` run that landed, with every prior value known.
+  const canUndo = !!result && undoable;
 
   const handleUndo = useCallback(async () => {
     setUndoing(true);
@@ -997,7 +987,7 @@ const ParamField: React.FC<ParamFieldProps> = ({ param, multiple, value, onChang
               `*` sits inside a `<Label htmlFor>`, so without `aria-hidden`
               accname folds it into the referenced control's name and every
               required bulk param announces as "Label asterisk". */}
-          {param.required && <span className="text-destructive ml-0.5" aria-hidden="true">*</span>}
+          {param.required && <span className="text-destructive ms-0.5" aria-hidden="true">*</span>}
         </Label>
       </div>
       <Suspense fallback={<div className="h-9 w-full animate-pulse rounded-md bg-muted" aria-hidden="true" />}>

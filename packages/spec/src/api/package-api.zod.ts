@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { BaseResponseSchema } from './contract.zod';
+import { RuntimeAuthoringIssueSchema } from './protocol.zod';
 import { InstalledPackageSchema } from '../kernel/package-registry.zod';
 import { DependencyResolutionResultSchema } from '../kernel/dependency-resolution.zod';
 import { PackageArtifactSchema } from '../kernel/package-artifact.zod';
@@ -787,6 +788,11 @@ export const UninstallPackageApiResponseSchema = lazySchema(() => BaseResponseSc
     packageId: z.string().describe('Uninstalled package ID'),
     success: z.boolean().describe('Whether uninstall succeeded'),
     message: z.string().optional().describe('Uninstall status message'),
+    advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
+      'What the uninstall leaves for a person to know, in the shape a metadata save answers its findings in: one '
+      + '`sync-records-left-shared` for each pull job of the package whose records a job outside it still writes. '
+      + 'Those records stay. Absent when there is nothing to say.',
+    ),
   }),
 }).describe('Uninstall package response'));
 export type UninstallPackageApiResponse = z.input<typeof UninstallPackageApiResponseSchema>;

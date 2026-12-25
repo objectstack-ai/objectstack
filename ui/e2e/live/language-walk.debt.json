@@ -1,0 +1,278 @@
+[
+ {
+  "page": "/apps/setup/component/audit/log",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/data/recycle-bin",
+  "rule": "english",
+  "text": "Account (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "Default",
+  "from": "server"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "External Analytics (SQLite)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "code",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/metadata/resource?type=datasource",
+  "rule": "english",
+  "text": "sqlite",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/component/security/access-directory/permission?scope=environment",
+  "rule": "internal",
+  "text": "每位成员对附件（sys_attachment）的读取与新建权限，由存储服务随附件的行级访问检查一并提供。成员可为自己能编辑的记录添加文件，并查看自己能读取的记录的文件。",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/developer/flow-runs",
+  "rule": "internal",
+  "text": "Notify on Task Completed (showcase_task_completed)",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/developer/flow-runs",
+  "rule": "internal",
+  "text": "showcase_task_completed",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_action",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "finance",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "english",
+  "text": "manager",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "usr_showcase_auditor_demo",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/record/<id>",
+  "rule": "internal",
+  "text": "usr_showcase_phone_demo",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_approval_request/view/all_requests",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/setup/sys_knowledge_sync_state",
+  "rule": "internal",
+  "text": "showcase-showcase_task_notes",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_notification_delivery/view/recent",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_notification_delivery/view/recent",
+  "rule": "internal",
+  "text": "usr_showcase_auditor_demo",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/apps/setup/sys_record_share/view/all_shares",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
+  "rule": "english",
+  "text": "Accounts (Success Overlay)",
+  "from": "showcase app"
+ },
+ {
+  "page": "/apps/showcase_app/showcase_task/record/<id>",
+  "rule": "english",
+  "text": "Quick actions",
+  "from": "console"
+ },
+ {
+  "page": "/apps/workbench/component/approvals/inbox",
+  "rule": "internal",
+  "text": "<id>",
+  "from": "console"
+ },
+ {
+  "page": "/apps/workbench/component/approvals/inbox",
+  "rule": "internal",
+  "text": "usr_showcase_phone_demo",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "Display label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "Writable per ADR-# overlay opt-in",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "english",
+  "text": "html",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "internal",
+  "text": "HTML body template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained form…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/email_template/new",
+  "rule": "internal",
+  "text": "Subject template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained format…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/flow",
+  "rule": "internal",
+  "text": "record_change",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
+  "rule": "internal",
+  "text": "approval_revise",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Active",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Administrative notes",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Human-readable label",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Target Object Name",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient of the shared access: a principal resolved once per rule, or — `type: field` — the user or users named by a field on each matched record",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "The recipient principal: the id or code of the user / team / position / business unit, the machine name of a queue — or, for `type: 'field'`, the snake_case nam…",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Unique rule name (snake_case)",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
+  "rule": "english",
+  "text": "Value",
+  "from": "platform metadata"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_business_unit",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_contact",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_field_zoo",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_inquiry",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_project",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view",
+  "rule": "internal",
+  "text": "showcase_task",
+  "from": "console"
+ },
+ {
+  "page": "/studio/com.example.showcase/metadata/view/new",
+  "rule": "english",
+  "text": "Writable per ADR-# overlay opt-in",
+  "from": "console"
+ }
+]

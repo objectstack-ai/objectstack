@@ -704,7 +704,7 @@ export function FilterPanel({
         <button
           type="button"
           onClick={() => setStep({ kind: 'advanced' })}
-          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
+          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
           data-testid={`${testId}-open-advanced`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -790,7 +790,7 @@ export function SortPanel({
               <button
                 type="button"
                 onClick={() => setAdvanced(true)}
-                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
+                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
                 data-testid={`${testId}-open-advanced`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1145,7 +1145,7 @@ export function ConditionChipRow({
                 )}
                 <button
                   type="button"
-                  className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+                  className="ms-0.5 rounded-full text-muted-foreground hover:text-foreground"
                   onClick={() => {
                     if (row === unfinished?.row) {
                       openPanel(null);
@@ -1168,12 +1168,12 @@ export function ConditionChipRow({
                 'advanced',
                 <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid="filter-chip-open-advanced" {...FILTER_STOP}>
                   {t('listConditions.filter.advanced')}
-                  <span className="ml-1 tabular-nums text-muted-foreground">{appliedRows.length}</span>
+                  <span className="ms-1 tabular-nums text-muted-foreground">{appliedRows.length}</span>
                 </button>,
               )}
               <button
                 type="button"
-                className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+                className="ms-0.5 rounded-full text-muted-foreground hover:text-foreground"
                 onClick={() => {
                   leaving(0);
                   onFiltersChange({ ...filters, conditions: [] });
@@ -1221,7 +1221,7 @@ export function ConditionChipRow({
 
       {end ? (
         <div
-          className="ml-auto flex shrink-0 items-center gap-1 pl-2"
+          className="ms-auto flex shrink-0 items-center gap-1 ps-2"
           // A related list's 「Discard」 takes the filters away and goes with them.
           onClickCapture={(event) => {
             const button = (event.target as Element).closest('button');
@@ -1237,7 +1237,7 @@ export function ConditionChipRow({
           type="button"
           variant="ghost"
           size="sm"
-          className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-sm text-muted-foreground"
+          className="ms-auto h-6 shrink-0 gap-1 px-1.5 text-sm text-muted-foreground"
           onClick={(event) => {
             leaving(0, event.currentTarget);
             onReset();

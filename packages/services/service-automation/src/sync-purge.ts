@@ -83,13 +83,16 @@
  * bring the link back.
  *
  * A job that pulls the mapping is not stopped: its next run fills the table
- * again, from the start. The answer names those jobs.
+ * again, from the start. The answer names those jobs, and apart from them the
+ * jobs that write the same records through ANOTHER mapping: rows of theirs can
+ * be among the removed ones, and their read position stays.
  */
 
 import {
     findRestrictingReferences, resolveTenantFieldName, type ObjectQL, type PackageScopedResolution, type RestrictingReference,
 } from '@objectstack/objectql';
-import type { Logger, SyncPurgeRequest, SyncPurgeStarted, SyncPurgeJob } from '@objectstack/spec/contracts';
+import { declaringPackageOf, pullJobTargets, writesSameRecords } from '@objectstack/core';
+import type { Logger, SyncPurgeRequest, SyncPurgeStarted, SyncPurgeJob, SyncPurgeSharingJob } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { SYNC_PROVENANCE_COLUMNS } from '@objectstack/spec/data';
@@ -194,6 +197,43 @@ function jobsPulling(deps: SyncPurgeDeps, address: PurgeAddress, object: string,
     return jobs;
 }
 
+/**
+ * [ADR-0153 D3] The enabled jobs that write the same records through another
+ * mapping, in the purged organization. A row carries the stamp of the last run
+ * that wrote it, so rows such a job wrote first can be among the removed ones.
+ * Where the purged mapping is no longer served, or fills another object by now,
+ * its key is unknown and every other mapping into the object counts.
+ */
+function jobsSharingRecords(deps: SyncPurgeDeps, address: PurgeAddress, object: string, organizationId: string): SyncPurgeSharingJob[] {
+    const { registry } = deps.engine;
+    const purged = address.mapping;
+    if (purged === null) return [];
+    const resolve = (name: string, packageId: string | undefined) => {
+        try {
+            const item = registry.resolveItem<Rec>('mapping', name, packageId);
+            return item && { item, packageId: declaringPackageOf(item) };
+        } catch {
+            // Refused for that job, so its pull is refused too and writes nothing.
+            return undefined;
+        }
+    };
+    const own = address.rows !== 'mapping' ? undefined : pullJobTargets(
+        [{ name: purged, pull: { mapping: purged }, _packageId: address.mappingPackage }],
+        (name, packageId) => {
+            const item = packageId === undefined ? registry.getEnvironmentScopedItem<Rec>('mapping', name) : registry.getPackageScopedItem<Rec>('mapping', name, packageId);
+            return item && { item, packageId };
+        },
+    ).find((target) => target.object === object);
+    return pullJobTargets(registry.listItems<Rec>('job'), resolve)
+        .filter((job) => job.object === object
+            && (job.organization === undefined || job.organization === organizationId)
+            && !(job.mapping === purged && (address.rows === 'without_package' || job.mappingPackage === address.mappingPackage))
+            && (own === undefined || writesSameRecords(own, job)))
+        .map(({ name, packageId, mapping, mappingPackage }) => ({
+            name, ...(packageId ? { packageId } : {}), mapping, ...(mappingPackage ? { mappingPackage } : {}),
+        }));
+}
+
 const invalid = (message: string): never => {
     throw new SyncPurgeError({ code: 'VALIDATION_ERROR', status: 400, reason: 'source_malformed' }, message);
 };
@@ -258,10 +298,12 @@ export class SyncPurger {
         }
         let counted: { rows: number; left: number; withoutSource: number };
         let jobs: SyncPurgeJob[];
+        let sharedWith: SyncPurgeSharingJob[];
         try {
             await purge.refuseWhileOpen();
             counted = await purge.walk();
             jobs = jobsPulling(deps, address, request.object, purge.organizationId);
+            sharedWith = counted.rows > 0 ? jobsSharingRecords(deps, address, request.object, purge.organizationId) : [];
             await purge.dropPosition();
         } catch (error) {
             await purge.close(error);
@@ -274,7 +316,7 @@ export class SyncPurger {
         this.running.add(work);
         return {
             runId: purge.id, object: request.object, mapping: address.mapping, package: request.package ?? null,
-            ...counted, jobs,
+            ...counted, jobs, ...(sharedWith.length > 0 ? { sharedWith } : {}),
         };
     }
 }

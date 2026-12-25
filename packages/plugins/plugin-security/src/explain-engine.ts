@@ -65,6 +65,7 @@ import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluat
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { rowRuleSetNames, rowRuleSetsApply, type RowRuleCollector } from './explain-row-rule-sets.js';
+import { rowRulesSkippedForSuperuser } from './superuser-row-rule-skip.js';
 import { ExplainObjectNotFoundError } from './errors.js';
 import { RLS_DENY_FILTER, compiledObjectDefaultRowScopeOf, compiledPolicyNameOf } from './rls-compiler.js';
 import {
@@ -367,6 +368,9 @@ export interface ExplainEngineDeps {
   evaluator: PermissionEvaluator;
   getObjectSecurityMeta: (object: string) => Promise<{
     isPrivate: boolean;
+    /** [#44927] With `isPrivate`, the posture the doors skip a View All holder's row rules on (`posturePermits`). Absent reads as `false`: the rules stay. */
+    tenancyDisabled?: boolean;
+    isBetterAuthManaged?: boolean;
     requiredPermissions: any;
     fieldRequiredPermissions: Record<string, string[]>;
     /** [#3545] Posture could not be read — the middleware denies (fail-closed). */
@@ -2568,6 +2572,13 @@ async function applyRecordAttribution(
       delegatorComposed +
       '. No master is consulted for it.'
     : undefined;
+  // [#44501] The read door returns it, and a pending approval step waits on the
+  // principal for it: that alone admits it, whether or not they can read its
+  // master. Narration only, as the arm above is.
+  const masterReadApprovalAdmits: string | undefined = masterReadOrFault === false && approvalRequests.length > 0
+    ? `Read is granted via approval request ${approvalRequests.join(', ')}, whether or not the principal can read the ` +
+      "record's master: the principal is on its pending step's slate or holds the override, and the grant ends when the step resolves."
+    : undefined;
   // One master leg per verb: the write check for a by-id write, the read
   // door's master scope for a read. At most one of the two is ever asked.
   const masterLegRefusal = masterRefusal ?? masterReadRefusal;
@@ -2644,7 +2655,7 @@ async function applyRecordAttribution(
       rules: shareRules,
       // A fault is only ever recorded against an existing record, and the
       // master leg [ADR-0055] is only ever asked of one.
-      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadNullArmAdmits ?? (!recordExists
+      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
         ? 'Record not found; sharing not evaluated.'
         : owd.effect !== 'private'
           ? 'Baseline is not private — sharing adds nothing beyond it for this record.'
@@ -3938,10 +3949,16 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // [#42596] The held sets whose own row rules narrow this read, so a reader
   // can name them: the verdict alone also reads `narrows` for the tenant wall.
   // A collection that throws names no set; the filter above already decided.
+  // [#44927] The door's own decision, not the bit alone: beside View All the
+  // rules stay on every object whose posture does not permit skipping them.
+  // Asked of the sets the collection is asked of, as the door asks each leg of
+  // an on-behalf-of read.
   let rowRuleSets: string[] = [];
-  if (readFilter && !denyAll && !vamaEffective && rowRuleSetsApply(operation) && deps.collectRowRules) {
+  if (readFilter && !denyAll && rowRuleSetsApply(operation) && deps.collectRowRules) {
     try {
-      rowRuleSets = rowRuleSetNames(sets, deps.collectRowRules(sets, object, rlsOp, context));
+      rowRuleSets = rowRulesSkippedForSuperuser(deps.evaluator, secMeta, object, rlsOp, sets)
+        ? []
+        : rowRuleSetNames(sets, deps.collectRowRules(sets, object, rlsOp, context));
     } catch {
       rowRuleSets = [];
     }

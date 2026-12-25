@@ -318,7 +318,7 @@ export function ReportBuilder({
             disabled={saving || !!missing}
             data-testid="report-builder-save"
           >
-            {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+            {saving ? <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" /> : null}
             {tt('report.builder.save', 'Save')}
           </Button>
           )}
@@ -360,7 +360,7 @@ export function ReportBuilder({
 
         {/* The five settings. */}
         <aside
-          className="flex w-full shrink-0 flex-col gap-5 overflow-auto border-t p-4 md:w-80 md:border-l md:border-t-0"
+          className="flex w-full shrink-0 flex-col gap-5 overflow-auto border-t p-4 md:w-80 md:border-s md:border-t-0"
           aria-label={tt('report.builder.settings', 'Report settings')}
           data-testid="report-builder-settings"
         >
@@ -503,7 +503,7 @@ export function ReportBuilder({
                 }}
                 data-testid="report-builder-grouping-add-layer"
               >
-                <Plus className="mr-1 h-3.5 w-3.5" />
+                <Plus className="me-1 h-3.5 w-3.5" />
                 {tt('report.builder.grouping.addLayer', 'Add another layer')}
               </Button>
             ) : null}

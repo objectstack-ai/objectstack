@@ -203,6 +203,18 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/plugins/plugin-audit/src/audit-writers.ts', call: 'servesSummaryTitleTarget(objectName' },
     pin: 'packages/plugins/plugin-audit/src/audit-lookup-summary.test.ts',
   },
+  // The calendar feed's condition on a field of a related record, lowered as the list lowers it.
+  'packages/plugins/plugin-auth/src/calendar-feed-source.ts': {
+    kind: 'decided',
+    read:
+      "the calendar feed's condition on a field of a related record (`viewFilterToAst` asks a saved view's " +
+      "`account.industry` in the nested form, and the engine reads the related object as the link's owner to lower it), " +
+      'refused rather than withheld: the link then serves nothing',
+    operation: 'list',
+    decision: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', fn: 'comparisonReader' },
+    wiring: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', call: 'comparisonReader(engine.registry, view.objectName)' },
+    pin: 'packages/plugins/plugin-auth/src/calendar-feed-related-filter-44702.test.ts',
+  },
   'packages/plugins/plugin-audit/src/activity-field-redaction.ts': {
     kind: 'executes',
     read:
@@ -299,6 +311,15 @@ const CALLERS: Record<string, Classification> = {
       "finds a filter's nested-relation conditions and each one's target; reads no record. Every door that calls it asks " +
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
+  },
+  // [#44290] Whether the entries of an `updateEach` may be read together.
+  'packages/objectql/src/engine-update-each.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`updateEach` asks whether a field refers to the object being updated, and whether an entry\'s condition reads a ' +
+      'referenced record, only to choose between one shared read and a run for each entry; it reads no record of the ' +
+      'target and serves nothing of it. A condition on a referenced record is lowered by the update itself ' +
+      '(`relation-filter-lowering.ts`), as for a single call',
   },
   // [#37308] A knowledge search's record scope (ADR-0161 K8, item 17).
   'packages/services/service-knowledge/src/knowledge-search-scope.ts': {
@@ -456,7 +477,8 @@ const CALLERS: Record<string, Classification> = {
   'packages/objectql/src/credential-evaluation-guard.ts': {
     kind: 'not-a-served-read',
     reason:
-      "names the object an `expand` entry the caller wrote targets, only to read that object's DECLARED credential " +
+      "names the object an `expand` entry the caller wrote targets, or (for a roll-up's filter) one a nested-relation " +
+      "condition reaches, only to read that object's DECLARED credential " +
       'fields from the registry and refuse (`INVALID_FIELD` / 400) a filter or sort key on one; it reads no record and ' +
       "serves nothing of the target — the expanded read itself is the engine's `expandRelatedRecords`. Pinned by " +
       '`packages/objectql/src/credential-evaluation-guard.test.ts` (the expand refusals assert the driver was never asked)',
@@ -732,6 +754,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'assertObjectsExposed',
+        'comparisonReader',
         'refuseUnservedRelationTarget',
         'relatedReadOf',
         'servesExpansionTarget',

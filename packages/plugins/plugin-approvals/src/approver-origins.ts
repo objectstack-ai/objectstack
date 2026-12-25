@@ -22,7 +22,10 @@
  * package. The reference keeps the bare name the step wrote, so the open write
  * also records the label of the queue the queue service resolved for the
  * step, and every read serves it as `pending_approver_origin_labels`. A reader
- * never has to pick a queue by the bare name.
+ * never has to pick a queue by the bare name. The recorded label is the
+ * authored one; the approvals door overlays the reader's translation of a
+ * declared queue's label on it (`localizeRequestLabels`,
+ * `reader-locale-labels.ts`).
  */
 
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';

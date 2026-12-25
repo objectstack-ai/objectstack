@@ -205,6 +205,12 @@ described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
 A save waits at most 8 seconds for its turn. The option also bounds how many
 other writes wait at the database at once, so that reads still get through.
 
+`onShortTransaction: (reading) => …` is called when one has ended, for the host's log:
+`waitedMs` for the database's first answer, `heldMs` from there until the driver ended
+it, while every other write waited, the number of `requests`, and the `outcome`:
+`committed`, `rolled-back`, or the `reason` from the table below for which it ended
+before its caller was done.
+
 - **Limits.** The transaction ends by itself 5 seconds after its first answer;
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in
@@ -249,14 +255,18 @@ it resolves when the save is stored, and throws `ERR_TRANSACTION_ENDED` when it 
 not. The next short transaction of the process begins after that.
 
 `beginShortTransaction({ receipt: { id, fingerprint, records } })` stores one save
-per `id`. It throws before anything runs when that save is stored already: a
+per `id`. It throws, as a rule before anything runs, when that save is stored already: a
 `SaveAlreadyStoredError` with the records of the first one, or
 `ERR_IDEMPOTENCY_KEY_REUSED` when `fingerprint` differs.
 
 The table belongs to the platform objects and is made by the schema sync. While it
 is missing, `supports.shortTransactions` is not set, and an error is logged. Rows
-are deleted after 7 days. A receipt costs no request, and one with an `id`
-of the caller's.
+are deleted after 7 days. A receipt costs no extra request; one with the caller's
+own `id` costs one.
+
+Over HTTP the `id` comes from the `Idempotency-Key` header of `POST /batch` and of
+`POST /data/:object/batch` with `options.atomic`. Discovery reports it as
+`capabilities.idempotentBatch`.
 
 #### Changing a number by an amount in remote mode
 

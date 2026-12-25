@@ -265,7 +265,7 @@ export function DocPreview({ draft, onPatch, editing, locale, diagnostics }: Met
               {p.bookLabel} › {p.group}
             </span>
             {p.public && (
-              <span className="ml-1 inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-300">
+              <span className="ms-1 inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-300">
                 <Globe className="h-3 w-3" aria-hidden />
                 {tr('engine.docPreview.publicBook', locale)}
               </span>
@@ -308,7 +308,7 @@ export function DocPreview({ draft, onPatch, editing, locale, diagnostics }: Met
                   patch(patchRemoveLocale(d, loc));
                   if (shownLocale === loc) setActiveLocale(BASE_LOCALE);
                 }}
-                className="ml-0.5 rounded p-0.5 text-muted-foreground hover:text-destructive"
+                className="ms-0.5 rounded p-0.5 text-muted-foreground hover:text-destructive"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -413,7 +413,7 @@ export function DocPreview({ draft, onPatch, editing, locale, diagnostics }: Met
           <ul className="border-b bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
             {ownIssues.map((i, n) => (
               <li key={n}>
-                {i.path ? <code className="font-mono mr-1">{i.path}</code> : null}
+                {i.path ? <code className="font-mono me-1 [unicode-bidi:isolate]">{i.path}</code> : null}
                 {i.message}
               </li>
             ))}

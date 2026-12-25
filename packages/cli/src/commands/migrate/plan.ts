@@ -31,6 +31,12 @@ import {
   refuseWhenHostConfigUnloadable,
   type SchemaMigrationComposition,
 } from '../../utils/schema-migration-plugins.js';
+import { keepInstalledAppColumns, printKeptInstalledColumns } from '../../utils/installed-app-columns.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import {
   collectUnmanagedTables,
@@ -138,12 +144,13 @@ import {
  *
  * [#32460] Nor is the plan silent about an index `apply` builds beside its DDL,
  * when its flush announces the schema-sync pass: the package-less guards of the
- * permission-set grant and the connector connection, and since #42938 the keys
- * of `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`.
+ * permission-set grant and the connector connection, since #42938 the keys of
+ * `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`, and
+ * since #44073 the guard of `sys_user_position`.
  * They are listed in their own section, after the held-back work and before the
  * drift (the order `apply` performs them in), and under `--json` as
  * `schemaSyncIndexes`. An index that already stands is no step, because `apply`
- * leaves it as it is. The last three are work of their own, so a plan with
+ * leaves it as it is. The last four are work of their own, so a plan with
  * nothing else to apply still lists one that is missing or refused; the two
  * guards it then does not (`utils/schema-sync-indexes.ts` says why).
  *
@@ -261,6 +268,9 @@ export default class MigratePlan extends Command {
         // planned in the datasource it routes them to, the declared default's
         // included. `os migrate apply` passes the same.
         composeDeclaredDatasources: true,
+        // [#44990] …and the packages INSTALLED on the deployment, whose fields
+        // on another app's table read as orphaned without them.
+        composeInstalledPackages: true,
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -279,7 +289,9 @@ export default class MigratePlan extends Command {
 
       // [#22579] Every datasource this plan covers — the primary, and the
       // `telemetry` sibling the serving boot keeps lifecycle-classed objects in.
-      const drift = await stack.detectManagedDrift();
+      // [#44990] Less the columns of installed apps (`installed-app-columns.ts`),
+      // which `apply` keeps: listed on their own, never as a proposed change.
+      const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
       const pending = stack.pendingSchemaWork;
 
       // [#13204] What EXISTS that nothing declares. Deliberately computed
@@ -377,8 +389,15 @@ export default class MigratePlan extends Command {
           // as "every declared table and column exists".
           ...(schemaSyncSkipped ? { schemaSync: 'skipped' as const } : {}),
           managedTables: stack.managedTableCount,
+          // [#44990] The installed packages this plan was read with, and the ones it
+          // could not read (`notRead`): the plan is incomplete while there is one.
+          // `null` where no install record was looked at, which is not "none".
+          installedPackages: installedPackagesOf(stack.composition),
           total: drift.length,
           changes: drift,
+          // [#44990] Never in `changes` and never counted in `total`: no run of
+          // `os migrate apply` drops them. Always present once a SQL driver was found.
+          keptInstalledColumns: kept,
           pending,
           // [#32460] What `apply` builds beside the DDL it performs, after
           // `pending` and before `changes`. Always present once a SQL driver
@@ -481,7 +500,9 @@ export default class MigratePlan extends Command {
       // host config it could not load, and empty (so this block prints nothing)
       // when there was no deployment to compose.
       for (const note of stack.composition.notes) console.log(chalk.dim(`      ${withJournalNote(note)}`));
+      printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
       console.log('');
+      printKeptInstalledColumns(kept);
 
       // [#13204] Its own block, above the drift verdict and never folded into
       // the "Examined N managed table(s)" line — it is a statement about a
@@ -538,12 +559,16 @@ export default class MigratePlan extends Command {
           // [#42938] A refused or unread index is listed above: not "in sync".
           const unsettled = describeUnsettledIndexes(schemaSyncIndexes);
           const undeclared = undeclaredUniqueIndexCount(undeclaredUniqueIndexes);
+          const incomplete = incompleteAnswer(stack.composition, 'Nothing to migrate');
           if (unsettled) printWarning(unsettled);
+          else if (incomplete !== null) printWarning(incomplete);
           // [#43090] Every declaration is met, but the database also holds a rule none of them makes.
           else if (undeclared > 0) {
             printWarning(
               `Nothing to migrate, but ${undeclared} UNIQUE index(es) no metadata declares still refuse rows (see above).`,
             );
+          } else if (kept.length > 0) {
+            printSuccess(`Nothing to migrate. ${kept.length} column(s) of installed apps are kept (see above).`);
           } else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');

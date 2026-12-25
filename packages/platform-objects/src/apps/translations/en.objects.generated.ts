@@ -191,11 +191,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -830,11 +830,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -950,11 +950,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization."
+        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. So is the next one joined after the main one has ended. Turning it on here turns it off on their other business units in that organization."
       },
       effective_from: {
         label: "Effective From",
@@ -5019,7 +5019,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "A hash of the organization, the user and the key of the save."
+        help: "With a key of the caller: a hash of the organization, the user and that key. Otherwise a random id."
       },
       state: {
         label: "State",
@@ -5039,7 +5039,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At",
-        help: "When the save began."
+        help: "When this row was written."
       }
     }
   },

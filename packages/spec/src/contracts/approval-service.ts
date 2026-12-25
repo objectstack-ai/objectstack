@@ -435,8 +435,10 @@ export interface ApprovalRequestRow {
    * to its label — e.g. `{ "queue:billing": "Billing Desk" }`. A reference
    * with no entry has no resolved label (no resolver, a failed read, or one
    * bare name resolving to two queues on one step); a client then reads the
-   * name, never another queue's label. Absent when no served reference has
-   * one. Display-only.
+   * name, never another queue's label. A declared queue's label is served in
+   * the reader's language when the language pack carries `queues.<name>.label`
+   * and one package declares the name; otherwise the recorded label stands.
+   * Absent when no served reference has one. Display-only.
    */
   pending_approver_origin_labels?: Record<string, string>;
   /**

@@ -67,6 +67,7 @@ import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesF
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { ValidationError, coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { nameRowInRefusal } from './validation/name-row-in-refusal.js';
 import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen, hasReadonlyWhenInPayload, needsPriorRecord, readonlyWhenFkJudgementReadsParent, stripReadonlyFields, stripReadonlyWhenFields, stripReadonlyWhenFieldsMulti } from './validation/rule-validator.js';
 import type { ReferentialClearExemption } from './validation/rule-validator.js';
@@ -207,7 +208,7 @@ export class UpdateFacet {
      // the row, the `after*` chain — runs inside the executor.
      let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-       ownUnit ? () => this.inAfterAbortUnit(body) : body;
+       ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own
@@ -319,7 +320,7 @@ export class UpdateFacet {
      const place = guard?.inLine ? incrementPlace(driver, object, id) : undefined;
      const inPlace = <T>(body: () => Promise<T>): (() => Promise<T>) => (place ? () => place.around(body) : body);
      if (increment) {
-       ownUnit = guard!.by === 'unit' || ownUnit;
+       if (guard!.by === 'unit') ownUnit ||= 'abort';
        data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context, { transaction })) };
      }
 
@@ -2595,7 +2596,7 @@ export class UpdateFacet {
                            summaryFold?.advance(i);
                        } catch (err) {
                            if (err instanceof ValidationError && row?.id != null) {
-                               throw new ValidationError(err.fields.map((f) => ({ ...f, message: `${f.message} (record ${String(row.id)})` })));
+                               throw nameRowInRefusal(err, row.id);
                            }
                            throw err;
                        }
@@ -2622,7 +2623,7 @@ export class UpdateFacet {
                            evaluateBulk(row);
                        } catch (err) {
                            if (err instanceof ValidationError && row?.id != null) {
-                               throw new ValidationError(err.fields.map((f) => ({ ...f, message: `${f.message} (record ${String(row.id)})` })));
+                               throw nameRowInRefusal(err, row.id);
                            }
                            throw err;
                        }

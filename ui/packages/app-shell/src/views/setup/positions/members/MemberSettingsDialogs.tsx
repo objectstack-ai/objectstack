@@ -30,7 +30,7 @@ import { useMembersCopy } from './membersCopy.js';
 import {
   dayOf,
   endDayOf,
-  isHolding,
+  holdsInUnit,
   isPickableEndDay,
   matchesSearch,
   statusOf,
@@ -318,6 +318,27 @@ export function MemberSettingsDialog({
   );
 }
 
+/** An assignment of the position a person keeps when another one of theirs goes. */
+export interface KeptAssignment {
+  id: string;
+  department: string;
+  validity: React.ReactNode;
+}
+
+/** The kept assignments, one line each: the department and how long it is valid. Nothing where none is kept. */
+export function KeptAssignments({ keeps }: { keeps: KeptAssignment[] }): React.ReactElement | null {
+  if (keeps.length === 0) return null;
+  return (
+    <ul className="list-disc space-y-0.5 ps-5 text-muted-foreground" data-testid="position-members-keeps">
+      {keeps.map((k) => (
+        <li key={k.id}>
+          <span className="font-medium text-foreground">{k.department}</span> ({k.validity})
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export interface MoveTarget {
   name: string;
   label: string;
@@ -342,12 +363,14 @@ export function MoveMemberDialog({
   onClose,
 }: SettingsDialogBase & {
   targets: MoveTarget[];
-  loadPersonRows: () => Promise<MemberRow[]>;
+  /** The person's assignments of every position, and of these the other ones of this position, which the move leaves in force. */
+  loadPersonRows: () => Promise<{ rows: MemberRow[]; keeps: KeptAssignment[] }>;
   onMove: (target: MoveTarget, rowsOfPerson: MemberRow[], choice: MemberSettingsChoice) => Promise<string | null>;
 }): React.ReactElement {
   const { c } = useMembersCopy();
   const [state, setState] = React.useState(() => settingsOf(view.row, zone, nowMs));
   const [personRows, setPersonRows] = React.useState<MemberRow[] | null>(null);
+  const [keeps, setKeeps] = React.useState<KeptAssignment[]>([]);
   const [rowsFailed, setRowsFailed] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [picked, setPicked] = React.useState('');
@@ -359,22 +382,30 @@ export function MoveMemberDialog({
   React.useEffect(() => {
     let cancelled = false;
     loadRef.current().then(
-      (answer) => !cancelled && setPersonRows(answer),
+      (answer) => {
+        if (cancelled) return;
+        setPersonRows(answer.rows);
+        setKeeps(answer.keeps);
+      },
       (err) => !cancelled && setRowsFailed(saidRef.current(err)),
     );
     return () => {
       cancelled = true;
     };
   }, []);
-  const holds = new Set(
-    (personRows ?? [])
-      .filter((r) => r.userId === view.row.userId && isHolding(r, nowMs))
-      .filter((r) => view.row.organizationId === null || r.organizationId === view.row.organizationId)
-      .map((r) => r.position ?? ''),
-  );
+  const choice = choiceOf(state);
+  // Held in the department chosen below: a position held in another one can still be moved to.
+  const holds = (position: string) =>
+    holdsInUnit(
+      (personRows ?? []).filter((r) => r.position === position),
+      view.row.userId,
+      choice.businessUnitId,
+      view.row.organizationId,
+      nowMs,
+    );
   const shown = targets.filter((t) => matchesSearch(query, [t.label, t.name]));
   const target = targets.find((t) => t.name === picked) ?? null;
-  const canSubmit = !!target && personRows !== null && !busy && settingsValid(state, nowMs, zone);
+  const canSubmit = !!target && !holds(target.name) && personRows !== null && !busy && settingsValid(state, nowMs, zone);
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[95vh] overflow-y-auto sm:max-w-lg" data-testid="position-members-move-dialog">
@@ -408,7 +439,7 @@ export function MoveMemberDialog({
               ) : (
                 <RadioGroup value={picked} onValueChange={setPicked} className="gap-0">
                   {shown.map((t) => {
-                    const why = holds.has(t.name) ? c('move.holds') : t.outsideScope ? c('move.outsideScope') : null;
+                    const why = holds(t.name) ? c('move.holds') : t.outsideScope ? c('move.outsideScope') : null;
                     return (
                       <label
                         key={t.name}
@@ -442,9 +473,12 @@ export function MoveMemberDialog({
             unitRequired={unitRequired === true}
           />
           {target?.administrator && <AdministratorCapabilityNotice />}
-          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {c('move.where', { name: view.personLabel, position: positionLabel })}
-          </p>
+          {personRows !== null && (
+            <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground" data-testid="position-members-move-where">
+              <p>{c(keeps.length > 0 ? 'move.whereKeeps' : 'move.where', { name: view.personLabel, position: positionLabel })}</p>
+              <KeptAssignments keeps={keeps} />
+            </div>
+          )}
           {error && (
             <p className="whitespace-pre-line text-sm text-destructive" role="alert" data-testid="position-members-move-error">
               {error}
@@ -457,7 +491,7 @@ export function MoveMemberDialog({
           </Button>
           <Button
             disabled={!canSubmit}
-            onClick={() => target && personRows && void run(() => onMove(target, personRows.filter((r) => r.position === target.name), choiceOf(state)))}
+            onClick={() => target && personRows && void run(() => onMove(target, personRows.filter((r) => r.position === target.name), choice))}
             data-testid="position-members-move-confirm"
           >
             {busy ? c('write.working') : c('move.confirm')}

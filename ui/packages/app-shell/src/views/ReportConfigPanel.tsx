@@ -81,7 +81,7 @@ export function ReportConfigPanel({ open, draft, onPatch, readOnly = false, lang
   // sighted user reads.
   return (
     <aside
-      className="hidden sm:flex w-[440px] shrink-0 flex-col border-l bg-background h-full"
+      className="hidden sm:flex w-[440px] shrink-0 flex-col border-s bg-background h-full"
       data-testid="report-config-panel"
       role="complementary"
       aria-label={t('report.editor.panelTitle', { defaultValue: 'Edit report' })}

@@ -70,7 +70,7 @@ import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { SchemaForm, type SchemaFormIssue } from './SchemaForm.js';
 import type { FormFieldSpec, FormViewSpec } from './form-spec.js';
 import { getPackageSchema, getPackageForm } from './package-schema.js';
-import { PackageDependenciesEditor, type DependencyMap } from './PackageDependenciesEditor.js';
+import { PackageDependenciesEditor, hasEmptyRange, type DependencyMap, type InstalledPackages } from './PackageDependenciesEditor.js';
 import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
@@ -311,6 +311,18 @@ function dependenciesChanged(loaded: unknown, now: unknown): boolean {
   return keys.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
 }
 
+/**
+ * The `dependencies` row the edit dialog opens with: the manifest's own, plus
+ * the one a caller asks to declare. A package already declared keeps its row
+ * and range; a stored value that is no plain map is left to the editor.
+ */
+function withDependency(declared: unknown, dependency: PackageDependencyPrefill): unknown {
+  if (declared === undefined || declared === null) return { [dependency.id]: dependency.range };
+  if (typeof declared !== 'object' || Array.isArray(declared)) return declared;
+  if (Object.prototype.hasOwnProperty.call(declared, dependency.id)) return declared;
+  return { ...declared, [dependency.id]: dependency.range };
+}
+
 /** Which filled-in create fields the author has edited (objectui#12512). */
 type Touched = { id: boolean; namespace: boolean; version: boolean };
 const UNTOUCHED: Touched = { id: false, namespace: false, version: false };
@@ -319,6 +331,12 @@ export type PackageFormMode = 'create' | 'edit' | 'view';
 
 /** A package manifest as a loose record (spec `ManifestSchema` shape). */
 export type ManifestRecord = Record<string, unknown>;
+
+/** One dependency the edit dialog fills in for the author: the package and the version range on it. */
+export interface PackageDependencyPrefill {
+  id: string;
+  range: string;
+}
 
 export interface PackageSaveResult {
   id: string;
@@ -430,6 +448,8 @@ export function PackageFormDialog({
   manifest,
   onSaved,
   newApp,
+  dependency,
+  installed,
 }: {
   mode: PackageFormMode;
   open: boolean;
@@ -444,6 +464,14 @@ export function PackageFormDialog({
    * package.
    */
   newApp?: NewAppStep;
+  /**
+   * Edit mode only: a dependency to fill in as the dialog opens
+   * (objectstack#44767). It is part of the draft, so Save writes it; a package
+   * the manifest already declares gets no second row.
+   */
+  dependency?: PackageDependencyPrefill;
+  /** The listed packages, when the caller has read them ({@link PackageDependenciesEditor}). */
+  installed?: InstalledPackages;
 }) {
   const locale = useMetadataLocale();
   const schema = React.useMemo(() => getPackageSchema(), []);
@@ -490,6 +518,10 @@ export function PackageFormDialog({
   const [alsoApp, setAlsoApp] = React.useState(true);
   const offersApp = mode === 'create' && newApp !== undefined;
 
+  // The filled-in dependency, by value: a caller's fresh object is no change.
+  const dependencyId = dependency?.id;
+  const dependencyRange = dependency?.range ?? '';
+
   React.useEffect(() => {
     if (!open) return;
     if (createMode) {
@@ -502,14 +534,26 @@ export function PackageFormDialog({
       // don't pin a datasource on create.
       setForm({ draft: { version: '0.1.0', type: 'app' }, touched: UNTOUCHED });
     } else {
-      setForm({ draft: { ...(manifest ?? {}) }, touched: UNTOUCHED });
+      const seeded = { ...(manifest ?? {}) };
+      if (mode === 'edit' && dependencyId) {
+        seeded.dependencies = withDependency(seeded.dependencies, { id: dependencyId, range: dependencyRange });
+      }
+      setForm({ draft: seeded, touched: UNTOUCHED });
     }
     setError(null);
     setBusy(false);
     setDependenciesValid(true);
     setAdvancedOpen(false);
     setAlsoApp(true);
-  }, [open, createMode, manifest]);
+  }, [open, createMode, mode, manifest, dependencyId, dependencyRange]);
+
+  // A caller that fills in a dependency opened the dialog for that row: show it, with Save below it.
+  const dependenciesRef = React.useCallback(
+    (el: HTMLElement | null) => {
+      if (el && dependencyId) el.scrollIntoView?.({ block: 'start' });
+    },
+    [dependencyId],
+  );
 
   const handleDependenciesChange = React.useCallback((dependencies: DependencyMap, valid: boolean) => {
     setDependenciesValid(valid);
@@ -609,7 +653,8 @@ export function PackageFormDialog({
   // Namespace is required on create (framework#2694): every object name is
   // prefixed with it. On edit it's immutable and not resubmitted.
   const nsOk = !createMode || NAMESPACE_RE.test(String(draft.namespace ?? '').trim());
-  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && !busy;
+  const rangesOk = !hasEmptyRange(draft.dependencies);
+  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && rangesOk && !busy;
 
   // objectui#12512 — every field that keeps Create disabled says why under its
   // row. The spec form already does for the name and the version, and the id
@@ -826,13 +871,15 @@ export function PackageFormDialog({
   // help line falls back to the spec's `.describe()` as the form's would.
   const dependenciesRow = findFormField(form, 'dependencies');
   const dependenciesEditor = dependenciesRow ? (
-    <section className="rounded-md border border-border/40 bg-card/30 p-4">
+    <section ref={dependenciesRef} className="rounded-md border border-border/40 bg-card/30 p-4">
       <PackageDependenciesEditor
         label={dependenciesRow.label ?? dependenciesRow.field}
         help={dependenciesRow.helpText ?? ManifestSchema.shape.dependencies.description}
         value={draft.dependencies}
         onChange={handleDependenciesChange}
         readOnly={readOnly}
+        packageId={createMode ? undefined : String(manifest?.id ?? '')}
+        installed={installed}
         locale={locale}
       />
     </section>

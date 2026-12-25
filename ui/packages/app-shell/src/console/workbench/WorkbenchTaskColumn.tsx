@@ -201,7 +201,7 @@ function TaskRow({
         onClick={onOpen}
         data-testid="workbench-task-row"
         data-overdue={overdue ? 'true' : undefined}
-        className="flex h-full w-full items-center gap-2.5 px-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
+        className="flex h-full w-full items-center gap-2.5 px-3 text-start text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
       >
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400">
           <SquareCheck className="h-3.5 w-3.5" aria-hidden />
@@ -286,7 +286,7 @@ export function WorkbenchTaskColumn({
             type="button"
             onClick={openTasks}
             data-testid="workbench-tasks-open"
-            className="flex h-10 w-full items-center gap-2 border-t px-3 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
+            className="flex h-10 w-full items-center gap-2 border-t px-3 text-start text-xs text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
           >
             <span className="min-w-0 flex-1 truncate">
               {t('workbench.tasks.open', { defaultValue: 'Open the tasks assigned to you' })}
