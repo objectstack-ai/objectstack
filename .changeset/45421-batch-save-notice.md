@@ -1,12 +1,12 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/rest': patch
 '@object-ui/data-objectstack': patch
 '@object-ui/react': patch
 ---
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 fix(rest,ui): the message a hook leaves with `ctx.notice(...)` is shown again when a form saves a record together with its lines (#45421).
 
