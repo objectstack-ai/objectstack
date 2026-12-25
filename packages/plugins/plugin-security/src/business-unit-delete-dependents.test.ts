@@ -27,7 +27,8 @@
  *   - `owning_business_unit_id`, injected into every record-owning object,
  *     declares `restrict` (`OWNING_BUSINESS_UNIT_FIELD_DEF`): under the lookup
  *     default, deleting the unit answered 200 and emptied the owning unit of
- *     every record that named it.
+ *     every record that named it. `owning_company_id`, the company beside it,
+ *     declares `restrict` too (`OWNING_COMPANY_FIELD_DEF`).
  *
  * The refusal names the object that holds the rows. It gives their count only
  * to a caller whose own read returns those rows; the counts below are a system
@@ -320,5 +321,29 @@ describe('a business unit with members, or that owns records, refuses its delete
     expect(await owningUnit('c1')).toBe('bu_plant');
     // A unit that owns none is deleted as before.
     await expect(del(engine, 'bu_other')).resolves.toBe(true);
+  });
+
+  it('records of a company: 409 DELETE_RESTRICTED naming their object, and the company stays on them', async () => {
+    const engine = await boot();
+    await engine.insert('sys_business_unit', { id: 'bu_co', name: 'bu_co', kind: 'company', organization_id: ORG }, { context: SYS });
+    await engine.insert('crm_contract', { id: 'c1', name: 'c1', owning_company_id: 'bu_co', organization_id: ORG }, { context: SYS });
+
+    const err: any = await del(engine, 'bu_co').catch((e) => e);
+    expect(err.code).toBe('DELETE_RESTRICTED');
+    expect(err.status).toBe(409);
+    expect(err.dependentObject).toBe('crm_contract');
+    expect(err.dependentCount).toBe(1);
+    expect(await units(engine)).toEqual(['bu_co', 'bu_other', 'bu_plant']);
+    expect(await engine.findOne('crm_contract', { where: { id: 'c1' }, context: SYS })).toMatchObject({ owning_company_id: 'bu_co' });
+  });
+
+  it('a delete reads an owned object once for each of its two unit columns', async () => {
+    const engine = await boot();
+    const asked: string[] = [];
+    engine.registerHook('beforeFind', (ctx: any) => {
+      asked.push(...Object.keys(ctx?.input?.ast?.where ?? ctx?.input?.where ?? {}).filter((c) => c.startsWith('owning_')));
+    }, { object: 'crm_contract' });
+    await expect(del(engine, 'bu_plant')).resolves.toBe(true);
+    expect(asked.sort()).toEqual(['owning_business_unit_id', 'owning_company_id']);
   });
 });
