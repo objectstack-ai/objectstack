@@ -3064,9 +3064,12 @@ function AdvancedChartImplInner({
         data-testid="advanced-chart-tabular-notice"
         role="note"
       >
-        <ChartNote>
-          <TabularChartType type={chartType} />
-        </ChartNote>
+        {/* One line of `text-xs`, held while the sentence loads. */}
+        <div className="min-h-4">
+          <ChartNote>
+            <TabularChartType type={chartType} />
+          </ChartNote>
+        </div>
       </div>
     );
   }
@@ -3077,7 +3080,9 @@ function AdvancedChartImplInner({
         data-testid="advanced-chart-unknown-type"
         role="note"
       >
-        <ChartNote>{chartType ? <UnknownChartType type={chartType} /> : <NoChartType />}</ChartNote>
+        <div className="min-h-4">
+          <ChartNote>{chartType ? <UnknownChartType type={chartType} /> : <NoChartType />}</ChartNote>
+        </div>
       </div>
     );
   }
