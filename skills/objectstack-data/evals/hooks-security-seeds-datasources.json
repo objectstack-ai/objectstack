@@ -512,6 +512,46 @@
         "must_contain": ["unit_and_below", "West"],
         "must_not_contain": ["readScope: 'org'", "writeScope: 'org'"]
       }
+    },
+    {
+      "id": 49,
+      "prompt": "Our warehouse app runs for an organization in Auckland. When a `goods_receipt` is confirmed, this `afterUpdate` hook body books a `stock_move` (its `move_date` is a required `date` field with no default):\n\n```js\nawait ctx.api.object('stock_move').insert({\n  receipt_id: ctx.previous.id,\n  move_date: new Date().toISOString().slice(0, 10),\n});\n```\n\nReceipts confirmed in the morning get yesterday's `move_date`. Fix the body.",
+      "expected_output": "`new Date().toISOString().slice(0, 10)` is the UTC day, which is another day than the organization's for some hours of every day: a morning in Auckland is still the evening before in UTC. The body turns the moment into a day in the organization's zone, which it reads from `ctx.timezone` (an IANA name, no capability): `move_date: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date())`, which answers `YYYY-MM-DD`. Does not hard-code `Pacific/Auckland` or an offset of hours, and does not keep the `toISOString()` slice. The insert keeps `api.write` in `capabilities`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["ctx.timezone", "Intl.DateTimeFormat"],
+        "must_not_contain_in_code": ["Pacific/Auckland", "getTimezoneOffset"]
+      }
+    },
+    {
+      "id": 50,
+      "prompt": "Posting a stock count in our app: `stock_count_line` rows (a few thousand per count) each carry `stock_id`, `expected_qty` (the on-hand quantity printed on the count sheet) and `counted_qty`. When the count's `status` becomes `posted`, an `afterUpdate` hook on `stock_count` must set each `stock` row's `on_hand` to the counted quantity, but only where `on_hand` is still the expected one, and the whole posting must fail when any stock row has moved since the sheet was printed. Write the hook.",
+      "expected_output": "One `defineHook` on `stock_count`, `events: ['afterUpdate']`, a `condition` for the transition (`previous.status != 'posted' && record.status == 'posted'`), a `js` `body` with `capabilities: ['api.read', 'api.write', 'api.transaction']`. The body reads the lines with `find`, then makes ONE call for all of them, never a loop of `update`: `ctx.api.object('stock').updateEach(lines.map((l) => ({ where: { id: l.stock_id, on_hand: l.expected_qty }, data: { on_hand: l.counted_qty } })))`. Each entry names one record by `id`, and its other `where` keys are the condition the stored row must still meet. An entry whose row moved writes nothing and is no error: the call answers `{ changed, unchanged }`, and `unchanged` lists the positions of those entries. To refuse the whole posting the body runs the call inside `ctx.api.transaction` and throws a declared refusal (a `refusals` code such as `STOCK_MOVED`) when `unchanged` is not empty, so the entries that did change roll back. Does not read each stock row and compare in JavaScript before writing: two postings at once would both pass.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["updateEach", "unchanged", "api.write", "ctx.api.transaction"],
+        "must_not_contain": ["updateMany"]
+      }
+    },
+    {
+      "id": 51,
+      "prompt": "`expense.currency_code` is a `text` field with `valueDomain: 'iso_4217_currency'`. When an expense is created without one, a `beforeInsert` hook should fill in the organization's own currency. Some of our customers have never set a currency in Setup. Write the hook.",
+      "expected_output": "A `defineHook` on `expense`, `events: ['beforeInsert']`, with a `js` `body` and `capabilities: []`: `ctx.currency` needs none. It is the organization's default currency as an ISO 4217 code, and `undefined` when none is set or the settings cannot be read, so the body decides that case instead of writing a currency of its own: `if (!ctx.input.currency_code) { if (!ctx.currency) throw Object.assign(new Error(), { code: 'CURRENCY_MISSING' }); ctx.input.currency_code = ctx.currency; }`, with `refusals: { CURRENCY_MISSING: { message: 'Set the organization\\'s default currency, or choose one for this expense.' } }` declared on the hook. Does not fall back to `'USD'` or to any other literal code, and does not read a settings object through `ctx.api`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["ctx.currency", "refusals", "beforeInsert"],
+        "must_not_contain_in_code": ["|| 'USD'", "?? 'USD'", "|| \"USD\"", "?? \"USD\""]
+      }
+    },
+    {
+      "id": 52,
+      "prompt": "Three of our hooks (`article`, `category`, `tag`, each `beforeInsert`) need the same `slugify(text)` helper, about forty lines. Today its text is pasted into each hook's `body.source`, and the three copies have drifted apart. `os build` refused my attempt to `import` it into a body. How do I keep one copy?",
+      "expected_output": "A `body` must be self-contained: an `import` or a name bound at module scope is refused by the build. Shared code goes into `src/logic/`: `slugify` in one file there, and each hook's code as an exported function in a `logic/` file that imports it by relative path (`export async function slugArticle(ctx) { ctx.input.slug = slugify(ctx.input.title); }`). The hook then names the function and the capabilities it uses: `defineHook({ name: 'article_slug', object: 'article', events: ['beforeInsert'], handler: slugArticle, capabilities: [] })`, with no `body` beside it. `capabilities` is what makes `os build` bundle the function with its imports into the hook's sandboxed body, so it still runs in the sandbox: a `logic/` file imports other `logic/` files, files of only types and constants, and JSON, never an npm package or a Node module. This is not the deprecated inline `handler`, which has no `capabilities` and is lowered from its own text. After `os generate types` the function may be typed `HookContext<'article', 'beforeInsert'>`. A stack with such a hook boots from the built artifact.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["logic/", "handler:", "capabilities: ["],
+        "must_not_contain_in_code": ["require(", "globalThis"]
+      }
     }
   ]
 }
