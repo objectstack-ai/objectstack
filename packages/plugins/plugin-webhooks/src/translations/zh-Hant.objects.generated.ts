@@ -125,7 +125,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "請至少選擇一個觸發條件。啟用中的 Webhook 沒有觸發條件就永遠不會傳送任何內容。若要先不選觸發條件，請關閉「啟用」。"
       }
     },
     _relatedLists: {

@@ -14,11 +14,15 @@
  *
  * Inside, a short unit is a unit like any other: the same handle in
  * `options.transaction`, the same join of a nested call, the same queue for the
- * work that waits for its commit. A COMMIT whose answer was lost is one that
- * failed, with nothing waiting for it run, and its error
- * (`ERR_TRANSACTION_OUTCOME_UNKNOWN`) reaches the caller as the driver threw it.
+ * work that waits for its commit. When the answer to a COMMIT is lost, the
+ * driver finds out what happened (`sys_write_receipt`): `commit()` resolves for
+ * a save that is stored, so the waiting work runs, and throws for one that is
+ * not. When it cannot find out, that is a commit that failed, with nothing
+ * waiting for it run, and the error (`ERR_TRANSACTION_OUTCOME_UNKNOWN`) reaches
+ * the caller as the driver threw it.
  */
 
+import type { SaveReceipt } from '@objectstack/spec/contracts';
 import { driverSupportsShortTransactions, driverSupportsTransactions } from '@objectstack/spec/data';
 
 /**
@@ -28,7 +32,7 @@ import { driverSupportsShortTransactions, driverSupportsTransactions } from '@ob
 export const SHORT_UNIT_WAIT_MS = 8_000;
 
 interface ShortUnitDriver {
-  beginShortTransaction(options?: { maxWaitMs?: number }): Promise<unknown>;
+  beginShortTransaction(options?: { maxWaitMs?: number; receipt?: SaveReceipt }): Promise<unknown>;
 }
 
 /** Does `driver` open a short unit, having no ordinary transaction to open? */
@@ -37,6 +41,7 @@ export function opensShortUnit(driver: unknown): driver is ShortUnitDriver {
     && driverSupportsShortTransactions(driver as Parameters<typeof driverSupportsShortTransactions>[0]);
 }
 
-export function beginShortUnit(driver: ShortUnitDriver): Promise<unknown> {
-  return driver.beginShortTransaction({ maxWaitMs: SHORT_UNIT_WAIT_MS });
+/** [#44543] With `receipt`, throws before anything runs when that save is stored already. */
+export function beginShortUnit(driver: ShortUnitDriver, receipt?: SaveReceipt): Promise<unknown> {
+  return driver.beginShortTransaction({ maxWaitMs: SHORT_UNIT_WAIT_MS, ...(receipt ? { receipt } : {}) });
 }

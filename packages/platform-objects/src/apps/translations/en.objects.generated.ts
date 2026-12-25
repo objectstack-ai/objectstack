@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.",
+        help: "For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -1304,6 +1304,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Location",
         help: "Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit's. It is read once per conversation, so a change applies from the next conversation."
+      },
+      legal_name: {
+        label: "Legal Name",
+        help: "Registered full name of the company, as printed on contracts and invoices."
+      },
+      tax_id: {
+        label: "Tax Number",
+        help: "Tax or VAT number of the company, as printed on invoices."
+      },
+      registered_address: {
+        label: "Registered Address",
+        help: "Registered address of the company, written as it should print."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank and branch that hold the company's receiving account."
+      },
+      bank_account: {
+        label: "Bank Account",
+        help: "Account customers pay into. By default every internal member can see it and only administrators can change it."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo printed on the company's documents."
       },
       parent_business_unit_id: {
         label: "Parent Business Unit",
@@ -1398,7 +1422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "When the user is in multiple business units, this marks the canonical one for reporting."
+        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization."
       },
       effective_from: {
         label: "Effective From",
@@ -4985,6 +5009,37 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Landed At",
         help: "When the seed loader first recorded the key in this organization."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Write Receipt",
+    pluralLabel: "Write Receipts",
+    description: "Whether a save was stored, one row per save: a save that is sent again under the same key is answered from it and not stored twice. The user in the key is the one the write is authorized as: the owner of an API key, the person an agent acts for.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "A hash of the organization, the user and the key of the save."
+      },
+      state: {
+        label: "State",
+        help: "Whether the save was stored.",
+        options: {
+          done: "Stored",
+          void: "Not stored"
+        }
+      },
+      fingerprint: {
+        label: "Fingerprint",
+        help: "A hash of what was sent. The same key with other content is refused."
+      },
+      result: {
+        label: "Result",
+        help: "The records the save wrote, by object, id and action, as JSON. No field values."
+      },
+      created_at: {
+        label: "Created At",
+        help: "When the save began."
       }
     }
   },
