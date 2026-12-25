@@ -13,4 +13,4 @@ An agent that builds an app from the skills alone did not know these, because ea
 - **`objectstack-ui`, list views.** A filter rule compares two stored fields of the record, `value: { $field: 'on_order' }`: which operators, which fields, and that nothing is converted between currencies or units.
 - **`objectstack-ui`, actions.** An action `body` reads the organization's time zone as `ctx.timezone`; `${ctx.timezone}` in a `target` is still refused.
 
-Each file pays for its new text by deleting text that another place of the skills says; no file grows. Six eval cases cover the new text, and one existing case accepts three more wordings of a right answer.
+Each file pays for its new text by deleting text that another place of the skills says; no file's token count grows, and two fall. Six eval cases cover the new text, and one existing case accepts three more wordings of a right answer.
