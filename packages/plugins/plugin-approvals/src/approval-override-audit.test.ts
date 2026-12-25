@@ -199,6 +199,32 @@ describe('approval override audit marker (#4466)', () => {
 
     const row = (await svc.listActions(req.id, SYS)).at(-1)!;
     expect(row).toMatchObject({ action: 'reassign', reassign_to: 'u7', via_override: true });
+    // The slot handed over is the pending approver's: the admin held none.
+    expect([row.reassign_from, row.acted_as ?? null, row.actor_id]).toEqual(['u9', null, 'root']);
+  });
+
+  it('records a slot the caller NAMES, and a system call\'s own actor, as handed over', async () => {
+    const named = await svc.openNodeRequest(staffedInput(), SUBMITTER);
+    await svc.reassign(named.id, { actorId: 'root', from: 'u9', to: 'u7' }, ADMIN);
+    expect((await svc.listActions(named.id, SYS)).at(-1)).toMatchObject({ reassign_from: 'u9', reassign_to: 'u7', via_override: true });
+
+    // A system caller is no administrator moving a request: the slot is the
+    // actor it names, on the slate or not, as before.
+    const system = await svc.openNodeRequest(
+      staffedInput({ recordId: 'opp2', runId: 'run_2', record: { id: 'opp2', amount: 100 } }), SUBMITTER,
+    );
+    await svc.reassign(system.id, { actorId: 'sweeper', to: 'u7' }, SYS);
+    expect((await svc.listActions(system.id, SYS)).at(-1)).toMatchObject({ reassign_from: 'sweeper', reassign_to: 'u7' });
+  });
+
+  it('names no slot as handed over when nobody was pending', async () => {
+    const req = await svc.openNodeRequest(staffedInput(), SUBMITTER);
+    engine._tables['sys_approval_request'].find((r) => r.id === req.id)!.pending_approvers = null;
+    await svc.reassign(req.id, { actorId: 'root', to: 'u7' }, ADMIN);
+
+    const row = (await svc.listActions(req.id, SYS)).at(-1)!;
+    expect(row).toMatchObject({ action: 'reassign', actor_id: 'root', reassign_to: 'u7', via_override: true });
+    expect(row.reassign_from ?? null).toBeNull();
   });
 
   it('does NOT mark a slot holder handing over their own slot', async () => {

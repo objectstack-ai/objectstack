@@ -181,11 +181,11 @@ async function boot(opts: { i18n?: unknown } = {}): Promise<Rig> {
   return { engine, svc, protocol: new ObjectStackProtocolImplementation(engine as any) };
 }
 
-async function open(rig: Rig, object: string, recordId: string): Promise<string> {
+async function open(rig: Rig, object: string, recordId: string, config: object = nodeConfig): Promise<string> {
   await rig.engine.insert(object, { id: recordId, title: recordId }, { context: SYSTEM } as any);
   const row: any = await rig.svc.openNodeRequest({
     object, recordId, runId: `run_${recordId}`, nodeId: 'review', nodeLabel: STEP, flowName: 'memo_review',
-    config: nodeConfig as any, submitterId: SUBMITTER, record: { id: recordId, title: recordId },
+    config: config as any, submitterId: SUBMITTER, record: { id: recordId, title: recordId },
   }, asUser(SUBMITTER));
   return String(row.id);
 }
@@ -377,6 +377,13 @@ async function handoffsOf(rig: Rig, recordId: string): Promise<any[]> {
   return (await entriesOf(rig, recordId)).filter((e) => kindOf(e).action === 'reassign');
 }
 
+/** The stored `reassign` rows of a request, as the system reads them. */
+async function reassignRowsOf(rig: Rig, requestId: string): Promise<any[]> {
+  return (await rig.engine.find('sys_approval_action', {
+    where: { request_id: requestId, action: 'reassign' }, context: SYSTEM,
+  })) as any[];
+}
+
 describe('a reassignment on the record activity stream', () => {
   it('writes the hand-off an approver makes of their own slot, by display names and the step, naming no mover', async () => {
     const rig = await boot();
@@ -417,21 +424,86 @@ describe('a reassignment on the record activity stream', () => {
     expect(kindOf(entry)).toMatchObject({ from_label: 'Ada Approver', to_label: 'Otto Other', by_label: 'Aria Admin' });
   });
 
-  it('names the parties as the decision log records them where the administrator names no slot to hand over', async () => {
+  it('names the approver who held the step where the administrator names no slot to hand over', async () => {
     const rig = await boot();
     await withHandoffPeople(rig);
     const recordId = `${SHEET}_handoff_unnamed_slot`;
     const requestId = await open(rig, SHEET, recordId);
-    // No `from`: the service records the administrator's own id as the slot
-    // handed over, and the entry says what the approvals tab says for the row.
+    // No `from`: what the console's Reassign sends. The slot handed over is the
+    // pending approver's, never the administrator's own id.
     await rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER }, asAdmin());
-    const actions = (await rig.engine.find('sys_approval_action', {
-      where: { request_id: requestId, action: 'reassign' }, context: SYSTEM,
-    })) as any[];
-    expect(actions.map((a) => [a.reassign_from, a.reassign_to, a.acted_as ?? null])).toEqual([[ADMIN, OTHER, null]]);
+    expect((await reassignRowsOf(rig, requestId)).map((a) => [a.reassign_from, a.reassign_to, a.acted_as ?? null]))
+      .toEqual([[APPROVER, OTHER, null]]);
 
-    const [entry] = await handoffsOf(rig, recordId);
-    expect(entry.summary).toBe(`Approval reassigned from Aria Admin to Otto Other by Aria Admin · ${STEP}`);
+    const entries = await handoffsOf(rig, recordId);
+    expect(entries.map((e) => e.summary)).toEqual([`Approval reassigned from Ada Approver to Otto Other by Aria Admin · ${STEP}`]);
+  });
+
+  describe('an administrator who names no slot, on a step several people are pending on', () => {
+    const SECOND = 'u_second';
+
+    /** A request pending on APPROVER and SECOND. */
+    async function openOnTwo(rig: Rig, recordId: string): Promise<string> {
+      await rig.engine.insert('sys_user', { id: SECOND, name: 'Bo Second' }, { context: SYSTEM } as any);
+      return open(rig, SHEET, recordId, {
+        ...nodeConfig, approvers: [...nodeConfig.approvers, { type: 'user' as const, value: SECOND }],
+      });
+    }
+
+    it('replaces all of them in one act, and every reader of the log reads one move per slot', async () => {
+      const rig = await boot();
+      await withHandoffPeople(rig);
+      const told: any[] = [];
+      rig.svc.attachMessaging({ emit: (async (input: any) => { told.push(input); }) as any });
+      const recordId = `${SHEET}_handoff_two`;
+      const requestId = await openOnTwo(rig, recordId);
+      told.length = 0;
+      const moved = await rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER, comment: 'both left' }, asAdmin());
+      expect(moved.request.pending_approvers).toEqual([OTHER]);
+
+      // The decision log, as Setup's Action History and its export read it:
+      // each slot once, and nothing else tells the rows of the one call apart.
+      const rows = await reassignRowsOf(rig, requestId);
+      expect(rows.map((a) => a.reassign_from).sort()).toEqual([APPROVER, SECOND]);
+      expect(new Set(rows.map((a) => a.id)).size).toBe(2);
+      for (const row of rows) {
+        expect(row).toMatchObject({ actor_id: ADMIN, reassign_to: OTHER, comment: 'both left', created_at: rows[0].created_at });
+        expect([row.acted_as ?? null, Boolean(row.via_override)]).toEqual([null, true]);
+      }
+
+      // The approvals tab's timeline.
+      const timeline = (await rig.svc.listActions(requestId, asAdmin())).filter((a) => a.action === 'reassign');
+      expect(timeline.map((a: any) => [a.reassign_from_name, a.reassign_to_name, a.actor_name, a.via_override]).sort()).toEqual([
+        ['Ada Approver', 'Otto Other', 'Aria Admin', true],
+        ['Bo Second', 'Otto Other', 'Aria Admin', true],
+      ]);
+
+      // The record's activity stream.
+      expect((await handoffsOf(rig, recordId)).map((e) => e.summary).sort()).toEqual([
+        `Approval reassigned from Ada Approver to Otto Other by Aria Admin · ${STEP}`,
+        `Approval reassigned from Bo Second to Otto Other by Aria Admin · ${STEP}`,
+      ]);
+
+      // One act: the new approver is told once, and decides the request.
+      expect(told.filter((m) => m.topic === 'approval.reassigned').map((m) => m.audience)).toEqual([[OTHER]]);
+      const out = await rig.svc.decideNode(requestId, { decision: 'approve', actorId: OTHER }, asUser(OTHER));
+      expect(out.request.status).toBe('approved');
+    });
+
+    it('leaves no row and the slate as it was when one of the rows cannot be recorded', async () => {
+      const rig = await boot();
+      await withHandoffPeople(rig);
+      const recordId = `${SHEET}_handoff_two_refused`;
+      const requestId = await openOnTwo(rig, recordId);
+      rig.engine.registerHook('beforeInsert', async (ctx: any) => {
+        if (ctx.input?.data?.reassign_from === SECOND) throw new Error('the log refused this row');
+      }, { object: 'sys_approval_action', packageId: PKG } as any);
+      await expect(rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER }, asAdmin())).rejects.toThrow('the log refused this row');
+
+      expect(await reassignRowsOf(rig, requestId)).toEqual([]);
+      expect(await handoffsOf(rig, recordId)).toEqual([]);
+      expect((await rig.svc.getRequest(requestId, SYSTEM))!.pending_approvers).toEqual([APPROVER, SECOND]);
+    });
   });
 
   it('serves a zh-CN reader the hand-off in zh-CN, its step label from the flows pack', async () => {

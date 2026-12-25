@@ -6281,7 +6281,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * system caller). A privileged admin (#3424) may reassign a request whose
    * slate holds no real user — an unstaffed-position literal — by handing the
    * whole request to a real approver, rescuing it from the locked dead-end.
-   * Audits `reassign` and notifies the new approver.
+   * An administrator who holds no slot and names no `from` hands over every
+   * pending slot, never one of their own.
+   * Audits `reassign`, one row per slot handed over, and notifies the new
+   * approver.
    */
   async reassign(
     requestId: string,
@@ -6317,12 +6320,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The slot the actor takes (`takenSlot`) — and, when `from` is not named,
     // the slot being handed over.
     const slot = await this.actors.takenSlot(pending, actorId, context, caller);
-    const from = String(input.from ?? slot ?? actorId).trim();
     // #4466 — same rule as `decideNode`: the marker records that the actor was
     // admitted only by the privileged branch, holding no slot themselves. A
     // reassign is the other action #3424 lets an admin take over a slate they
     // are not on, so it carries the same fact.
     const viaOverride = isOverride && slot === undefined;
+    // An administrator who holds no slot and names none replaces everyone still
+    // pending, so the slots handed over are theirs. The administrator's own id
+    // is not one of them. A system caller is not a person moving a request: its
+    // `from` stays the actor it names.
+    const replaced = viaOverride && !context.isSystem && input.from == null ? [...new Set(pending)] : undefined;
+    const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     let next: string[];
     if (pending.includes(from)) {
       // Normal hand-off: the actor holds the slot being moved (or is a
@@ -6383,9 +6391,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
     });
-    // A slot that moved with nobody on its trail is taken back.
-    await recordClaimedAction(this.transitions, claim, { kind: 'reassign', actorId: recordedActor(context) }, async () =>
-      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+    // One row per slot handed over: `reassign_from` holds one slot. The rows of
+    // one call share its actor, time and comment. A slate that named no one
+    // hands over no slot, and its row names none.
+    const handedOver: Array<string | null> = replaced ? (replaced.length ? replaced : [null]) : [from];
+    // A slot that moved with nobody on its trail is taken back. Several rows are
+    // ONE write, so a failure leaves none of them behind.
+    await recordClaimedAction(this.transitions, claim, { kind: 'reassign', actorId: recordedActor(context) }, async () => {
+      const rows = await Promise.all(handedOver.map((slotAddress) => this.display.actionRow(raw, {
         id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
         step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'reassign',
         // The hand-off parties are STRUCTURED fields (#4365) — the old default
@@ -6398,10 +6411,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // (ADR-0118 D1: a lookup holds an id or null). The person who moved it
         // is `actor_id`.
         actor_id: recordedActor(context), acted_as: slot ?? null,
-        reassign_from: from, reassign_to: to,
+        reassign_from: slotAddress, reassign_to: to,
         via_override: viaOverride,
         comment: input.comment ?? null, created_at: now,
-      }), { context: SYSTEM_CTX }));
+      })));
+      await this.engine.insert('sys_approval_action', rows.length === 1 ? rows[0] : rows, { context: SYSTEM_CTX });
+    });
     await this.syncMovedSlate(requestId, raw.organization_id ?? null, now);
 
     await this.notifier.notify({
