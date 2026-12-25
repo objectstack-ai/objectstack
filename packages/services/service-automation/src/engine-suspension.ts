@@ -174,6 +174,9 @@ export class SuspensionModule {
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
             (runId) => this.admission.storedUnderWay(runId),
+            (run) => this.admission.claimFailedAncestor(run),
+            (runId) => this.admission.releaseFailedAncestor(runId),
+            (runId) => this.evictConsumedSuspension(runId),
         );
     }
 
@@ -523,9 +526,9 @@ export class SuspensionModule {
         return this.parked.parkedRunsOf(flowNames);
     }
 
-    /** `ResumeAdmissionModule#claimAdvance`; the method's docblock there is its contract. */
-    claimAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        return this.admission.claimAdvance(run);
+    /** `ResumeAdmissionModule#claimMarkedAdvance`; the method's docblock there is its contract. */
+    claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
+        return this.admission.claimMarkedAdvance(run);
     }
 
     /** `ResumeAdmissionModule#resolveSuspendedNodeType`; the method's docblock there is its contract. */

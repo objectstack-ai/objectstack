@@ -143,10 +143,11 @@ export interface RunResumeHost {
     readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
-    readonly claimAdvance: ResumeAdmissionModule['claimAdvance'];
     readonly claimMarkedAdvance: ResumeAdmissionModule['claimMarkedAdvance'];
     readonly releaseAdvance: ResumeAdmissionModule['releaseAdvance'];
     readonly releaseHandedAdvance: ResumeAdmissionModule['releaseHandedAdvance'];
+    readonly claimFailedAncestor: ResumeAdmissionModule['claimFailedAncestor'];
+    readonly releaseFailedAncestor: ResumeAdmissionModule['releaseFailedAncestor'];
     readonly keepUndelivered: SubflowBubbleModule['keepUndelivered'];
     readonly calledRunStanding: ResumeAdmissionModule['calledRunStanding'];
     readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
@@ -1364,10 +1365,13 @@ export async function resolveResumeTarget(
 }
 
 /** The body of {@link ExtensionsModule.settleUnresumableSuspension}, moved unedited; that method's docblock is its contract. */
-export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nodeTypeVocabularySealed' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog' | 'logger'>, run: SuspendedRun, cause: string): Promise<AutomationResult> {
+export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nodeTypeVocabularySealed' | 'claimMarkedAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog' | 'logger'>, run: SuspendedRun, cause: string): Promise<AutomationResult> {
     const refusal: AutomationResult = { success: false, code: 'RUN_NOT_FOUND', error: cause };
     if (!this.nodeTypeVocabularySealed) return refusal;
-    const claim = await this.claimAdvance(run);
+    // Marked, as a resume that goes on is: the run that waits for this one is
+    // not taken past it before it is failed too. The resume that settles this
+    // run releases the mark when it returns.
+    const claim = await this.claimMarkedAdvance(run);
     if (claim.kind === 'lost') {
         // [#15832] The store answered and holds no row where this replica
         // read one, so whatever snapshot this process still holds is stale.
@@ -1533,7 +1537,7 @@ export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: 
 
 /** The body of `SubflowBubbleModule#failAncestors`; that method's docblock is its contract. */
 export async function failAncestors(
-    this: Pick<RunResumeHost, 'loadParkedAncestor' | 'failSuspendedRun' | 'consumedSuspensions'>,
+    this: Pick<RunResumeHost, 'loadParkedAncestor' | 'claimFailedAncestor' | 'releaseFailedAncestor' | 'keepUndelivered' | 'evictConsumedSuspension' | 'failSuspendedRun' | 'consumedSuspensions'>,
     context: AutomationContext | undefined,
     error: string,
     strandedRunId?: string,
@@ -1541,32 +1545,53 @@ export async function failAncestors(
     let parentId = (context as Record<string, unknown> | undefined)?.$parentRunId;
     let below = strandedRunId;
     let hops = 0;
-    while (typeof parentId === 'string' && parentId && hops++ < 32) {
-        // Read with `loadSuspendedRun`, once the ancestor has parked.
-        // [#14332] The DEGRADING loader, by deliberate choice: this walk runs
-        // inside the catch arm that is already handling a run's failure, so it
-        // must not throw, and its recorded posture is exactly
-        // `loadSuspendedRun`'s — a store failure reads as "no ancestor here"
-        // and stops the walk. What changes is only WHICH suspension is read:
-        // the shared store's, not this replica's memory of where the parent
-        // was last parked. The old `??` chain had #13617's own harm shape —
-        // a stale parent failed at a node it had already left, so
-        // `forgetSuspendedRun` released the wrong node's pause. The one thing
-        // gained beyond that: the bare `.catch(() => null)` swallowed a store
-        // failure in total silence, and the loader records it (at `warn`,
-        // its declared best-effort level — no new `error` seam here).
-        const parent = await this.loadParkedAncestor(parentId, below);
-        if (!parent) return;
-        await this.failSuspendedRun(
-            parent,
-            `subflow descendant failed: ${error}`,
-            // [#15222] Earned, not assumed: only a descendant this process
-            // actually holds a snapshot for makes the ancestor's own
-            // snapshot a promise the restore verb can keep.
-            below !== undefined && this.consumedSuspensions.has(below) ? below : undefined,
-        );
-        below = parent.runId;
-        parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
+    /** The ancestors this walk failed, marked until it is over. */
+    const held: string[] = [];
+    try {
+        while (typeof parentId === 'string' && parentId && hops++ < 32) {
+            // Read with `loadSuspendedRun`, once the ancestor has parked.
+            // [#14332] The DEGRADING loader, by deliberate choice: this walk runs
+            // inside the catch arm that is already handling a run's failure, so it
+            // must not throw, and its recorded posture is exactly
+            // `loadSuspendedRun`'s — a store failure reads as "no ancestor here"
+            // and stops the walk. What changes is only WHICH suspension is read:
+            // the shared store's, not this replica's memory of where the parent
+            // was last parked. The old `??` chain had #13617's own harm shape —
+            // a stale parent failed at a node it had already left, so
+            // `forgetSuspendedRun` released the wrong node's pause. The one thing
+            // gained beyond that: the bare `.catch(() => null)` swallowed a store
+            // failure in total silence, and the loader records it (at `warn`,
+            // its declared best-effort level — no new `error` seam here).
+            const parent = await this.loadParkedAncestor(parentId, below);
+            if (!parent) return;
+            const claim = await this.claimFailedAncestor(parent);
+            if (claim.kind === 'lost') {
+                // A cancel, or another process, ended this ancestor and
+                // recorded it: the runs above it are that ending's.
+                this.evictConsumedSuspension(parent.runId);
+                return;
+            }
+            held.push(parent.runId);
+            const failed = below;
+            below = parent.runId;
+            parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
+            await this.failSuspendedRun(
+                parent,
+                `subflow descendant failed: ${error}`,
+                // [#15222] Earned, not assumed: only a descendant this process
+                // actually holds a snapshot for makes the ancestor's own
+                // snapshot a promise the restore verb can keep.
+                failed !== undefined && this.consumedSuspensions.has(failed) ? failed : undefined,
+                claim.kind === 'claimed',
+            );
+            // Failed although the store did not answer the claim: its pause may still be stored.
+            if (claim.kind === 'unavailable' && failed !== undefined) await this.keepUndelivered(failed, parent.runId);
+        }
+    } finally {
+        // The walk ended below a run it did not fail. If that run still waits,
+        // or cannot be read, the mark of the run it waits for stays.
+        if (below !== undefined && typeof parentId === 'string' && parentId) await this.keepUndelivered(below, parentId);
+        for (const runId of held) await this.releaseFailedAncestor(runId);
     }
 }
 
