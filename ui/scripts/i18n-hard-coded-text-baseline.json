@@ -2,28 +2,6 @@
  "apps/console/src/components/MetadataHmrReloader.tsx": {
   "Metadata changed (${}) — reloading…": 1
  },
- "apps/console/src/pages/AppDocsIndex.tsx": {
-  "Browse all documentation": 1,
-  "This app does not ship any documentation yet.": 1
- },
- "apps/console/src/pages/BookPage.tsx": {
-  "Book not found": 1,
-  "No book named": 1,
-  "This book has no documents yet.": 1,
-  "You do not have access to this documentation": 1,
-  "is installed.": 1
- },
- "apps/console/src/pages/DocPage.tsx": {
-  "Documentation not found": 1,
-  "Failed to load documentation": 1,
-  "No document named": 1,
-  "is installed. It may belong to a package that is not installed, or it was removed in a newer version.": 1
- },
- "apps/console/src/pages/DocsSlug.tsx": {
-  "Documentation not found": 1,
-  "No book or document named": 1,
-  "is installed.": 1
- },
  "apps/console/src/pages/SharedRecordPage.tsx": {
   "Powered by ObjectStack": 1,
   "Read-only · Shared via ObjectStack": 1
@@ -666,24 +644,6 @@
  },
  "packages/plugin-map/src/ObjectMap.tsx": {
   "Map configuration required — declare": 1
- },
- "packages/plugin-report/src/DatasetReportRenderer.tsx": {
-  "&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.": 1,
-  "Chart type &ldquo;": 1,
-  "Loading chart…": 1,
-  "Running report…": 1,
-  "The dataset returned no rows for this report’s scope.": 1,
-  "This report binds the “": 1,
-  "” dataset — choose at least one measure (values) to render.": 1
- },
- "packages/plugin-report/src/LegacyReportRenderer.tsx": {
-  "Unknown component type:": 1
- },
- "packages/plugin-report/src/ReportViewer.tsx": {
-  "No report to display": 1,
-  "Print": 1,
-  "Print: ${}": 1,
-  "Refresh": 1
  },
  "packages/plugin-view/src/FilterUI.tsx": {
   "Apply": 1,

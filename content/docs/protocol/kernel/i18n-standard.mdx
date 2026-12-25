@@ -531,11 +531,11 @@ Three rules the shape enforces:
 
 - **The top level is the declared group set and nothing else** — `objects`,
   `picklists`, `apps`, `messages`, `globalActions`, `dashboards`, `datasets`,
-  `reports`, `pages`, `flows`, `hooks`, `positions`, `permissions`, `books`,
-  `mappings`, `metadataForms`, `settingsCommon`. A group invented beside them
-  (`"account"`, `"fields"`, `"list"`, `"industries"`) is rejected **by name**
-  at both authoring doors, with the group to use instead named in the
-  rejection.
+  `reports`, `pages`, `forms`, `flows`, `hooks`, `positions`, `permissions`,
+  `queues`, `books`, `mappings`, `packages`, `metadataForms`, `settingsCommon`.
+  A group invented beside them (`"account"`, `"fields"`, `"list"`,
+  `"industries"`) is rejected **by name** at both authoring doors, with the
+  group to use instead named in the rejection.
 - **`settings` is a PLATFORM group and an application bundle may not carry
   it.** It is keyed by `SettingsManifest.namespace`, and only platform code
   declares a manifest — so the only namespaces an application could ever
@@ -626,7 +626,7 @@ what the overlay writes back as the node's `title`.
 The contract is `t(key, locale, params?)` — the target locale is always passed
 explicitly, and the key itself is returned when no translation is found (there
 is no `defaultValue` option). The key is a **dot path into `TranslationData`**,
-so it starts at one of the seventeen declared groups.
+so it starts at one of the declared groups.
 
 ```typescript
 const i18n = kernel.getService('i18n');
@@ -1212,6 +1212,7 @@ beneath an action entry are judged the same way under either.
 | `flows.{flow}` | a flow's machine `name`, declared |
 | `positions.{name}` | a position's `name`, declared, or an audience anchor (`everyone`, `guest`) |
 | `permissions.{name}` | a permission set's `name`, declared |
+| `queues.{name}` | a queue's `name`, declared under the stack's `queues` — a queue created in Setup is a record, and no bundle key addresses it |
 | `reports.{name}` | a report's `name`, declared |
 | `hooks.{hook}` | a hook's `name`, declared |
 | `hooks.{hook}.refusals.{code}` | a code that hook's `refusals` declares |

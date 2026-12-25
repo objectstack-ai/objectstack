@@ -170,6 +170,7 @@ import {
     buildRolledBackBatchResponse,
     buildUpdateManyResponse,
     createManyData,
+    databaseMakesKey,
     deleteManyData,
     insertManyData,
     locateBatchCause,
@@ -254,6 +255,7 @@ import {
     refuseUngrammaticalMetaItemName,
     saveWriteBinding,
     seedExternalIdSaveRefusal,
+    summaryReadSaveRefusal,
     unknownDatasourceSaveRefusal,
     unknownGrantObjectSaveRefusal,
     unknownPicklistBindingSaveRefusal,
@@ -602,6 +604,7 @@ import {
     getServedMetaItem,
     getViewItemsWithStoredForms,
     readFlattenedMetaItems,
+    type ServedListOptions,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
 import { getMetaItem, getMetaItemForExecution, readMetaItem } from './protocol-meta-item-reads.js';
@@ -1417,6 +1420,7 @@ export class ObjectStackProtocolImplementation implements
             storedRowKnownDatasources: (...a) => protocol.storedRowKnownDatasources(...a),
             strictDraftReadAddress: (...a) => protocol.strictDraftReadAddress(...a),
             stripServedObjectColumns: (...a) => protocol.stripServedObjectColumns(...a),
+            summaryReadSaveRefusal: (...a) => protocol.summaryReadSaveRefusal(...a),
             tenantAuthoredWriteRefusal: (...a) => protocol.tenantAuthoredWriteRefusal(...a),
             throwMetadataServiceUnavailable: (...a) => protocol.throwMetadataServiceUnavailable(...a),
             get uninstallCleanups() { return protocol.uninstallCleanups; },
@@ -1679,6 +1683,7 @@ export class ObjectStackProtocolImplementation implements
      *  - [#29898] an object (or object extension) restored with a field bound
      *    to a picklist no loaded package declares, when the object does not
      *    hold that binding now ({@link unknownPicklistBindingSaveRefusal});
+     *  - one restored with a roll-up the engine does not compute ({@link summaryReadSaveRefusal});
      *  - [#27818] a datasource restored with an `external.credentialsRef` the
      *    active row it is restored into does not hold now
      *    ({@link datasourceCredentialsRefSaveRefusal}, in its restore words);
@@ -1744,6 +1749,7 @@ export class ObjectStackProtocolImplementation implements
             unknownGrantObjectSaveRefusal: (...a) => this.unknownGrantObjectSaveRefusal(...a),
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
+            summaryReadSaveRefusal: (...a) => this.summaryReadSaveRefusal(...a),
         };
         return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
@@ -3460,11 +3466,12 @@ export class ObjectStackProtocolImplementation implements
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
      * matches nothing is absent, and only the named items are decorated.
      * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
-     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}). [#45509]
+     * `options` is for an in-process reader only ({@link ServedListOptions}).
      */
-    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request, options);
     }
 
     /**
@@ -3680,9 +3687,10 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective', rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,
     ) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows);
+        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows, options);
     }
 
     /**
@@ -6037,6 +6045,13 @@ export class ObjectStackProtocolImplementation implements
             get engine() { return readEngine(); },
         };
         return insertManyData.call(host, request);
+    }
+
+    /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
+    databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
+        return databaseMakesKey.call(host, request);
     }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
@@ -9076,37 +9091,16 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#29898] The save doors refuse an `object` (or an `object_extension`)
-     * whose field is bound to a picklist no loaded package declares. Before
-     * this, such a body was stored and published (200, its draft reading
-     * `_diagnostics.valid: true`), the field was served with no options, and
-     * the record validator refused every value of it — the shape the boot and
-     * the late-install load already refuse
-     * (`describeUnresolvedPicklistReferences`) and `os validate` / `os build`
-     * refuse for a stack's own fields (`picklist-reference-unknown`); this is
-     * the same judgement at the runtime door.
+     * whose field is bound to a picklist no loaded package declares, as the
+     * boot and `os validate` do (`picklist-reference-unknown`). Not refused: a
+     * list the engine's registry resolves (`resolvePicklistOptions`; one that
+     * cannot resolve refuses nothing), and a binding the object already holds.
+     * No pending arm: no draft can declare a picklist.
      *
-     * A binding is known when any of these holds, and the refusal fires on
-     * none:
-     *  - the engine's registry resolves the list (`resolvePicklistOptions`,
-     *    the read that serves the field's options): a list the package
-     *    itself, a dependency, the base package of a `.custom` pair or any
-     *    other package installed here declares. A registry that cannot
-     *    resolve a list refuses nothing;
-     *  - the object's current definition already binds that field to that
-     *    list: the binding is not this write's. A re-save or a restore that
-     *    keeps it is not judged, and neither is a list that has gone since.
-     *
-     * No pending arm: a picklist is not runtime-creatable, so no draft of
-     * this batch can declare one.
-     *
-     * Asked in draft and in publish mode by {@link saveMetaItem} after the
-     * schema gate (except a `migrate-stored` re-save, the platform healing
-     * its own storage), again by {@link promoteDraftForPublish} on the draft
-     * body (a draft stored before this refusal, or whose list went between
-     * its save and its publish), and by the restore doors
-     * ({@link refuseRestoredBodyTheSaveDoorRefuses}). Answered as the schema
-     * gate answers: `422 INVALID_METADATA`, one finding per unknown binding
-     * at `fields.<field>.picklist`, naming the field and the list.
+     * Asked in draft and in publish mode by {@link saveMetaItem} (except a
+     * `migrate-stored` re-save), by {@link promoteDraftForPublish} on the draft
+     * body and by the restore doors ({@link refuseRestoredBodyTheSaveDoorRefuses}).
+     * `422 INVALID_METADATA`, one finding per binding at `fields.<field>.picklist`.
      */
     private unknownPicklistBindingSaveRefusal(
         singularType: string,
@@ -9120,6 +9114,22 @@ export class ObjectStackProtocolImplementation implements
             readMetaItem: (...a) => this.readMetaItem(...a),
         };
         return unknownPicklistBindingSaveRefusal.call(host, singularType, item, name, writeFace);
+    }
+
+    /** A roll-up names no column the platform never returns: asked by every door {@link seedExternalIdSaveRefusal} is, and its body's docblock is the contract. */
+    private summaryReadSaveRefusal(
+        singularType: string,
+        item: unknown,
+        name: string,
+        pending?: 'drafts' | ReadonlyArray<unknown>,
+        writeFace?: MetadataWriteFace,
+    ): Promise<(Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] }) | undefined> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof summaryReadSaveRefusal> = {
+            get engine() { return readEngine(); },
+            listDrafts: (...a) => this.listDrafts(...a),
+        };
+        return summaryReadSaveRefusal.call(host, singularType, item, name, pending, writeFace);
     }
 
     /**

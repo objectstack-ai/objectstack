@@ -861,6 +861,9 @@ function openReadGateSources(
             const t = i18n.t as (key: string, locale: string, params?: Record<string, unknown>) => string;
             return (key, locale, params) => t.call(i18n, key, locale, params);
         },
+        // [#45077] `caller` is the human's grants alone and names no language;
+        // the request's own envelope does, and a refusal is worded in it.
+        requestLocale: () => context.executionContext?.locale,
     });
 }
 

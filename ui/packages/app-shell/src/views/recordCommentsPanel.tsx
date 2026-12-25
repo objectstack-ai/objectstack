@@ -82,8 +82,8 @@ export function useWindowWidth(): number {
 }
 
 const PLACEMENT_CLASS: Record<CommentsPanelPlacement, string> = {
-  beside: 'relative w-[380px] shrink-0 border-l border-border',
-  over: 'absolute inset-y-0 right-0 z-30 w-[380px] max-w-full border-l border-border shadow-xl',
+  beside: 'relative w-[380px] shrink-0 border-s border-border',
+  over: 'absolute inset-y-0 end-0 z-30 w-[380px] max-w-full border-s border-border shadow-xl',
 };
 
 /**

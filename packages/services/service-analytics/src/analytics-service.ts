@@ -131,9 +131,11 @@ import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-re
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
+  answerFilterOptionLabels,
   withLabelFetchCache,
   withServedLabelTargets,
   type DimensionLabelDeps,
+  type FilterOptionLabelRequest,
 } from './dimension-labels.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
@@ -3937,12 +3939,16 @@ export class AnalyticsService implements IAnalyticsService {
    * [#42678] `options.rowRestriction` asks whether a row-level restriction
    * applied to what the answer was computed from (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
+   *
+   * [#45042] `options.filterOptionLabels` asks for the option labels of fields
+   * the selection's filter names (`dimension-labels.ts`), answered once the
+   * query ran, so under the field admission it passed.
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest },
   ): Promise<AnalyticsResult> {
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
@@ -3971,7 +3977,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest },
   ): Promise<AnalyticsResult> {
     // The generic-exit gate's object half, then the read admission, on every
     // object the dataset declares, before it is judged or compiled and before
@@ -4519,6 +4525,10 @@ export class AnalyticsService implements IAnalyticsService {
           this.logger?.warn?.(`[Analytics] dimension label resolution failed for "${dataset.name}": ${String((e as Error)?.message ?? e)}`);
         }
       }
+    }
+
+    if (labelDeps && options?.filterOptionLabels) {
+      answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, this.logger);
     }
 
     this.enrichResultColumns(result, dataset, selection, context);

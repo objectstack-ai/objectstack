@@ -69,17 +69,20 @@ import {
   toast,
 } from '@object-ui/components';
 import {
+  draftHoldsChanges,
   notExecutedSaveMessage,
+  saveTooLargeMessage,
   useDroppableRecordChanges,
   useInlineEdit,
   useOpenRowEdit,
+  usePredicateScope,
   useRecordChangesHold,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { RecordBodyTableEditorSlotContext, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
+import { RecordBodyTableEditorSlotContext, draftToWrite, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
@@ -288,6 +291,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const uploading = !!uploadGate?.uploading;
   const uploadingLabel = active && uploading ? uploadGate?.busyLabel ?? null : null;
   const pageRecord = useRecordContext();
+  const predicateScope = usePredicateScope();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
   const closedStates = (pageRecord?.objectSchema as { closedStates?: unknown } | undefined)?.closedStates;
@@ -383,7 +387,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
-  const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
+  const stored = pageRecord?.data as Record<string, unknown> | null | undefined;
+  const dirty = active && ((!!inline && draftHoldsChanges(inline.draft, stored)) || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
   // objectstack#44855 — the edited lines, and the save until the page has read
   // the record again; the field draft is reported by the session itself.
@@ -416,7 +421,12 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
 
   const save = useCallback(async () => {
     if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
-    const draft = inline.draft;
+    // Less what the edit itself hid again (objectstack#45513).
+    const draft = draftToWrite(inline.draft, {
+      saved: pageRecord?.data as Record<string, unknown> | null | undefined,
+      objectSchema: pageRecord?.objectSchema,
+      scope: predicateScope,
+    });
     const handles = [...tablesRef.current.values()];
     inline.setError(null);
     inline.setFieldErrors(null);
@@ -483,6 +493,13 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
         inline.setError(notExecuted);
         return;
       }
+      // More changes than one save takes: none was written, and no field or
+      // line of the draft is to blame (objectstack#45358).
+      const tooLarge = saveTooLargeMessage(err, t);
+      if (tooLarge) {
+        inline.setError(tooLarge);
+        return;
+      }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
       inline.setFieldErrors(refusal.fieldErrors);
       inline.setError(refusal.message);
@@ -493,7 +510,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
@@ -530,7 +547,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           // new edit; the header's Edit is off and says so (objectstack#44729).
           if (uploading) return;
           openFormRef.current = null;
-          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
+          if (droppable || (inline?.editing && draftHoldsChanges(inline.draft, stored))) setConfirmDiscard(true);
           else enterNow();
         },
         requestForm: (open) => {

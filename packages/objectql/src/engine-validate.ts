@@ -48,7 +48,7 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
-import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
+import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, authoredEntriesOf, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
 import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
@@ -279,9 +279,14 @@ export async function validate(
   // leaves every row to the strip, exactly as before. ⛔ Nothing here reads
   // the posture or the context's organizations: the verdict is the wall's
   // own, read as a value.
-  const askWriteWall = async (asked: Record<string, unknown>[]) => {
+  //
+  // [#44848] The first ask hands over the caller's rows as sent too, so a row
+  // that names a field the caller may not write is refused with the write's
+  // refusal. `submittedRows`, for the reason the write-gate probe below is
+  // handed them: the middleware judges the keys the caller sent.
+  const askWriteWall = async (asked: Record<string, unknown>[], submitted?: Record<string, unknown>[]) => {
     if (!this._writeWallVerdict || asked.length === 0) return null;
-    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked);
+    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked, submitted);
     if (verdicts && verdicts.length !== asked.length) {
       throw new Error(
         `[ObjectQL] the write-wall verdict answered ${verdicts.length} verdict(s) for ` +
@@ -292,7 +297,7 @@ export async function validate(
   };
   const refusalIn = (verdict: WriteWallRowVerdict | undefined) =>
     verdict && verdict.admitted === false ? verdict : undefined;
-  const wallVerdicts = await askWriteWall(rows);
+  const wallVerdicts = await askWriteWall(rows, submittedRows as Record<string, unknown>[]);
   const wallRefusals = rows.map((_, i) => refusalIn(wallVerdicts?.[i]));
   const wallRefusalOf = (i: number) => wallRefusals[i];
   const wallJudgesOrganizationOf = (i: number): boolean => {
@@ -559,11 +564,15 @@ export async function validate(
   // the raw payload (defaults are resolved inside the executor, under it).
   // [#20805] Nor the stripped `rawRows`: the middleware runs BEFORE the
   // write's computed-field door, so it judges the caller's keys as sent.
+  // [#44848] Both the gate and the read take the rows not refused above: one
+  // refused row is no reason to leave the others unresolved, and nothing is
+  // read for it.
+  const notRefused = (_: unknown, i: number) => !wallRefusalOf(i);
   const mayWrite = this._writeGateProbe
-    ? await this._writeGateProbe(object, mode, options?.context, submittedRows).catch(() => false)
+    ? await this._writeGateProbe(object, mode, options?.context, submittedRows.filter(notRefused)).catch(() => false)
     : true;
   const previewRelatedForRow = mayWrite
-    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews, options?.context)
+    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews.filter(notRefused), options?.context)
     : () => undefined;
   // [#18783] The preview answers a `can`-gated option with the SAME map the
   // write would — resolved once for the whole set, like every posture input
@@ -626,8 +635,8 @@ export async function validate(
         message: `${field} has an invalid ${type} value: ${detail}`,
       });
     };
-    // [#25062] A row the tenant wall refuses is answered with the write's
-    // refusal, which the write gives before it validates anything.
+    // [#25062, #44848] A row the tenant wall or the field-write check refuses is
+    // answered with the write's refusal, given before it validates anything.
     const wallRefusal = wallRefusalOf(i);
     if (wallRefusal) {
       return {
@@ -650,7 +659,7 @@ export async function validate(
         if (!appMayFill) throw e;
         const refusal = e as { amountField?: string; quantityField?: string };
         const found = e instanceof ValidationError
-          ? e.fields
+          ? authoredEntriesOf(e)
           : e instanceof RecordCurrencyCodeRequiredError || isUnitCodeRefusal(e)
             // A missing factor names the blank factor field; with none declared it names the quantity, which is no blank.
             || (isBaseQuantityRefusal(e) && e.field !== e.quantityField) ? [e] : [];

@@ -51,7 +51,8 @@ import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
-import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, choiceFromText, inlineEditorPlacement, clearRefusalText, cellValueRefusal, pastesFromText } from './objectGridCellFacts';
+import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
+import { cellTextReader, cellTextWriter, pastesFromText } from './objectGridCellText';
 import {
   Badge, Button, NavigationOverlay, EmptyValue,
   legacyRecordDrawerWidthKey, recordOverlayWidthStorageKey,
@@ -75,7 +76,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -113,6 +114,7 @@ import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
@@ -1687,9 +1689,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord });
+  const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1729,7 +1732,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             approvalLocks.settling(recordId),
             recordUpdate === undefined ? recordVerdict.settling() : null,
           ].filter((read): read is Promise<void> => read !== null);
-          const fromText = choiceFromText(fieldDef);
+          // objectstack#45404 — pasted text is read, and a copied value written,
+          // with the option labels the reader sees.
+          const options = objectName && Array.isArray(fieldDef?.options)
+            ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
+            : null;
+          const fromText = cellTextReader(fieldDef, options);
+          const toText = cellTextWriter(fieldDef, options, perms);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,
@@ -1739,6 +1748,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             // objectstack#36023 — a rating is set in place: digits, or a click on a star.
             ...(type === 'rating' ? { stars: ratingScaleOf(fieldDef) } : {}),
             ...(fromText ? { fromText } : {}),
+            ...(toText ? { toText } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
@@ -1762,6 +1772,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45197 — a refused edit the table keeps goes with its record.
+        isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
           ? {
@@ -2761,7 +2773,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     pinnedRightCols, unpinnedCols, rightPinnedClasses, rightPinnedCellClasses, userLeftPinnedCount,
     overlayActionsColumn,
   } = resolveObjectGridActionsColumn({
-    schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
+    schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
     wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
     recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
     deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions: inlineActionFold.folded,
@@ -3259,7 +3271,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // so `recordIdParam` / `recordIdField` injection behaves identically.
       params: { ...params, _rowRecord: row },
       toast: { showOnSuccess: false, showOnError: false },
-    } as any, { reportsRefusal: true });
+    } as any, { reportsRefusal: true, ...statedActionRecord(rest, objectName, row) });
     // Reject so the executor records this row under its own id in the result
     // (and the error CSV) instead of counting a failed action as succeeded.
     // The refusal's producer-marked `userMessage` rides on the rejection, as

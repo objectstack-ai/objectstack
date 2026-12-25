@@ -2038,6 +2038,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'picklist',
   'position',
   'permission',
+  'queue',
   'report',
   'book',
   'mapping',
@@ -2064,6 +2065,10 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // whole wiring.
   position: translatePosition,
   permission: translatePermissionSet,
+  // Every console queue picker, the change-owner dialog and a queue member's
+  // label read the declared queues from `GET /meta/queue`, so registering
+  // here (and in the name list) is the whole wiring.
+  queue: translateQueue,
   // The console's report index and report page both read `GET /meta/report`,
   // so registering here (and in the name list) is the whole wiring.
   report: translateReport,
@@ -2884,10 +2889,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set: label + description)
+// Security catalog resolvers (position / permission set / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position or a permission set. */
+/** Minimal shape of a security-catalog document — a position, a permission set or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -2895,8 +2900,8 @@ export interface SecurityCatalogItemLike {
   [key: string]: any;
 }
 
-/** The two bundle groups addressing a security-catalog document, by its own name. */
-type SecurityCatalogGroup = 'positions' | 'permissions';
+/** The bundle groups addressing a security-catalog document, by its own name. */
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -2966,6 +2971,24 @@ export function translatePermissionSet<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('permissions', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a declared ownership queue — its `label` and
+ * `description` against `queues.<name>.label` / `.description`. Same posture as
+ * {@link translatePosition}: no mutation, the same reference when nothing
+ * matched, and registered so `GET /meta/queue` (the declared half of every
+ * console queue picker) is localized at the REST boundary.
+ *
+ * Only a DECLARED queue is this document. An organization's own queue is a
+ * `sys_queue` row, whose label is data and is never looked up in a bundle.
+ */
+export function translateQueue<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('queues', doc, bundle, opts);
 }
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -68,6 +68,12 @@ export interface GridCellFacts {
    */
   fromText?: (text: string) => unknown;
   /**
+   * What copying this cell puts on the clipboard for a value (objectstack#45404):
+   * the text a spreadsheet reads it as, and the text `fromText` reads back.
+   * Absent ⇒ the value as a string.
+   */
+  toText?: (value: unknown) => string;
+  /**
    * Where this cell's editor draws: `below` opens it as a panel under the
    * cell, which keeps showing its value (a picker: a list, a calendar); absent
    * or `cover`, the editor is a layer over the cell itself (typed input).
@@ -136,6 +142,15 @@ export interface GridCellSelection {
    * on its own guards that write with this row's version.
    */
   confirmCommit?: (row: any, columnKey: string, value: unknown, startedOn?: any) => Promise<boolean> | null | undefined;
+  /**
+   * Whether a row's record no longer exists, asked when a finished read left
+   * out a row whose refused edit the table still keeps (objectstack#45197). The
+   * table cannot tell from its rows: a page, a filter or a search leaves a row
+   * out the same way a delete does. `true` drops the edit, and is also the
+   * answer for a record the reader may no longer read: nothing can be saved to
+   * either. `false`, a rejection or no such member keeps it.
+   */
+  isRecordGone?: (row: any) => Promise<boolean>;
   /**
    * The grid's reference cells and how a chip in one opens its record
    * (objectstack#36015). Absent ⇒ a chip is like any link a cell draws: a

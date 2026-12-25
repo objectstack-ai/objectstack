@@ -14,6 +14,7 @@ import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
 import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
+import { editsAtRest, keepUnderWay, underWayEdits, useKeptEditsOfGoneRecords, withoutEdit, withoutKeys } from './keptCellEdits';
 import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
@@ -2274,18 +2275,47 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // What each running autosave sent, by record: `inFlightRef` as render reads it.
+  const [sendingEdits, setSendingEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
+  // The commits that wait for the host's answer (`asksRef` as render reads it).
+  const [askedEdits, setAskedEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
   // objectstack#44855 — on a record page, its actions wait for a cell that is
-  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
-  // page asks first and may drop them here.
+  // under way (being saved, or waiting for the host's answer, which writes it
+  // also once the list was left), and for one that is not: a refusal kept it,
+  // or it waits for its row's running save (objectstack#45197). Leaving drops
+  // those, so the page asks first and may drop them here.
+  const underWay = underWayEdits(sendingEdits, askedEdits);
+  const atRest = editsAtRest(pendingChanges, underWay);
+  const restingEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !underWay.has(rowKey)));
+  const dropRefusalsOf = (rowKeys: readonly PendingRowKey[]) => {
+    setCellErrors((prev) => withoutKeys(prev, rowKeys));
+    setRowRefusals((prev) => withoutKeys(prev, rowKeys));
+    setFailureNotice((prev) => (prev && rowKeys.includes(prev.rowKey) ? null : prev));
+  };
+  /** Drop every kept edit of these rows, with what their refusals said. */
+  const dropKeptRows = (rowKeys: readonly PendingRowKey[]) => {
+    setPendingChanges((prev) => withoutKeys(prev, rowKeys));
+    dropRefusalsOf(rowKeys);
+  };
+  // An edit at rest holds the page also while another one is being saved.
   useReportRecordChanges({
-    unsaved: pendingChanges.size > 0,
-    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
+    unsaved: atRest,
+    saving: !atRest && underWay.size > 0,
     discard: () => {
-      setPendingChanges(new Map());
-      setCellErrors(new Map());
-      setRowRefusals(new Map());
-      setFailureNotice(null);
+      // What a running save sent stays, and nothing follows it.
+      for (const ask of Array.from(asksRef.current)) takeBackAsk(ask);
+      saveAgainRef.current.clear();
+      setPendingChanges((prev) => keepUnderWay(prev, sendingEdits));
+      dropRefusalsOf(Array.from(pendingChanges.keys()));
     },
+  });
+  // objectstack#45197 — a kept edit goes with its record.
+  useKeptEditsOfGoneRecords({
+    kept: restingEdits,
+    rows: data,
+    keyOf: pendingRowKeyOf,
+    isRecordGone: cellSelection?.isRecordGone,
+    drop: dropKeptRows,
   });
   // objectstack#44385 — the list around the table hears which records have an
   // edit under way: from the editor's opening until its save has settled, the
@@ -3270,7 +3300,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   /** The question about a cell is over: its mark goes, unless a save of the cell is running. */
   const endAsk = (ask: AskedCommit) => {
     asksRef.current.delete(ask);
+    setAskedEdits((prev) => withoutEdit(prev, ask.rowKey, ask.columnKey));
     setCellSaveState(ask.rowKey, [ask.columnKey], isOnTheWire(ask.rowKey, ask.columnKey) ? 'saving' : null);
+  };
+
+  /**
+   * A commit still asked about is dropped: no answer writes it any more. The
+   * host hears it as a commit back to the stored value, which takes the place
+   * of the one it was asking about, so it opens no dialog for that one either.
+   */
+  const takeBackAsk = (ask: AskedCommit) => {
+    endAsk(ask);
+    const answer = cellSelection?.confirmCommit?.(ask.row, ask.columnKey, ask.row?.[ask.columnKey], ask.startedOn);
+    void answer?.then(undefined, () => { /* nothing waits for it */ });
   };
 
   /**
@@ -3298,6 +3340,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (!asked) return true;
     const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept, replaced: older ?? replaced };
     asksRef.current.add(ask);
+    setAskedEdits((prev) => underWayEdits(prev, new Map([[rowKey, { [columnKey]: value }]])));
     clearCellError(rowKey, columnKey);
     setCellSaveState(rowKey, [columnKey], 'saving');
     settleCommitConfirmation(asked, ask);
@@ -3505,6 +3548,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // The row sorts as it does now until the next load, whatever the save writes.
     setSortBasis((prev) => (prev.has(rowKey) ? prev : new Map(prev).set(rowKey, row)));
     setCellSaveState(rowKey, sentKeys, 'saving');
+    setSendingEdits((prev) => new Map(prev).set(rowKey, sentChanges));
     try {
       await whileInFlight(sent, async () => {
         // The row the edits began on goes along only where the table has taken
@@ -3569,6 +3613,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setSaveAnnouncement((prev) => (prev.text === '' ? prev : { seq: prev.seq + 1, text: '' }));
     } finally {
       runningSavesRef.current.delete(rowKey);
+      setSendingEdits((prev) => withoutKeys(prev, [rowKey]));
       const left = leftEditsRef.current.get(rowKey);
       leftEditsRef.current.delete(rowKey);
       if (left) void autosaveRow(rowKey, left);
@@ -4294,7 +4339,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const column = columns.find((col) => col.accessorKey === columnKey);
     if (column?.masked) return;
     const value: any = column ? columnValueOf(row, column) : row[columnKey];
-    const text = value != null ? String(value) : '';
+    const toText = column ? factsOf(row, column)?.toText : undefined;
+    const text = value == null ? '' : toText ? toText(value) : String(value);
     navigator.clipboard?.writeText(text).catch(() => {
       // Fallback for environments without clipboard API
     });

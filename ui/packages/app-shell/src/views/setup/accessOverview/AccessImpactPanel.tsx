@@ -43,6 +43,7 @@ import {
 } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { apiBase } from '../../../utils/apiBase.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
 /** The door's path under the API base. */
@@ -126,6 +127,9 @@ function labelsWithDefaults(labels: Partial<ImpactLabels> | undefined): ImpactLa
 
 type Copy = AccessOverviewC;
 
+/** "3 people": the phrase a sentence takes where a word in it agrees with another number. */
+const people = (count: number, c: Copy): string => c('people', { count });
+
 /** The object cells, in the order they are said. */
 const CELL_ORDER = [
   'allowRead',
@@ -144,7 +148,7 @@ const CELL_ORDER = [
 function cellWords(cells: readonly string[], c: Copy): string {
   const known = CELL_ORDER.filter((cell) => cells.includes(cell)).map((cell) => c(`impact.cell.${cell}` as AccessOverviewCopyKey));
   if (cells.some((cell) => !(CELL_ORDER as readonly string[]).includes(cell))) known.push(c('impact.cell.other'));
-  return known.join(c('impact.sep'));
+  return known.join(c('list.sep'));
 }
 
 /** Objects that lose (or keep) the same cells are said together: 「查看、新建、编辑客户、商机、线索」. */
@@ -157,7 +161,7 @@ function objectParts(objects: ReadonlyArray<{ object: string; cells: readonly st
     list.push(l.object(entry.object));
     groups.set(verbs, list);
   }
-  return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: list.join(c('impact.sep')) }));
+  return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: joinNames(list, c('list.sep')) }));
 }
 
 /** An object a row-level rule is written for; `*` is a rule written for every object. */
@@ -202,11 +206,11 @@ function recordRuleClauses(person: AccessImpactPersonParsed, c: Copy, l: ImpactL
   const { fewer, more, both, all } = recordRuleDirections(person);
   const words = (rules: typeof all) => {
     const system = countedSystemObjects(rules, all);
-    return [
+    return joinNames([
       ...rules.filter((r) => !isEvery(r) && !system.includes(r)).map((r) => l.object(r.object)),
-      ...(system.length > 0 ? [c('impact.systemObjects', { n: system.length })] : []),
+      ...(system.length > 0 ? [c('impact.systemObjects', { count: system.length })] : []),
       ...(rules.some(isEvery) ? [c(all.every(isEvery) ? 'impact.everyObject' : 'impact.everyOtherObject')] : []),
-    ].join(c('impact.sep'));
+    ], c('list.sep'));
   };
   return ([['impact.seeFewer', fewer], ['impact.seeMore', more], ['impact.seeOther', both]] as const)
     .filter(([, rules]) => rules.length > 0)
@@ -226,7 +230,7 @@ function countedAsMore(people: readonly AccessImpactPersonParsed[]): string[] {
   return [...new Set(names)].sort();
 }
 
-const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('impact.quoted', { name })).join(c('impact.sep'));
+const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('list.quoted', { name })).join(c('list.sep'));
 
 /**
  * What a delta (or a remaining source) gives, as the parts after 「将不能」/「将能」/「仍能」.
@@ -284,14 +288,14 @@ export function personImpactDetail(
   const l = labelsWithDefaults(labels);
   const clauses: string[] = [];
   const lost = whatParts(person.lost, c, l);
-  if (lost.length > 0) clauses.push(c('impact.lose', { what: lost.join(c('impact.clauseSep')) }));
+  if (lost.length > 0) clauses.push(c('impact.lose', { what: lost.join(c('list.clause')) }));
   const gained = whatParts(person.gained, c, l);
   if (gained.length > 0) {
     // S24, the reveal direction: a gained field another held set hides names that set.
     const overriding = person.gained.fields
       .filter((f) => (f.overriding ?? []).length > 0)
       .map((f) => c('impact.overriding', { sets: quoted((f.overriding ?? []).map(l.set), c), fields: quoted([l.field(f.field)], c) }));
-    clauses.push(c('impact.gain', { what: gained.join(c('impact.clauseSep')) }) + overriding.join(''));
+    clauses.push(c('impact.gain', { what: gained.join(c('list.clause')) }) + overriding.join(''));
   }
   for (const r of [...person.lost.records, ...person.gained.records]) {
     clauses.push(
@@ -312,14 +316,14 @@ export function personImpactDetail(
       continue;
     }
     const kept = whatParts(r, c, l);
-    if (kept.length > 0) clauses.push(c('impact.keep', { what: kept.join(c('impact.clauseSep')), source: sourceWords(r, c, l) }));
+    if (kept.length > 0) clauses.push(c('impact.keep', { what: kept.join(c('list.clause')), source: sourceWords(r, c, l) }));
   }
   if (!person.changed) {
     return clauses.length > 0
-      ? `${c('impact.noChangeWith', { rest: clauses.join(c('impact.clauseSep')) })}${c('impact.end')}`
+      ? `${c('impact.noChangeWith', { rest: clauses.join(c('list.clause')) })}${c('list.end')}`
       : c('impact.noChange');
   }
-  return `${clauses.join(c('impact.clauseSep'))}${c('impact.end')}`;
+  return `${clauses.join(c('list.clause'))}${c('list.end')}`;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
@@ -340,11 +344,11 @@ export function noticeSentence(
         rule: str(p.rule),
         object: l.object(str(p.object)),
         position: l.position(str(p.position)),
-        people: num(p.people),
+        n: num(p.people),
       });
     case 'app_still_shown':
       return c('impact.notice.app_still_shown', {
-        people: num(p.people),
+        count: num(p.people),
         app: l.app(str(p.app)),
         sets: quoted(strings(p.permissionSets).map(l.set), c),
       });
@@ -355,11 +359,12 @@ export function noticeSentence(
     case 'external_member_holders': {
       // A position's change names the position and counts its external members;
       // a set's change lists the positions they hold it through.
-      if (!Array.isArray(p.positions)) return c('impact.notice.externalPosition', { people: num(p.people) });
+      const note = c('impact.notice.externalNote');
+      if (!Array.isArray(p.positions)) return c('impact.notice.externalPosition', { count: num(p.people), note });
       const positions = p.positions
         .filter(isRecord)
-        .map((h) => c('impact.notice.externalHolder', { position: l.position(str(h.position)), people: num(h.people) }));
-      return c('impact.notice.external_member_holders', { positions: positions.join(c('impact.clauseSep')) });
+        .map((h) => c('impact.notice.externalHolder', { position: l.position(str(h.position)), people: people(num(h.people), c) }));
+      return c('impact.notice.external_member_holders', { positions: positions.join(c('list.clause')), note });
     }
     case 'added_set_not_found':
       return c('impact.notice.added_set_not_found', { set: l.set(str(p.permissionSet)) });
@@ -369,7 +374,7 @@ export function noticeSentence(
       return c(`impact.notice.${notice.code}`, {
         sets: quoted(strings(p.permissionSets).map(l.set), c),
         object: ruledObject(str(p.object), c, l),
-        people: num(p.people),
+        n: num(p.people),
       });
   }
 }
@@ -483,22 +488,22 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
     );
   }
 
-  const { answer, people } = panel;
+  const { answer, people: listed } = panel;
   const holders = answer.counts.holders;
   const omitted = new Set(omitNotices ?? []);
   const notices = drawnNotices(answer.notices.filter((n) => !omitted.has(n.code)));
   const l = labelsWithDefaults(labels);
-  const seenMore = countedAsMore(people);
+  const seenMore = countedAsMore(listed);
   return (
     // No height limit of its own: the host dialog scrolls everything between its title and its buttons.
     <section className="space-y-1.5 text-sm" data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
       <p data-testid="access-impact-total" data-total={answer.total} data-holders={holders}>
-        {answer.total === 0 ? c('impact.none', { holders }) : c('impact.total', { total: answer.total, holders })}
+        {answer.total === 0 ? c('impact.none', { people: people(holders, c) }) : c('impact.total', { total: answer.total, people: people(holders, c) })}
       </p>
-      {people.length > 0 && (
+      {listed.length > 0 && (
         <ul className="max-h-60 space-y-0.5 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2" data-testid="access-impact-people">
-          {people.map((person) => (
+          {listed.map((person) => (
             <li
               key={person.userId}
               data-testid="access-impact-person"
@@ -517,29 +522,32 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
       {seenMore.length > 0 && (
         <details className="text-xs text-muted-foreground" data-testid="access-impact-system-more">
           <summary className="cursor-pointer py-1">{c('impact.systemObjectsMore')}</summary>
-          {seenMore.map(l.object).join(c('impact.sep'))}
+          {joinNames(seenMore.map(l.object), c('list.sep'))}
         </details>
       )}
       {answer.counts.changedStillAllowed > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-changed-kept">
-          {c('impact.changedStillAllowed', { n: answer.counts.changedStillAllowed, total: answer.total })}
+          {c('impact.changedStillAllowed', {
+            count: answer.counts.changedStillAllowed,
+            people: c('impact.changedPeople', { count: answer.total }),
+          })}
         </p>
       )}
       {answer.total > 0 && answer.counts.unchanged > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-unchanged">
-          {c('impact.unchanged', { n: answer.counts.unchanged })}
+          {c('impact.unchanged', { count: answer.counts.unchanged })}
         </p>
       )}
       {/* A default visibility takes no permission from anyone, so nobody holds "what this takes away". */}
       {answer.change.kind !== 'sharing_model' && answer.counts.unchangedStillAllowed > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-unchanged-kept">
-          {c('impact.unchangedStillAllowed', { n: answer.counts.unchangedStillAllowed, unchanged: answer.counts.unchanged })}
+          {c('impact.unchangedStillAllowed', { count: answer.counts.unchangedStillAllowed, people: people(answer.counts.unchanged, c) })}
         </p>
       )}
       {answer.truncated && (
         <p className="flex flex-wrap items-center gap-2 text-muted-foreground" data-testid="access-impact-truncated">
-          <span>{c('impact.truncated', { shown: people.length, holders })}</span>
-          {people.length < holders && (
+          <span>{c('impact.truncated', { shown: listed.length, people: people(holders, c) })}</span>
+          {listed.length < holders && (
             <Button
               size="sm"
               variant="outline"
@@ -574,14 +582,14 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
             <>
               <p className="mt-1" data-testid="access-impact-system-objects">
                 {c('impact.notice.systemObjects', {
-                  n: system.length,
+                  count: system.length,
                   sets: quoted([...new Set(system.flatMap((r) => r.permissionSets))].sort().map(l.set), c),
-                  people: Math.max(...system.map((r) => r.people)),
+                  note: c('impact.notice.systemObjectsNote', { n: Math.max(...system.map((r) => r.people)) }),
                 })}
               </p>
               <details className="mt-1 text-xs font-normal" data-testid="access-impact-system-names">
                 <summary className="cursor-pointer py-1">{c('impact.systemObjectNames')}</summary>
-                {system.map((r) => c('impact.systemObjectPeople', { object: l.object(r.object), people: r.people })).join(c('impact.sep'))}
+                {system.map((r) => c('impact.systemObjectPeople', { object: l.object(r.object), n: r.people })).join(c('list.sep'))}
               </details>
             </>
           )}

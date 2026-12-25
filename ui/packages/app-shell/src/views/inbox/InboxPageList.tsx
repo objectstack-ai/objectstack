@@ -58,7 +58,7 @@ export function InboxListRow({
         data-item-id={id}
         data-unread={unread ? 'true' : undefined}
         className={cn(
-          'flex w-full gap-2.5 border-b border-s-[3px] px-4 py-3 text-left transition-colors duration-150 max-md:min-h-11',
+          'flex w-full gap-2.5 border-b border-s-[3px] px-4 py-3 text-start transition-colors duration-150 max-md:min-h-11',
           selected ? 'border-s-primary bg-accent' : 'border-s-transparent hover:bg-accent/60',
         )}
       >

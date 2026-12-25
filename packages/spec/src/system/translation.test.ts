@@ -1863,6 +1863,14 @@ describe('translation unknown-key strictness', () => {
       expect(message).not.toContain(`\`${key}\` \u2192`);
     });
 
+    it('names every group a per-app bundle may carry', () => {
+      const result = TranslationDataSchema.safeParse({ settings });
+      const message = result.error?.issues.find((i) => i.code === 'unrecognized_keys')?.message ?? '';
+      const groups = Object.keys(TranslationDataSchema.shape);
+      expect(groups).toContain('packages');
+      expect(groups.filter((group) => !message.includes(`'${group}'`))).toEqual([]);
+    });
+
     it('refuses it at the bundle door too, which is the one an app actually authors', () => {
       // `defineTranslationBundle` and `stack.translations` both parse through
       // `TranslationBundleSchema`; #3778's asymmetry was a guard that closed
