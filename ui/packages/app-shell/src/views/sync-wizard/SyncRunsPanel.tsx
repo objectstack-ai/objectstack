@@ -119,11 +119,11 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
   const unmarked = (r: Run) => (r.deletes?.startsWith('unjudged') ? t('engine.studio.sync.deletesUnjudged', locale) : null);
   const notes = (r: Run) => [skipped(r), unmarked(r)].filter(Boolean).join(' ');
   const last = runs?.[0];
-  const runNow = jobs.length > 0 && schedule && (schedule.hostOff ? <span className="ml-auto text-xs text-muted-foreground">{schedule.hostOff}</span> : canStart ? (
-    <Button variant="outline" size="sm" className="ml-auto h-10 sm:h-8" disabled={starting || going} onClick={() => void start()}>
-      <RefreshCw className="mr-1.5 h-4 w-4" />{starting ? t('engine.studio.sync.starting', locale) : t('engine.studio.sync.runNow', locale)}
+  const runNow = jobs.length > 0 && schedule && (schedule.hostOff ? <span className="ms-auto text-xs text-muted-foreground">{schedule.hostOff}</span> : canStart ? (
+    <Button variant="outline" size="sm" className="ms-auto h-10 sm:h-8" disabled={starting || going} onClick={() => void start()}>
+      <RefreshCw className="me-1.5 h-4 w-4" />{starting ? t('engine.studio.sync.starting', locale) : t('engine.studio.sync.runNow', locale)}
     </Button>
-  ) : <span className="ml-auto text-xs text-muted-foreground">{tFormat('engine.studio.sync.whoStarts', locale, { capability: SYNC_START_CAPABILITY })}</span>);
+  ) : <span className="ms-auto text-xs text-muted-foreground">{tFormat('engine.studio.sync.whoStarts', locale, { capability: SYNC_START_CAPABILITY })}</span>);
 
   // A host's own reason already stands in place of the button.
   const unscheduled = jobs.length > 0 && schedule?.on === false && !schedule.hostOff

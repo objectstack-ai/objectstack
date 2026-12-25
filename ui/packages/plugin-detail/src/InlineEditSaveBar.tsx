@@ -76,9 +76,11 @@ import { Button, cn } from '@object-ui/components';
 import { Check, X, Loader2 } from 'lucide-react';
 import {
   useInlineEdit,
+  useOpenRowEdit,
   usePredicateScope,
   useRecordContext,
   useSafeFieldLabel,
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
   notExecutedSaveMessage,
@@ -231,6 +233,15 @@ function cleanError(err: any): string {
 }
 
 /**
+ * The whole refusal as one sentence: the one the server marked for the person
+ * where it carries one (`declaredUserMessage`, the reader the New and Edit
+ * forms ask first), else {@link cleanError}'s text.
+ */
+function refusalSentence(err: unknown): string {
+  return declaredUserMessage(err) ?? cleanError(err);
+}
+
+/**
  * Attribute a rejected inline save to the FIELDS it is about, or answer `null`
  * when it is not field-scoped (objectui#6868 deliverable 2).
  *
@@ -271,7 +282,7 @@ function attributeInlineRefusal(
   // Field-scoped by the call shape, but the envelope carried no per-field text
   // — fall back to the envelope's top-level reason rather than marking an input
   // with no reason next to it (the rule `form.tsx` applies to the same case).
-  const message = extractWriteErrorMessage(err) || cleanError(err);
+  const message = declaredUserMessage(err) ?? (extractWriteErrorMessage(err) || cleanError(err));
   return [{ field: inFlightField, message }];
 }
 
@@ -544,7 +555,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       if (!attributed) {
         setRecordRefusal(null);
         inline.setFieldErrors(null);
-        inline.setError(cleanError(err));
+        inline.setError(refusalSentence(err));
         return;
       }
       const { fieldLevel, recordLevel } = splitRefusal(attributed, isRecordField);
@@ -554,7 +565,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         ...fieldLevel.map((r) => `${labelForField(r.field)}: ${r.message}`),
         ...recordLevel,
       ];
-      const error = lines.length > 0 ? lines.join('; ') : cleanError(err);
+      const error = lines.length > 0 ? lines.join('; ') : refusalSentence(err);
       setRecordRefusal(recordLevel.length > 0 ? { error, messages: recordLevel } : null);
       inline.setFieldErrors(
         fieldLevel.length > 0 ? Object.fromEntries(fieldLevel.map((r) => [r.field, r.message])) : null,
@@ -614,6 +625,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   // list cell beside the drawer, another tab): the draft stays as typed and
   // Save writes it over the record as it is now, so the bar says so.
   const editing = !!inline?.editing;
+  // The page's own re-read waits for the session, its save included. A `field`
+  // face's host holds it itself: it outlives this bar, which its layers remount.
+  useOpenRowEdit(recordId, editing && face === 'bar' && canAtomic && !onFieldSave);
   const dataVersion = typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
   const [editBase, setEditBase] = React.useState<{ version: string | undefined } | null>(null);
   React.useEffect(() => {

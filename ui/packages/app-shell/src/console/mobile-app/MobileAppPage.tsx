@@ -162,7 +162,7 @@ function ConnectCard({ connectLink }: { connectLink: string }) {
             </code>
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
               {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-              <span className="ml-2">{t('mobileApp.copy')}</span>
+              <span className="ms-2">{t('mobileApp.copy')}</span>
             </Button>
             <span role="status" className="sr-only">
               {copied ? t('mobileApp.copied') : ''}

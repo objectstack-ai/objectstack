@@ -67,6 +67,7 @@ import {
   createDispatcherPlugin,
   isHttpUrl,
   loadArtifactBundle,
+  readSeedSettlement,
   StoredPullJobsPlugin,
 } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
@@ -85,7 +86,7 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 // verification — `@objectstack/organizations` above all — must be resolved from
 // THAT app, not from `packages/verify`'s own realpath inside this workspace.
 import { createHostImporter, hostImportFailureKind } from '@objectstack/types/node';
-import { materializeStackPlugin, resolveCapabilityArgument } from '@objectstack/core';
+import { materializeStackPlugin, resolveCapabilityArgument, type PluginContext } from '@objectstack/core';
 import { createHandle, type VerifyHandle } from './handle.js';
 import {
   createManagedDatasourceDriverGuard,
@@ -1036,6 +1037,14 @@ function claimConfiguration(config: unknown): ConfigurationClaim {
  * marketplace, the same switch a fully-offline `serve` uses.
  * `packages/qa/dogfood` sets it in its vitest config.
  *
+ * ## The seed is in when it returns (#45202)
+ *
+ * However long the app's seed takes, the stack returned holds all of it: a seed
+ * past the budget a server gives it goes on while the kernel starts, and the
+ * boot waits for it at its end, saying so once in the log. It has no limit of
+ * its own; the caller's (a test's timeout) ends it. A seed that drops rows is
+ * reported by the seeder and by `readSeedOutcome`, and does not fail the boot.
+ *
  * ## The instance rule: one live kernel per configuration, per process
  *
  * A second `bootStack` of the SAME configuration object while the first is
@@ -1096,6 +1105,68 @@ function unbundledHandlers(config: any): string[] {
     for (const object of list(stack?.objects)) add('action', object.actions);
   }
   return [...found];
+}
+
+/** How often {@link seedsLanded} reads the kernel again while it waits. */
+const SEED_WAIT_TICK_MS = 250;
+/** How long {@link seedsLanded} gives the `app:seeded` handlers once every row is in. */
+const SEED_FOLLOW_UP_MS = 10_000;
+
+/**
+ * Wait until every seed this boot started has landed (#45202).
+ *
+ * `AppPlugin` races an app's inline seed against a budget and past it lets the
+ * kernel start, with the seed going on in the background. A server wants that;
+ * a test that got the stack then would read a seed with its last rows missing.
+ * So the boot goes on past the budget here too, and this waits at its end.
+ *
+ * What it reads is the kernel's `seed-settlement` tally, never the rows: only a
+ * source still writing is waited for, so a boot with no seed, a seed inside its
+ * budget and a suppressed one (multi-tenant) all return at once, and several
+ * sources are waited for together. A seed that fails settles as well; its report
+ * stays the seeder's own.
+ *
+ * Settling is not yet the end: the platform hands the seeded rows to their owner
+ * and binds seeded members on `app:seeded`. The handler added here is the last
+ * of that hook's, so it runs when those have finished. One that throws ends the
+ * hook before it, which is why that part of the wait has a limit.
+ *
+ * There is no limit on the seed itself: the log says once what the boot waits
+ * for, and the caller's own limit (a test's timeout) ends it. A kernel that
+ * stops meanwhile will not finish its seed, so the boot fails with that reason.
+ */
+async function seedsLanded(kernel: ObjectKernel, label: string): Promise<void> {
+  const writing = () => readSeedSettlement(kernel)?.inFlight ?? 0;
+  if (writing() === 0) return;
+  const { context } = kernel as unknown as { context: PluginContext };
+  context.logger.warn(
+    `[verify] bootStack waits for the seed of ${label} to finish (${writing()} source(s) still writing), `
+      + 'and returns the stack then.',
+  );
+  let tick: ReturnType<typeof setInterval> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      context.hook('app:seeded', () => {
+        if (writing() === 0) resolve();
+      });
+      let settledFor = 0;
+      tick = setInterval(() => {
+        if (!kernel.isRunning()) {
+          reject(new Error(`verify: the kernel of ${label} stopped while bootStack waited for its seed to finish.`));
+          return;
+        }
+        settledFor = writing() === 0 ? settledFor + SEED_WAIT_TICK_MS : 0;
+        if (settledFor < SEED_FOLLOW_UP_MS) return;
+        context.logger.warn(
+          `[verify] the seed of ${label} is in, but an \`app:seeded\` handler failed or did not finish within `
+            + `${SEED_FOLLOW_UP_MS / 1000} s; bootStack returns without it.`,
+        );
+        resolve();
+      }, SEED_WAIT_TICK_MS);
+    });
+  } finally {
+    clearInterval(tick);
+  }
 }
 
 /** {@link bootStack}'s boot, under a claim the caller holds and releases on failure. */
@@ -1658,6 +1729,15 @@ async function bootClaimed(
     }
   } catch {
     /* no engine / no crypto support — secret fields will fail closed, as in prod */
+  }
+
+  // [#45202] After the crypto provider is wired, as a server wires it beside a
+  // seed that is still writing; before anything below reads a row.
+  try {
+    await seedsLanded(kernel, configurationLabel(config));
+  } catch (e) {
+    restoreTenancyPosture();
+    throw e;
   }
 
   const httpServer = await kernel.getServiceAsync<{ getRawApp(): InjectableApp; close?(): Promise<void> }>(
