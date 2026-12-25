@@ -77,6 +77,7 @@ import {
 } from './security-plugin.js';
 import { withoutOperationPrivateKeys } from '@objectstack/core';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { askedByAWrite } from './pending-approver-read-admission.js';
 import {
   resolveEngineDeleteDispatch,
   resolveEngineUpdateDispatch,
@@ -152,8 +153,9 @@ export async function readableRowsScopeForPredicateWrite(
     );
   }
   const callerWhere = (opCtx.options as { where?: unknown } | undefined)?.where;
+  // [#44501] A record the caller reads only as its pending approver is not matched.
   const answer = await readUnlessRefused(() =>
-    this.ql.find(opCtx.object, {
+    askedByAWrite(async () => this.ql.find(opCtx.object, {
       ...(callerWhere != null ? { where: copyOfCallerPredicate(callerWhere) } : {}),
       fields: ['id'],
       limit: PREDICATE_WRITE_READABLE_ID_CAP + 1,
@@ -161,7 +163,7 @@ export async function readableRowsScopeForPredicateWrite(
       // write's own stamps (`__writeScope`, …) are not inputs to a read, and
       // a copy keeps the read's stamps off the write's context.
       context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
-    }),
+    })),
   );
   // [#21829, ruling B] A caller the read door refuses writes none of the
   // object's records: the read door's refusal is the predicate write's answer,
