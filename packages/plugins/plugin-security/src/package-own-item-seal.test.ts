@@ -163,7 +163,8 @@ const CODE_ONLY_TYPES: readonly string[] = SEALED_TYPES.filter(isCodeOnly);
 
 /** A spec-valid body per type, over the create seed where the type has one. */
 const BODY: Record<string, Row> = {
-  page: { type: 'record', regions: [{ name: 'main', components: [{ type: 'record:details' }] }] },
+  // Names no object: the create seed's placeholder object is one no package here ships.
+  page: { type: 'home', object: undefined, regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: 'Hello' } }] }] },
   action: { type: 'script', body: { language: 'expression', source: '1 + 1' } },
   dataset: { object: 'sys_user', dimensions: [], measures: [] },
   book: { groups: [] },

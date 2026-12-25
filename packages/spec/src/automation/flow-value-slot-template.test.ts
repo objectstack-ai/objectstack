@@ -637,11 +637,12 @@ describe('`flowNodeValueTemplateRefusals` — every value position of a node, lo
  * own: the list it must evaluate to, and a guard answering `[]` where the
  * template's absent token failed the node.
  */
-describe('a loop\'s or a map\'s collection: the refusal names the list it must evaluate to', () => {
+describe('a `collection`: the refusal names the list it must evaluate to', () => {
   const BODY = { nodes: [{ id: 'b', type: 'noop', label: 'B' }], edges: [] };
   const COLLECTIONS = [
     ['loop', { body: BODY }, 'loop collection'],
     ['map', { flowName: 'child' }, 'map collection'],
+    ['create_record', { objectName: 'task' }, 'create_record collection'],
   ] as const;
   const one = (nodeType: string, base: Record<string, unknown>, collection: unknown) => {
     const refusals = flowNodeValueTemplateRefusals(nodeType, { ...base, collection });

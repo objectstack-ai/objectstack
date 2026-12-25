@@ -206,6 +206,11 @@ export type {
   FlowRunReport,
 } from './flow-run.js';
 
+// One run of one hook, action or job through the door the server has for it,
+// on a boot of its own (`os run`).
+export { runItem } from './item-run.js';
+export type { ItemRunRequest, ItemRunReport } from './item-run.js';
+
 // ADR-0060 — reusable conformance-ledger helper (static complement to the
 // runtime harness): classify every declarable property, fail closed on drift.
 export { checkLedger } from './conformance.js';

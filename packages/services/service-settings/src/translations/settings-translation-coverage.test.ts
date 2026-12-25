@@ -17,9 +17,11 @@
  * `settings.<namespace>.actions`), and each `map` setting's table headers
  * (`keys.<key>.keyColumn.label`, `keys.<key>.columns.<name>.label`), and each
  * field's help (`keys.<key>.help`) when the field declares a `description`.
- * Dropdown *option* labels are intentionally excluded: several must not be "translated" (the `timezone` option "UTC" is a
- * code; each `locale` option names its language in that language), and
- * option-level parity is filled per-locale on a best-effort basis.
+ * A dropdown's *option* labels are held to the other languages rather than to
+ * the manifest: an option one language names, every language names
+ * (`optionsOthersName`). An option no language names is one that must not be
+ * translated, such as each `locale` option, which names its language in that
+ * language.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -130,6 +132,26 @@ function missingFor(data: { settings?: Record<string, any> }, m: SettingsManifes
 }
 
 /**
+ * The options of `m`'s lists that some language names and `data` does not, so
+ * the page shows them in English to that language's readers alone. An entry
+ * spelled as in English ("UTC") is still an entry: it says the word was read.
+ */
+function optionsOthersName(data: { settings?: Record<string, any> }, m: SettingsManifest): string[] {
+  const named = (d: { settings?: Record<string, any> }, key: string, value: string): boolean =>
+    d.settings?.[m.namespace]?.keys?.[key]?.options?.[value] != null;
+  const missing: string[] = [];
+  for (const s of m.specifiers) {
+    const key = s.key;
+    if (!key) continue;
+    for (const o of s.options ?? []) {
+      const value = String(o.value);
+      if (!named(data, key, value) && LOCALES.some(([, other]) => named(other, key, value))) missing.push(`${key}.${value}`);
+    }
+  }
+  return missing;
+}
+
+/**
  * The other direction: copy for a group, key, banner or action no manifest declares.
  * Such an entry renders nowhere, so it survives every review as dead text. The four
  * Localization format keys retired by #21958 are the case that named it.
@@ -203,6 +225,22 @@ describe('settings translation coverage', () => {
       });
     }
   }
+
+  for (const [locale, data] of LOCALES) {
+    it(`${locale} names every list option another language names`, () => {
+      const missing = manifests.flatMap((m) => optionsOthersName(data, m).map((o) => `${m.namespace}.${o}`));
+      expect(missing, `${locale} shows these options in English: ${missing.join(', ')}`).toEqual([]);
+    });
+  }
+
+  it('an option is missed only where another language names it', () => {
+    const localization = bundledManifests.find((m) => m.namespace === 'localization')!;
+    const bare = { settings: { localization: { keys: {} } } };
+    const missed = optionsOthersName(bare, localization);
+    expect(missed).toEqual(expect.arrayContaining(['timezone.UTC', 'currency.USD', 'fiscal_year_start.january']));
+    // No language translates a language's own name, so none owes it.
+    expect(missed.filter((o) => o.startsWith('locale.'))).toEqual([]);
+  });
 
   it('every owed help entry is a described field that some locale still leaves untranslated', () => {
     const stale: string[] = [];
