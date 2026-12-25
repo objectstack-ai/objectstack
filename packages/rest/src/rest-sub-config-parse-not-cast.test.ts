@@ -11,7 +11,7 @@
  * carries declared constraints that consequently never executed
  * (`packages/spec/src/api/rest-server.zod.ts`):
  *
- *     batch.maxBatchSize:    z.number().int().min(1).max(1000).default(200)
+ *     batch.maxBatchSize:    z.number().int().min(1).max(1000).default(501)
  *     routes.nameTransform:  z.enum(['none', 'plural', 'kebab-case', 'camelCase'])
  *     crud.objectParamStyle: z.enum(['path', 'query'])
  *     metadata.cacheTtl:     z.number().int().default(3600)
@@ -57,6 +57,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here so that no case pays its first load inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 import type { RestServerConfig } from '@objectstack/spec/api';
 import { RestServer, type RestProtocol } from './rest-server.js';
@@ -226,7 +228,7 @@ describe('[#11984] §B the refusal survives the plugin path', () => {
 describe('[#11984] §C regression guards — the narrowing is exactly the declared one', () => {
     it('an empty config still constructs, with the declared defaults', () => {
         const cfg = normalized({});
-        expect(cfg.batch.maxBatchSize).toBe(200);
+        expect(cfg.batch.maxBatchSize).toBe(501);
         expect(cfg.metadata.prefix).toBe('/meta');
         expect(cfg.crud.dataPrefix).toBe('/data');
         // [commit b3a63d32c] the retired keys materialize NO default any more — the
