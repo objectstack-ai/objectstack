@@ -32,6 +32,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
+import { SaveNotConfirmedError } from '@object-ui/core';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -746,6 +747,17 @@ describe('Add members', () => {
     await waitFor(() => expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 5'));
   });
 
+  // objectstack#44545 — the answer was lost: it is named with the person, and not called a refusal.
+  it('adding again somebody nobody can confirm says to check the list', async () => {
+    adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+    await mount();
+    await openAdd();
+    pick('u_5');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    expect(error).toHaveTextContent('Check the list before you try again');
+  });
+
   it('adds long-term, following each person, with nothing else written', async () => {
     await mount();
     await openAdd();
@@ -1298,6 +1310,19 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       expect(toasts).toEqual(['Wang Fang was moved to “Sales rep”']);
       await waitFor(() => expect(shownUsers()).toEqual(['u_3', 'u_2']));
       expect(rows.filter((r) => r.user_id === 'u_1').map((r) => r.position)).toEqual(['sales_rep']);
+    });
+
+    // objectstack#44545 — the answer was lost: the rows are read again, and nothing says "refused".
+    it('a move nobody can confirm reads the members again and says to check the list', async () => {
+      adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+      await mount();
+      const readsBefore = adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length;
+      await openMove('u_1');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent('Check the list before you try again');
+      expect(adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length).toBeGreaterThan(readsBefore);
     });
 
     it('a refused new assignment changes nothing and is named: the person still holds the position', async () => {

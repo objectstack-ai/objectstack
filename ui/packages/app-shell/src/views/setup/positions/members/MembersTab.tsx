@@ -90,9 +90,9 @@ import {
 } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { useLocalization } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { useAdapter, useMetadata } from '@object-ui/react';
+import { saveOutcomeMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Info, MoreVertical, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
@@ -244,6 +244,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const { c: pageWord } = usePositionsCopy();
   const colon = pageWord('ops.colon');
   const more = pageWord('page.more');
+  const { t } = useObjectTranslation();
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -339,13 +340,14 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         activeOrganizationId,
         zone,
         nameOf: (userId) => members?.people.get(userId)?.label,
+        outcomeOf: (err) => saveOutcomeMessage(err, t),
         c,
       });
       await reloadAfterWrite();
       if (added.length > 0) toast.success(c('add.done', { count: added.length }));
       return refusal;
     },
-    [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
+    [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite, t],
   );
 
   /** What the person keeps of this position when `view`'s row goes, by `own`, the person's rows of it. */
@@ -400,6 +402,12 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         setNotice(c('write.conflict'));
         return null;
       }
+      const outcome = saveOutcomeMessage(err, t);
+      if (outcome) {
+        // It may be stored all the same (objectstack#44545): the rows say.
+        await reloadAfterWrite();
+        return outcome;
+      }
       const reason = reasonOf(err, c);
       const step = plan ? failedStepOf(err, plan) : null;
       if (!plan) return c('write.failed', { reason });
@@ -409,7 +417,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         reason,
       });
     },
-    [c, reloadAfterWrite],
+    [c, reloadAfterWrite, t],
   );
 
   /** Edit a current row in place, or add a person whose row has ended again (module doc). */
