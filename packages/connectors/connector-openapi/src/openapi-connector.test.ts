@@ -82,6 +82,12 @@ describe('createOpenApiConnector', () => {
         expect(keys).toContain('get_pets'); // GET /pets has no operationId
     });
 
+    it('declares a GET operation a read, and says nothing of the others', () => {
+        const { def } = createOpenApiConnector({ document: doc });
+        const effects = Object.fromEntries((def.actions ?? []).map((a) => [a.key, a.effect]));
+        expect(effects).toMatchObject({ getPetById: 'read', get_pets: 'read', createPet: undefined });
+    });
+
     it('assembles input schema sections from parameters and requestBody', () => {
         const { def } = createOpenApiConnector({ document: doc });
         const get = def.actions?.find((a) => a.key === 'getPetById');

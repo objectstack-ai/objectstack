@@ -189,7 +189,7 @@ export interface ConnectorPullRegistry extends ConnectorInputSchemaSource {
  * own); `undefined` names the one instance of the name, or none when several
  * packages declare it.
  */
-function declaredOutputSchema(registry: ConnectorPullRegistry, connector: string, action: string, packageId: string | null | undefined): unknown {
+export function declaredOutputSchema(registry: ConnectorPullRegistry, connector: string, action: string, packageId: string | null | undefined): unknown {
     const instances = registry.getConnectorDescriptors()
         .filter((d) => d.name === connector && (packageId === undefined || (d.packageId ?? null) === packageId));
     return instances.length === 1 ? instances[0].actions.find((a) => a.key === action)?.outputSchema : undefined;
@@ -1013,67 +1013,12 @@ async function pullOnce(
     const objectName = artifact.targetObject;
 
     // 2. The connector: a DECLARED rest/openapi instance, and its action.
-    //
-    // [ADR-0150 D9, #31699] `connectorSource.connector` is a bare name the
-    // mapping writes, so it resolves from the package that holds the mapping
-    // (a mapping no package holds: as a caller with no package), as a flow's
-    // `connector_action` resolves from the flow's package. Two packages may
-    // each declare an instance of one name: the pull reads exactly the
-    // instance the name resolves to, and a name that resolves to no single
-    // instance is refused naming every candidate, never pulled through one.
-    let instancePackage: string | null | undefined;
-    let noInstance = false;
-    if (typeof registry.resolveConnectorInstanceFor === 'function') {
-        const meant = registry.resolveConnectorInstanceFor(connector, holderPackage ?? null);
-        if (meant.status === 'refused') {
-            const refused = new PackageScopedNameRefusedError(meant.refusal);
-            return refuse(
-                refused.code, refused.status, 'connector_name_refused',
-                `Mapping "${mappingName}" pulls from connector "${connector}": ${refused.message}`,
-            );
-        }
-        // `none` reads as not registered below.
-        if (meant.status === 'instance') instancePackage = meant.packageId;
-        else noInstance = true;
-    }
-    const origin = noInstance ? undefined : registry.getConnectorOrigin(connector, instancePackage);
-    if (origin === undefined) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_not_registered',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which is not registered; `
-            + 'declare it as a `connectors[]` entry with provider `rest` or `openapi`',
-        );
-    }
-    if (origin !== 'declarative') {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_plugin_origin',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which a plugin registered in code, `
-            + 'not a `connectors[]` entry; a pull reads only a declared rest or openapi instance',
-        );
-    }
-    const degraded = registry.getConnectorDegradedReason(connector, instancePackage);
-    if (degraded !== undefined) {
-        return refuse(
-            'SERVICE_UNAVAILABLE', 503, 'connector_degraded',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which is degraded (${degraded}); `
-            + 'nothing was pulled',
-        );
-    }
-    const provider = deps.providerOf(connector, instancePackage);
-    if (provider === undefined || !CONNECTOR_PULL_PROVIDERS.includes(provider)) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_provider_unsupported',
-            `Mapping "${mappingName}" pulls from connector "${connector}", whose provider is `
-            + `${provider === undefined ? 'unknown' : `"${provider}"`}; a pull reads only a rest or openapi connector`,
-        );
-    }
-    const handler = registry.resolveConnectorAction(connector, action, instancePackage);
-    if (!handler) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_action_unknown',
-            `Mapping "${mappingName}" calls action "${action}", which connector "${connector}" does not declare`,
-        );
-    }
+    const { handler, provider, instancePackage } = readableConnectorAction(deps, { connector, action, callerPackageId: holderPackage ?? null }, {
+        reads: `Mapping "${mappingName}" pulls from`,
+        calls: `Mapping "${mappingName}" calls`,
+        act: 'a pull',
+        nothing: 'nothing was pulled',
+    }, refuse);
 
     // 3. The write semantics, checked as the import door checks them.
     const writeMode: 'insert' | 'update' | 'upsert' =
@@ -1534,6 +1479,82 @@ async function pullOnce(
         ...(deletes ? { deletes } : {}),
         drift,
     };
+}
+
+/** What {@link readableConnectorAction} answers: the action of the one instance the name means, ready to be called. */
+export interface ReadableConnectorAction {
+    handler: ConnectorActionHandler;
+    provider: string;
+    /** The instance's package (`null`: of no package); `undefined` where the registry reads by bare name. */
+    instancePackage: string | null | undefined;
+}
+
+/**
+ * The one instance `connector` means for `callerPackageId`, and its `action`,
+ * when a pull can read through it: a DECLARED `rest` / `openapi` instance that
+ * is ready. Anything else is refused, in `words`.
+ *
+ * [ADR-0150 D9, #31699] `connectorSource.connector` is a bare name the mapping
+ * writes, so it resolves from the package that holds the mapping (a mapping no
+ * package holds: as a caller with no package), as a flow's `connector_action`
+ * resolves from the flow's package. Two packages may each declare an instance
+ * of one name: the pull reads exactly the instance the name resolves to, and a
+ * name that resolves to no single instance is refused naming every candidate,
+ * never pulled through one.
+ */
+export function readableConnectorAction(
+    deps: Pick<ConnectorPullDeps, 'registry' | 'providerOf'>,
+    read: { connector: string; action: string; callerPackageId: string | null },
+    words: { reads: string; calls: string; act: string; nothing: string },
+    refuse: (code: string, status: number, reason: ConnectorPullRefusalReason, message: string) => never,
+): ReadableConnectorAction {
+    const { registry } = deps;
+    const { connector, action, callerPackageId } = read;
+    const named = `${words.reads} connector "${connector}"`;
+    let instancePackage: string | null | undefined;
+    let noInstance = false;
+    if (typeof registry.resolveConnectorInstanceFor === 'function') {
+        const meant = registry.resolveConnectorInstanceFor(connector, callerPackageId);
+        if (meant.status === 'refused') {
+            const refused = new PackageScopedNameRefusedError(meant.refusal);
+            return refuse(refused.code, refused.status, 'connector_name_refused', `${named}: ${refused.message}`);
+        }
+        // `none` reads as not registered below.
+        if (meant.status === 'instance') instancePackage = meant.packageId;
+        else noInstance = true;
+    }
+    const origin = noInstance ? undefined : registry.getConnectorOrigin(connector, instancePackage);
+    if (origin === undefined) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_not_registered',
+            `${named}, which is not registered; declare it as a \`connectors[]\` entry with provider \`rest\` or \`openapi\``,
+        );
+    }
+    if (origin !== 'declarative') {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_plugin_origin',
+            `${named}, which a plugin registered in code, not a \`connectors[]\` entry; ${words.act} reads only a declared rest or openapi instance`,
+        );
+    }
+    const degraded = registry.getConnectorDegradedReason(connector, instancePackage);
+    if (degraded !== undefined) {
+        return refuse('SERVICE_UNAVAILABLE', 503, 'connector_degraded', `${named}, which is degraded (${degraded}); ${words.nothing}`);
+    }
+    const provider = deps.providerOf(connector, instancePackage);
+    if (provider === undefined || !CONNECTOR_PULL_PROVIDERS.includes(provider)) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_provider_unsupported',
+            `${named}, whose provider is ${provider === undefined ? 'unknown' : `"${provider}"`}; ${words.act} reads only a rest or openapi connector`,
+        );
+    }
+    const handler = registry.resolveConnectorAction(connector, action, instancePackage);
+    if (!handler) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_action_unknown',
+            `${words.calls} action "${action}", which connector "${connector}" does not declare`,
+        );
+    }
+    return { handler, provider, instancePackage };
 }
 
 /**

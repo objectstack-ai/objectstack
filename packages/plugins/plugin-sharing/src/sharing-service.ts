@@ -224,6 +224,7 @@ const RULE_ROUTE_BY_RECORD_SHARE_RECIPIENT: Readonly<Record<
   group: { recipientType: 'team', renamedBy: 'ADR-0090 D3' },
   position: { recipientType: 'position' },
   unit_and_subordinates: { recipientType: 'unit_and_subordinates' },
+  business_unit: { recipientType: 'business_unit' },
 };
 
 /**

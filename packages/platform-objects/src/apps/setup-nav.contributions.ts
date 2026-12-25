@@ -230,6 +230,12 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // (`@objectstack/service-settings` `cloud-managed-settings.ts`), so the
       // entry is not drawn. `features` is a root every nav entry binds.
       { id: 'nav_settings_storage', type: 'url', label: 'File Storage', url: '/apps/setup/system/settings/storage', icon: 'hard-drive', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true' },
+      // The runs of the background jobs (#45484): where the notice about a job
+      // that keeps failing sends the administrators. `requiresObject` hides it
+      // where the job service, which registers the object, is not mounted; the
+      // capability is the object's own. That service files its settings page,
+      // Failing Jobs, after this one.
+      { id: 'nav_job_runs', type: 'object', label: 'Job Runs', objectName: 'sys_job_run', viewName: 'recent', icon: 'history', requiresObject: 'sys_job_run', requiredPermissions: ['manage_platform_settings'] },
     ],
   },
   {

@@ -51,7 +51,7 @@ import { METRIC_TILE_CONTAINER_CLASS, METRIC_TILE_TITLE_CLASS } from './metricTi
 import type { DashboardChartRenderSchema } from './chartRenderHandoff';
 import { useDashboardAutoRefresh, type DashboardAutoRefresh } from './useDashboardAutoRefresh';
 import { DashboardFilterBar } from './DashboardFilterBar';
-import { WidgetFilterMark, WidgetResizeHandle } from './designAffordances';
+import { WidgetFilterMark, WidgetResizeHandle, isRightToLeft } from './designAffordances';
 import { DatasetQueryCoalescerContext, useDatasetQueryCoalescer } from './datasetQueryBatch';
 import {
   boundUntypedFilterNames,
@@ -727,14 +727,17 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     const handleWidgetKeyDown = useCallback((e: React.KeyboardEvent, widgetId: string | undefined, index: number) => {
       if (!designMode || !onWidgetClick) return;
       const widgets = schema.widgets || [];
+      // Right to left, the next widget is on the left.
+      const [nextKey, previousKey] =
+        isRightToLeft(e.currentTarget) ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         onWidgetClick(widgetId ?? null);
-      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      } else if (e.key === nextKey || e.key === 'ArrowDown') {
         e.preventDefault();
         const next = index + 1 < widgets.length ? widgets[index + 1] : null;
         if (next?.id) onWidgetClick(next.id);
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      } else if (e.key === previousKey || e.key === 'ArrowUp') {
         e.preventDefault();
         const prev = index - 1 >= 0 ? widgets[index - 1] : null;
         if (prev?.id) onWidgetClick(prev.id);
@@ -1297,7 +1300,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                      below for its title + border chrome. Do not re-add a `datasetBound` fork
                      here: the arm is unreachable by construction (objectui#4620). */}
                  <SchemaRenderer schema={componentSchema} className={cn("h-full w-full", designMode && "pointer-events-none")} dataSource={dataSource} />
-                 {filterMark && <div className="pointer-events-none absolute bottom-1 left-2 z-0 max-w-[calc(100%-1rem)]">{filterMark}</div>}
+                 {filterMark && <div className="pointer-events-none absolute bottom-1 start-2 z-0 max-w-[calc(100%-1rem)]">{filterMark}</div>}
                  {designMode && <div className="absolute inset-0 z-10" aria-hidden="true" data-testid="widget-click-overlay" />}
                  {resizeHandle}
             </div>

@@ -554,8 +554,10 @@ and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 surface. `setupAccess.positions.*` (the positions list, a position's page and
 its dialogs), `setupAccess.members.*` (its Members tab),
 `setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
-line) and `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
-save really affects) live in
+line), `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
+save really affects), `setupAccess.permissionSets.*` (the permission sets list
+and its dialogs, and one set's page with its editor) and
+`setupAccess.datasources.*` (the Datasources page and its dialogs) live in
 [`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
 reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
 like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's

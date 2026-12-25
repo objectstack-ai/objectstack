@@ -466,6 +466,35 @@ export function paramFormatErrorKey(param: ActionParamDef, value: unknown): stri
   return pattern.value.test(value) ? null : (pattern.messageKey ?? 'validation.pattern');
 }
 
+/**
+ * The i18n key of the borrowed field's limit a given value breaks, or `null`.
+ * The rules are the ones the object form checks the same field with
+ * (`buildValidationRules`): `min`, `max`, `minLength` and `maxLength`. A value
+ * outside them is marked before it is sent. As with the format, an empty or carried-over value is not judged.
+ */
+function paramLimitErrorKey(param: ActionParamDef, value: unknown): string | null {
+  if (param.carryOver || isMissingValue(value)) return null;
+  const { min, max, minLength, maxLength } = param;
+  const rules = buildValidationRules({ min, max, minLength, maxLength });
+  if (!rules) return null;
+  if (typeof value === 'number') {
+    if (rules.min && value < rules.min.value) return rules.min.messageKey;
+    if (rules.max && value > rules.max.value) return rules.max.messageKey;
+  }
+  if (typeof value === 'string') {
+    if (rules.minLength && value.length < rules.minLength.value) return rules.minLength.messageKey;
+    if (rules.maxLength && value.length > rules.maxLength.value) return rules.maxLength.messageKey;
+  }
+  return null;
+}
+
+/** The numbers a limit's message names: a length rule counts characters. */
+function paramLimitNumbers(param: ActionParamDef, key: string): { min?: number; max?: number } {
+  return key === 'validation.minLength' || key === 'validation.maxLength'
+    ? { min: param.minLength, max: param.maxLength }
+    : { min: param.min, max: param.max };
+}
+
 /** Whether a param value counts as not given — the required check's rule. */
 function isMissingValue(value: unknown): boolean {
   if (value === undefined || value === null) return true;
@@ -642,7 +671,7 @@ function CarryOverParam({
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
+          <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
             {text ?? '—'}
           </pre>
         </CollapsibleContent>
@@ -655,8 +684,9 @@ function CarryOverParam({
 
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them
  * (`form.tsx`'s `needsDataSourceWiring` line beside its
  * `CASCADE_OPTION_WIDGET_TYPES` line).
  *
@@ -691,7 +721,9 @@ function CarryOverParam({
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 
@@ -983,16 +1015,17 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // legitimately collect, so the action is not launchable from here. Confirm
     // is disabled too; this guards keyboard submit (`6cc910b6d`).
     if (unresolvedKey) return;
-    // Validate required fields, then the format of what was typed, so a
-    // malformed value is marked on its field instead of refused by the server.
+    // Validate required fields, then the format and the limits of what was
+    // typed, so a value that breaks one is marked on its field.
     const newErrors: Record<string, string> = {};
     for (const param of dialogParams) {
       if (param.required && isMissingValue(formValues[param.name])) {
         newErrors[param.name] = 'actionDialog.requiredError';
         continue;
       }
-      const formatKey = paramFormatErrorKey(param, formValues[param.name]);
-      if (formatKey) newErrors[param.name] = formatKey;
+      const value = formValues[param.name];
+      const brokenRule = paramFormatErrorKey(param, value) ?? paramLimitErrorKey(param, value);
+      if (brokenRule) newErrors[param.name] = brokenRule;
     }
     // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
     const missingUnit = missingPlacementUnitParam(visibleParams, formValues);
@@ -1057,8 +1090,10 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // do not, so a dialog of carried-over values opens on itself.
   const initialFocus = useInitialFieldFocus();
   const returnFocus = useActionDialogReturnFocus(state.open);
-  const errorText = (name: string, label: string): string | undefined =>
-    errors[name] ? t(errors[name], { label, field: label }) : undefined;
+  const errorText = (param: ActionParamDef): string | undefined => {
+    const key = errors[param.name];
+    return key ? t(key, { label: param.label, field: param.label, ...paramLimitNumbers(param, key) }) : undefined;
+  };
 
   return (
     <Dialog open={state.open} onOpenChange={(open) => {
@@ -1162,7 +1197,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   hint={t('actionDialog.preflight.seededHint')}
                   // A mark from a Confirm made before the answer came is
                   // stale once the answer fills the value.
-                  error={isMissingValue(formValues[param.name]) ? errorText(param.name, param.label) : undefined}
+                  error={isMissingValue(formValues[param.name]) ? errorText(param) : undefined}
                 />
               );
             }
@@ -1179,7 +1214,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   helpText={param.helpText}
                   value={values[param.name]}
                   hint={t('actionDialog.carryOverHint')}
-                  error={errorText(param.name, param.label)}
+                  error={errorText(param)}
                 />
               );
             }
@@ -1319,7 +1354,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                     </Label>
                   </div>
                   {errors[param.name] && (
-                    <p className="text-xs text-destructive ms-6">{errorText(param.name, param.label)}</p>
+                    <p className="text-xs text-destructive ms-6">{errorText(param)}</p>
                   )}
                   {param.helpText && (
                     <p className="whitespace-pre-line text-xs text-muted-foreground ms-6">{param.helpText}</p>
@@ -1347,7 +1382,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   className={errors[param.name] ? 'border-destructive' : ''}
                   // The widget's validation slot: it sets `aria-invalid` on its
                   // control. The message itself is drawn below, once.
-                  error={errorText(param.name, param.label)}
+                  error={errorText(param)}
                   // State channel for required (objectui#3299) — deliberately NOT
                   // the native `required` attribute (#3290 ruling: that would arm
                   // the browser's constraint-validation bubble alongside the
@@ -1361,7 +1396,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               </Suspense>
 
               {errors[param.name] && (
-                <p className="text-xs text-destructive">{errorText(param.name, param.label)}</p>
+                <p className="text-xs text-destructive">{errorText(param)}</p>
               )}
               {param.helpText && (
                 // Kept line breaks: a help text may give one line per option.

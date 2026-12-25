@@ -128,6 +128,12 @@ describe('§1 the ruled subset converts to the exact rule array', () => {
     ]);
   });
 
+  it('a comparison with another field of the record keeps the reference (#45477)', () => {
+    expect(gridFilter({ amount: { $gt: { $field: 'budget' } } }).value).toEqual([
+      { field: 'amount', operator: 'greater_than', value: { $field: 'budget' } },
+    ]);
+  });
+
   it('several keys, and several operators on one key, become several rules — they AND', () => {
     expect(gridFilter({ amount: { $gte: 10, $lt: 99 }, owner_id: '{current_user_id}' }).value).toEqual([
       { field: 'amount', operator: 'greater_than_or_equal', value: 10 },
@@ -354,7 +360,7 @@ describe('§2 what has no lossless rule spelling is left byte-identical', () => 
     ['a nested non-operator object', { owner: { id: 'u1' } }, 'a nested object whose key `id` is not a filter operator'],
     ['an array in equality position', { tags: ['a', 'b'] }, 'has the key `tags` set to an array'],
     ['a top-level `$` key that is not a combinator', { $text: 'acme' }, 'carries the top-level key `$text`, which is not a field'],
-    ['a field-reference comparand', { amount: { $gt: { $field: 'budget' } } }, 'which this door refuses itself'],
+    ['a field-reference comparand with an offset', { due: { $lt: { $field: 'start', addDays: 3 } } }, 'which this door refuses itself'],
     ['a comparand the door refuses (`in` needs a list)', { stage: { $in: 'open' } }, 'which this door refuses itself'],
     ['an empty `icontains` comparand', { name: { $icontains: '' } }, 'which this door refuses itself'],
     ['an AST operator with no rule word (`like`)', [['name', 'like', '%acme%']], 'compares `name` with the AST operator `like`'],
