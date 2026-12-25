@@ -7,20 +7,11 @@
  * (`AiUsageIndicator.tsx`). objectstack#41633 — on the credit balance
  * (cloud#5832) both speak credits, never a token count (D5).
  */
-import type { PlatformLocaleTag } from '@objectstack/spec/system';
-import { formatNumber, resolveBuiltInLanguage } from '@object-ui/i18n';
-import type { AiUsageCopy, AiUsageCredits, AiUsageCreditSplit } from '../hooks/useAiUsage.js';
+import { formatNumber } from '@object-ui/i18n';
+import type { AiUsageCredits, AiUsageCreditSplit } from '../hooks/useAiUsage.js';
 
-/**
- * Server copy in the console's language, read through the platform's read
- * aliases (`pt` → `pt-BR`). Traditional Chinese with no sentence of its own
- * reads the Simplified one; any other language the server left out, English.
- */
-export function aiUsageCopyFor(copy: AiUsageCopy, language: string | undefined): string {
-  const tag = resolveBuiltInLanguage(language ?? '') as PlatformLocaleTag | null;
-  const own = tag ? copy[tag] : undefined;
-  return own ?? (tag === 'zh-Hant' ? copy['zh-Hans'] : undefined) ?? copy.en;
-}
+/** The server's words in the console's language, by the rule every server copy follows. */
+export { serverCopyFor as aiUsageCopyFor } from '@object-ui/i18n';
 
 /** Fraction at/above which the pool is "running low" (amber + CTA). */
 export const NEAR_FULL = 0.8;

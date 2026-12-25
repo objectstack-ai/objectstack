@@ -33,10 +33,11 @@
  * Its words read the `t` its host binds to the designer locale. That includes
  * the advisory the lint words itself (the wrong-layer root): `lintCelPredicate`
  * hands it back as a catalogue key with its values, and the findings list reads
- * it through the same `t` (objectui#10862). The engine's and
- * `@objectstack/lint`'s messages pass through as written — except the
- * catch-all CEL refusal, which the editor leads with a plain sentence of its
- * own and follows with the engine's fault and source excerpt in monospace, so
+ * it through the same `t` (objectui#10862). An engine refusal the catalogue has
+ * rows for in that language is said by them (`celRefusalWords.ts`); every
+ * other engine message, and `@objectstack/lint`'s, passes through as written —
+ * except the catch-all CEL refusal, which the editor leads with a plain
+ * sentence of its own and follows with the engine's fault and source excerpt in monospace, so
  * the excerpt's mark lines up under the spot it points to.
  *
  * With `fieldOptions` the host also offers an "Insert field" picker: the
@@ -74,9 +75,10 @@ import {
   type CelSuggestionKind,
   type CelValueType,
 } from './celAuthoring.js';
+import { celRefusalText } from './celRefusalWords.js';
 import { useServerHoldAt, type ServerDiagnosticEntry } from './draftVerdict.js';
 // The draft check's own derivation, so the editor and the save judge the same
-// fields as lists (`celAuthoring.ts` stays free of any import at load).
+// fields as lists (`celAuthoring.ts` never imports it: this module loads the spec).
 import { multiValueFieldsOf, type CelFieldDef } from './clientValidation.js';
 
 import { LINT_DEBOUNCE_MS } from './celLintDebounce.js';
@@ -200,13 +202,21 @@ export interface CelPredicateFieldProps {
 const EMPTY_FIELDS: string[] = [];
 
 /**
- * A finding's words: the producer's own message as written, or — for an
- * advisory the lint words itself — its catalogue row read through the host's
- * `t`, with each `{token}` hole filled from the values the lint returned. The
- * fill is the one `tFormat` does, on a row the host already translated.
+ * A finding's words: the producer's message — said by its catalogue rows where
+ * the host's `t` has them (it echoes a key it has no row for), as written
+ * otherwise — or, for an advisory the lint words itself, its catalogue row
+ * read through the host's `t`, with each `{token}` hole filled from the values
+ * the lint returned. The fill is the one `tFormat` does, on a row the host
+ * already translated.
  */
 function issueText(iss: CelLintIssue, t: (k: string) => string): string {
-  if (iss.messageKey === undefined) return iss.message;
+  if (iss.messageKey === undefined) {
+    const lookup = (key: string) => {
+      const row = t(key);
+      return row === key ? undefined : row;
+    };
+    return celRefusalText(iss.refusal, lookup) ?? iss.message;
+  }
   const vars = iss.messageVars;
   return t(iss.messageKey).replace(/\{(\w+)\}/g, (hole, name: string) => (name in vars ? vars[name] : hole));
 }
@@ -499,9 +509,10 @@ export function CelPredicateField({
   const errors = issues.filter((i) => i.severity === 'error');
   const warnings = issues.filter((i) => i.severity === 'warning');
   // objectstack#26858 — the server's errors at this editor's path, each one
-  // the lint does not already say in the same words. objectstack#27452 — the
+  // the lint does not already say: matched on the served sentence, whatever
+  // language the finding is shown in. objectstack#27452 — the
   // held ones: a verdict on text no longer on screen describes nothing here.
-  const serverErrors = held.filter((e) => !issues.some((iss) => issueText(iss, t) === e.message));
+  const serverErrors = held.filter((e) => !issues.some((iss) => (iss.message ?? issueText(iss, t)) === e.message));
   // A finding that appears while the author types is brought into view: in a
   // scrolling inspector the editor often sits at the bottom of the visible
   // area, so the line under it would land past the inspector's footer, out of
