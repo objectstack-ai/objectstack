@@ -336,7 +336,7 @@ async function openBench(columns = 'text'): Promise<Bench> {
   };
 }
 
-const inOrg = (id: string, sourceId: string | null, organization: string | null = ORG) =>
+const inOrg = (id: string, sourceId: string | null, organization: string | null = ORG): Record<string, unknown> =>
   ({ ...grant(id, sourceId as string), organization_id: organization });
 
 describe('what the sweep reads follows the rules, not the grants', () => {
