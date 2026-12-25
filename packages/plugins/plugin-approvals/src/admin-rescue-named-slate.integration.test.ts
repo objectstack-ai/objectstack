@@ -418,6 +418,132 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     });
   });
 
+  // The timer's own hand-over moves the slate the same way, so it owes the
+  // tally the same move: the clock runs past the deadline and the sweep the
+  // job service calls does the rest.
+  describe('a step its escalation hands on is finished by the new approver (#45695)', () => {
+    const [A, B, D, NEW] = ['u_alice', 'u_fallback', 'u_member', 'u_cover'];
+    const users = (...ids: string[]) => ids.map((value) => ({ type: 'user', value, group: `g_${value}` }));
+    const inGroup = (group: string, ...ids: string[]) => ids.map((value) => ({ type: 'user', value, group }));
+    const approve = (id: string, who: string) => svc.decideNode(id, { decision: 'approve', actorId: who }, as(who, ORG));
+    const after = (out: any) => [out.finalized, out.request.status, [...out.request.pending_approvers].sort()];
+    const FINISHED = [true, 'approved', []];
+    const openTimed = (key: string, approvers: any[], escalateTo: string, extra: Record<string, unknown> = {}) =>
+      open(`timed_${key}`, approvers, { escalation: { timeoutHours: 1, action: 'reassign', escalateTo }, ...extra });
+    /** The deadline passes and the sweep runs; answers the request as it reads then. */
+    const timeOut = async (id: string): Promise<any> => {
+      now += 2 * 60 * 60 * 1000;
+      expect(await svc.runEscalations()).toMatchObject({ escalated: 1 });
+      expect((await actionsOf(id)).filter((a) => a.action === 'escalate')).toHaveLength(1);
+      return svc.getRequest(id, SYSTEM);
+    };
+    /** Two people hold `cover_desk`; one of them is on some of the steps below already. */
+    const DESK = 'cover_desk';
+
+    beforeAll(async () => {
+      for (const user_id of [NEW, A]) {
+        await engine.insert('sys_user_position', { id: `up_desk_${user_id}`, user_id, position: DESK, organization_id: ORG },
+          { context: SYSTEM } as any);
+      }
+    });
+
+    it.each(['first_response', 'unanimous', 'quorum', 'per_group'])('%s, two pending: one approval finishes the step', async (behavior) => {
+      const row = await openTimed(behavior, users(A, B), NEW, { behavior });
+      expect((await timeOut(row.id)).pending_approvers).toEqual([NEW]);
+      await expect(approve(row.id, A)).rejects.toThrow(/^(FORBIDDEN|REQUEST_NOT_FOUND)/);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each([
+      ['unanimous', 2],
+      ['quorum', 2],
+      // Each group of its own: the new approver now stands for two of the three.
+      ['per_group', 3],
+    ])('%s, one approval already recorded: it still counts, and the new one finishes the step', async (behavior, need) => {
+      const row = await openTimed(`half_${behavior}`, users(A, B, D), NEW, { behavior });
+      await approve(row.id, A);
+      const moved = await timeOut(row.id);
+      expect([moved.pending_approvers, moved.decision_progress]).toMatchObject([[NEW], { got: 1, need }]);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each([
+      ['none', []],
+      ['one', [A]],
+    ])('a quorum that asks for three of four, %s recorded: the new approval stands for every slot replaced', async (label, first) => {
+      const row = await openTimed(`quorum_${label}`, users(A, B, D, 'u_owner'), NEW, { behavior: 'quorum', minApprovals: 3 });
+      for (const who of first) await approve(row.id, who);
+      await timeOut(row.id);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it('a group that asks for two: the new approver stands for the slots replaced in every group', async () => {
+      const row = await openTimed('groups', [...inGroup('finance', A, B), ...inGroup('legal', D)], NEW, { behavior: 'per_group', minApprovals: 2 });
+      expect([...(await timeOut(row.id)).pending_approver_groups[NEW]].sort()).toEqual(['finance', 'legal']);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+
+    it.each(['unanimous', 'quorum', 'per_group'])('%s, handed to someone who approved earlier: it waits until they approve again', async (behavior) => {
+      const row = await openTimed(`again_${behavior}`, users(A, B, D), A, { behavior });
+      await approve(row.id, A);
+      const moved = await timeOut(row.id);
+      expect([moved.status, moved.pending_approvers]).toEqual(['pending', [A]]);
+      expect(after(await approve(row.id, A))).toEqual(FINISHED);
+    });
+
+    it.each(['unanimous', 'quorum', 'per_group'])('%s, handed to one of the people pending: their one approval stands for the others too', async (behavior) => {
+      const row = await openTimed(`kept_${behavior}`, users(A, B, D), B, { behavior });
+      const moved = await timeOut(row.id);
+      expect(moved.pending_approvers).toEqual([B]);
+      if (behavior === 'per_group') expect([...moved.pending_approver_groups[B]].sort()).toEqual([`g_${A}`, `g_${B}`, `g_${D}`].sort());
+      expect(after(await approve(row.id, B))).toEqual(FINISHED);
+    });
+
+    // A `position` approver opens one slot per holder, all in its group. An
+    // escalation to a position waits for as many of them as that step would.
+    it.each([
+      ['unanimous', {}, true],
+      ['quorum', {}, true],
+      ['quorum', { minApprovals: 1 }, false],
+      ['per_group', {}, false],
+      ['per_group', { minApprovals: 2 }, true],
+    ])('%s %o, handed to a position two people hold: as on a step that opens on it', async (behavior, extra, asksBoth) => {
+      const key = `desk_${behavior}_${JSON.stringify(extra).replace(/\W/g, '')}`;
+      const direct = await open(key, [{ type: 'position', value: DESK }], { behavior, ...extra });
+      const row = await openTimed(key, users(B, D), DESK, { behavior, ...extra });
+      expect([...(await timeOut(row.id)).pending_approvers].sort()).toEqual([A, NEW].sort());
+      for (const id of [direct.id, row.id]) {
+        expect(after(await approve(id, NEW)), id).toEqual(asksBoth ? [false, 'pending', [A]] : FINISHED);
+        if (asksBoth) expect(after(await approve(id, A)), id).toEqual(FINISHED);
+      }
+    });
+
+    it.each([
+      ['unanimous', {}],
+      ['quorum', {}],
+      ['per_group', { minApprovals: 2 }],
+    ])('%s %o, handed to a position one earlier approver holds with someone else: both are asked', async (behavior, extra) => {
+      const row = await openTimed(`desk_again_${behavior}`, inGroup('finance', A, B, D), DESK, { behavior, ...extra });
+      await approve(row.id, A);
+      expect([...(await timeOut(row.id)).pending_approvers].sort()).toEqual([A, NEW].sort());
+      const out = after(await approve(row.id, NEW));
+      // Two different people is what this group asks for, and both have approved.
+      if (behavior === 'per_group') return expect(out).toEqual(FINISHED);
+      expect(out).toEqual([false, 'pending', [A]]);
+      expect(after(await approve(row.id, A))).toEqual(FINISHED);
+    });
+
+    it('an approval that lands while the sweep is at the request keeps its slot and what it recorded', async () => {
+      const row = await openTimed('meets', users(A, B, D), NEW, { behavior: 'unanimous' });
+      const [read]: any[] = await engine.find('sys_approval_request', { where: { id: row.id }, context: SYSTEM });
+      await approve(row.id, A);
+      await (svc as any).escalateRequest(read, { action: 'reassign', escalateTo: NEW });
+      const moved: any = await svc.getRequest(row.id, SYSTEM);
+      expect([moved.pending_approvers, moved.decision_progress]).toMatchObject([[NEW], { got: 1, need: 2 }]);
+      expect(after(await approve(row.id, NEW))).toEqual(FINISHED);
+    });
+  });
+
   // A `user` approver whose value names no user expands to nobody, exactly as
   // an unstaffed graph target does: the same per-slot warning, no slot of its
   // own, and the node's onEmptyApprovers decides a slate this leaves empty —

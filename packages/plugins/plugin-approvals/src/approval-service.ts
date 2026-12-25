@@ -250,7 +250,7 @@ import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
-import { handOnSlots, holdersStillAsked, openGroupsOf, settleHandedSlots, type SlotSnapshot } from './approval-service/approver-groups.js';
+import { handedOnSnapshot, holdersStillAsked, openGroupsOf, settleHandedSlots, type SlotSnapshot } from './approval-service/approver-groups.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
 import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
@@ -6380,13 +6380,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
-    let configPatch: Record<string, unknown> = {};
-    try {
-      const cfg = parseJson<any>(raw.node_config_json, null);
-      if (cfg && handOnSlots(cfg, pending.filter((a) => !next.includes(a)), to)) {
-        configPatch = { node_config_json: JSON.stringify(cfg) };
-      }
-    } catch { /* snapshot left untouched on parse failure */ }
+    const configPatch = handedOnSnapshot(raw.node_config_json, pending.filter((a) => !next.includes(a)), [to]);
     const claim = await claimTransition(this.transitions, raw, {
       pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
@@ -8710,7 +8704,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let row: any = raw;
       for (let attempt = 1; ; attempt++) {
         try {
-          await claimTransition(this.transitions, row, slate);
+          // As in `reassign`, the tally's snapshot moves with the slate: the new
+          // approvers hold the slots of everyone pending on the row claimed.
+          await claimTransition(this.transitions, row, {
+            ...slate, ...handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees),
+          });
           break;
         } catch (err) {
           if (!(err instanceof LostTransitionClaim)) throw err;
