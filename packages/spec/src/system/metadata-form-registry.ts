@@ -46,6 +46,7 @@ import { positionForm } from '../identity';
 import { permissionForm } from '../security';
 import { agentForm, toolForm, skillForm, aiContextForm, knowledgeSourceForm } from '../ai';
 import { flowForm } from '../automation';
+import { connectorForm } from '../integration/connector.metadata-form';
 import { bookForm } from './book.metadata-form';
 import { docForm } from './doc.metadata-form';
 import { emailTemplateForm } from './email-template.metadata-form';
@@ -96,6 +97,7 @@ export const METADATA_FORM_REGISTRY: Readonly<Record<string, FormView>> = Object
     email_template: emailTemplateForm,
     doc: docForm,
     book: bookForm,
+    connector: connectorForm,
 });
 
 /** Union of metadata type keys with a registered {@link FormView}. */

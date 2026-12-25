@@ -10,6 +10,10 @@
  *  - `/studio/<package>/access-positions` — the package's positions;
  *  - `/studio/<package>/access-positions?position=<name>[&tab=what]` — one position.
  *
+ * On an item's page `tab` also opens an item tool: `references`, `history`,
+ * `source`, and the second views `audit` and `layers` (`ItemToolTabs.tsx`'s
+ * address values, so a link written for any item page reads the same here).
+ *
  * The retired Access pillar's segment (`access`) keeps redirecting
  * (`accessPillarRedirect.ts`); these sections are new names, so no old
  * address changes meaning. Pure: no React, no router.
@@ -31,6 +35,9 @@ export const STUDIO_ACCESS_TAB_PARAM = 'tab';
 /** The set page's tabs, in the mockup's order. */
 export const STUDIO_ACCESS_SET_TABS = ['objects', 'system', 'rules', 'apps', 'admin', 'usage'] as const;
 export type StudioAccessSetTab = (typeof STUDIO_ACCESS_SET_TABS)[number];
+
+/** The item tools an Access page opens at `?tab=`, by the address value of each (`itemToolAddress`). */
+export type StudioAccessToolAddress = 'references' | 'history' | 'audit' | 'source' | 'layers';
 
 /** The position list's section, and the position page's (`?position=`). */
 export const STUDIO_ACCESS_POSITIONS_SECTION = 'access-positions';
@@ -66,7 +73,7 @@ export function studioAccessSetsPath(packageId: string): string {
 }
 
 /** One set's page, on `tab` (the landing tab, `objects`, is not written). */
-export function studioAccessSetPath(packageId: string, name: string, tab?: StudioAccessSetTab): string {
+export function studioAccessSetPath(packageId: string, name: string, tab?: StudioAccessSetTab | StudioAccessToolAddress): string {
   const query = new URLSearchParams();
   query.set(STUDIO_ACCESS_SET_PARAM, name);
   if (tab && tab !== 'objects') query.set(STUDIO_ACCESS_TAB_PARAM, tab);
@@ -86,7 +93,7 @@ export function studioAccessPositionsPath(packageId: string): string {
 }
 
 /** One position's page, on `tab` (the landing tab, `definition`, is not written). */
-export function studioAccessPositionPath(packageId: string, name: string, tab?: StudioAccessPositionTab): string {
+export function studioAccessPositionPath(packageId: string, name: string, tab?: StudioAccessPositionTab | StudioAccessToolAddress): string {
   const query = new URLSearchParams();
   query.set(STUDIO_ACCESS_POSITION_PARAM, name);
   if (tab && tab !== 'definition') query.set(STUDIO_ACCESS_TAB_PARAM, tab);

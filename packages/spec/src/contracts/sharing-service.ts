@@ -145,6 +145,11 @@ import type { ExecutionContext } from '../kernel/execution-context.zod.js';
  * as expanded `user` rows. The remaining members are persisted-for-forward-
  * compatibility vocabulary, kept in lockstep with the select.
  *
+ * Two members name a business unit, and the word is the width (ADR-0170 D1):
+ * `business_unit` is that unit alone, `unit_and_subordinates` the unit and
+ * every unit below it. `recipient_id` is the unit's id in both. Such a row is a
+ * sharing rule's to write, never `grant()`'s, and no gate reads one yet.
+ *
  * `guest` is NOT a member: it was removed (ADR-0138 D8). A record share to the
  * anonymous principal was declared and never honoured — the grant refused it,
  * and no gate reads such a row — because guest access flows through the guest
@@ -163,7 +168,8 @@ export type RecordShareRecipientType =
   | 'user'
   | 'group'
   | 'position'
-  | 'unit_and_subordinates';
+  | 'unit_and_subordinates'
+  | 'business_unit';
 
 /**
  * Access level on a single record — the authorable subset, mirroring

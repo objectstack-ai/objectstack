@@ -11,7 +11,7 @@ This keeps the renderer backend-agnostic: ObjectStack, REST, GraphQL, and propri
 The canonical interface lives in `@object-ui/types`:
 
 ```typescript
-import type { BatchTransactionOperation, QueryParams, QueryResult } from '@object-ui/types';
+import type { BatchTransactionOperation, BatchTransactionOptions, QueryParams, QueryResult } from '@object-ui/types';
 
 export interface DataSource<T = unknown> {
   find(resource: string, params?: QueryParams): Promise<QueryResult<T>>;
@@ -35,6 +35,7 @@ export interface DataSource<T = unknown> {
   // may emulate it — see below.
   batchTransaction?(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }>;
 
   getObjectSchema(objectName: string): Promise<unknown>;
@@ -179,6 +180,8 @@ await dataSource.find('users', {
 Data-aware plugins may also use optional methods such as `batchTransaction`, `bulkUpdate`, `bulkDelete`, `getView`, or `listViewOverrides` when an adapter supports them. Keep the required CRUD methods implemented first, then add optional capabilities as your UI needs them.
 
 ### Bulk writes: per-record results and one refresh per run
+
+`updateRecords` writes different changes to each of many records in one call: it takes `{ id, data, ifMatch? }` entries and resolves to one outcome per entry, in order. A refused record is an outcome (`ok: false`, with the server's code, its whole message as `error`, and `userMessage` as below), not a rejection, and it never stops the others; a record that moved on from its `ifMatch` has the code `CONCURRENT_UPDATE`, and `written: 'unknown'` says that nothing tells whether the record was written. It is optional: where an adapter does not implement it, call `update` once per record.
 
 `bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
@@ -381,4 +384,7 @@ read from the row) and its `bodyExtra` (constant body fields), and its
 names a path where the answer carries a sentence of its own; a column's
 `secondary` parts draw a muted second line under its value; and below `md` each
 row is a stacked card that keeps the row's menu beside its first column. `tile-grid` and `avatar-stack` take a list the same way
-(`items: '${data.apps}'`): one tile or one avatar per item.
+(`items: '${data.apps}'`): one tile or one avatar per item. When the answer
+holds something other than a list there, the person using the page reads the
+error panel's title alone, in the page's language; the line that names the key
+goes to the browser console, and a design or preview surface also draws it.

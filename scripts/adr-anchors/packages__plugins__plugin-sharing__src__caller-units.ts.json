@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/caller-units.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D2: a person's business units are read per organization, once for one engine operation, and kept nowhere else: never on the execution context, which can live for hours, and never as a union over organizations. A read that fails gives no unit in any organization for that operation, said once at warn, never every unit."
+}

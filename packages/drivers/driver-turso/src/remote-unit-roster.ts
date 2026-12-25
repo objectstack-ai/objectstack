@@ -100,4 +100,6 @@ export const REMOTE_UNIT_ANSWERS = {
   temporalFilterColumnSql: 'sends-nothing',
   dateBucketSql: 'sends-nothing',
   jsonColumnFieldClass: 'sends-nothing',
+  // [#44795] Answers `undefined`: a face without row locks holds no row.
+  rowHoldFor: 'sends-nothing',
 } as const satisfies Record<keyof SqlDriver | 'syncSchemasBatch', RemoteUnitAnswer>;
