@@ -33,7 +33,9 @@
  * it.
  *
  *   - An approver named by `position` holds the sets that position names
- *     (`permissionSets`), with everybody's.
+ *     (`permissionSets`), with everybody's. A position whose sets were changed
+ *     in Setup (`_adjustment`) and that names none now gives none: its holders
+ *     have everybody's sets alone.
  *   - Any other approver (a user, a manager, a team, a department, a queue, a
  *     record field, an expression) is a person whose sets the metadata does not
  *     say. The write is reported only when no set that reads the object allows
@@ -49,6 +51,21 @@
  * A set this stack does not hold could grant anything. So a position that names
  * one is not judged, and nobody is when the `everyone` position names one.
  *
+ * An administrator changes an installed app's set or position in Setup, and the
+ * change is stored as its own item (`permission_extension`,
+ * `position_extension`). The save door joins it to the set or the position
+ * before this rule reads them, as a run does, so both are read here as they are
+ * in force. The CLI judges the app as it ships.
+ *
+ * ── An app of several packages ──────────────────────────────────────────────
+ *
+ * The people of one deployment hold the sets of all its packages, so the app is
+ * judged once, as a whole: in the run over the whole stack, with every
+ * package's flows, sets, positions and objects, and with the app's first
+ * `isDefault` set as everybody's. The run over one package alone reports
+ * nothing: judged by that package's own sets, it would name other people for
+ * the same step.
+ *
  * ── Advisory, deliberately ──────────────────────────────────────────────────
  *
  * A set can be given to a person directly, and a person can hold two positions;
@@ -62,8 +79,8 @@
  *   - the steps before the first approval of a flow no record change starts;
  *   - an approver by `platform_admin`, who may write anything, or by
  *     organization membership level, which names no permission set: `owner` and
- *     `admin` administer the organization, `member` is everybody, and
- *     `external` does not hold `everyone`;
+ *     `admin` administer the organization, `member` and `delegated_admin` hold
+ *     what everybody holds, and `external` does not hold `everyone`;
  *   - the person an approval keeps acting for when nobody decides it (a deadline
  *     or an empty approver list that approves by itself), and the people of
  *     `fallbackApprovers` and `escalateTo`;
@@ -71,9 +88,8 @@
  *     this stack, and a `fields` map that is not literal;
  *   - record-level reach (sharing, write depth) and a field permission's row
  *     condition: which rows they admit is a fact of the data;
- *   - a change an administrator made in Setup to an installed app's permission
- *     set or position (`permission_extension`, `position_extension`): it is
- *     stored as its own item, which no caller of this rule joins to the set;
+ *   - the moment an administrator changes a set or a position in Setup: no
+ *     flow is judged then, only at the flow's next save;
  *   - a stack that declares no permission sets.
  */
 
@@ -90,7 +106,7 @@ import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { buildAccessMatrix } from './build-access-matrix.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { flowNodeLabel, walkFlowNodes, type WalkedFlowNode } from './flow-walk.js';
-import { objectsAsServed, recordsOf } from './object-graph.js';
+import { objectsAsServed, packagesOf, recordsOf } from './object-graph.js';
 
 export const FLOW_DECIDER_WRITE_UNGRANTED = 'flow-decider-write-ungranted';
 
@@ -251,7 +267,10 @@ interface SetRow {
   fields: AnyRec;
 }
 
-/** What a position gives: its sets, `unsaid` when it names none, `unknown` when it names one this stack does not hold. */
+/**
+ * What a position gives: its sets, `unsaid` when its author names none, `unknown`
+ * when it names one this stack does not hold.
+ */
 type PositionSets = readonly SetRow[] | 'unsaid' | 'unknown';
 
 /** The grants of the stack's permission sets and positions. */
@@ -295,8 +314,10 @@ class Grants {
   }
 
   namedBy(position: string): PositionSets {
-    const names = this.positions.get(position)?.permissionSets;
-    if (!Array.isArray(names) || names.length === 0) return 'unsaid';
+    const entry = this.positions.get(position);
+    const names = entry?.permissionSets;
+    // Emptied in Setup, it gives no set; authored empty, it does not say.
+    if (!Array.isArray(names) || names.length === 0) return isRec(entry?._adjustment) ? [] : 'unsaid';
     const rows: SetRow[] = [];
     for (const name of names) {
       const row = typeof name === 'string' ? this.sets.get(name) : undefined;
@@ -434,6 +455,41 @@ function topLevelIdOf(walked: readonly WalkedFlowNode[], index: number): string 
   return undefined;
 }
 
+/** One item of a collection, with the path a finding gives it. */
+interface Placed {
+  item: AnyRec;
+  path: string;
+}
+
+/**
+ * The items of `key` over the whole stack: the top level's, then those only a
+ * package body holds. A stack may carry a copy of every body's item at its top
+ * level, so each top-level item answers for one body item of its name.
+ */
+function acrossPackages(stack: AnyRec, key: 'flows' | 'permissions' | 'positions' | 'objects'): Placed[] {
+  const placed: Placed[] = recordsOf(stack[key]).map((item, i) => ({ item, path: `${key}[${i}]` }));
+  const copies = new Map<unknown, number>();
+  for (const { item } of placed) copies.set(item.name, (copies.get(item.name) ?? 0) + 1);
+  packagesOf(stack).forEach((entry, i) => {
+    if (!isRec(entry.manifest)) return;
+    recordsOf(entry.manifest[key]).forEach((item, j) => {
+      const left = copies.get(item.name) ?? 0;
+      if (left > 0) copies.set(item.name, left - 1);
+      else placed.push({ item, path: `packages[${i}].manifest.${key}[${j}]` });
+    });
+  });
+  return placed;
+}
+
+/**
+ * Whether `stack` is the run over one package of several, which the CLI makes
+ * after the run over the whole stack. It hands a rule one body as a stack whose
+ * `manifest` is that body, so both carry the same `flows`.
+ */
+function isOnePackageRun(stack: AnyRec): boolean {
+  return packagesOf(stack).length > 0 && isRec(stack.manifest) && stack.manifest.flows === stack.flows;
+}
+
 /**
  * Report every record write of an approval flow that the person it runs as may
  * not make. Returns findings (empty = clean).
@@ -441,21 +497,23 @@ function topLevelIdOf(walked: readonly WalkedFlowNode[], index: number): string 
 export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngrantedFinding[] {
   const findings: DeciderWriteUngrantedFinding[] = [];
   if (!isRec(stack)) return findings;
-  const permissionSets = recordsOf(stack.permissions);
-  const flows = recordsOf(stack.flows);
+  if (isOnePackageRun(stack)) return findings;
+  const itemsOf = (key: 'permissions' | 'positions'): AnyRec[] => acrossPackages(stack, key).map(({ item }) => item);
+  const permissionSets = itemsOf('permissions');
+  const flows = acrossPackages(stack, 'flows');
   if (permissionSets.length === 0 || flows.length === 0) return findings;
 
   const objects = new Map<string, AnyRec>();
-  for (const object of objectsAsServed(stack).objects) {
+  for (const object of [...objectsAsServed(stack).objects, ...acrossPackages(stack, 'objects').map(({ item }) => item)]) {
     const name = strName(object.name);
     if (name && !objects.has(name)) objects.set(name, object);
   }
   const setLabel = (name: string): string => shownName(permissionSets.find((set) => set.name === name), name);
   let grants: Grants | undefined;
 
-  flows.forEach((flow, flowIndex) => {
+  flows.forEach(({ item: flow, path: flowPath }, flowIndex) => {
     if (flow.runAs === 'system') return;
-    const walked = walkFlowNodes(flow, `flows[${flowIndex}]`);
+    const walked = walkFlowNodes(flow, flowPath);
     if (!walked.some(({ node }) => node.type === APPROVAL_NODE_TYPE)) return;
     const flowName = strName(flow.name) ?? `#${flowIndex}`;
     const change = startingChange(flow);
@@ -467,7 +525,7 @@ export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngran
       const container = topLevelIdOf(walked, index);
       const actors = container === undefined ? undefined : reached.get(container);
       if (!actors) return;
-      grants ??= new Grants(stack);
+      grants ??= new Grants({ ...stack, permissions: permissionSets, positions: itemsOf('positions') });
       const label = flowNodeLabel(node, index);
       const object = objects.get(write.object)!;
 
