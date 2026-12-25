@@ -147,6 +147,7 @@ const ZH_ONLY_FLOOR: Readonly<Record<string, number>> = Object.freeze({
   'engine.flowNode.': 40,
   'engine.enum.': 4,
   'engine.validation.spec.': 3,
+  'engine.celRefusal.': 8,
 });
 
 /**
@@ -191,6 +192,15 @@ const ZH_ONLY_REASONS = Object.freeze([
       'against AGENTS.md #0.1',
     file: '../i18n.ts',
     anchor: 'family has zh rows only, read through',
+  },
+  {
+    prefix: 'engine.celRefusal.',
+    reason:
+      'zh-only on purpose: with no `en` row celRefusalText answers nothing and the reader is shown the ' +
+      'sentence @objectstack/formula wrote — an `en` row would copy that text into a second producer, ' +
+      'against AGENTS.md #0.1',
+    file: '../celRefusalWords.ts',
+    anchor: 'family has zh rows only: the English is the',
   },
 ]);
 

@@ -839,7 +839,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
             <a
               href={`#trace/${message.traceId}`}
               data-trace-id={message.traceId}
-              className="text-[10px] text-muted-foreground hover:text-foreground ml-1 underline"
+              className="text-[10px] text-muted-foreground hover:text-foreground ms-1 underline"
               title={L.viewTrace}
             >
               {L.trace}
@@ -1129,7 +1129,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                                   {message.streaming && i === lastTextBlock ? (
                                     <span
                                       aria-hidden
-                                      className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
+                                      className="ms-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
                                     />
                                   ) : null}
                                 </React.Fragment>

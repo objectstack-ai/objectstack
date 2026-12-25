@@ -6,9 +6,13 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { formatDate, toDisplayDate } from '@object-ui/core';
+
 /**
- * When a comment was written, as its header line says it: 「刚刚」, minutes,
- * hours or days ago within a week, the date in the display locale after that.
+ * When a comment or an activity entry was written, as its line says it:
+ * 「刚刚」, minutes, hours or days ago within a week, the date after that. The
+ * date is the day the page's own fields write for that moment: in the display
+ * zone, in the display locale.
  */
 export function formatCommentTime(
   timestamp: string,
@@ -16,7 +20,7 @@ export function formatCommentTime(
   locale: string,
   now: Date = new Date(),
 ): string {
-  const date = new Date(timestamp);
+  const date = toDisplayDate(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
   const diffMins = Math.floor((now.getTime() - date.getTime()) / 60000);
   if (diffMins < 1) return t('detail.justNow');
@@ -25,5 +29,5 @@ export function formatCommentTime(
   if (diffHours < 24) return t('detail.hoursAgo', { count: diffHours });
   const diffDays = Math.floor(diffHours / 24);
   if (diffDays < 7) return t('detail.daysAgo', { count: diffDays });
-  return date.toLocaleDateString(locale);
+  return formatDate(date, undefined, { locale, alwaysShowYear: true });
 }
