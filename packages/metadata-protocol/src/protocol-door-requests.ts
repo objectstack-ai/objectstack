@@ -33,7 +33,7 @@ type SaveMetaItemRequest = {
      * the install's file. An `object_extension` item is judged with them in
      * place, the ones written after it too, so a roll-up may read a field that
      * the file adds to the other object. Read by step 8c of
-     * `objectExtensionItemRefusal` alone. Set by server code only; no HTTP door
+     * `objectExtensionItemRefusal` and by `summaryReadSaveRefusal`. Set by server code only; no HTTP door
      * forwards it.
      */
     requestObjectExtensions?: readonly unknown[],

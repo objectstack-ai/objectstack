@@ -49,6 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
+import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
@@ -419,6 +420,7 @@ export class SummariesAndExpansionFacet {
   } {
     const index = new Map<string, SummaryDescriptor[]>();
     const byParent = new Map<string, SummaryDescriptor[]>();
+    const refused = new Map<string, SummaryReadRefusal>();
     const objects: ServiceObject[] = this._registry.getAllObjects();
     for (const parent of objects as any[]) {
       const fields = parent?.fields;
@@ -507,6 +509,17 @@ export class SummariesAndExpansionFacet {
         const descriptor: SummaryDescriptor = {
           parentObject: parent.name, summaryField, childObject, fkField, fn, sourceField: so.field, filter,
         };
+        // A roll-up names no column the platform never returns: such a one is
+        // left out of both indexes, so nothing computes it and no child write
+        // fails over it, and the log names it once (`summary-read-guard.ts`).
+        // Asked about the descriptor, so what is judged is what is computed.
+        const refusal = summaryReadRefusal(parent.name, summaryField, {
+          object: childObject, function: fn, field: descriptor.sourceField, filter, relationshipField: fkField,
+        }, (name) => this._registry.getObject(name));
+        if (refusal) {
+          refused.set(`${parent.name}.${summaryField}`, refusal);
+          continue;
+        }
         const list = index.get(childObject) ?? [];
         list.push(descriptor);
         index.set(childObject, list);
@@ -520,6 +533,7 @@ export class SummariesAndExpansionFacet {
         byParent.set(parent.name, owned);
       }
     }
+    reportRefusedSummaries(this._registry, refused, this.logger);
     return { byChild: index, byParent };
   }
 

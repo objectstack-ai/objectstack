@@ -439,6 +439,10 @@ const READERS: Record<string, Row> = {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
   },
+  'summary-read-guard.ts#summaryReadRefusal :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
+  },
   'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
@@ -617,6 +621,10 @@ const READERS: Record<string, Row> = {
   'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#rollUpRefusal :: summaryRelationOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which reference the engine would read through where none is written, when a declaration is judged; it reads no row',
   },
   'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
     disposition: 'not-a-read',

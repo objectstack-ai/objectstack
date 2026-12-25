@@ -456,7 +456,8 @@ const CALLERS: Record<string, Classification> = {
   'packages/objectql/src/credential-evaluation-guard.ts': {
     kind: 'not-a-served-read',
     reason:
-      "names the object an `expand` entry the caller wrote targets, only to read that object's DECLARED credential " +
+      "names the object an `expand` entry the caller wrote targets, or (for a roll-up's filter) one a nested-relation " +
+      "condition reaches, only to read that object's DECLARED credential " +
       'fields from the registry and refuse (`INVALID_FIELD` / 400) a filter or sort key on one; it reads no record and ' +
       "serves nothing of the target — the expanded read itself is the engine's `expandRelatedRecords`. Pinned by " +
       '`packages/objectql/src/credential-evaluation-guard.test.ts` (the expand refusals assert the driver was never asked)',
