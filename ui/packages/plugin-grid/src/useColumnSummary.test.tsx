@@ -144,7 +144,7 @@ describe('useColumnSummary formatting stays with the numeric family', () => {
     const labelOf = (summary: string, filled: number) => {
       const cols: any[] = [{ field: 'amount', summary }];
       const { result } = renderHook(
-        () => useScopedColumnSummary(cols, [], USD_FIELD, 'whole', { count: 80, count_amount: filled }),
+        () => useScopedColumnSummary(cols, CURRENCY_DATA, USD_FIELD, 'whole', { count: 80, count_amount: filled }),
         { wrapper: wrapper('USD') },
       );
       return result.current.summaries.get('amount')?.label;
