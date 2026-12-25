@@ -94,11 +94,11 @@ const LATENCY_MS = 4;
  * process keeps afterwards (the overlay indexes, the caller's grants).
  */
 const MOST_ROUNDS = {
-  'first draft of the kernel': 30,
-  'new draft': 25,
-  'new publish': 41,
-  'edit draft': 20,
-  'edit publish': 41,
+  'first draft of the kernel': 19,
+  'new draft': 14,
+  'new publish': 35,
+  'edit draft': 14,
+  'edit publish': 36,
 } as const;
 
 type Statement = string | { sql: string; args?: unknown[] };
@@ -232,7 +232,7 @@ const GROUPS: ReadonlyArray<readonly [group: string, frame: RegExp | undefined, 
   ['consumer: translations', /readAuthoredTranslationLayer/],
   ['consumer: scheduled jobs', /DbJobAdapter\./, /"sys_job/],
   ['authoring judges', /assertRuntimeAuthoringRules/],
-  ['history counters', /nextItemVersion|nextEventSeq/],
+  ['history counters', /newestHistoryNumber/],
   ['history row', /appendHistoryRow/],
   ['first write of the process: overlay indexes', undefined, /idx_sys_metadata_overlay/],
   ['lock, address and conflict reads', undefined, /^SELECT .* FROM "sys_metadata" WHERE "type" = \? AND "name" = \?/],
