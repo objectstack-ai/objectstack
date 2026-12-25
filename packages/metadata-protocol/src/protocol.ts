@@ -8335,11 +8335,10 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
-     * [#13407] The object a runtime view container binds: its own top-level
-     * `object`, then `list.data.object`, `form.data.object`, its own `name`,
-     * and the one object every `listViews` entry reads: the spec's
-     * `deriveViewContainerObject`. See {@link expandRuntimeViewContainer}'s "Object-name
-     * derivation".
+     * [#13407] The object a runtime view container binds, as the spec's
+     * `deriveViewContainerObject` answers it: `object`, `list.data.object`, `form.data.object`,
+     * `name`, or the one object every `listViews` entry reads. See
+     * {@link expandRuntimeViewContainer}'s "Object-name derivation".
      */
     private runtimeViewContainerObject(container: Record<string, any>): string | undefined {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts`; it reads no member.
