@@ -140,10 +140,12 @@
  *  - A save and `list_drafts` answer `menuAdvisory` when nothing opens what was
  *    drafted from a menu, because its package holds no `app` item
  *    (`mcp-authoring-menu-advisory.ts` says when, and when not). It costs one
- *    list read of the apps with their drafts: after the verdict of a saved
- *    object, page, dashboard or report, and after the last verdict of a list,
- *    so it spends none of the verdict budget. No read is made for any other
- *    save, nor for a package this registry already saw an app in.
+ *    list read of the apps with their drafts, at most four statements (the
+ *    published rows and the drafts of the type, each asked under its other
+ *    spelling when it holds none): after the verdict of a saved object, page,
+ *    dashboard or report, and after the last verdict of a list, so it spends
+ *    none of the verdict budget. No read is made for any other save, nor for a
+ *    package this registry already saw an app in.
  *  - `delete_metadata_draft` discards a pending draft through `deleteMetaItem`
  *    with `state: 'draft'`, never an active item.
  *  - Both ask the `/meta` type-level write admission (`metaTypeWriteRefusal`,
