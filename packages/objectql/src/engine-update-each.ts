@@ -59,6 +59,11 @@
  * judges the condition again, and an entry it no longer holds for is left
  * unchanged.
  *
+ * An entry that stores a computed value reads its row again after its before
+ * hooks, locked (`stored-expression-fresh-row.ts`). It is held there until the
+ * before hooks of all entries have run, so the value is worked out from what
+ * they left, and the row is read again only if anything was written.
+ *
  * ## A parent's roll-up that could not be recomputed
  *
  * `SummaryRecomputeError` says the write was stored, so it stops no other
@@ -73,14 +78,14 @@
  * write of one before those of the next. That is slower, and a before hook then
  * sees what earlier entries wrote.
  *
- * So does every list on an object with a `tree` field: `update` refuses a write
- * that puts a record under itself, and judges it on the stored rows, so each
- * entry must find what the earlier ones wrote (`tree-parent-cycle.ts`).
+ * So does every list on an object whose updates are judged on other stored
+ * records ({@link judgedOnOtherRecords}): each entry must find what the earlier
+ * ones wrote, their roll-ups included.
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
 import type { DriverOptions } from '@objectstack/spec/data';
-import { MAX_BULK_PER_ROW_HOOK_ROWS, driverSupportsTransactions } from '@objectstack/spec/data';
+import { MAX_BULK_PER_ROW_HOOK_ROWS, driverSupportsTransactions, isPlatformObjectSchema } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { UpdateFacet, type UpdateHost } from './engine-update.js';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
@@ -88,6 +93,7 @@ import type { ObjectQL } from './engine.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { copyValue } from './hook-stored-row.js';
 import { SummaryRecomputeError } from './summary-errors.js';
+import { collectPredicateRelationships, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen } from './validation/rule-validator.js';
 import { writesInTransaction } from './write-epoch.js';
 
 type Row = Record<string, unknown>;
@@ -129,7 +135,7 @@ interface EntryRun {
   settled: Promise<void>;
   failure?: { error: unknown };
   /** Where the run is held, and how it goes on. */
-  held?: { at: 'read' | 'write'; resume(value: unknown): void; reject(error: Error): void };
+  held?: { at: 'read' | 'again' | 'write'; resume(value: unknown): void; reject(error: Error): void };
   /** Tells whoever set the run going that it is held. */
   arrived?: () => void;
   /** The operation; its `ast.where` is the predicate the middleware chain composed. */
@@ -169,6 +175,29 @@ function ownData(entry: EngineUpdateEachEntry): Row {
   return copyValue(entry.data, new Map()) as Row;
 }
 
+/**
+ * Whether an update of this object is judged on more than its own row, so that
+ * what one entry wrote can decide a later one:
+ *
+ *  - a `tree` field: a record may not come to stand under itself
+ *    (`tree-parent-cycle.ts`);
+ *  - a validation rule that reads through a reference, or a field's
+ *    `readonlyWhen`, `requiredWhen` or `visibleWhen` that reads `parent`: that
+ *    record may be one of the list, or hold a roll-up over it. Asked of the
+ *    functions by which `update` itself decides to read these records;
+ *  - a roll-up over records of the object itself: an entry's own row then
+ *    changes with another entry;
+ *  - a platform object, whose own package judges its writes in hooks.
+ */
+function judgedOnOtherRecords(object: string, schema: ReturnType<UpdateHost['getSchema']>): boolean {
+  const fields: Record<string, { type?: string; summaryOperations?: { object?: string } }> = schema?.fields ?? {};
+  return isPlatformObjectSchema(schema)
+    || Object.values(fields).some((field) => field?.type === 'tree' || (field?.type === 'summary' && field.summaryOperations?.object === object))
+    || collectPredicateRelationships(schema as never).size > 0
+    || hasParentScopedRequiredWhen(schema as never)
+    || hasParentScopedReadonlyWhenInPayload(schema as never, fields);
+}
+
 /** Judge the call before anything runs. */
 function judgeEntries(object: string, entries: unknown): asserts entries is EngineUpdateEachEntry[] {
   if (!Array.isArray(entries)) refuseCall(object, 'takes a list of `{ where, data }` entries.');
@@ -206,8 +235,7 @@ export async function updateEach(
   const context = options?.context;
   const threaded = context?.transaction;
   const open = (threaded !== undefined && !unit.isClosedUnitHandle(threaded)) || unit.txStore.getStore()?.transaction !== undefined;
-  const tree = Object.values(host.getSchema(object)?.fields ?? {}).some((field) => field?.type === 'tree');
-  const joins = !tree && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
+  const joins = !judgedOnOtherRecords(object, host.getSchema(object)) && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
     if (inTransaction && joins && entries.length > 1) await runJoined(host, driver, object, entries, inContext, outcome);
@@ -339,6 +367,12 @@ class Part {
         await this.reread(run);
         await this.go(run, () => run.held!.resume(run.row ? [run.row] : []));
       }
+      // Computed values and validation of the entries that read their row again.
+      for (const run of this.runs) {
+        if (run.held?.at !== 'again') continue;
+        await this.reread(run);
+        await this.go(run, () => run.held!.resume(run.row ? [run.row] : []));
+      }
       await this.write(this.runs.filter((run) => run.held));
       // After hooks, flows and events, in list order.
       for (const run of this.runs) {
@@ -387,7 +421,7 @@ class Part {
   /** The engine as one entry's `update` sees it. */
   private entryHost(run: EntryRun): UpdateHost {
     const { host, object } = this;
-    const hold = (at: 'read' | 'write') => new Promise<unknown>((resolve, reject) => {
+    const hold = (at: 'read' | 'again' | 'write') => new Promise<unknown>((resolve, reject) => {
       const go = <T>(settle: (value: T) => void) => (value: T) => { run.held = undefined; settle(value); };
       run.held = { at, resume: go(resolve), reject: go(reject) };
       run.arrived?.();
@@ -396,6 +430,7 @@ class Part {
       // The rows this entry's composed `where` matches, whichever step asks first.
       // Any other read goes to the database at once.
       find: (async (name: string, query: { where?: unknown }, options?: DriverOptions) => {
+        if (name === object && run.row && options?.lockRows === true) return hold('again');
         if (name !== object || run.op?.ast === undefined || query.where !== run.op.ast.where) {
           return real.find(name, query as never, options);
         }
@@ -403,6 +438,7 @@ class Part {
           run.readOptions = options ?? {};
           return hold('read');
         }
+        if (run.row) await this.reread(run);
         return run.row ? [run.row] : [];
       }) as unknown as IDataDriver['find'],
       updateMany: (async (_name: string, query: unknown, data: Row, options?: DriverOptions) => {
@@ -502,7 +538,7 @@ class Part {
     return this.seenWrites === undefined || writesInTransaction(this.transaction) !== this.seenWrites;
   }
 
-  /** Before an entry's hooks run: its row again, when an earlier entry's hook may have changed it. */
+  /** An entry's row again, when a hook may have changed it since it was read. */
   private async reread(run: EntryRun): Promise<void> {
     if (this.moved) await this.readOwn(run);
   }

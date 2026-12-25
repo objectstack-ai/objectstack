@@ -288,7 +288,10 @@ export interface HookObjectApi {
    * entry fails the whole call; to take back the entries before it, let the
    * refusal end the transaction. Prefer it to a loop of `update` calls: in a
    * transaction on SQLite, PostgreSQL or MySQL the rows are read together, and
-   * on PostgreSQL written in one statement too.
+   * on PostgreSQL written in one statement too. Not on an object with a `tree`
+   * field, on one whose rules read a related record or its `parent`, or that
+   * rolls up its own records, nor on a platform object (`sys_*`): there the
+   * entries run one by one.
    */
   updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult>;
 

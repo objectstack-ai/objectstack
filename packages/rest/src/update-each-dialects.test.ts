@@ -11,8 +11,10 @@
  * subscriber can see: the answer or the refusal, the stored rows, the hook
  * calls with what each was given, and the data events.
  *
- * The one stated difference is the ORDER across entries: all before hooks, then
- * the write, then all after hooks. The hook calls are therefore compared row by
+ * Where the rows are read together, the stated difference is the ORDER across
+ * entries: all before hooks, then the write, then all after hooks. (An object
+ * whose updates are judged on other records runs one by one, with no
+ * difference; see the group of tests about it.) The hook calls are therefore compared row by
  * row, and the cases where the order shows have tests of their own below the
  * comparison.
  *
@@ -41,11 +43,46 @@ const LINE = 'rest_each_line_44290';
 const RATE = 'sys_exchange_rate';
 /** A record of it may not come to stand under itself. */
 const NODE = 'rest_each_node_44290';
+const SHELF = 'rest_each_shelf_44290';
+/** Its rule, and the lock of its note, read how full its shelf is: what the entries before it left there. */
+const PARCEL = 'rest_each_parcel_44290';
+/** Adds up the weight of the crates that stand on it, and its rule reads that sum. */
+const CRATE = 'rest_each_crate_44290';
+const UNIT = 'sys_business_unit';
 const PACKAGE = 'com.objectstack.qa.update-each';
 
 const OBJECTS = [
   { name: COUNTER, label: 'Counter', fields: { qty: { name: 'qty', type: 'number' as const } } },
   { name: NODE, label: 'Node', fields: { parent: { name: 'parent', type: 'tree' as const } } },
+  { name: UNIT, label: 'Business Unit', fields: { parent_business_unit_id: { name: 'parent_business_unit_id', type: 'lookup' as const, reference: UNIT } } },
+  {
+    name: SHELF, label: 'Shelf',
+    fields: { load: { name: 'load', type: 'summary' as const, summaryOperations: { object: PARCEL, function: 'sum', field: 'weight' } } },
+  },
+  {
+    name: PARCEL, label: 'Parcel',
+    fields: {
+      shelf: { name: 'shelf', type: 'master_detail' as const, reference: SHELF },
+      weight: { name: 'weight', type: 'number' as const },
+      note: { name: 'note', type: 'text' as const, readonlyWhen: 'parent.load >= 100' },
+    },
+    validations: [{
+      name: 'shelf_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+      message: 'The shelf is full.', condition: 'record.weight > previous.weight && record.shelf.load >= 100',
+    }],
+  },
+  {
+    name: CRATE, label: 'Crate',
+    fields: {
+      on: { name: 'on', type: 'lookup' as const, reference: CRATE },
+      weight: { name: 'weight', type: 'number' as const },
+      carries: { name: 'carries', type: 'summary' as const, summaryOperations: { object: CRATE, function: 'sum', field: 'weight', relationshipField: 'on' } },
+    },
+    validations: [{
+      name: 'crate_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+      message: 'It carries too much.', condition: 'record.weight < record.carries',
+    }],
+  },
   {
     name: RATE, label: 'Rate',
     fields: {
@@ -91,6 +128,8 @@ const OBJECTS = [
       frozen: { name: 'frozen', type: 'boolean' as const },
       counted: { name: 'counted', type: 'number' as const, readonlyWhen: 'record.frozen == true' },
       origin: { name: 'origin', type: 'text' as const, readonly: true },
+      /** Computed when it is written, and stored. */
+      free: { name: 'free', type: 'number' as const, readonly: true, expression: 'record.reserve == null ? record.qty : record.qty - record.reserve' },
       total: { name: 'total', type: 'formula' as const, returnType: 'number' as const, expression: 'record.qty * 2' },
       state: {
         name: 'state', type: 'select' as const,
@@ -276,6 +315,14 @@ const CASES: readonly Case[] = [
     unchanged: [1],
   },
   {
+    title: 'a before hook writes the row of its own entry: a stored computed value is worked out from what it left',
+    entries: () => [{ where: { id: 'l1', qty: 10 }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { qty: 19 } }],
+    hook: async (phase, id, ctx) => {
+      if (phase === 'before' && id === 'l1' && ctx.input.data.qty !== undefined) await ctx.api.object(LOT).update({ id, reserve: 4 });
+    },
+    unchanged: [],
+  },
+  {
     title: 'a before hook writes another object',
     entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
     hook: async (phase, id, ctx) => { if (phase === 'before') await ctx.api.object(BIN).update({ id: 'b1', name: `by ${id}` }); },
@@ -315,7 +362,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE, UNIT, PARCEL, SHELF, CRATE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -389,6 +436,14 @@ for (const cell of CELLS) {
             await hook?.(phase, id, ctx);
           }, { object: LOT, packageId: PACKAGE });
         }
+        // What `@objectstack/plugin-sharing` refuses on this object, for a loop of two.
+        engine.registerHook('beforeUpdate', async (ctx: any) => {
+          const above = ctx.input.data.parent_business_unit_id;
+          const parent = above ? await ctx.api.sudo().object(UNIT).findOne({ where: { id: above } }) : null;
+          if (parent?.parent_business_unit_id === ctx.previous?.id && parent) {
+            throw Object.assign(new Error('A business unit cannot be moved below itself.'), { code: 'BU_PARENT_CYCLE', status: 400 });
+          }
+        }, { object: UNIT, packageId: PACKAGE });
         for (const name of ['find', 'updateMany', 'bulkUpdate', 'update'] as const) {
           const real = (driver as any)[name].bind(driver);
           (driver as any)[name] = (object: string, ...rest: unknown[]) => {
@@ -435,6 +490,10 @@ for (const cell of CELLS) {
         const joinedReads = sent.filter((name) => name === 'find').length;
         await reset();
         await engine.transaction((tx: any) => together(entries.slice(0, 2), tx), system as never);
+        expect(sent.filter((name) => name === 'find')).toHaveLength(joinedReads);
+        // Nor does an entry that stores a computed value read its row a second time.
+        await reset();
+        await engine.transaction((tx: any) => together(ids.map((id) => ({ where: { id }, data: { qty: 50 } })), tx), system as never);
         expect(sent.filter((name) => name === 'find')).toHaveLength(joinedReads);
       });
 
@@ -501,6 +560,60 @@ for (const cell of CELLS) {
         expect(await parents()).toEqual(['b', 'c', null]);
       });
 
+      describe('a list whose entries are judged on what the earlier ones wrote runs one by one, and is refused as single calls are', () => {
+        /** Both ways, each from the rows of `seed`; what each answered or was refused with, and the rows it left. */
+        const bothWays = async (object: string, seed: () => Promise<unknown>, entries: Entry[]) => {
+          const ways = [
+            async () => {
+              for (const { where, data } of entries) await engine.update(object, data, { where: { $and: [where] }, multi: true, context: system } as never);
+            },
+            () => engine.updateEach(object, entries as never, { context: system } as never),
+          ];
+          const out: Array<{ refused?: unknown; rows: unknown }> = [];
+          for (const way of ways) {
+            await driver.execute(`delete from ${object}`);
+            await seed();
+            const refused = await way().then(() => undefined, (error: any) => ({ code: error.code, message: error.message }));
+            out.push({ refused, rows: plain(await all(object)) });
+          }
+          return out as [{ refused?: unknown; rows: any[] }, { refused?: unknown; rows: any[] }];
+        };
+        const insert = (object: string, rows: unknown[]) => engine.insert(object, rows as never, { context: system } as never);
+        const parcels = async () => {
+          await driver.execute(`delete from ${SHELF}`);
+          await insert(SHELF, [{ id: 's1' }]);
+          await insert(PARCEL, ['p1', 'p2'].map((id) => ({ id, shelf: 's1', weight: 40, note: 'old' })));
+        };
+
+        it("a rule that reads the parent's roll-up", async () => {
+          const [single, each] = await bothWays(PARCEL, parcels, ['p1', 'p2'].map((id) => ({ where: { id }, data: { weight: 60 } })));
+          expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+          expect(each.refused).toEqual(single.refused);
+        });
+
+        it("a field's condition that reads the parent's roll-up", async () => {
+          const [single, each] = await bothWays(PARCEL, parcels, [{ where: { id: 'p1' }, data: { weight: 60 } }, { where: { id: 'p2' }, data: { note: 'new' } }]);
+          expect(single.rows.map((r) => r.note)).toEqual(['old', 'old']);
+          expect(each).toEqual(single);
+        });
+
+        it('a roll-up over records of the same object', async () => {
+          const crates = () => insert(CRATE, [{ id: 'c1', weight: 5 }]).then(() => insert(CRATE, [{ id: 'c2', weight: 1, on: 'c1' }]));
+          const [single, each] = await bothWays(CRATE, crates, [{ where: { id: 'c2' }, data: { weight: 4 } }, { where: { id: 'c1' }, data: { weight: 3 } }]);
+          expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+          expect(each.refused).toEqual(single.refused);
+        });
+
+        it('two business units under each other', async () => {
+          const units = () => insert(UNIT, [{ id: 'u1' }, { id: 'u2' }]);
+          const [single, each] = await bothWays(UNIT, units, [
+            { where: { id: 'u1' }, data: { parent_business_unit_id: 'u2' } }, { where: { id: 'u2' }, data: { parent_business_unit_id: 'u1' } },
+          ]);
+          expect(single.refused).toMatchObject({ code: 'BU_PARENT_CYCLE' });
+          expect(each.refused).toEqual(single.refused);
+        });
+      });
+
       it('writes of other callers in the meantime do not split the list', async () => {
         let go = () => {};
         const other = new Promise<void>((resolve) => { go = resolve; })
@@ -532,6 +645,17 @@ for (const cell of CELLS) {
         expect(stored.slice(0, 3).map((r) => Number(r.qty))).toEqual([1, 19, 29]);
         // The hook's own write has its after call; the entry that changed nothing has none.
         expect(calls.filter((c) => c.phase === 'after').map((c) => c.id)).toEqual(['l1', 'l2', 'l3']);
+      });
+
+      it("a before hook that writes an EARLIER row of the list: that entry's stored computed value agrees with its row", async () => {
+        hook = async (phase, id, ctx) => {
+          if (phase === 'before' && id === 'l3') await ctx.api.object(LOT).update({ id: 'l1', reserve: 4 });
+        };
+        await together([
+          { where: { id: 'l1', qty: 10 }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { qty: 19 } }, { where: { id: 'l3' }, data: { qty: 29 } },
+        ], system);
+        const stored = (await all(LOT)) as Array<Record<string, unknown>>;
+        expect(stored.slice(0, 3).map((r) => [Number(r.qty), Number(r.free)])).toEqual([[9, 5], [19, 19], [29, 29]]);
       });
 
       it('an after hook sees every entry written, and one that writes a row of the list is not overwritten', async () => {

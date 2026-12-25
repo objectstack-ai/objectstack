@@ -704,8 +704,15 @@ export interface IDataEngine {
    * The rows are read together in a transaction on a driver that declares
    * `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
    * one before those of the next: slower, and a before hook sees what earlier
-   * entries wrote. So does every list on an object with a `tree` field, where a
-   * write that puts a record under itself is refused.
+   * entries wrote. So does every list on:
+   *
+   * - an object with a `tree` field;
+   * - an object with a validation rule that reads a related record
+   *   (`record.account.status`), with a `readonlyWhen`, `requiredWhen` or
+   *   `visibleWhen` that reads `parent`, or with a roll-up over records of the
+   *   object itself;
+   * - a platform object (`sys_*`, or `isSystem: true`).
+   *
    * So does a list in which one entry spells the `id` of a row
    * that was read unlike the row does (`07` for 7, upper case for a stored
    * lower case): all of it, or, where a row is named twice, the part between two
