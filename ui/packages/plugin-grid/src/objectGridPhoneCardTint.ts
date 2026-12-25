@@ -69,18 +69,23 @@ function inkFor(fill: string): string | undefined {
 /**
  * A link's colour (the brand one, or the blue of an address) is chosen for the
  * theme's surface. It is kept on a pale fill in the light theme; on any other
- * fill the link takes the text's ink, and so does an overdue date's red.
+ * fill the link takes the text's ink. So does an overdue date's red: a date or
+ * a number that names no text colour of the theme.
  */
 function linkInkOn(fill: string): string {
   const fromWhite = contrastRatio(LIGHT_INK, fill);
   return fromWhite !== null && fromWhite <= PALE_UP_TO
     ? 'dark:[&_:is(.text-primary,.text-blue-600)]:text-inherit'
-    : '[&_:is(.text-primary,.text-blue-600)]:text-inherit [&_.text-red-600]:text-inherit';
+    : '[&_:is(.text-primary,.text-blue-600)]:text-inherit [&_.tabular-nums:not(.text-foreground,.text-muted-foreground)]:text-inherit';
 }
 
-/** A neutral chip paints the theme's muted surface, so its text keeps the theme's own colours. */
+/**
+ * A neutral chip paints the theme's muted surface, so its text keeps the
+ * theme's own colours. Written on the chip, not as the two tokens: a plugin's
+ * stylesheet declares no theme token. On a table row the table does it.
+ */
 const MUTED_CHIP_TEXT =
-  '[&_.bg-muted]:[--color-foreground:hsl(var(--foreground))] [&_.bg-muted]:[--color-muted-foreground:hsl(var(--muted-foreground))]';
+  '[&_.bg-muted.text-foreground]:text-[color:hsl(var(--foreground))] [&_.bg-muted.text-muted-foreground]:text-[color:hsl(var(--muted-foreground))]';
 
 /** The style without what would paint over the ticked card's border and ring. */
 function withoutOutline(style: CSSProperties): CSSProperties {
@@ -96,12 +101,14 @@ export interface PhoneCardTint {
 
 /**
  * The class and style of one card. A record no rule matches answers nothing,
- * and its card is drawn exactly as before.
+ * and its card is drawn exactly as before. A table row passes `ownChips` false:
+ * the table keeps the theme's text on the chips in it.
  */
 export function phoneCardTint(
   rowClass: string | undefined,
   ruleStyle: CSSProperties | undefined,
   selected: boolean,
+  ownChips = true,
 ): PhoneCardTint {
   if (!rowClass && !ruleStyle) return {};
   const written = fillOf(ruleStyle);
@@ -120,7 +127,7 @@ export function phoneCardTint(
   }
   const contrast = fill === undefined ? null : contrastRatio(ink, fill);
   return {
-    className: [rowClass, MUTED_CHIP_TEXT, fill === undefined ? undefined : linkInkOn(fill)].filter(Boolean).join(' '),
+    className: [rowClass, ownChips ? MUTED_CHIP_TEXT : undefined, fill === undefined ? undefined : linkInkOn(fill)].filter(Boolean).join(' ') || undefined,
     style: {
       ...style,
       color: ink,

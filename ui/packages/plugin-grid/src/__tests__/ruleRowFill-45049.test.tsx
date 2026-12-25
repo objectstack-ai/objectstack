@@ -26,7 +26,7 @@ import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
 import { ActionProvider } from '@object-ui/react';
-import { registerAllFields } from '@object-ui/fields';
+import { DateCellRenderer, registerAllFields } from '@object-ui/fields';
 
 beforeAll(() => {
   registerAllFields();
@@ -100,7 +100,14 @@ describe('a rule\'s fill on a table row (objectstack#45049)', () => {
     await renderJobs(rule({ backgroundColor: '#7f1d1d' }));
     const resets = [...late().classList].filter((c) => c.endsWith(':[--color-foreground:hsl(var(--foreground))]')).join(' ');
     for (const surface of ['.bg-muted', 'a[data-record-link]', '.bg-background', '.bg-popover']) expect(resets).toContain(surface);
-    expect(late().classList).toContain('[&_.text-red-600]:text-inherit');
+    expect(late().classList).toContain('[&_.tabular-nums:not(.text-foreground,.text-muted-foreground)]:text-inherit');
+  });
+
+  it('names the overdue date by what its cell draws', () => {
+    render(<DateCellRenderer value="2020-01-02" field={{ name: 'due_date', type: 'date', dueLike: true } as never} />);
+    const overdue = document.querySelector('.text-red-600')!;
+    expect(overdue).toHaveTextContent('2020');
+    expect(overdue.matches('.tabular-nums:not(.text-foreground,.text-muted-foreground)')).toBe(true);
   });
 
   it('keeps the text colour the rule names', async () => {
@@ -115,6 +122,9 @@ describe('a rule\'s fill on a table row (objectstack#45049)', () => {
     expect(late().classList).toContain(RULE_TINT);
     expect(late().style.color).toBe('');
     expect(prop(late(), '--color-foreground')).toBe('');
+    // A neutral chip follows the row there, whose surface is still the theme's.
+    expect(late().className).toContain('.bg-background');
+    expect(late().className).not.toContain('.bg-muted');
   });
 
   it('shades the fill under hover, selection and the open record, in place of suspending it', async () => {

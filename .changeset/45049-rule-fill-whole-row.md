@@ -1,4 +1,5 @@
 ---
+"@object-ui/components": patch
 "@object-ui/plugin-grid": patch
 ---
 

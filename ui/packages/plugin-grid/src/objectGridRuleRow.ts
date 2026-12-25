@@ -21,7 +21,9 @@
  *   beside the list, and each state shades it. `rowColor` gives way there,
  *   because the theme's own text reads on either surface.
  * - What paints the theme's surface over the row (a referenced record's chip,
- *   a cell's editor, the row's action buttons) keeps the theme's text.
+ *   a cell's editor, the row's action buttons) keeps the theme's text: the
+ *   table adds that to a row whose style replaces the text tokens
+ *   (`rowSurfaceText` in `@object-ui/components`).
  * - An unticked checkbox is outlined in the text's colour: the brand one is
  *   chosen for the theme's surface.
  *
@@ -46,17 +48,13 @@ const RULE_ROW = [
   'data-[state=selected]:hover:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_85%,var(--color-primary))]',
   'data-[active-record]:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_90%,var(--color-primary))]',
   '[&_[role=checkbox][data-state=unchecked]]:border-current',
-  // Zero specificity, so a surface that names its own text colour keeps it.
-  '[:where(&_td_.bg-background)]:text-foreground',
-  '[&_td_:is(a[data-record-link],.bg-background,.bg-popover)]:[--color-foreground:hsl(var(--foreground))]',
-  '[&_td_:is(a[data-record-link],.bg-background,.bg-popover)]:[--color-muted-foreground:hsl(var(--muted-foreground))]',
 ].join(' ');
 
 /** The class and style of one table row. A record no rule matches keeps its tint class alone. */
 export function ruleRowLook(rowClass: string | undefined, ruleStyle: CSSProperties | undefined): PhoneCardTint {
   const fill = fillOf(ruleStyle);
   if (fill === undefined || !ONE_COLOR.test(fill)) return { className: rowClass, style: ruleStyle };
-  const { className, style } = phoneCardTint(undefined, ruleStyle, false);
+  const { className, style } = phoneCardTint(undefined, ruleStyle, false, false);
   return {
     className: className ? `${RULE_ROW} ${className}` : RULE_ROW,
     style: { ...style, '--os-rule-fill': fill } as CSSProperties,
