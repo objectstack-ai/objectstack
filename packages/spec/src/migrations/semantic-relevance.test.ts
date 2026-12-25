@@ -101,6 +101,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-filter-on-formula-field-refused': ['datasets', 'dashboards', 'reports'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
+  '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
@@ -159,6 +160,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
   '19:package-skill-tool-wildcard-refused': ['skills'],
+  '19:page-block-object-unresolved-refused': ['pages'],
   '19:placing-group-entry-and-total-columns-plain-child-field': ['objects', 'objectExtensions'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
   '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],

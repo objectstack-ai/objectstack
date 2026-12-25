@@ -108,7 +108,7 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
           <UsersRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <p className="min-w-0 flex-1">{c('line', { app: appLabel, n: unheld.length })}</p>
         </div>
-        <div className="flex shrink-0 gap-2 max-sm:ml-7">
+        <div className="flex shrink-0 gap-2 max-sm:ms-7">
           <Button size="sm" className="h-8" onClick={() => setOpen(true)} data-testid="unheld-positions-assign">
             {c('assign')}
           </Button>

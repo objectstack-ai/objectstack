@@ -33,7 +33,7 @@ export default defineStack({
     version: '0.1.0',
     type: 'app',
     name: 'Blank',
-    description: 'An empty app, with tasks and notes from the platform in the menu.',
+    description: 'An empty project: no app, no objects, ready for your own.',
     // Protocol compatibility range: the metadata-protocol major this app is
     // authored against. The runtime checks it before it loads anything, so a
     // runtime outside the range refuses this app at the boundary with the exact

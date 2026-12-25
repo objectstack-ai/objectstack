@@ -112,27 +112,39 @@ function isRecordLinkField(field: { type?: string }): boolean {
 }
 
 /**
- * Whether a screen surfaces a field contract worth enforcing.
+ * Whether a screen declares a field contract ({@link validateScreenInputs}).
  *
- * Two screens deliberately declare NOTHING and so keep the historical
- * pass-through, mirroring `enforceActionParams`' "an action with no `params`
- * is untouched":
+ * Two screens declare no fields; what they take is {@link unaskedVariableNames}'
+ * question:
  *
- *  - an **object-form** screen (`kind: 'object-form'`) — its `fields` is empty
+ *  - an **object-form** screen (`kind: 'object-form'`): its `fields` is empty
  *    by construction because the CLIENT renders the object's own form, persists
  *    the record through the normal write path (which enforces the object's
  *    `required` fields itself, ADR-0113) and resumes with only the saved id
- *    bound to `idVariable`. There is no flat field list to validate against,
- *    and validating the bag against `[]` would reject that id as undeclared.
+ *    bound to `idVariable`. It takes that one name;
  *  - a **message-only** screen (no fields; it pauses when `waitForInput` is
  *    `true`, or, unset, when it has a title or text on a run a person started,
- *    #43807) — a confirmation step. It declares no keys, so it constrains
- *    none, and a resume with `values: {}` continues it.
+ *    #43807): a confirmation step. It asks for nothing, and a resume with
+ *    `values: {}` continues it.
  */
 export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boolean {
   if (!screen) return false;
   if (screen.kind === 'object-form') return false;
   return Array.isArray(screen.fields) && screen.fields.length > 0;
+}
+
+/**
+ * The names in a resume's variables that the paused step does not ask for, at
+ * a step with no field contract ({@link screenDeclaresInputContract}): every
+ * name but an object-form screen's `idVariable`. `screen` is `undefined` for a
+ * step that shows none (a `wait`, an `approval`), which asks for nothing.
+ */
+export function unaskedVariableNames(
+  screen: ScreenSpec | undefined,
+  variables: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  const asked = screen?.kind === 'object-form' ? screen.idVariable : undefined;
+  return Object.keys(variables ?? {}).filter((name) => name !== asked);
 }
 
 /**
