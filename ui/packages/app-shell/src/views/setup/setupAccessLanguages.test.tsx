@@ -48,8 +48,8 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMetadata: () => ({ objects: [] }),
 }));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
-  const real = await importOriginal<{ usePermissions: () => unknown }>();
-  return { ...real, usePermissions: () => (server.adapter ? { systemPermissions: ['studio.access'] } : real.usePermissions()) };
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  return { ...actual, usePermissions: () => (server.adapter ? { systemPermissions: ['studio.access'] } : actual.usePermissions()) };
 });
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
