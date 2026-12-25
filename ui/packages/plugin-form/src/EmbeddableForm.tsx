@@ -31,6 +31,7 @@ import {
   type PendingThankYouRedirect,
 } from './thankYouRedirectNavigation';
 import { useRedirectCountdownSeconds } from './thankYouRedirectCountdown';
+import { useEmbeddableFormTranslation, usePublicFormTranslation } from './embeddableFormWords';
 
 export interface EmbeddableFormTexts {
   submit?: string;
@@ -233,11 +234,16 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
 }) => {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Which refusal the banner draws, or the server's own words for one. The
+  // form's sentences are read where they are drawn, so they are in the page's
+  // language whenever it arrives or changes.
+  const [error, setError] = useState<'rateLimited' | 'submitFailed' | { message: string } | null>(null);
   const [consentAccepted, setConsentAccepted] = useState<boolean>(
     !(config.consent?.required ?? !!config.consent),
   );
-  const [consentError, setConsentError] = useState<string | null>(null);
+  const [consentError, setConsentError] = useState(false);
+  const { t } = usePublicFormTranslation();
+  const { t: tt, loading: wordsLoading } = useEmbeddableFormTranslation();
 
   // The accepted thank-you destination, together with the delay declared for
   // it, held from the moment the write succeeds until the wait below elapses
@@ -358,10 +364,10 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
     async (formData: Record<string, any>) => {
       // 0. Consent gate
       if (config.consent?.required && !consentAccepted) {
-        setConsentError(config.texts?.consentRequired ?? 'Please accept the privacy policy to continue.');
+        setConsentError(true);
         return;
       }
-      setConsentError(null);
+      setConsentError(false);
 
       // 1. Honeypot — silently accept and fake success without calling backend
       if (honeypotName && honeypotRef.current?.value) {
@@ -371,7 +377,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
 
       // 2. Min-fill-time — softly reject (shows the "review your answers" hint)
       if (minFillTime > 0 && Date.now() - mountedAtRef.current < minFillTime) {
-        setError(config.texts?.rateLimited ?? 'Please take a moment to review your answers before submitting.');
+        setError('rateLimited');
         return;
       }
 
@@ -411,7 +417,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to submit form. Please try again.');
+        setError(err instanceof Error && err.message ? { message: err.message } : 'submitFailed');
       } finally {
         setSubmitting(false);
       }
@@ -465,10 +471,8 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
     // being computed once from `pendingRedirect.delayMs` and left to go stale
     // for the whole wait.
     const redirectingText = pendingRedirect && remainingRedirectSeconds !== null
-      ? (texts.redirecting ?? 'Redirecting in {{seconds}} seconds…').replace(
-          '{{seconds}}',
-          String(remainingRedirectSeconds),
-        )
+      ? texts.redirecting?.replace('{{seconds}}', String(remainingRedirectSeconds)) ??
+        t('publicForm.redirecting', { seconds: remainingRedirectSeconds })
       : null;
     return (
       <div
@@ -480,14 +484,14 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
             <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
           </div>
           <h2 className="text-xl font-semibold text-foreground">
-            {thankYou?.title || texts.thankYouTitle || 'Thank You!'}
+            {thankYou?.title || texts.thankYouTitle || t('publicForm.thankYouTitle')}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {thankYou?.message || texts.thankYouMessage || 'Your submission has been received successfully.'}
+            {thankYou?.message || texts.thankYouMessage || t('publicForm.thankYouMessage')}
           </p>
           {config.allowMultiple && (
             <Button variant="outline" size="sm" onClick={handleReset} className="mt-2">
-              {texts.submitAnother ?? 'Submit Another Response'}
+              {texts.submitAnother ?? tt('embeddableForm.submitAnother')}
             </Button>
           )}
           {redirectingText && (
@@ -509,6 +513,17 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
   const texts = config.texts ?? {};
   const consentRequired = !!config.consent?.required;
   const consentId = `${config.formId}-consent`;
+  const consentLabel = config.consent?.label ?? texts.consentLabelDefault;
+  // Empty where the author emptied it, or while the page's language is on its
+  // way: no banner is drawn around nothing.
+  const errorText =
+    error === null
+      ? ''
+      : error === 'rateLimited'
+        ? texts.rateLimited ?? tt('embeddableForm.rateLimited')
+        : error === 'submitFailed'
+          ? tt('embeddableForm.submitFailed')
+          : error.message;
   return (
     <div
       className={`min-h-screen flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-muted/40 via-background to-background ${className || ''}`}
@@ -543,19 +558,19 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
             </p>
           )}
           <p className="text-xs text-muted-foreground/70 mt-3" aria-hidden="true">
-            {texts.requiredHint ?? '* Required field'}
+            {texts.requiredHint ?? tt('embeddableForm.requiredHint')}
           </p>
         </div>
 
         {/* Form body */}
         <div className="relative px-6 sm:px-8 py-6">
-          {error && (
+          {errorText && (
             <div
               role="alert"
               aria-live="assertive"
               className="mb-4 p-3 bg-destructive/10 border border-destructive/30 rounded-md text-sm text-destructive"
             >
-              {error}
+              {errorText}
             </div>
           )}
           <ObjectForm
@@ -568,8 +583,8 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
               initialData,
               onSuccess: handleSubmit,
               submitText: submitting
-                ? texts.submitting ?? 'Submitting...'
-                : texts.submit ?? 'Submit',
+                ? texts.submitting ?? t('publicForm.submitting')
+                : texts.submit ?? t('publicForm.submit'),
             }}
             dataSource={formDataSource}
             // NOTE: when `formDataSource` is provided (the public-form
@@ -604,9 +619,11 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                   type="checkbox"
                   id={consentId}
                   checked={consentAccepted}
+                  // Nobody agrees to a sentence that is not on the page yet.
+                  disabled={wordsLoading && consentLabel === undefined}
                   onChange={(e) => {
                     setConsentAccepted(e.target.checked);
-                    if (e.target.checked) setConsentError(null);
+                    if (e.target.checked) setConsentError(false);
                   }}
                   aria-required={consentRequired || undefined}
                   aria-invalid={consentError ? 'true' : undefined}
@@ -614,7 +631,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                   className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
                 />
                 <span className="leading-relaxed">
-                  {config.consent.label ?? texts.consentLabelDefault ?? 'I agree to the privacy policy.'}
+                  {consentLabel ?? tt('embeddableForm.consentLabel')}
                   {consentRequired && (
                     <span aria-hidden="true" className="text-destructive ms-0.5">*</span>
                   )}
@@ -627,7 +644,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                         rel="noopener noreferrer"
                         className="underline text-primary hover:opacity-80"
                       >
-                        {texts.consentLink ?? 'Privacy policy'}
+                        {texts.consentLink ?? tt('embeddableForm.privacyPolicy')}
                       </a>
                     </>
                   )}
@@ -639,7 +656,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                   role="alert"
                   className="mt-1.5 text-xs text-destructive"
                 >
-                  {consentError}
+                  {texts.consentRequired ?? tt('embeddableForm.consentRequired')}
                 </p>
               )}
             </div>
@@ -648,7 +665,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
           {submitting && (
             <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              <span>{texts.submitting ?? 'Submitting…'}</span>
+              <span>{texts.submitting ?? t('publicForm.submitting')}</span>
             </div>
           )}
         </div>
@@ -656,13 +673,12 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
         {/* Footer */}
         <div className="px-6 sm:px-8 py-4 border-t bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-2">
           <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Lock className="h-3 w-3" aria-hidden="true" />
+            <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>
-              {texts.secureNotice ??
-                'Your information is transmitted securely and only used to respond to your request.'}
+              {texts.secureNotice ?? tt('embeddableForm.secureNotice')}
             </span>
           </p>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground/80">
+          <div className="flex items-center gap-3 text-xs text-muted-foreground/80 sm:shrink-0">
             {config.privacyPolicyUrl && (
               <a
                 href={config.privacyPolicyUrl}
@@ -670,11 +686,11 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 underline hover:text-foreground"
               >
-                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                {texts.consentLink ?? 'Privacy policy'}
+                <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {texts.consentLink ?? tt('embeddableForm.privacyPolicy')}
               </a>
             )}
-            <span>{texts.poweredBy ?? 'Powered by ObjectStack'}</span>
+            <span>{texts.poweredBy ?? t('publicForm.poweredBy')}</span>
           </div>
         </div>
       </div>

@@ -129,7 +129,7 @@ describe('drill dialog over the standard list (#36256)', () => {
       renderDialog();
       await waitFor(() => expect(lastProps()).not.toBeNull());
       expect(screen.queryByTestId('drill-down-dialog')).toBeNull();
-      expect(document.querySelector('[role="dialog"]')?.className).toContain('right-0');
+      expect(document.querySelector('[role="dialog"]')?.className).toContain('end-0');
     } finally {
       viewport.phone = false;
     }

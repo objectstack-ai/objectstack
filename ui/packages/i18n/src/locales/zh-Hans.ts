@@ -357,7 +357,7 @@ const zh = {
     },
     signature: {
       clear: '清除',
-      none: '无签名',
+      none: '尚未签名',
       hint: '请在上方签名',
       alt: '签名',
       captured: '已签名',
