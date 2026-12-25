@@ -226,7 +226,7 @@ export function LanguageOptions({
                 <span className="truncate font-medium">
                   <bdi dir={isRTL(code) ? 'rtl' : undefined}>{native}</bdi>
                   {inDefault && (
-                    <span className="ml-0.5 text-muted-foreground" data-testid={`${testId}-${code}-default-mark`} aria-hidden>
+                    <span className="ms-0.5 text-muted-foreground" data-testid={`${testId}-${code}-default-mark`} aria-hidden>
                       *
                     </span>
                   )}

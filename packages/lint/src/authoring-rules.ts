@@ -529,15 +529,28 @@ export interface AuthoringRuleContext {
    * [#24668] a list view bound to it is refused `list-view-object-unknown`
    * (the reference-integrity suite reads a set `runtimeWriteType` beside an
    * absent `packageScope` as that whole collection). Read
-   * by three rules: `validateListViewFieldRefs` (through the reference-integrity
+   * by, among others: `validateListViewFieldRefs` (through the reference-integrity
    * suite), which refuses a list view bound outside the closure instead of
-   * skipping it, [#24669] `validateFlowTriggerReadiness`, which refuses a
+   * skipping it, [#44031] `validatePageObjectBindings` (through the same
+   * suite), which refuses a page, or a block on it, bound outside the closure,
+   * [#24669] `validateFlowTriggerReadiness`, which refuses a
    * flow whose trigger object is outside it instead of advising, and
    * [#30172] `validateEmailTemplateHoleGrammar`, which refuses an
    * `option:object.field` hole naming an object outside it with the closure
    * verdict and the declare-the-dependency remedy, not as an unknown object.
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] The name of every object the deployment holds, read off the
+   * host's whole collection before the package-closure narrowing: with
+   * `packageScope`, it tells an object nobody installed from one the package
+   * does not declare. Set by the runtime publish gate on a `page` write under
+   * a closure only; ABSENT everywhere else. Read by
+   * `validatePageObjectBindings` only (through the reference-integrity suite),
+   * which on a record page leaves a related list and a reference rail entry on
+   * an object nobody installed alone, as the Console leaves them out there.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty

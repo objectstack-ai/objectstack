@@ -217,7 +217,7 @@ describe('row 23 — closing returns focus to the opener (objectstack#27521)', (
     await user.type(screen.getByLabelText(/Role/), 'member');
     await user.click(screen.getByRole('button', { name: 'actionDialog.confirm' }));
     await screen.findByText('Invitation link');
-    await user.click(screen.getByRole('button', { name: 'actions.resultDialog.acknowledge' }));
+    await user.click(screen.getByRole('button', { name: 'I have saved this' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(opener).toHaveFocus());
   });
