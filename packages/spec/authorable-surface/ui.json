@@ -1475,6 +1475,7 @@
     "ui/View:name",
     "ui/View:object",
     "ui/View:protection",
+    "ui/ViewFilterFieldReference:$field",
     "ui/ViewFilterOrGroup:or",
     "ui/ViewFilterRule:field",
     "ui/ViewFilterRule:operator",
