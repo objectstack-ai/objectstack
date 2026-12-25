@@ -387,6 +387,13 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.lookup.searchHostFields': '搜索本对象的字段…',
   'designer.field.lookup.pageSize': '选择器分页大小',
   'designer.field.lookup.allowCreate': '允许快速创建',
+  'designer.field.address.requiredParts': '必填的地址部分',
+  'designer.field.address.requiredParts.help': '地址中必须填写的部分。除非字段本身必填，否则整个地址仍可留空。只要填写了任一部分，或字段本身必填，这里勾选的每一部分都必须填写。都不勾选：填写任一部分即可。',
+  'designer.field.address.street': '街道地址',
+  'designer.field.address.city': '城市',
+  'designer.field.address.state': '省 / 州',
+  'designer.field.address.postalCode': '邮政编码',
+  'designer.field.address.country': '国家 / 地区',
   'designer.field.lookup.referenceNameVisible': '不可读时显示名称',
   'designer.field.lookup.referenceNameVisible.help': '允许此记录的读者看到被引用记录的名称（纯文本，不带链接），即使其无权打开该记录。该记录的其他内容一律不显示；名称字段上的字段级规则仍然生效（此时名称显示为 Record # 加 id）。未设置：此类引用显示为「受限记录」。',
   'designer.field.deleteBehavior': '删除行为',
@@ -1098,6 +1105,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.publishWhere': '未发布。请检查{where}：详情中说明了需要修改的内容。',
   'engine.studio.refusal.publishUnlocated': '未发布：服务端拒绝了此草稿。详情中说明了原因。',
   'engine.studio.refusal.publishPlain': '未发布：{reason}',
+  // objectstack#44714 — 显示了其他软件包对象的条目被拒绝发布，以及解决办法。
+  'engine.studio.refusal.outsidePackage': '其中显示了这里不能使用的对象。',
+  'engine.studio.refusal.outsidePackageUse': '这里显示了软件包「{owner}」的{objects}。要使用其他软件包的对象，「{package}」需要先在依赖中声明那个软件包。',
+  'engine.studio.refusal.outsidePackageDeclared': '「{package}」已在依赖中声明「{owner}」。请再次保存或发布。',
+  'engine.studio.refusal.outsidePackageUnpublished': '{objects}还没有发布。请先发布，再重新发布此项。',
+  'engine.studio.refusal.outsidePackageWhoCan': '您的账号不能修改此软件包的信息。持有「管理元数据」权限的人可以修改，该权限由平台管理员持有。',
   'engine.studio.refusal.draftUnreadable': '此项有一份您无权读取的未发布草稿，因此应用搭建没有打开它：在这里编辑已发布版本会覆盖那份草稿。持有该草稿所需权限的人可以编辑或发布它。详情中有服务器的答复。',
   'engine.studio.publishRefused': '未发布：{count} 项需要修改。「待发布的变更」会保留每项原因，直到修复为止。',
   'engine.studio.publishRefusedOne': '未发布：{count} 项需要修改。「待发布的变更」会保留原因，直到修复为止。',
@@ -2054,7 +2067,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.remove': '移除依赖',
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
+  'engine.packages.dependencies.rangeRequired': '请输入版本范围。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
+  'engine.packages.dependencies.pick': '选择软件包…',
+  'engine.packages.dependencies.search': '搜索软件包或输入 ID…',
+  'engine.packages.dependencies.noMatch': '没有匹配的已安装软件包。',
+  'engine.packages.dependencies.installed': '已安装 {version}',
   // `add10d8f9` — help text for the package manifest form.
   //
   // The LABELS above have always been translated while the help line under
@@ -2939,7 +2957,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#22801 → A — accepted / not-in-force / dismissed states and revoke.
   'engine.studio.access.suggestGuestUnsupported': '这里不能把权限集默认授予访客。',
   'engine.studio.access.suggestAcceptedState': '所有成员默认拥有这个权限集，新加入的人也会自动拥有。',
-  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但还没有生效。原因见服务器日志。',
+  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但没有生效，成员不会因此得到它。',
   'engine.studio.access.suggestDismissedState': '成员不会默认拥有「{set}」：这条建议已被忽略或取消。',
   'engine.studio.access.suggestRevoke': '取消默认授予',
   'engine.studio.access.suggestRevoking': '取消中…',
@@ -3828,7 +3846,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.menu.accessOverview': '访问总览',
   'engine.studio.menu.diagnostics': '诊断',
   'engine.studio.menu.environment': '岗位与权限',
-  'engine.setup.accessDirectory.notAllowed': '打开此页需要 {capability} 权限，即进入应用搭建所需的权限。',
   // objectstack#37201 — the 「高级」 fold (ADR-0084, amended 2026-11-25), and a 常用 type with no item yet.
   'engine.studio.menu.advanced': '高级',
   'engine.studio.menu.emptyType': '还没有：打开列表新建第一项',

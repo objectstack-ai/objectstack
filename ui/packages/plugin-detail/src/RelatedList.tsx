@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -129,6 +129,7 @@ import { RelatedImportButton } from './RelatedImportButton';
 import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
+import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { detectStatusField } from '@object-ui/types';
@@ -615,6 +616,13 @@ async function rawUrlReadFailure(res: Response): Promise<Error> {
     code: text(body?.code) ?? text(wrapped?.code),
     userMessage: text(body?.userMessage) ?? text(wrapped?.userMessage),
   });
+}
+
+/** The rows of a `find` answer, bare or enveloped. */
+function rowsOf(result: unknown): any[] {
+  if (Array.isArray(result)) return result;
+  const data = (result as { data?: unknown } | null | undefined)?.data;
+  return Array.isArray(data) ? data : [];
 }
 
 /**
@@ -2300,12 +2308,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // definition settling re-runs the effect without reading. Any other read is
   // the card's own, as before.
   const seededRead = React.useRef<{ key: string; read: Promise<{ total: number; rows: unknown[] }> } | null>(null);
+  // The query this list sent for the rows it shows; null while it sent none.
+  const sentQuery = React.useRef<Record<string, unknown> | null>(null);
 
   React.useEffect(() => {
     // Stale-response guard: page flips re-run this effect while an earlier
     // window may still be in flight — a slow page-2 response must not
     // overwrite page 3 after the fact.
     let cancelled = false;
+    sentQuery.current = null;
     // Every run is a new read, so an earlier failure no longer describes it.
     setLoadFailure(null);
     // A refused filter never reaches the wire (objectui#9050). The render
@@ -2501,14 +2512,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             };
           }
         }
+        sentQuery.current = params;
         dataSource.find(api, params).then((result) => {
           if (cancelled) return;
           const isArrayResult = Array.isArray(result);
-          const items = isArrayResult
-            ? (result as any[])
-            : Array.isArray((result as any)?.data)
-              ? (result as any).data
-              : [];
+          const items = rowsOf(result);
           setRelatedData(items);
           if (tabList) setTabFindParams(asked);
           if (windowed) {
@@ -2651,6 +2659,36 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // record page's payload may serve the read (objectstack#27627), a boolean.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, dataProvided, dataSource, referenceField, referenceFieldIsMultiValue, parentId, refreshNonce, windowed, effectivePageSize, fetchPage, fetchSortKey, tabGrows, tabFilterKey, defaultSortKey, filterKey, expandKey, selectKey, wireExpandKey, wireSelectKey, rowsWanted, objectSchemaReady, compact]);
+
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's). A list showing its first rows in its declared order takes
+  // them from the page's one request; any other window is the list's own query,
+  // sent again.
+  const showsFirstRows = windowed && fetchPage === 0 && !fetchSortSpec && tabFilterNode === undefined && !!referenceField;
+  const showsOwnRows = !!api && !dataProvided && rowsWanted && !loading && !loadFailure;
+  useRelatedReader({
+    windows: () => (showsOwnRows && showsFirstRows ? [{ object: api!, field: referenceField!, top: effectivePageSize }] : []),
+    readAgain: async () => {
+      if (!showsOwnRows) return [];
+      const taken = showsFirstRows
+        ? RelatedCountStore.takeRows(
+            api!,
+            referenceField!,
+            String(parentId),
+            filter as any,
+            effectivePageSize,
+            defaultSortSpec.length > 0 ? JSON.stringify(defaultSortSpec) : undefined,
+          )
+        : undefined;
+      let read = await taken;
+      if (!read) {
+        if (!sentQuery.current || !dataSource?.find) return [];
+        const result: any = await dataSource.find(api!, sentQuery.current);
+        read = { rows: rowsOf(result), total: result?.total };
+      }
+      return sameRelatedRows({ rows: relatedData, total: windowed ? total : null }, read) ? [] : [api!];
+    },
+  });
 
   // Windowed mode: a page beyond the (shrunken) collection — e.g. the last
   // row of the last page was just deleted — comes back empty. Step back one
@@ -2901,7 +2939,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           const byId = new Map(rows.map((row, i) => [ids[i], row]));
           refused = (answer.errors ?? []).flatMap((rowError) => {
             const record = byId.get(String(rowError.id));
-            return record ? [{ record, err: rowError.error }] : [];
+            return record ? [{ record, err: declaredUserMessage(rowError) ?? rowError.error }] : [];
           });
         }
       } catch (err) {
@@ -3011,6 +3049,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       await ds.batchTransaction(operations);
       setRefreshNonce((n) => n + 1);
     } catch (err: any) {
+      const outcome = saveOutcomeMessage(err, t);
+      if (outcome) {
+        // The rows may be linked all the same (objectstack#44545): the list says.
+        setRefreshNonce((n) => n + 1);
+        setAddError(outcome);
+        return;
+      }
       const raw = err?.body?.error ?? err?.error ?? err?.message ?? String(err);
       const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
       // An object whose API does not serve the write the link uses answers

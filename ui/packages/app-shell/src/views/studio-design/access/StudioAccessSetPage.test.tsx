@@ -20,7 +20,7 @@ import '@objectstack/spec/security';
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
 import { studioAccessCopy } from './studioAccessCopy.js';
@@ -80,6 +80,10 @@ vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
 vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
 const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
+vi.mock('../../../services/suggestedBindingsApi.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listSuggestedBindings: async () => [],
+}));
 
 const writes = vi.hoisted(() => ({
   readSetForDraft: vi.fn(),
@@ -89,6 +93,12 @@ const writes = vi.hoisted(() => ({
 vi.mock('./studioAccessWrites.js', () => writes);
 
 import { StudioAccessSetPage } from './StudioAccessSetPage.js';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 const PKG = 'com.acme.crm';
 const REP = {
@@ -259,24 +269,24 @@ describe('[objectstack#42691] 「添加对象」 groups the closure, and its hin
   const ZH = studioAccessCopy('zh-CN');
   const openPicker = async () => {
     renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
-    fireEvent.click(await screen.findByTestId('permission-set-object-add'));
-    return screen.getByTestId('permission-set-object-pick') as HTMLSelectElement;
+    fireEvent.click(within(await screen.findByTestId('permission-set-object-add')).getByRole('combobox'));
   };
-  const groupsOf = (pick: HTMLSelectElement) =>
-    [...pick.querySelectorAll('optgroup')].map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.value)]);
+  /** The API names offered, each option's secondary text (an object with no label is its name alone). */
+  const namesIn = (el: ParentNode) =>
+    [...el.querySelectorAll('[cmdk-item]')].map((o) => o.querySelector('.font-mono')?.textContent);
 
   it('lists this package first, then its dependencies, then the platform and other objects; system objects stay pickable', async () => {
-    const pick = await openPicker();
-    expect(groupsOf(pick)).toEqual([
+    await openPicker();
+    expect(screen.getAllByRole('group').map((g) => [g.getAttribute('aria-labelledby') && document.getElementById(g.getAttribute('aria-labelledby') as string)?.textContent, namesIn(g)])).toEqual([
       [ZH['obj.groupPackage'], ['crm_contact']],
       [ZH['obj.groupDependencies'], ['hr_leave']],
       [ZH['obj.groupPlatform'], ['sys_user', 'loose_note', 'overlay_memo']],
     ]);
     // Outside the closure: not offered. Already on the set: not offered again.
-    const offered = [...pick.options].map((o) => o.value);
+    const offered = namesIn(document);
     expect(offered).not.toContain('fin_invoice');
     expect(offered).not.toContain('crm_account');
-    fireEvent.change(pick, { target: { value: 'sys_user' } });
+    fireEvent.click(screen.getByRole('option', { name: /sys_user/ }));
     expect(await screen.findAllByTestId('permission-set-object-row')).toHaveLength(2);
   });
 
@@ -285,15 +295,12 @@ describe('[objectstack#42691] 「添加对象」 groups the closure, and its hin
     expect(await screen.findByText(ZH['obj.addHint'])).toBeInTheDocument();
   });
 
-  it('CONTROL — no closure (the package list unread): every object, one flat list, no hint about it', async () => {
+  it('CONTROL — no closure (the package list unread): every object, the platform\'s last, no hint about it', async () => {
     closureOf.on = false;
-    renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
-    const add = await screen.findByTestId('permission-set-object-add');
-    // The hint sits beside the closed picker's button.
+    await openPicker();
+    // The hint sits beside the closed picker.
     expect(screen.queryByText(ZH['obj.addHint'])).toBeNull();
-    fireEvent.click(add);
-    const pick = screen.getByTestId('permission-set-object-pick') as HTMLSelectElement;
-    expect(pick.querySelectorAll('optgroup')).toHaveLength(0);
-    expect([...pick.options].map((o) => o.value)).toContain('fin_invoice');
+    expect(namesIn(document)).toContain('fin_invoice');
+    expect(namesIn(document).at(-1)).toBe('sys_user');
   });
 });

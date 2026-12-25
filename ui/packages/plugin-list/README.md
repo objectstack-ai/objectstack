@@ -384,6 +384,14 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+When the related object no longer has such a field, a reader who holds
+`manage_metadata` sees the column with "(field no longer exists)" after its
+name, in its header and in the field lists, and can take it off. A reader the
+server says does not hold it is shown no such column: the server leaves a field
+they may not read out of the definition too, so the list cannot tell them which
+of the two it is. Where the server reports no capabilities, the column stays,
+empty and unmarked.
+
 A host with a field picker of its own draws those related fields with
 `useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
 it holds which lookups are open and what a search finds, and gives the button
@@ -874,6 +882,18 @@ the entry, since every `managedBy` bucket defaults it on. The setting hides the
 entry and is not a permission: who may export is the permission set's
 `allowExport`. It covers the download of the object's data only: a Gantt view's
 PNG and PDF export of the chart it draws is not gated by it.
+
+### Host prop: `exportGrantLink`
+
+A host that knows where the export right is given, and that this reader may give
+it, passes `exportGrantLink={{ href, onClick }}`. Where the view offers a format
+and only the caller's export grant is missing, the list then draws Export
+disabled, with the reason and that link. A host that draws the export itself
+reads the same link from `toolbarTrailing`'s `state.export.grantLink`, whose
+`formats` is then empty. It never appears for an object or view that switched
+export off, or for an object whose API serves no list. This is a React prop, not
+a schema key; without it such a reader gets no Export entry. The console passes
+Setup's permission sets to a user who may edit them.
 
 ## Sorting (and why relational columns are not offered)
 

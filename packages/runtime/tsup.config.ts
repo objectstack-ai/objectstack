@@ -45,22 +45,41 @@ const shared = {
  * import.meta.url)`, so it sits beside `index` in both formats.
  *
  * Every run starts one, so what it loads is time and memory each run pays. The
- * runner needs two names of `@objectstack/objectql`, and that package's entry
- * is the whole engine: two thirds of the start. The worker's build takes the
- * two from the source files that define them instead, which import nothing.
+ * runner needs a few names of four packages whose entries load the engine, the
+ * linter, or `@objectstack/spec` with zod. The worker's build takes them from
+ * the source files that define them instead. What those files import of
+ * `@objectstack/spec` is for their other names, so it is left out with them
+ * (the package declares no side effects, which an external import must repeat).
+ * The build fails on a name none of these files has.
  */
+const workerSources: Record<string, string[]> = {
+  '@objectstack/core': ['core/src/lock-wait-limit.ts'],
+  '@objectstack/objectql': ['objectql/src/transaction-errors.ts', 'objectql/src/summary-errors.ts'],
+  '@objectstack/lint/runtime': ['lint/src/action-body-wrapper.ts'],
+  '@objectstack/types': [
+    'types/src/data-error-classification.ts',
+    'types/src/env.ts',
+    'types/src/error-leak.ts',
+    'types/src/native-error-name.ts',
+    'types/src/sandbox-business-message.ts',
+    'types/src/server-fault-log.ts',
+  ],
+};
+
 export const jobWorkerConfig = {
   ...shared,
   entry: { 'quickjs-job-worker': 'src/sandbox/quickjs-job-worker.ts' },
-  noExternal: ['@objectstack/objectql'],
+  noExternal: [...Object.keys(workerSources), '@objectstack/spec'],
   esbuildPlugins: [{
-    name: 'job-worker-without-the-engine',
+    name: 'job-worker-without-whole-packages',
     setup(build) {
-      build.onResolve({ filter: /^@objectstack\/objectql$/ }, () => ({ path: 'errors', namespace: 'objectql-errors' }));
-      build.onLoad({ filter: /.*/, namespace: 'objectql-errors' }, () => ({
-        contents: "export { TransactionUnsupportedError } from './transaction-errors.ts';\n"
-          + "export { isUnlandedWriteRefusal } from './summary-errors.ts';\n",
-        resolveDir: fileURLToPath(new URL('../objectql/src', import.meta.url)),
+      build.onResolve({ filter: /^@objectstack\// }, ({ path }) => {
+        if (path in workerSources) return { path, namespace: 'worker-sources' };
+        return path.startsWith('@objectstack/spec') ? { path, external: true, sideEffects: false } : undefined;
+      });
+      build.onLoad({ filter: /.*/, namespace: 'worker-sources' }, ({ path }) => ({
+        contents: workerSources[path].map((file) => `export * from './${file}';\n`).join(''),
+        resolveDir: fileURLToPath(new URL('..', import.meta.url)),
       }));
     },
   }],

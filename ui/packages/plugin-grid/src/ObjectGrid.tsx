@@ -51,7 +51,8 @@ import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
-import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, choiceFromText, inlineEditorPlacement, clearRefusalText, cellValueRefusal, pastesFromText } from './objectGridCellFacts';
+import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
+import { cellTextReader, cellTextWriter, pastesFromText } from './objectGridCellText';
 import {
   Badge, Button, NavigationOverlay, EmptyValue,
   legacyRecordDrawerWidthKey, recordOverlayWidthStorageKey,
@@ -1603,10 +1604,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#27365 — the inline cells ask the same `update` question about
   // the same rows, so an editable grid whose kebab offers no Edit still asks
   // it: one batched probe, read by both, never a second one.
+  // objectstack#45546 — so does a view's bulk field update, offered and run by
+  // the selected records' answers, on a grid that may wire no row Edit at all.
+  const offersBulkUpdate = rowEditVerdict.allowed
+    && Array.isArray(schema.bulkActionDefs)
+    && schema.bulkActionDefs.some((def: BulkActionDef) => def?.operation === 'update');
   const recordVerdict = useRecordCrudVerdicts({
     objectName,
     recordIds: pageRecordIds,
-    update: canEdit || inlineEditable,
+    update: canEdit || inlineEditable || offersBulkUpdate,
     delete: canDelete && !deletesThroughOwnDoor,
     // objectstack#35684 — select-first cells read `update` only when the
     // reader acts on one, so they ask when a cell is first selected
@@ -1689,9 +1695,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
   const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, isRecordGone });
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, isRecordGone };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1731,7 +1737,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             approvalLocks.settling(recordId),
             recordUpdate === undefined ? recordVerdict.settling() : null,
           ].filter((read): read is Promise<void> => read !== null);
-          const fromText = choiceFromText(fieldDef);
+          // objectstack#45404 — pasted text is read, and a copied value written,
+          // with the option labels the reader sees.
+          const options = objectName && Array.isArray(fieldDef?.options)
+            ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
+            : null;
+          const fromText = cellTextReader(fieldDef, options);
+          const toText = cellTextWriter(fieldDef, options, perms);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,
@@ -1741,6 +1753,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             // objectstack#36023 — a rating is set in place: digits, or a click on a star.
             ...(type === 'rating' ? { stars: ratingScaleOf(fieldDef) } : {}),
             ...(fromText ? { fromText } : {}),
+            ...(toText ? { toText } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
@@ -3198,9 +3211,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // selection the bar could see: "select all N matching" pulls in records
       // the button's own eligibility check never evaluated, and running the
       // action on those would defeat the gate the author wrote.
+      // objectstack#45546 — a field update leaves out the records the caller
+      // may not edit; an answer still on the wire is waited for, so a press
+      // that outruns it does not write to them.
+      if (def.operation === 'update') await recordVerdict.settling();
       const { eligible, skipped } = partitionBulkRows(def, expanded, {
         scope: predicateScope,
         fields: objectSchema?.fields,
+        recordVerdict: recordVerdict.current,
       });
       setActiveBulkDef(await resolveDialogParams(def));
       setActiveBulkRows(eligible);
@@ -3949,6 +3967,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           actions={effectiveBulkActions ?? []}
           actionDefs={bulkActionDefs}
           objectFields={objectSchema?.fields}
+          recordVerdicts={recordVerdict}
           allMatchingSelected={selectAllMatching}
           totalMatching={canOfferSelectAllMatching ? resolvedTotalMatching : undefined}
           onAction={dispatchBulkAction}
@@ -4035,6 +4054,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       actionDefs={bulkActionDefs}
       pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
+      recordVerdicts={recordVerdict}
       onAction={dispatchBulkAction}
       onActionDef={dispatchBulkActionDef}
       onClearSelection={resetSelection}

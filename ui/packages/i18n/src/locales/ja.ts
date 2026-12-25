@@ -191,6 +191,7 @@ const ja = {
     completedNamed: '「{{action}}」が完了しました',
     failed: '操作に失敗しました',
     parallelFailed: '1 つ以上の並列操作が失敗しました',
+    serverFault: 'サーバーでエラーが発生したため、操作は完了しませんでした。もう一度お試しください。解決しない場合は、管理者にお問い合わせください。',
     recordStillLoading: 'このレコードはまだ読み込み中です。しばらくしてからもう一度お試しください。',
     serviceUnavailable: 'この操作に必要なサービスは、このシステムでは有効になっていません。管理者にお問い合わせください。',
     printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
@@ -204,6 +205,7 @@ const ja = {
   },
   validation: {
     required: "{{field}}は必須です",
+    requiredParts: "{{field}}には{{parts}}の入力が必要です",
     minLength: "{{field}}は{{min}}文字以上で入力してください",
     maxLength: "{{field}}は{{max}}文字以下で入力してください",
     min: "{{field}}は{{min}}以上にしてください",
@@ -223,6 +225,21 @@ const ja = {
     submitFailed: "保存できませんでした。もう一度お試しください。",
     environmentStarting: "システムを起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
     environmentStartingNoButton: "システムを起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
+    saveOutcome: {
+      confirming: "保存されたか確認しています",
+      checkAgain: "もう一度確認",
+      openSaved: "保存済みの内容を開く",
+      closeTitle: "保存されたか分からないまま閉じますか？",
+      closeMessage: "この内容はすでに保存されている可能性があります。もう一度入力する前に、一覧を確認してください。",
+      closeAnyway: "このまま閉じる",
+      unconfirmed: "接続が切れたため、保存されたかどうかまだ分かりません。入力した内容はすべて残っています。「{{button}}」をクリックすると、未保存の場合はここで保存されます。二重に保存されることはありません。",
+      unconfirmedList: "接続が切れたため、保存されたかどうか分かりません。もう一度試す前に一覧を確認してください。",
+      alreadySaved: "この内容はすでに保存されていますが、最新の変更は含まれていません。変更をメモしてから、保存済みの内容を開いて、もう一度入力してください。",
+      busy: "ほかのユーザーが保存中のため、保存されませんでした。しばらくしてからもう一度お試しください。",
+      interrupted: "保存が中断されたため、保存されませんでした。もう一度お試しください。",
+      tooLarge: "内容が多すぎて一度に保存できないため、保存されませんでした。行数を減らして保存してから、残りを追加してください。",
+      earlierAttempt: "前回の送信分は、すでに保存されている可能性があります。",
+    },
     saveTooLarge: "この保存には {{changes}} 件の変更が含まれていますが、一度に保存できるのは {{max}} 件までです。何も保存されていません。入力した内容はすべて残っています。{{over}} 件以上の変更を元に戻して保存してから、もう一度その変更を行ってください。",
     noPermissionToOpenRecord: "このレコードにアクセスする権限がありません。",
     recordNotFoundOrHidden: "このレコードは存在しないか、アクセスする権限がありません。",
@@ -807,6 +824,7 @@ const ja = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "閲覧権限がありません",
+      fieldGone: "{{column}}（項目はもう存在しません）",
       sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -991,6 +1009,9 @@ const ja = {
     groupBy: "グループ化",
     export: "エクスポート",
     exportAs: "{{format}}としてエクスポート",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "エクスポートには専用の権限が必要です。権限セットでオンにできます。",
+    openPermissionSets: "権限セットを開く",
     color: "色",
     rowColor: "行の色",
     colorByField: "フィールドで色分け",
@@ -1178,6 +1199,7 @@ const ja = {
     itemTitle: "タイムラインの項目",
   },
   gantt: {
+    loading: "ガントチャートを読み込み中…",
     viewMode: {
       day: "日",
       week: "週",
@@ -4579,6 +4601,10 @@ const ja = {
     totals: "合計",
     subtotal: "小計",
     loading: "読み込み中…",
+    noMeasures: "このレポートにはまだ指標がありません。表示するには指標を 1 つ以上選択してください。",
+    chartTypeUnsupported: "このレポートではチャートの種類「{{type}}」を描画できません。数値は表で確認できます。",
+    sourceUnsupported: "このデータソースはレポートに対応していません。",
+    nothingToDisplay: "表示するレポートがありません",
     forbiddenMessage: "このレポートのデータを表示する権限がありません。",
     dateRange: {
       from: "開始",
@@ -4586,6 +4612,7 @@ const ja = {
       comparePrevious: "前期と比較",
       datasetUnreadable: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」を読み込んで日付ディメンションを特定できませんでした（{{reason}}）。",
       noSingleDateDimension: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」は日付ディメンションを {{total}} 個宣言しています（{{found}}）。ちょうど 1 個である必要があります。レポートの dateRange.dimension で日付ディメンションを指定してください。",
+      dimensionWithoutField: "データセット「{{dataset}}」の日付ディメンション「{{dimension}}」にはフィールドが指定されていないため、レポートをこの期間で絞り込めません。",
     },
     aggregate: {
       count: "件数",
@@ -6078,6 +6105,7 @@ const ja = {
     saveAndContinue: '保存して続行',
     nextStep: '保存しました — 次のステップ',
     completed: 'フロー「{{flow}}」が完了しました',
+    waiting: 'フロー「{{flow}}」はまだ完了していません。現在待機中で、待機が終わると続行します。',
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',

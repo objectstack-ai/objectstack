@@ -57,6 +57,7 @@ import {
 } from '@object-ui/components';
 import { usePredicateScope } from '@object-ui/react';
 import { resolveSectionGroupReferences } from '@object-ui/plugin-form/core';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { evaluatePredicate, buildPredicateCtx, visibleOptions } from './predicate.js';
 import { isUnsetFieldValue } from './storedValue.js';
 import type { CelRefusalRow } from './celRefusalWords.js';
@@ -1106,7 +1107,10 @@ export function resolveFieldFace({
 
   // 2. A widget hint: the registry first, then the structural fallbacks, then
   // the announced JSON editor — the order of `FieldControl`'s `if (widget)` block.
-  if (widget) {
+  // A tag shows a name only, so a list holding an object (a book page's
+  // `{ doc, label }`) takes the face its value has without the hint.
+  const holdsObject = Array.isArray(value) && value.some((entry) => entry !== null && typeof entry === 'object');
+  if (widget && !(widget === 'string-tags' && holdsObject)) {
     if (WIDGETS[widget as RegisteredWidgetKey]) {
       return { kind: 'registered', widget: widget as RegisteredWidgetKey };
     }
@@ -1151,10 +1155,10 @@ export function resolveFieldFace({
   }
   if (effectiveType === 'array') {
     const itemsSchema = (effective?.items as JsonSchema | undefined) ?? {};
+    // A text box would write such a list's object back as `[object Object]`.
     if (
-      itemsSchema.type === 'string' ||
-      itemsSchema.type === 'number' ||
-      itemsSchema.type === 'integer'
+      !holdsObject &&
+      (itemsSchema.type === 'string' || itemsSchema.type === 'number' || itemsSchema.type === 'integer')
     ) {
       return { kind: 'scalar', effective };
     }
@@ -2904,7 +2908,7 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
@@ -2939,7 +2943,7 @@ function FieldControl({
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
           <SelectValue
             placeholder={defaultInEffect == null
-              ? t('engine.form.selectEllipsis', locale)
+              ? <ChoicePrompt locale={locale} />
               : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
           />
         </SelectTrigger>
@@ -3353,7 +3357,12 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema, specs))}
+        onChange={(v) => {
+          // An emptied list whose schema has a default goes back to it, as an
+          // emptied number box does (a connector's retried status codes).
+          const byDefault = Array.isArray(v) && v.length === 0 && !spec.required && Array.isArray(subSchema.default) && subSchema.default.length > 0;
+          onChange(compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs));
+        }}
       />
     );
   });
@@ -3536,6 +3545,13 @@ function RepeaterField({
     });
     onChange(next);
   };
+  /**
+   * What an edit of one card row writes. An optional name list the form declares
+   * leaves the row when it empties, as an emptied text box does: a book group's
+   * `pages: []` still replaces the group's name pattern, and lists nothing.
+   */
+  const written = (s: FormFieldSpec, sub: JsonSchema, v: unknown) =>
+    fieldsDeclared && !s.required && Array.isArray(v) && v.length === 0 && isNameListColumn(sub, v) ? undefined : v;
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
   const add = () => {
     const blank: Record<string, unknown> = {};
@@ -3775,7 +3791,7 @@ function RepeaterField({
                     widgetContext={widgetContext}
                     formData={row}
                     inactiveRetained={retained}
-                    onChange={(v) => update(idx, { [s.field]: v })}
+                    onChange={(v) => update(idx, { [s.field]: written(s, sub, v) })}
                   />
                 ))}
               </div>

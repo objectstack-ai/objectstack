@@ -2,11 +2,13 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { build, type Options } from 'tsup';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lockWaitLimit } from '@objectstack/core';
 
 import { bodyErrorPositionOf } from './body-error-position.js';
 import { configureJobWorkerEntry, jobWorkersStarted, type JobWorkerEntry } from './quickjs-job-worker-host.js';
@@ -30,7 +32,7 @@ beforeAll(async () => {
   workdir = mkdtempSync(fileURLToPath(new URL('../../node_modules/.job-worker-test-', import.meta.url)));
   // Outside the type-check program's `rootDir`, so loaded by URL.
   const { jobWorkerConfig } = (await import(new URL('../../tsup.config.ts', import.meta.url).href)) as { jobWorkerConfig: Options };
-  await build({ ...jobWorkerConfig, outDir: workdir, format: ['esm'], sourcemap: false, config: false, silent: true });
+  await build({ ...jobWorkerConfig, outDir: workdir, sourcemap: false, config: false, silent: true });
   worker = { url: pathToFileURL(join(workdir, 'quickjs-job-worker.js')) };
 }, 60_000);
 afterAll(() => rmSync(workdir, { recursive: true, force: true }));
@@ -79,8 +81,37 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     expect(jobWorkersStarted()).toBe(2);
   });
 
-  it('the worker does not load the engine: every run would pay for it at its start', () => {
-    expect(readFileSync(fileURLToPath(worker.url), 'utf8')).not.toMatch(/from\s*["']@objectstack\/objectql["']/);
+  it('the worker loads the VM and nothing else: every run would pay for it at its start', () => {
+    // No engine, no `@objectstack/lint`, and no `@objectstack/spec`, which brings zod.
+    const built = readFileSync(fileURLToPath(worker.url), 'utf8');
+    const loaded = [...built.matchAll(/^(?:import|export)\b[^;"']*["']([^"'\n]+)["'];$/gm)].map(([, from]) => from);
+    expect(loaded).toContain('worker_threads');
+    expect(loaded.filter((from) => !isBuiltin(from))).toEqual(['quickjs-emscripten']);
+    expect(built).not.toMatch(/\b(?:import|require)\(\s*["']/);
+  });
+
+  it('the CommonJS build of the worker starts too', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    configureJobWorkerEntry({ url: pathToFileURL(join(workdir, 'quickjs-job-worker.cjs')) });
+    expect((await job('return 6 * 7;')).value).toBe(42);
+    expect({ started: jobWorkersStarted(), warned: warn.mock.calls }).toEqual({ started: 1, warned: [] });
+  });
+
+  it('a commit on its way when the time limit ends is waited for', async () => {
+    const steps: string[] = [];
+    const object = () => ({ insert: async () => (steps.push('insert'), {}) });
+    const api = {
+      object,
+      beginTransaction: async () => ({ ctx: { object }, handle: 'tx', owned: true }),
+      commitTransaction: async () => { await new Promise((resolve) => setTimeout(resolve, 900)); steps.push('committed'); },
+      rollbackTransaction: async () => void steps.push('rollback'),
+    };
+    const { value } = await new QuickJSScriptRunner({ wallCeilingMs: 400 }).run(
+      { language: 'js', source: `await ctx.api.transaction(async () => { await ctx.api.object('item').insert({}); }); return 'done';`, capabilities: ['api.write', 'api.transaction'], timeoutMs: 300 },
+      { input: undefined, api },
+      { origin: { kind: 'job', name: 'nightly' } },
+    );
+    expect({ value, steps, started: jobWorkersStarted() }).toEqual({ value: 'done', steps: ['insert', 'committed'], started: 1 });
   });
 
   it('a hook and an action run where they did: no worker starts for them', async () => {
@@ -216,6 +247,19 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     ));
     expect((refusal as SandboxError).innerMessage).toBe('Stop here');
     expect(steps).toEqual([['inside 1', { n: 1 }], ['commit', 0], ['outside', { n: 2 }], ['inside 2', { n: 3 }], ['rollback', 1]]);
+  });
+
+  it('every host call is made under the one limit of the run, the first and the last alike', async () => {
+    const before = Date.now();
+    const seen: unknown[] = [];
+    await job(
+      `for (let n = 0; n < 2; n++) await ctx.api.object('item').find({}); return 1;`,
+      { input: undefined, api: { object: () => ({ find: async () => (seen.push(lockWaitLimit()), []) }) } },
+      { timeoutMs: 60_000 },
+    );
+    expect(seen).toEqual([seen[0], seen[0]]);
+    expect(seen[0]).toBeGreaterThanOrEqual(before + 60_000);
+    expect(seen[0]).toBeLessThanOrEqual(Date.now() + 60_000);
   });
 });
 

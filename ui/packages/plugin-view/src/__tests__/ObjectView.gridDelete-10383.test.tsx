@@ -50,7 +50,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 
@@ -59,7 +59,12 @@ import '@testing-library/jest-dom';
 // standalone `object-view` runs on — and is every case's default; only the
 // permission cases swap in the stub.
 const { permsStub, permState } = vi.hoisted(() => {
-  const permState = { permDelete: true, noProvider: true };
+  const permState = {
+    permDelete: true,
+    noProvider: true,
+    /** The server's effective object map, as the provider hands it on. */
+    objects: undefined as Record<string, Record<string, unknown>> | undefined,
+  };
   return {
     permState,
     permsStub: {
@@ -68,6 +73,9 @@ const { permsStub, permState } = vi.hoisted(() => {
       getObjectApiOperations: () => undefined,
       can: (_obj: string, action: string) =>
         action === 'delete' ? permState.permDelete : true,
+      get effectiveObjects() {
+        return permState.objects;
+      },
     },
   };
 });
@@ -87,6 +95,7 @@ import { toast } from '@object-ui/components';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { attachCascadeDeleteObjects } from '@object-ui/core';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
 import { ObjectView } from '../ObjectView';
 import { installExplainDouble } from './explainDouble';
@@ -105,6 +114,7 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   permState.permDelete = true;
   permState.noProvider = true;
+  permState.objects = undefined;
   installExplainDouble();
   successSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id' as never);
   errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id' as never);
@@ -278,6 +288,63 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
   });
 });
 
+describe('objectstack#45418 — the question names the objects whose records go with the rows', () => {
+  const CHILDREN: Record<string, string> = { task: 'Task', member: 'Member' };
+
+  /** The object's definition carries the served cascade list; the first read of a child's label waits for `held`. */
+  function cascading(held?: Promise<void>) {
+    const ds = makeDataSource();
+    const own = ds.getObjectSchema.getMockImplementation()!;
+    ds.getObjectSchema.mockImplementation((async (name: string) => {
+      if (!CHILDREN[name]) return attachCascadeDeleteObjects(await own(), Object.keys(CHILDREN));
+      const wait = held;
+      held = undefined;
+      await wait;
+      return { name, label: CHILDREN[name], fields: {} };
+    }) as never);
+    return ds;
+  }
+  const SENTENCE = 'This also deletes their related records in: Task, Member.';
+
+  it('for one row', async () => {
+    renderView(cascading());
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    expect(await confirmDialog()).toHaveTextContent(`Are you sure you want to delete this record? ${SENTENCE}`);
+  });
+
+  it('for the selected rows', async () => {
+    renderView(cascading());
+    await settled();
+    selectRows(['Alice', 'Bob']);
+    fireEvent.click(await screen.findByTestId('bulk-action-delete'));
+    expect(await confirmDialog()).toHaveTextContent(`Delete 2 selected records? ${SENTENCE}`);
+  });
+
+  it('says nothing of them where the server sends no list', async () => {
+    renderView(makeDataSource());
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    expect(await confirmDialog()).not.toHaveTextContent('This also deletes');
+  });
+
+  it('a question asked while the names are read replaces the first, and deletes its own row alone', async () => {
+    let release!: () => void;
+    const ds = cascading(new Promise<void>((resolve) => { release = resolve; }));
+    renderView(ds);
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await userEvent.click((await openRowMenu('Bob'))!);
+    const dialog = await confirmDialog();
+    await act(async () => release());
+    expect(within(dialog).getByRole('heading')).toHaveTextContent('Delete Test object "Bob"?');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(ds.delete).toHaveBeenCalledTimes(1));
+    expect(ds.delete.mock.calls[0][1]).toBe('r2');
+  });
+});
+
 describe('objectui#10383 — bulk Delete on the registered object-view path', () => {
   it('confirms once for the selection, calls dataSource.delete per record, and the rows are gone', async () => {
     const ds = makeDataSource();
@@ -403,5 +470,41 @@ describe('objectui#11695 — the row Delete names the row in zh', () => {
 
     await userEvent.click(confirm);
     await waitFor(() => expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) }));
+  });
+});
+
+/**
+ * objectstack#45208 — this host reads the core's one answer to "may a restore
+ * be offered" (`recycleBinRestoreOf`): the grant, and `restore` among the
+ * operations the server serves on the object.
+ */
+describe('objectstack#45208 — the delete toast offers Undo only where a restore is served', () => {
+  it.each([
+    ['not served', ['get', 'list', 'delete', 'purge'], false],
+    ['control: served', ['get', 'list', 'delete', 'restore', 'purge'], true],
+    ['control: no apiOperations on the entry', undefined, true],
+  ])('%s', async (_label, apiOperations, offered) => {
+    permState.noProvider = false;
+    permState.objects = {
+      [OBJECT]: { allowRead: true, allowDelete: true, manageRecycleBin: true, ...(apiOperations ? { apiOperations } : {}) },
+    };
+    const base = makeDataSource();
+    const ds = {
+      ...base,
+      delete: vi.fn(async (object: string, id: string, opts?: { onRecycleBinEntry?: (entryId: string) => void }) => {
+        opts?.onRecycleBinEntry?.('rb1');
+        return base.delete(object, id);
+      }),
+      restoreRecycleBinEntry: vi.fn(async () => ({})),
+    };
+    renderView(ds as unknown as ReturnType<typeof makeDataSource>);
+    await settled();
+
+    await userEvent.click((await openRowMenu('Alice'))!);
+    await userEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
+    const action = (successSpy.mock.calls[0][1] as { action?: { label: string } } | undefined)?.action;
+    expect(action !== undefined).toBe(offered);
   });
 });

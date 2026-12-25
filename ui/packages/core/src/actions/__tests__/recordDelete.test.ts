@@ -274,12 +274,45 @@ describe('recordDelete.run — a batch with refusals names the reasons (objectst
     });
   });
 
+  it('a refusal with words marked for the user reads as those words, not as its message (objectstack#45450)', async () => {
+    const locked = Object.assign(new Error('RECORD_LOCKED: Event "e1" is locked by an approval'), {
+      userMessage: 'Event "e1" is locked by an approval',
+    });
+    const c = refusing({ a: locked, b: new Error(RESTRICT) }, undefined);
+    await recordDelete.run(c.deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });
+    expect(c.toast.error).toHaveBeenCalledWith(expect.any(String), {
+      description: `Event "e1" is locked by an approval\n${RESTRICT}`,
+    });
+  });
+
   it('CONTROL — refusals that carry no message keep the bare count toast, with no description', async () => {
     const c = refusing({ a: new Error(''), b: { status: 500 } }, undefined);
     await recordDelete.run(c.deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });
 
     expect(c.toast.error).toHaveBeenCalledTimes(1);
     expect(c.toast.error).toHaveBeenCalledWith('objectActions.bulkDeletePartial {"succeeded":0,"failed":2}');
+  });
+
+  it('one refused record reads as the words marked for the user, on the error or in its details (objectstack#45485)', async () => {
+    const words = 'This invoice is closed, so it cannot be deleted';
+    const onError = Object.assign(new Error('RECORD_CLOSED: crm_event e1'), { userMessage: words });
+    const inDetails = Object.assign(new Error('RECORD_CLOSED: crm_event e1'), { details: { userMessage: words } });
+    for (const refusal of [onError, inDetails]) {
+      const c = refusing({ e1: refusal });
+      await recordDelete.run(c.deps, { params: { record: ev('e1', 'Kickoff') }, recordId: 'e1' });
+      expect(c.toast.error).toHaveBeenCalledTimes(1);
+      expect(c.toast.error).toHaveBeenCalledWith('objectActions.deleteFailed {"label":"Lead"}', { description: words });
+    }
+  });
+
+  it("CONTROL — one refused record of an external datasource still reads as the read-only sentence", async () => {
+    const c = refusing({
+      e1: Object.assign(new Error('EXTERNAL_WRITE_FORBIDDEN: datasource flags …'), { code: 'EXTERNAL_WRITE_FORBIDDEN' }),
+    });
+    await recordDelete.run(c.deps, { params: { record: ev('e1', 'Kickoff') }, recordId: 'e1' });
+    expect(c.toast.error).toHaveBeenCalledWith('objectActions.deleteFailed {"label":"Lead"}', {
+      description: 'form.readOnlyExternalSource',
+    });
   });
 
   it('CONTROL — the one-record refusal toast is unchanged', async () => {

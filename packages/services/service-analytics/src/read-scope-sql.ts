@@ -26,7 +26,7 @@ import {
   type FixedReadLeafBrand,
   type FixedReadLeafName,
 } from '@objectstack/spec/data';
-import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { MYSQL_FIXED_READ_LEAF_PLAN_HINT, describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
 // The comparison operators a JSON-stored column cannot answer as a scalar,
 // asked by {@link assertNoScalarComparisonOnJsonStoredField}.
 import { JSON_COLUMN_INCOMPATIBLE_OPERATORS, type JsonColumnFieldClass } from '@objectstack/core';
@@ -53,7 +53,7 @@ import type { EngineFilterJudgement, EngineFilterJudgementOptions } from '@objec
 import type { ReadScopeFilterJudge } from './strategies/types.js';
 import { type LikeShape } from './like-pattern.js';
 import { integerColumnComparison, type ComparisonSide } from './integer-column-comparison-sql.js';
-import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason } from './text-match-sql.js';
+import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason, type AnalyticsSqlDialect } from './text-match-sql.js';
 // [#41875] The scope leaves in the executing dialect's identifier quote.
 import { lowerIdentifierQuotes, type IdentifierQuoteRefusal } from './sql-identifier-quote.js';
 import { containsMembershipSql, isJsonStoredShape } from './contains-membership-sql.js';
@@ -1477,6 +1477,20 @@ export function fixedReadLeavesIn(scope: unknown): FixedReadLeaf[] {
   };
   visit(scope);
   return leaves;
+}
+
+/**
+ * [ADR-0170 D3] The optimizer hint a statement carries after its top `SELECT`
+ * when any of the read scopes compiled into it holds a fixed-read leaf, or
+ * `''`. MySQL only: without it, MySQL may run the leaf's subquery once per
+ * record of a count over many (`MYSQL_FIXED_READ_LEAF_PLAN_HINT`,
+ * `@objectstack/core`, says why, and is the text `driver-sql` renders too). The
+ * hint does nothing inside a subquery, so it is the statement's, ⛔ never the
+ * compiled scope's.
+ */
+export function fixedReadLeafPlanHintSql(dialect: AnalyticsSqlDialect, scopes: readonly unknown[]): string {
+  if (dialect !== 'mysql' || !scopes.some((scope) => fixedReadLeavesIn(scope).length > 0)) return '';
+  return `/*+ ${MYSQL_FIXED_READ_LEAF_PLAN_HINT} */ `;
 }
 
 /**

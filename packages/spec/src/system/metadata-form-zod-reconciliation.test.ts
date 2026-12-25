@@ -887,6 +887,21 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
   },
+  // The two documentation types carry the same declaration.
+  ...(['doc', 'book'] as const).map((type): OmitEntry => ({
+    kind: 'omit',
+    type,
+    path: ROOT_PATH,
+    key: 'overrides',
+    why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
+  })),
+  {
+    kind: 'omit',
+    type: 'connector',
+    path: ROOT_PATH,
+    key: 'authentication',
+    why: "refused on an authored connector unless it is `none`, which is its default: this is the runtime shape that carries secrets inline, supplied by the plugin that registers the connector, and a saved connector is stored whole. The form offers `auth`, which names each secret by its reference",
+  },
   {
     kind: 'omit',
     type: 'job',
@@ -1943,7 +1958,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

@@ -30,6 +30,14 @@
  *    and stays until the author edits or saves again.
  *  - Read-only (installed, declared in code, or a caller who may not author):
  *    the same page with no write control and one line saying why.
+ *  - The tools every item page has (objectstack#45242): References, History and
+ *    Source after the six tabs, ‹ › through the list, the draft review
+ *    (`StudioAccessItemTools.tsx`), and a set's own: Explain access, "New
+ *    similar", the suggested audiences, the rules as expressions and the
+ *    fields' row conditions
+ *    (`StudioAccessSetTools.tsx`). Every one that edits edits the page's one
+ *    buffer, so its save is a draft too; an unfinished record rule holds the
+ *    save and says why.
  */
 
 import * as React from 'react';
@@ -52,13 +60,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  cn,
 } from '@object-ui/components';
 import { toast } from 'sonner';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
+import type { ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
+import type { DraftChange } from '@object-ui/data-objectstack';
 import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { PackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
@@ -83,6 +92,7 @@ import {
   studioAccessSetTabOf,
   studioAccessSetsPath,
   type StudioAccessSetTab,
+  type StudioAccessToolAddress,
 } from './studioAccessAddress.js';
 import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
@@ -99,6 +109,25 @@ import {
   type AdminScopeDraft,
 } from './studioAccessModel.js';
 import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
+import {
+  AccessDraftLine,
+  AccessItemMenu,
+  AccessItemPager,
+  AccessToolPanel,
+  AccessToolTabLinks,
+  accessTabClass,
+  isAiDraft,
+  useAccessDraftReview,
+  useAccessToolTabs,
+} from './StudioAccessItemTools.js';
+import { STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
+import {
+  AccessFieldCondition,
+  AccessRuleExpressions,
+  useSaveHold,
+  AccessSuggestions,
+  useAccessSetMenu,
+} from './StudioAccessSetTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -108,7 +137,15 @@ import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } fro
  */
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'read'; of: string; body: SetDefinition; pin: DraftPin | null; fromDraft: boolean }
+  | {
+      kind: 'read';
+      of: string;
+      body: SetDefinition;
+      pin: DraftPin | null;
+      fromDraft: boolean;
+      changes: DraftChange[] | null;
+      verdict?: ServerDiagnostics;
+    }
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
@@ -189,7 +226,7 @@ export function StudioAccessSetPage({
   customized,
   onDraftSaved,
 }: StudioAccessSetPageProps): React.ReactElement {
-  const { c } = useStudioAccessCopy();
+  const { c, locale } = useStudioAccessCopy();
   const { c: pc } = usePermissionSetsCopy();
   const client = useMetadataClient();
   const navigate = useNavigate();
@@ -198,7 +235,7 @@ export function StudioAccessSetPage({
   const tab = studioAccessSetTabOf(searchParams);
   const { label: objectLabel } = useObjectLabels();
   const { items: appItems } = useMetadataType('app');
-  // The served object rows: `useObjectLabels` keeps only name and label, and the closure reads
+  // The served object rows: `useObjectLabels` keeps no owning package, and the closure reads
   // `_packageId` / `isSystem` (objectstack#42691: read off the labels, every object was unpackaged).
   const { items: objectItems } = useMetadataType('object');
   const closure = usePackageObjectClosure(packageId);
@@ -210,6 +247,13 @@ export function StudioAccessSetPage({
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<'edit' | 'admin' | 'discard' | null>(null);
+  const tools = useAccessToolTabs();
+  const review = useAccessDraftReview(client, { type: 'permission', name, packageId });
+  const menu = useAccessSetMenu({
+    packageId,
+    name,
+    offerNewSimilar: readOnlyReason === 'installed' || readOnlyReason === 'code',
+  });
 
   // The set as its author stored it, and the pin of its next draft save; read
   // again after every write and every publish (the list's refresh key), but
@@ -220,6 +264,7 @@ export function StudioAccessSetPage({
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
   const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const { hold, judging } = useSaveHold(dirty ? current : null, loaded.kind === 'read' ? loaded.verdict : undefined, base);
   const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
   const noteRead = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
@@ -234,7 +279,15 @@ export function StudioAccessSetPage({
         if (cancelled) return;
         setReading(false);
         if (read.kind === 'read') {
-          setLoaded({ kind: 'read', of: readOf, body: read.body as SetDefinition, pin: read.pin, fromDraft: read.fromDraft });
+          setLoaded({
+            kind: 'read',
+            of: readOf,
+            body: read.body as SetDefinition,
+            pin: read.pin,
+            fromDraft: read.fromDraft,
+            changes: read.changes ?? null,
+            verdict: read.verdict,
+          });
         } else setLoaded(read);
       },
       (err: unknown) => {
@@ -373,7 +426,18 @@ export function StudioAccessSetPage({
     return null;
   }
 
-  const tabHref = (t: StudioAccessSetTab) => studioAccessSetPath(packageId, name, t);
+  /**
+   * The published set changed under the page. An unsaved edit goes, as the question said: the buffer
+   * is the whole body from before the rollback, and saving it would write back what was rolled back.
+   */
+  async function rolledBack() {
+    setEdit(null);
+    readAgain();
+    onDraftSaved?.();
+    await data.refresh();
+  }
+
+  const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-set-page" data-set={name}>
@@ -390,13 +454,19 @@ export function StudioAccessSetPage({
           </h1>
           {isHighPrivilege(current, declared) && <HighPrivilegeTag />}
           {loaded.fromDraft && <DraftChip />}
-          {canWrite && (
-            <div className="ml-auto flex items-center gap-1.5">
+          <div className="ms-auto flex items-center gap-1.5">
+            <AccessItemPager
+              names={orderAccessItems(data.sets).map((s) => s.name)}
+              current={name}
+              hrefOf={(to) => studioAccessSetPath(packageId, to)}
+            />
+            {canWrite && (
               <Button size="sm" variant="outline" disabled={reading} onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
                 {c('set.edit')}
               </Button>
-            </div>
-          )}
+            )}
+            <AccessItemMenu>{menu.items}</AccessItemMenu>
+          </div>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           {description}
@@ -404,20 +474,21 @@ export function StudioAccessSetPage({
           {c('set.systemName')} <span className="font-mono">{name}</span>
         </p>
         <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="studio-access-set-tabs">
-          {STUDIO_ACCESS_SET_TABS.map((t) => (
-            <Link
-              key={t}
-              to={tabHref(t)}
-              aria-current={t === tab ? 'page' : undefined}
-              data-testid={`studio-access-set-tab-${t}`}
-              className={cn(
-                'whitespace-nowrap border-b-2 pb-2',
-                t === tab ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tabLabel(t)}
-            </Link>
-          ))}
+          {STUDIO_ACCESS_SET_TABS.map((t) => {
+            const active = tools.open === null && t === tab;
+            return (
+              <Link
+                key={t}
+                to={tabHref(t)}
+                aria-current={active ? 'page' : undefined}
+                data-testid={`studio-access-set-tab-${t}`}
+                className={accessTabClass(active)}
+              >
+                {tabLabel(t)}
+              </Link>
+            );
+          })}
+          <AccessToolTabLinks tools={tools} hrefOf={tabHref} testIdPrefix="studio-access-set-tab" />
         </nav>
       </div>
       <div className="flex-1 space-y-3 p-4 sm:p-6" inert={reading} aria-busy={reading} data-testid="studio-access-set-body">
@@ -428,20 +499,32 @@ export function StudioAccessSetPage({
           </div>
         )}
         {loaded.fromDraft && (
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-            data-testid="studio-access-set-draft-line"
-          >
-            <span className="min-w-0 flex-1">{c('draft.line')}</span>
-            {canWrite && (
-              <Button size="sm" variant="outline" onClick={() => setDialog('discard')} data-testid="studio-access-set-discard-draft">
-                {c('draft.discard')}
-              </Button>
-            )}
-          </div>
+          <AccessDraftLine
+            text={c('draft.line')}
+            ai={isAiDraft(loaded.changes)}
+            onReview={review.ask}
+            onDiscard={canWrite ? () => setDialog('discard') : undefined}
+            testId="studio-access-set-draft-line"
+            discardTestId="studio-access-set-discard-draft"
+          />
         )}
-        {tab === 'objects' && (
+        {menu.strip}
+        {tools.open && (
+          <AccessToolPanel
+            open={tools.open}
+            type="permission"
+            name={name}
+            packageId={packageId}
+            body={current}
+            dirty={dirty}
+            onChange={onChange as ((next: Record<string, unknown>) => void) | undefined}
+            onRolledBack={canWrite ? () => void rolledBack() : undefined}
+            hrefOf={tabHref}
+          />
+        )}
+        {!tools.open && tab === 'objects' && (
           <>
+            <AccessSuggestions packageId={packageId} sets={data.sets} />
             <SuggestionRow
               on={suggested}
               block={suggestionBlock ? bitWords(suggestionBlock, pc, objectLabel) : null}
@@ -453,15 +536,36 @@ export function StudioAccessSetPage({
               offerObject={admitted ? (o) => admitted.has(o) : undefined}
               groupObject={groupObject}
               addObjectHint={closure ? c('obj.addHint') : undefined}
+              tools={{
+                ...STUDIO_OBJECT_TOOLS,
+                conditionEditor: (target) => (
+                  <AccessFieldCondition
+                    key={`${target.object}.${target.field}`}
+                    {...target}
+                    definition={current}
+                    onChange={onChange}
+                  />
+                ),
+              }}
             />
           </>
         )}
-        {tab === 'system' && <SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
-        {tab === 'rules' && <RecordRulesTab definition={current} onChange={onChange} />}
-        {tab === 'apps' && (
+        {!tools.open && tab === 'system' && <SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
+        {!tools.open && tab === 'rules' && (
+          <div className="space-y-3">
+            <RecordRulesTab definition={current} onChange={onChange} handWrittenHint={c('rules.handWritten')} />
+            <AccessRuleExpressions
+              definition={current}
+              verdict={loaded.verdict}
+              verdictBody={base}
+              onChange={onChange}
+            />
+          </div>
+        )}
+        {!tools.open && tab === 'apps' && (
           <AppVisibilityTab definition={current} onChange={onChange} offerApp={(app) => appsOfPackage.has(app)} />
         )}
-        {tab === 'admin' && (
+        {!tools.open && tab === 'admin' && (
           <DelegatedAdminTab
             scope={adminScopeOf(current)}
             setLabel={(set) => accessLabelOf(data.sets.find((s) => s.name === set) ?? { name: set, body: {} })}
@@ -470,7 +574,7 @@ export function StudioAccessSetPage({
             onRemove={() => onChange?.(withAdminScope(current, null))}
           />
         )}
-        {tab === 'usage' && <UsageTab packageId={packageId} used={used} />}
+        {!tools.open && tab === 'usage' && <UsageTab packageId={packageId} used={used} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-set-save-bar" role="region">
@@ -481,11 +585,16 @@ export function StudioAccessSetPage({
                 {saveError}
               </span>
             )}
+            {hold && (
+              <span className="mt-1 block text-destructive" role="status" data-testid="studio-access-set-save-held">
+                {hold}
+              </span>
+            )}
           </span>
           <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
             {c('save.discard')}
           </Button>
-          <Button size="sm" disabled={saving || reading} onClick={() => void save()} data-testid="studio-access-set-save">
+          <Button size="sm" disabled={saving || reading || judging || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
             {saving ? c('save.saving') : c('save.save')}
           </Button>
         </div>
@@ -495,6 +604,8 @@ export function StudioAccessSetPage({
           {saveError}
         </p>
       )}
+      {review.sheet}
+      {menu.dialogs}
       {dialog === 'edit' && (
         <EditSetDialog
           label={accessLabelOf(item)}

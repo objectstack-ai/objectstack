@@ -911,6 +911,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大文件大小",
         helpText: "允许的最大文件大小，单位为字节（正整数）。写入时在服务端按已记录的文件大小校验——没有记录大小的文件不会被它拦下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必须填写的部分：街道、城市、省 / 州、邮政编码、国家 / 地区。除非字段本身必填，否则整个地址仍可留空；只要填写了任一部分，或字段本身必填，这里选中的每一部分都必须填写。未设置：填写任一部分即可。"
+      },
       accept: {
         label: "允许的文件类型",
         helpText: "允许上传的类型，可写 MIME 类型、type/* 通配符或 .ext 后缀（例如 image/*、.pdf）。提供给文件选择器，并在写入时于服务器端对照已存储的文件再次检查。未设置：任何类型。"
@@ -1176,7 +1180,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "触发时执行的内联表达式或沙箱 JavaScript"
       },
       legacy_handler: {
-        label: "旧版处理器",
+        label: "旧版处理程序",
         description: "函数名引用——已废弃，请改用 body"
       },
       execution: {
@@ -1236,7 +1240,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       refusals: {
         label: "拒绝目录",
-        helpText: "拒绝目录，以钩子抛出的 SCREAMING_SNAKE 错误码为键（例如 CLEAN_VERSION_REQUIRED）。调用方读到声明的提示语（按其语言翻译）和声明的状态码。适用于 JavaScript（L2）正文或处理器；表达式正文声明会被拒绝"
+        helpText: "拒绝目录，以钩子抛出的 SCREAMING_SNAKE 错误码为键（例如 CLEAN_VERSION_REQUIRED）。调用方读到声明的提示语（按其语言翻译）和声明的状态码。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "refusals.message": {
         label: "提示语",
@@ -1260,7 +1264,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理器；表达式正文声明会被拒绝"
+        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
@@ -1271,8 +1275,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "句子可填入的名称（例如 lead）：代码请求 ctx.text(key, { lead })，{{ lead }} 占位符即显示该值。不填：句子为纯文本"
       },
       handler: {
-        label: "处理器",
-        helpText: "处理器函数名（已废弃——建议使用 body）"
+        label: "处理程序",
+        helpText: "处理程序函数名（已废弃——建议使用 body）"
       },
       async: {
         label: "异步",
@@ -3213,7 +3217,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基础信息",
-        description: "流程标识与启动方式"
+        description: "流程的名称和用途"
       },
       canvas: {
         label: "画布",
@@ -3403,6 +3407,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "已启用",
         helpText: "关闭后保留任务，但不再运行。"
       },
+      organization: {
+        label: "组织",
+        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
+      },
       schedule: {
         label: "调度计划",
         helpText: "先选择任务怎样重复，再填写随之出现的各项。"
@@ -3439,10 +3447,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "导入映射",
         helpText: "导入映射的名称，使用 snake_case。它必须从连接器或数据源读取数据；数据写入哪个对象、怎样写入，都由它决定。"
-      },
-      organization: {
-        label: "组织",
-        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
       },
       timeoutMs: {
         label: "时限（毫秒）",
@@ -3496,8 +3500,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一次运行最多使用多少内存，以 MB 计，最大 256。"
       },
       handler: {
-        label: "处理器",
-        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。"
+        label: "处理程序",
+        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。清空后任务改为导入数据；带代码的任务不能在这里保存。"
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "文档",
     description: "以 Markdown 编写的帮助页面，可由软件包随附，也可自行编写",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "文档叫什么，读者怎样找到它。"
+      },
+      page: {
+        label: "文档",
+        description: "文档的正文、译文，以及它在手册中的位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "读者看到的标题。留空则显示文档名称。"
       },
-      group: {
-        label: "分组"
-      },
-      tags: {
-        label: "标签"
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case，也用作文档地址。文档创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句话说明文档内容，显示在文档列表中。"
+      },
+      order: {
+        label: "排序",
+        helpText: "文档在分组中的位置：数字小的在前，相同时按标题排列。"
+      },
+      tags: {
+        label: "标签",
+        helpText: "手册分组可以按标签收集文档：带有该标签的文档都会列出。"
+      },
+      group: {
+        label: "分组",
+        helpText: "文档所属的手册分组，填写分组的键。分组已按名称或标签收集到此文档时，请留空。"
+      },
+      content: {
+        label: "正文",
+        helpText: "文档的正文，使用 Markdown 编写。"
+      },
+      translations: {
+        label: "译文",
+        helpText: "文档的其他语言版本，每种语言一项，例如 zh-CN。读者的语言没有译文时，显示上面的正文。"
+      },
+      "translations.label": {
+        label: "显示名称",
+        helpText: "这种语言的标题。"
+      },
+      "translations.description": {
+        label: "描述",
+        helpText: "这种语言的一句话说明。"
+      },
+      "translations.content": {
+        label: "正文",
+        helpText: "这种语言的文档正文，使用 Markdown 编写。"
       }
     }
   },
   book: {
     label: "文档手册",
     description: "将帮助页面按顺序分节组织的目录",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "手册叫什么，谁可以阅读。"
+      },
+      contents: {
+        label: "目录",
+        description: "读者看到的分组。每个分组按名称或标签收集文档，也可以直接列出文档。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "读者看到的标题。留空则显示手册名称。"
       },
-      audience: {
-        label: "受众"
-      },
-      groups: {
-        label: "分组"
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。手册创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "手册包含哪些内容。"
+      },
+      audience: {
+        label: "受众",
+        helpText: "谁可以阅读这本手册。留空则为所有已登录的人。如需只开放给某个权限集或某项能力，请在手册的源代码中设置。",
+        options: {
+          org: "所有已登录的人",
+          public: "任何人，无需登录"
+        }
+      },
+      slug: {
+        label: "地址",
+        helpText: "手册网址的最后一段。留空则由名称生成。"
+      },
+      icon: {
+        label: "图标",
+        helpText: "显示在标题旁边。"
+      },
+      order: {
+        label: "排序",
+        helpText: "手册在手册列表中的位置：数字小的在前。"
+      },
+      groups: {
+        label: "分组",
+        helpText: "每个分组一项，按阅读顺序排列。"
+      },
+      "groups.label": {
+        label: "显示名称",
+        helpText: "分组标题。"
+      },
+      "groups.key": {
+        label: "键",
+        helpText: "简短标识，使用 snake_case，在本手册内唯一。文档填写它即可加入该分组。"
+      },
+      "groups.include": {
+        label: "收集的文档",
+        helpText: "要收集的文档名称，* 代表任意文字。例如 crm_guide_* 会收集名称以 crm_guide_ 开头的所有文档。如需按标签收集，请在手册的源代码中设置。"
+      },
+      "groups.pages": {
+        label: "按此顺序的文档",
+        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。"
+      },
+      "groups.order": {
+        label: "排序",
+        helpText: "分组在手册中的位置：数字小的在前。留空则按此处的排列顺序。"
+      },
+      "groups.package": {
+        label: "软件包",
+        helpText: "从哪个软件包收集文档，填写软件包 ID。留空则为手册所在的软件包。"
       }
     }
   },
@@ -3914,7 +4012,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "允许运行通过模型供应商自带的搜索工具搜索网页。默认关闭。搜索词由模型根据运行读取的内容（记录以及技能读取的任何内容）生成，并由供应商作为网页搜索执行，因此这些文字会离开模型调用。搜索结果是公开网页上的文字，会进入运行并可能改变回复。尚未生效：在读取此设置的托管运行时上线前，运行既不会搜索，也不会被拒绝。上线后，当前环境的 AI 设置或模型所属供应商不支持联网搜索时，运行会被拒绝。"
       },
       writeBack: {
-        label: "回写字段",
+        label: "回写目标",
         helpText: "运行结果写入的对象，以及它的字段（1 到 5 个），每个字段写入一个值：文本、多行文本、Markdown、数字、布尔或单选字段。发布时会拒绝不存在的对象或字段、其他类型或重复列出的字段、多选字段、没有自带选项的单选字段，以及没有同时设定最小值和最大值的数字字段。"
       },
       "writeBack.object": {
@@ -3952,7 +4050,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "条件",
-        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。留空表示每次这样的变化都运行。"
+        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。新建的记录没有 previous：条件读取它的字段时，不会为新记录开始运行。留空表示每次这样的变化都运行。"
       },
       guardrails: {
         label: "护栏",
@@ -4261,6 +4359,237 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "refresh.onRecordChange": {
         label: "记录变更时同步",
         helpText: "在记录创建、修改和删除时保持索引同步（默认开启）。关闭：由外部索引器维护索引，平台既不同步也不构建它。"
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "连接器叫什么，是否在用。"
+      },
+      connection: {
+        label: "连接",
+        description: "连接器怎样访问对方系统，怎样登录。"
+      },
+      actions: {
+        label: "操作",
+        description: "流程可以让连接器做什么。"
+      },
+      limits: {
+        label: "时限与重试",
+        description: "等待对方系统多久，什么情况下再试。"
+      },
+      notes: {
+        label: "备注"
+      }
+    },
+    fields: {
+      label: {
+        label: "显示名称",
+        helpText: "给人看的名称，例如“账单 API”。"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。流程用它调用连接器，连接器创建后不能修改。"
+      },
+      type: {
+        label: "系统类型",
+        helpText: "连接器连接的是哪一类系统。",
+        options: {
+          saas: "业务应用",
+          database: "数据库",
+          file_storage: "文件存储",
+          message_queue: "消息队列",
+          api: "Web 服务（API）",
+          custom: "其他"
+        }
+      },
+      icon: {
+        label: "图标",
+        helpText: "显示在名称旁边。"
+      },
+      description: {
+        label: "描述",
+        helpText: "连接器的用途。"
+      },
+      enabled: {
+        label: "已启用",
+        helpText: "关闭后保留连接器，但不再使用。"
+      },
+      provider: {
+        label: "提供方",
+        helpText: "由谁发出调用：rest、openapi、mcp，或插件添加的提供方。留空则只登记这个系统，不能调用。"
+      },
+      providerConfig: {
+        label: "提供方设置",
+        helpText: "提供方的设置，使用 JSON。rest 填写基础地址：{\"baseUrl\": \"https://api.example.com\"}。openapi 再加上 \"spec\"，填写 API 描述文件的地址。mcp 填写 \"transport\"。不要在这里填写密码或密钥。"
+      },
+      auth: {
+        label: "登录方式",
+        helpText: "连接器怎样登录。对方系统不需要登录时，选 none，或整个留空。"
+      },
+      "auth.type": {
+        label: "方式",
+        helpText: "none：不登录。bearer：令牌。api-key：放在请求头或地址中的密钥。basic：用户名和密码。oauth2：OAuth 2.0。app-credential：飞书、钉钉或企业微信应用。signed：用密钥给每个请求签名。"
+      },
+      "auth.grant": {
+        label: "OAuth 流程",
+        helpText: "由管理员登录一次，还是连接器以自己的身份登录。",
+        options: {
+          authorization_code: "由管理员登录",
+          client_credentials: "连接器以自己的身份登录"
+        }
+      },
+      "auth.vendor": {
+        label: "平台",
+        helpText: "应用所属的平台。",
+        options: {
+          feishu: "飞书应用",
+          dingtalk: "钉钉应用",
+          wecom: "企业微信应用"
+        }
+      },
+      "auth.scheme": {
+        label: "签名方案",
+        helpText: "aliyun-acs3-hmac-sha256：阿里云。tencentcloud-tc3-hmac-sha256：腾讯云。alipay-v3：支付宝。"
+      },
+      "auth.username": {
+        label: "用户名",
+        helpText: "登录时使用的用户名。"
+      },
+      "auth.appId": {
+        label: "应用 ID",
+        helpText: "飞书填写 App ID，钉钉填写 AppKey，企业微信填写企业 ID。"
+      },
+      "auth.keyId": {
+        label: "密钥 ID",
+        helpText: "阿里云填写 AccessKey ID，腾讯云填写 SecretId，支付宝填写应用 ID。"
+      },
+      "auth.clientSource": {
+        label: "客户端来源",
+        helpText: "如果每套部署由管理员自行注册 OAuth 客户端，并在连接上填写，请选择此项。选择后，这里不再要求填写客户端 ID 和密钥名称。",
+        options: {
+          installer: "由建立连接的管理员提供"
+        }
+      },
+      "auth.clientId": {
+        label: "客户端 ID",
+        helpText: "在对方系统注册的 OAuth 客户端的 ID。"
+      },
+      "auth.credentialRef": {
+        label: "密钥名称",
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "支付宝公钥名称",
+        helpText: "支付宝公钥保存时使用的名称，用来验证支付宝的应答。"
+      },
+      "auth.headerName": {
+        label: "请求头",
+        helpText: "携带密钥的 HTTP 请求头。留空则为 X-API-Key。"
+      },
+      "auth.paramName": {
+        label: "地址参数",
+        helpText: "对方系统要求把密钥放在查询参数而不是请求头中时填写。"
+      },
+      "auth.authorizationUrl": {
+        label: "授权地址",
+        helpText: "管理员登录的页面。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.tokenUrl": {
+        label: "令牌地址",
+        helpText: "签发令牌的地址。只有通过 HTTP 连接的 mcp 可以留空，它会自行找到。"
+      },
+      "auth.scopes": {
+        label: "权限范围",
+        helpText: "要申请的权限，按对方系统的写法填写。"
+      },
+      "auth.resource": {
+        label: "资源",
+        helpText: "令牌所对应 API 的地址。只有对方系统要求 resource 或 audience 时才填写。"
+      },
+      actions: {
+        label: "操作",
+        helpText: "每个操作一项。设置了提供方时，操作由提供方给出，不在这里列出。"
+      },
+      "actions.label": {
+        label: "显示名称",
+        helpText: "给人看的名称。"
+      },
+      "actions.key": {
+        label: "键",
+        helpText: "操作的标识，在本连接器内唯一。"
+      },
+      "actions.description": {
+        label: "描述",
+        helpText: "操作做什么。"
+      },
+      "actions.effect": {
+        label: "影响",
+        helpText: "操作是否会改动对方系统的数据。留空表示不清楚。",
+        options: {
+          read: "只读取",
+          write: "会改动"
+        }
+      },
+      "actions.inputSchema": {
+        label: "输入",
+        helpText: "操作接收什么，用 JSON Schema 描述。"
+      },
+      "actions.outputSchema": {
+        label: "输出",
+        helpText: "操作返回什么，用 JSON Schema 描述。"
+      },
+      requestTimeoutMs: {
+        label: "时限（毫秒）",
+        helpText: "等待应答多久，以毫秒计，1000 到 300000。"
+      },
+      retryConfig: {
+        label: "重试",
+        helpText: "请求失败后，什么情况下再试。"
+      },
+      "retryConfig.strategy": {
+        label: "策略",
+        helpText: "每次重试前的等待时间怎样变化。固定：每次都等待首次等待的时长。",
+        options: {
+          exponential_backoff: "逐次加长，按倍数",
+          linear_backoff: "逐次加长，每次加同样多",
+          fixed_delay: "固定",
+          no_retry: "不重试"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "尝试次数",
+        helpText: "请求一共最多发送几次，包括第一次，最多 10 次。"
+      },
+      "retryConfig.initialDelayMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "retryConfig.maxDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次尝试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。只用于按倍数加长的策略。"
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "要重试的状态码",
+        helpText: "出现哪些 HTTP 状态码时值得再试。留空则为 408、429、500、502、503 和 504；整个重试部分都没填时，则为 429 和 500 以上的全部。"
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "网络错误时重试",
+        helpText: "无法连接对方系统时，也再试。"
+      },
+      "retryConfig.jitter": {
+        label: "随机调整等待",
+        helpText: "每次等待都随机加一点时间，避免大量请求在同一时刻一起重试。"
+      },
+      metadata: {
+        label: "附加信息",
+        helpText: "您自己的备注，使用 JSON，不影响连接器的运行。"
       }
     }
   }

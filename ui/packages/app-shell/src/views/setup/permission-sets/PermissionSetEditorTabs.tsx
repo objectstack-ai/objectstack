@@ -47,6 +47,7 @@ import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { InspectorComboField } from '../../metadata-admin/inspectors/InspectorComboField.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
   APP_VISIBILITY,
@@ -63,6 +64,8 @@ import {
   systemPermissionsOf,
   usingOf,
   withAppVisibility,
+  fieldConditionOf,
+  withConditionalFieldAccess,
   withFieldAccess,
   withObject,
   withObjectFlag,
@@ -89,6 +92,8 @@ import {
 } from './permissionSetAdjustment.js';
 import { MarkedCell, RowMarkLine, type AdjustView } from './permissionSetAdjustmentUi.js';
 import { useHierarchyScopesEnforced } from './useHierarchyScopesEnforced.js';
+import type { ObjectTabTools } from './objectTabTools.js';
+import { isStudioHiddenSystemField } from '../../studio-design/studioHiddenSystemField.js';
 
 export interface EditorTabProps {
   definition: SetDefinition;
@@ -112,15 +117,19 @@ const NARROW_OBJECTS_TABLE =
   '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
 
 /** The fields of one object, by name, from the object registry. */
-function useObjectFields(object: string): Array<{ name: string; label: string }> {
+function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
   const { items } = useMetadataType('object');
   return React.useMemo(() => {
     const item = (Array.isArray(items) ? items : []).find((o) => o && o.name === object);
     const raw = item?.fields;
-    const out: Array<{ name: string; label: string }> = [];
+    const out: Array<{ name: string; label: string; hiddenSystem: boolean }> = [];
     const push = (name: unknown, def: any) => {
       if (typeof name !== 'string' || !name) return;
-      out.push({ name, label: typeof def?.label === 'string' && def.label ? def.label : name });
+      out.push({
+        name,
+        label: typeof def?.label === 'string' && def.label ? def.label : name,
+        hiddenSystem: isStudioHiddenSystemField(def),
+      });
     };
     if (Array.isArray(raw)) for (const f of raw) push(f?.name, f);
     else if (raw && typeof raw === 'object') for (const [name, f] of Object.entries(raw)) push(name, f);
@@ -183,11 +192,13 @@ function FieldRows({
   object,
   onChange,
   adjust,
+  tools,
 }: {
   definition: SetDefinition;
   object: string;
   onChange?: (next: SetDefinition) => void;
   adjust?: AdjustView;
+  tools?: ObjectTabTools;
 }) {
   const { c } = usePermissionSetsCopy();
   const fields = useObjectFields(object);
@@ -195,19 +206,33 @@ function FieldRows({
   const labelOf = (f: string) => fields.find((x) => x.name === f)?.label ?? f;
   const unrestricted = fields.filter((f) => !rows.has(f.name));
   const [picking, setPicking] = React.useState(false);
+  const [openCondition, setOpenCondition] = React.useState<string | null>(null);
   const app = adjust?.editing ? adjust.app : null;
   const edit = (field: string, access: 'edit' | 'read' | 'none') =>
     onChange?.(app ? withFieldCells(definition, app, object, field, access) : withFieldAccess(definition, object, field, access));
+  /** One of a row's two boxes. */
+  const tick = (field: string, access: 'edit' | 'read' | 'none') =>
+    tools ? onChange?.(withConditionalFieldAccess(definition, object, field, access)) : edit(field, access);
   const restore = (field: string, cell: 'readable' | 'editable') =>
     app && onChange?.(withCellRestored(definition, app, 'field', `${object}.${field}`, cell));
   return (
     <div className="space-y-2 py-1 pl-4" data-testid="permission-set-field-rows">
-      <table className="w-full max-w-lg text-xs">
+      {tools && onChange && (
+        <tools.FieldShortcuts
+          definition={definition}
+          object={object}
+          // A column the platform keeps for itself is not the author's to set; one the set already names is.
+          fields={fields.filter((f) => !f.hiddenSystem || rows.has(f.name)).map((f) => f.name)}
+          onChange={onChange}
+        />
+      )}
+      <table className={cn('w-full text-xs', tools ? 'max-w-3xl' : 'max-w-lg')}>
         <thead>
           <tr className="text-muted-foreground">
             <th className="py-1 text-start font-normal">{c('obj.field')}</th>
             <th className="py-1 font-normal">{c('obj.fieldReadable')}</th>
             <th className="py-1 font-normal">{c('obj.fieldEditable')}</th>
+            {tools && <tools.ConditionHead />}
             {onChange && <th />}
           </tr>
         </thead>
@@ -221,52 +246,74 @@ function FieldRows({
               <td className="text-center">
                 <Checkbox checked disabled aria-label={c('obj.fieldEditable')} />
               </td>
+              {tools && <td />}
               {onChange && <td />}
             </tr>
           ) : (
             [...rows.entries()].map(([field, row]) => (
-              <tr key={field} data-field={field}>
-                <td className="py-1">
-                  {labelOf(field)}
-                  {adjust && (
-                    <RowMarkLine
-                      mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
-                      editing={!!app && !!onChange}
-                      onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
-                    />
-                  )}
-                </td>
-                <td className="text-center">
-                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
-                    <Checkbox
-                      checked={row.readable}
-                      disabled={!onChange}
-                      aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
-                      onCheckedChange={(v) => edit(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
-                    />
-                  </MarkedCell>
-                </td>
-                <td className="text-center">
-                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
-                    <Checkbox
-                      checked={row.editable}
-                      disabled={!onChange}
-                      aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
-                      onCheckedChange={(v) => edit(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
-                    />
-                  </MarkedCell>
-                </td>
-                {onChange && (
-                  <td className="text-end">
-                    {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
-                    {!(app && appCarriesField(app, object, field)) && (
-                      <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
-                        {c('obj.fieldRemove')}
-                      </Button>
+              <React.Fragment key={field}>
+                <tr data-field={field}>
+                  <td className="py-1">
+                    {labelOf(field)}
+                    {adjust && (
+                      <RowMarkLine
+                        mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
+                        editing={!!app && !!onChange}
+                        onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
+                      />
                     )}
                   </td>
+                  <td className="text-center">
+                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
+                      <Checkbox
+                        checked={row.readable}
+                        disabled={!onChange}
+                        aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
+                        onCheckedChange={(v) => tick(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
+                      />
+                    </MarkedCell>
+                  </td>
+                  <td className="text-center">
+                    <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
+                      <Checkbox
+                        checked={row.editable}
+                        disabled={!onChange}
+                        aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
+                        onCheckedChange={(v) => tick(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
+                      />
+                    </MarkedCell>
+                  </td>
+                  {tools && (
+                    <td className="px-2 py-1">
+                      <tools.ConditionCell
+                        condition={fieldConditionOf(definition, object, field)}
+                        readable={row.readable}
+                        fieldLabel={labelOf(field)}
+                        open={row.readable && openCondition === field}
+                        canEdit={!!onChange}
+                        onToggle={() => setOpenCondition(openCondition === field ? null : field)}
+                      />
+                    </td>
+                  )}
+                  {onChange && (
+                    <td className="text-end">
+                      {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
+                      {!(app && appCarriesField(app, object, field)) && (
+                        <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
+                          {c('obj.fieldRemove')}
+                        </Button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+                {tools && row.readable && openCondition === field && (
+                  <tr>
+                    <td colSpan={onChange ? 5 : 4} className="py-2">
+                      {tools.conditionEditor({ object, field })}
+                    </td>
+                  </tr>
                 )}
-              </tr>
+              </React.Fragment>
             ))
           )}
         </tbody>
@@ -313,21 +360,22 @@ export interface EditorTabNarrowing {
   addObjectHint?: string;
   /**
    * Which group 「添加对象」 lists this object under: groups by ascending
-   * `rank`, each an optgroup titled `label`, objects in served order inside
-   * one. Absent: one flat list, as before.
+   * `rank`, each under its `label`, objects in served order inside one.
+   * Absent: the platform's own objects last, under their own heading
+   * (objectstack#44757).
    */
   groupObject?: (name: string) => ObjectPickGroup;
   /** Whether 应用可见 lists this app (one the set already names is always listed); absent: every app. */
   offerApp?: (name: string) => boolean;
 }
 
-/** One optgroup of 「添加对象」: where it sorts, and its title. */
+/** One group of 「添加对象」: where it sorts, and its heading (`''` draws none). */
 export interface ObjectPickGroup {
   rank: number;
   label: string;
 }
 
-/** `candidates` as optgroups: ascending rank, served order kept inside a group, empty groups absent. */
+/** `candidates` in groups: ascending rank, served order kept inside a group, empty groups absent. */
 function groupedCandidates<T extends { name: string }>(
   candidates: readonly T[],
   groupObject: (name: string) => ObjectPickGroup,
@@ -350,6 +398,7 @@ export function ObjectPermissionsTab({
   groupObject,
   adjust,
   enforcedScopesOnly = false,
+  tools,
 }: EditorTabProps &
   Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint' | 'groupObject'> & {
     /**
@@ -359,13 +408,18 @@ export function ObjectPermissionsTab({
      * it saves a draft, which the server only warns on.
      */
     enforcedScopesOnly?: boolean;
+    /** What the host adds to the table: a filter, shortcuts and the fields' row conditions. Absent: none of them. */
+    tools?: ObjectTabTools;
   }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
-  const [adding, setAdding] = React.useState(false);
-  const [search, setSearch] = React.useState('');
+  const [filter, setFilter] = React.useState('');
   const rows = objectGrantsOf(definition);
+  const needle = filter.trim().toLowerCase();
+  const shownRows = needle
+    ? rows.filter(([name]) => name.toLowerCase().includes(needle) || label(name).toLowerCase().includes(needle))
+    : rows;
   const ro = !onChange;
   const app = adjust?.editing ? adjust.app : null;
   // ADR-0168 R12: the hierarchy depths are offered only once the server says they are enforced.
@@ -378,8 +432,10 @@ export function ObjectPermissionsTab({
       (!offerObject || offerObject(o.name)) &&
       (!app || (o.name !== '*' && !hasPlatformObjectPrefix(o.name))),
   );
-  const needle = search.trim().toLowerCase();
-  const found = app ? candidates.filter((o) => !needle || o.label.toLowerCase().includes(needle) || o.name.toLowerCase().includes(needle)) : candidates;
+  const platform = new Set(objects.flatMap((o) => (o.isSystem || hasPlatformObjectPrefix(o.name) ? [o.name] : [])));
+  const groupOf =
+    groupObject ??
+    ((name: string): ObjectPickGroup => (platform.has(name) ? { rank: 1, label: c('obj.groupPlatform') } : { rank: 0, label: '' }));
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
   const restore = (object: string, cell: string) => app && onChange?.(withCellRestored(definition, app, 'object', object, cell));
   const scopeSelect = (object: string, key: 'readScope' | 'writeScope', value: unknown, testId: string) => (
@@ -398,8 +454,11 @@ export function ObjectPermissionsTab({
 
   return (
     <div className="space-y-2" data-testid="permission-set-objects">
+      {tools && rows.length > 0 && <tools.Filter value={filter} onChange={setFilter} />}
       {rows.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{c('obj.empty')}</p>
+      ) : tools && shownRows.length === 0 ? (
+        <tools.NoMatches />
       ) : (
         <div className="@container overflow-x-auto rounded-md border">
           <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
@@ -426,7 +485,7 @@ export function ObjectPermissionsTab({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map(([object, grant]) => {
+              {shownRows.map(([object, grant]) => {
                 const restricted = restrictedFieldCount(definition, object);
                 const expanded = open === object;
                 const cell = (f: ObjectFlag) => (
@@ -447,6 +506,9 @@ export function ObjectPermissionsTab({
                     <TableRow data-object={object} data-testid="permission-set-object-row">
                       <TableCell className="font-medium">
                         {label(object)}
+                        {tools && onChange && (
+                          <tools.RowMenu definition={definition} object={object} label={label(object)} onChange={onChange} />
+                        )}
                         {adjust && (
                           <RowMarkLine
                             mark={rowMarkOf(adjust.marks, 'object', object)}
@@ -493,7 +555,13 @@ export function ObjectPermissionsTab({
                     {expanded && (
                       <TableRow>
                         <TableCell colSpan={columns.length + OBJECT_EXTRA_COLUMNS.length + 4}>
-                          <FieldRows definition={definition} object={object} onChange={onChange} adjust={adjust} />
+                          <FieldRows
+                            definition={definition}
+                            object={object}
+                            onChange={onChange}
+                            adjust={adjust}
+                            tools={tools}
+                          />
                         </TableCell>
                       </TableRow>
                     )}
@@ -504,92 +572,33 @@ export function ObjectPermissionsTab({
           </Table>
         </div>
       )}
-      {onChange && app && adding && (
-        <div className="max-w-md space-y-1 rounded-md border p-2" data-testid="permission-set-object-search">
-          <input
-            autoFocus
-            type="search"
-            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
-            placeholder={c('adj.addSearch')}
-            aria-label={c('adj.addSearch')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            data-testid="permission-set-object-search-input"
+      {onChange && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="permission-set-object-add">
+          <InspectorComboField
+            ariaLabel={c('obj.add')}
+            placeholder={c('obj.add')}
+            searchPlaceholder={c('adj.addSearch')}
+            emptyText={c('adj.addNone')}
+            value=""
+            onCommit={(name) => {
+              // The row just added shows, whatever the filter held.
+              setFilter('');
+              onChange(withObject(definition, name));
+            }}
+            options={groupedCandidates(candidates, groupOf).flatMap(({ group, members }) =>
+              members.map((o) => ({ value: o.name, label: o.label, group: group.label })),
+            )}
+            keepGroupOrder
+            allowCustom={false}
+            className="max-w-md"
           />
-          {found.length === 0 ? (
-            <p className="px-1 text-xs text-muted-foreground">{c('adj.addNone')}</p>
-          ) : (
-            <ul className="max-h-48 overflow-auto text-sm">
-              {found.slice(0, 50).map((o) => (
-                <li key={o.name}>
-                  <button
-                    type="button"
-                    className="w-full rounded px-2 py-1 text-left hover:bg-muted"
-                    onClick={() => {
-                      onChange(withObject(definition, o.name));
-                      setAdding(false);
-                      setSearch('');
-                    }}
-                    data-testid="permission-set-object-search-option"
-                    data-object={o.name}
-                  >
-                    {o.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex items-center justify-between gap-2">
+          {(addObjectHint ?? (app ? c('adj.addHint') : undefined)) && (
             <span className="text-xs text-muted-foreground" data-testid="permission-set-object-add-hint">
-              {c('adj.addHint')}
+              {addObjectHint ?? c('adj.addHint')}
             </span>
-            <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAdding(false)}>
-              {c('adj.addCancel')}
-            </Button>
-          </div>
+          )}
         </div>
       )}
-      {onChange &&
-        !(app && adding) &&
-        (adding ? (
-          <select
-            autoFocus
-            className={SELECT_CLASS}
-            defaultValue=""
-            onChange={(e) => {
-              if (e.target.value) onChange(withObject(definition, e.target.value));
-              setAdding(false);
-            }}
-            onBlur={() => setAdding(false)}
-            data-testid="permission-set-object-pick"
-          >
-            <option value="">{c('obj.addPick')}</option>
-            {groupObject
-              ? groupedCandidates(candidates, groupObject).map(({ group, members }) => (
-                  <optgroup key={group.rank} label={group.label} data-testid="permission-set-object-pick-group">
-                    {members.map((o) => (
-                      <option key={o.name} value={o.name}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))
-              : candidates.map((o) => (
-                  <option key={o.name} value={o.name}>
-                    {o.label}
-                  </option>
-                ))}
-          </select>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="permission-set-object-add">
-              {c('obj.add')}
-            </Button>
-            {(addObjectHint ?? (app ? c('adj.addHint') : undefined)) && (
-              <span className="text-xs text-muted-foreground">{addObjectHint ?? c('adj.addHint')}</span>
-            )}
-          </div>
-        ))}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
     </div>
   );
@@ -800,7 +809,15 @@ function RuleDialog({
   );
 }
 
-export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps): React.ReactElement {
+export function RecordRulesTab({
+  definition,
+  onChange,
+  adjust,
+  handWrittenHint,
+}: EditorTabProps & {
+  /** Said beside a rule the simple form does not model, where the host has an editor for it. */
+  handWrittenHint?: string;
+}): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label } = useObjectLabels();
   const rules = recordRulesOf(definition);
@@ -841,7 +858,7 @@ export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps)
                     <TableCell className="whitespace-nowrap">{kindLabel(r)}</TableCell>
                     <TableCell>
                       <span className={cn(!simple && 'font-mono text-xs')}>{ruleText(r, c, fieldLabel)}</span>
-                      {!simple && onChange && <div className="text-xs text-muted-foreground">{c('rules.notSimple')}</div>}
+                      {!simple && onChange && <div className="text-xs text-muted-foreground">{handWrittenHint ?? c('rules.notSimple')}</div>}
                     </TableCell>
                     {onChange && (
                       <TableCell className="whitespace-nowrap text-end">

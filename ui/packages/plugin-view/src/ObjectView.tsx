@@ -74,9 +74,8 @@ import { useObjectTranslation, createSafeTranslation, useDisplayLocale, pickLoca
 // objectui#7928 — a named view's `label` is the protocol's `I18nLabel` (a plain
 // string or an inline locale map) since `ObjectViewSchema.listViews` became its
 // record by reference. Resolved the way `ListView` resolves its own `label`.
-import { resolveI18nLabel as resolveInlineI18nLabel, objectPermissionGrants } from '@objectstack/spec/browser-safe';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import type { ListView as SpecListView } from '@objectstack/spec/ui';
-import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import {
   buildExpandFields,
   normalizeListViewSchema,
@@ -84,6 +83,7 @@ import {
   columnIdentity,
   convertSortToQueryParams,
   recordDelete,
+  recycleBinRestoreOf,
   resolveAffordance,
   resolveFilterPlaceholders,
   comparesDottedName,
@@ -101,6 +101,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
 import { useFormSaveFeedback } from './formSaveFeedback';
+import { useCascadeDeleteLabels } from './cascadeDeleteLabels';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -602,25 +603,6 @@ function resolveFilterSegments(segments: AuthoredFilterSegments, scope: FilterTo
  * English when no I18nProvider is mounted (standalone usage) — via the
  * key-identity probe, not a caught throw.
  */
-/**
- * The delete toast's Undo (ADR-0148 D2): the data source's restore bound to
- * the object, offered only when the caller's effective map grants
- * `allowRestoreOwnDeleted` there (the spec's `objectPermissionGrants`, read
- * as `MePermissionsProvider` reads the map) — the restore door refuses
- * anyone else. `undefined` keeps today's toast.
- */
-function recycleBinRestoreFor(
-  dataSource: { restoreRecycleBinEntry?: (resource: string, entryId: string) => Promise<unknown> } | null | undefined,
-  objectName: string | undefined,
-  effectiveObjects: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
-): ((entryId: string) => Promise<unknown>) | undefined {
-  const restoreEntry = dataSource?.restoreRecycleBinEntry;
-  if (typeof restoreEntry !== 'function' || !objectName || !effectiveObjects) return undefined;
-  const perm = effectiveObjects[objectName.toLowerCase()] ?? effectiveObjects[objectName] ?? effectiveObjects['*'];
-  if (!objectPermissionGrants(perm as EffectiveObjectPermission | undefined, 'allowRestoreOwnDeleted')) return undefined;
-  return (entryId: string) => restoreEntry.call(dataSource, objectName, entryId);
-}
-
 function useCreateVerb(): string {
   // No try/catch: `useObjectTranslation` is provider-safe (optional context
   // read + react-i18next global-instance fallback) and never throws, so the
@@ -705,6 +687,7 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'console.objectView.bulkDeleteQuestion': 'Delete {{count}} selected records?',
   'console.objectView.bulkDeleteQuestion_one': 'Delete {{count}} selected record?',
   'console.objectView.bulkDeleteQuestion_other': 'Delete {{count}} selected records?',
+  'objectActions.deleteCascade': 'This also deletes their related records in: {{objects}}.',
   'actions.undo': 'Undo',
   'objectActions.restoredNamed': '{{label}} "{{name}}" restored',
   'objectActions.restoreSuccess': '{{label}} restored',
@@ -1962,18 +1945,20 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     open: boolean;
     records: Record<string, unknown>[];
     bulk: boolean;
+    cascadeLabels: readonly string[];
   } | null>(null);
+  const withCascadeLabels = useCascadeDeleteLabels(schema.objectName, objectSchema, dataSource);
 
   const handleDelete = useCallback((record: Record<string, unknown>) => {
     if (record?.id == null) return;
-    setDeleteRequest({ open: true, records: [record], bulk: false });
-  }, []);
+    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: [record], bulk: false, cascadeLabels }));
+  }, [withCascadeLabels]);
 
   const handleBulkDelete = useCallback((records: Record<string, unknown>[]) => {
     const valid = records.filter((r) => r?.id != null);
     if (valid.length === 0) return;
-    setDeleteRequest({ open: true, records: valid, bulk: true });
-  }, []);
+    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: valid, bulk: true, cascadeLabels }));
+  }, [withCascadeLabels]);
 
   /**
    * A write THIS host made — a form save or a delete — reported to both
@@ -3532,7 +3517,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const deleteLabel = (objectSchema?.label as string) || schema.objectName;
   const deleteCopy = deleteRequest
     ? recordDelete.confirmCopy(
-        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema },
+        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema, cascadeLabels: deleteRequest.cascadeLabels },
         deleteRequest.bulk
           ? { count: deleteRequest.records.length }
           : { record: deleteRequest.records[0] },
@@ -3569,7 +3554,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
                   onRefresh: announceOwnWrite,
                   // ADR-0148 — Undo only for a caller who may restore its own
                   // deletes on the object, through a data source that can.
-                  restore: recycleBinRestoreFor(dataSource, schema.objectName, perms.effectiveObjects),
+                  restore: recycleBinRestoreOf(dataSource, schema.objectName, perms.effectiveObjects),
                 },
                 bulk
                   ? { params: { records } }

@@ -512,11 +512,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Lecture à partir de",
-        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une. S’il n’y en a pas, une source de données commence à `watermark.start` (toujours, avec `full: true`), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
+        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une, moins l’étendue que le mappage déclare à relire (`rereadSeconds` ou `rereadAmount`), le cas échéant. S’il n’y en a pas, une source de données commence à `watermark.start` (toujours, avec `full: true`), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
       },
       watermark_committed: {
         label: "Position de lecture enregistrée",
-        help: "La position de lecture enregistrée par cette exécution : à la fin de la dernière plage lue ou, pour un connecteur, après la dernière page (là, si la cible est une date, jamais après le début de la lecture). La prochaine synchronisation du même mappage dans cette organisation commence ici, si la source, le champ et la cible sont les mêmes. Vide si aucune position n’a été enregistrée : aucune ligne écrite, synchronisation complète d’un connecteur, connecteur arrêté avant la dernière page, ou première réponse sans indication de page suivante."
+        help: "La position de lecture enregistrée par cette exécution : à la fin de la dernière plage lue ou, pour un connecteur, après la dernière page (là, si la cible est une date, jamais après le début de la lecture). La prochaine synchronisation du même mappage dans cette organisation commence ici, moins l’étendue que le mappage déclare à relire, si la source, le champ et la cible sont les mêmes. Vide si aucune position n’a été enregistrée : aucune ligne écrite, ou seulement des lignes antérieures à la position de reprise, synchronisation complète d’un connecteur, connecteur arrêté avant la dernière page, ou première réponse sans indication de page suivante."
       },
       committed_at: {
         label: "Position enregistrée le",

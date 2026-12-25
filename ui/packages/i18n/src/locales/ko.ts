@@ -191,6 +191,7 @@ const ko = {
     completedNamed: '{{action}} 완료',
     failed: '작업 실패',
     parallelFailed: '하나 이상의 병렬 작업이 실패했습니다',
+    serverFault: '서버 오류로 작업이 완료되지 않았습니다. 다시 시도하세요. 계속 실패하면 관리자에게 문의하세요.',
     recordStillLoading: '이 레코드를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.',
     serviceUnavailable: '이 작업에 필요한 서비스가 이 시스템에서 활성화되어 있지 않습니다. 관리자에게 문의하세요.',
     printInBrowser: '이곳에는 파일로 인쇄가 설정되어 있지 않아 이 페이지를 열었습니다. 브라우저에서 인쇄하세요.',
@@ -204,6 +205,7 @@ const ko = {
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
+    requiredParts: "{{field}}에는 {{parts}}을(를) 입력해야 합니다",
     minLength: "{{field}}은(는) 최소 {{min}}자 이상이어야 합니다",
     maxLength: "{{field}}은(는) 최대 {{max}}자까지 가능합니다",
     min: "{{field}}은(는) {{min}} 이상이어야 합니다",
@@ -223,6 +225,21 @@ const ko = {
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
     environmentStarting: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
     environmentStartingNoButton: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
+    saveOutcome: {
+      confirming: "저장되었는지 확인하는 중",
+      checkAgain: "다시 확인",
+      openSaved: "저장된 내용 열기",
+      closeTitle: "저장 여부를 모르는 채로 닫을까요?",
+      closeMessage: "이 내용은 이미 저장되었을 수 있습니다. 다시 입력하기 전에 목록을 확인하세요.",
+      closeAnyway: "그래도 닫기",
+      unconfirmed: "연결이 끊겨 저장되었는지 아직 알 수 없습니다. 입력한 내용은 모두 그대로 있습니다. \"{{button}}\"을(를) 클릭하면 저장되지 않은 경우 지금 저장됩니다. 두 번 저장되지 않습니다.",
+      unconfirmedList: "연결이 끊겨 저장되었는지 알 수 없습니다. 다시 시도하기 전에 목록을 확인하세요.",
+      alreadySaved: "이 내용은 이미 저장되었지만 최근 변경 사항은 포함되지 않았습니다. 변경 사항을 적어 둔 다음 저장된 내용을 열어 다시 입력하세요.",
+      busy: "다른 사용자가 저장하는 중이어서 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      interrupted: "저장이 중단되어 저장되지 않았습니다. 다시 시도해 주세요.",
+      tooLarge: "내용이 너무 많아 한 번에 저장할 수 없어 저장되지 않았습니다. 행 수를 줄여 저장한 다음 나머지를 추가하세요.",
+      earlierAttempt: "이전 시도가 이미 저장되었을 수 있습니다.",
+    },
     saveTooLarge: "이번 저장에는 변경 사항이 {{changes}}개 있지만 한 번에 저장할 수 있는 것은 최대 {{max}}개입니다. 아무것도 저장되지 않았으며 입력한 내용은 모두 그대로 있습니다. 변경 사항을 {{over}}개 이상 되돌리고 저장한 다음 다시 변경해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
@@ -807,6 +824,7 @@ const ko = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "조회 권한 없음",
+      fieldGone: "{{column}}(필드가 더 이상 없음)",
       sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -991,6 +1009,9 @@ const ko = {
     groupBy: "그룹 기준",
     export: "내보내기",
     exportAs: "{{format}}으로 내보내기",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "내보내기에는 별도의 권한이 필요합니다. 권한 세트에서 켤 수 있습니다.",
+    openPermissionSets: "권한 세트 열기",
     color: "색상",
     rowColor: "행 색상",
     colorByField: "필드별 색상",
@@ -1178,6 +1199,7 @@ const ko = {
     itemTitle: "타임라인 항목",
   },
   gantt: {
+    loading: "간트 차트 로딩 중…",
     viewMode: {
       day: "일",
       week: "주",
@@ -4576,6 +4598,10 @@ const ko = {
     totals: "합계",
     subtotal: "소계",
     loading: "로딩 중…",
+    noMeasures: "이 보고서에는 아직 지표가 없습니다. 표시하려면 지표를 하나 이상 선택하세요.",
+    chartTypeUnsupported: "이 보고서는 “{{type}}” 차트 유형을 그릴 수 없습니다. 수치는 표에서 확인할 수 있습니다.",
+    sourceUnsupported: "이 데이터 소스는 보고서를 지원하지 않습니다.",
+    nothingToDisplay: "표시할 보고서가 없습니다",
     forbiddenMessage: "이 보고서의 데이터를 볼 수 있는 권한이 없습니다.",
     dateRange: {
       from: "시작",
@@ -4583,6 +4609,7 @@ const ko = {
       comparePrevious: "이전 기간과 비교",
       datasetUnreadable: "이 보고서의 기간에 차원이 지정되지 않았으며, 날짜 차원을 찾기 위해 “{{dataset}}” 데이터셋을 읽을 수 없습니다({{reason}}).",
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
+      dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
     aggregate: {
       count: "개수",
@@ -6075,6 +6102,7 @@ const ko = {
     saveAndContinue: '저장 후 계속',
     nextStep: '저장됨 — 다음 단계',
     completed: '플로우 「{{flow}}」이(가) 완료되었습니다',
+    waiting: '플로우 「{{flow}}」이(가) 아직 끝나지 않았습니다. 지금 대기 중이며, 대기가 끝나면 계속됩니다.',
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',

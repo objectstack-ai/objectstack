@@ -911,6 +911,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Max Size",
         helpText: "Maximum permitted file size in BYTES (positive integer). Enforced server-side on write against the stored file size — a file with no recorded size cannot fail it."
       },
+      requiredParts: {
+        label: "Required Parts",
+        helpText: "Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough."
+      },
       accept: {
         label: "Accept",
         helpText: "Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type."
@@ -3213,7 +3217,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Basics",
-        description: "Flow identity and how it starts."
+        description: "What the flow is called and what it is for."
       },
       canvas: {
         label: "Canvas",
@@ -3403,6 +3407,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Enabled",
         helpText: "Turn off to keep the job without running it."
       },
+      organization: {
+        label: "Organization",
+        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
+      },
       schedule: {
         label: "Schedule",
         helpText: "Choose how the job repeats, then fill in the boxes that choice shows."
@@ -3439,10 +3447,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Mapping",
         helpText: "Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how."
-      },
-      organization: {
-        label: "Organization",
-        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
       },
       timeoutMs: {
         label: "Time limit (ms)",
@@ -3497,7 +3501,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Handler",
-        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set."
+        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here."
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Documentation",
     description: "A help page written in Markdown that a package ships or you write yourself",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the page is called, and how readers find it."
+      },
+      page: {
+        label: "Page",
+        description: "The text of the page, its translations, and its place in a book."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the page name."
       },
-      group: {
-        label: "Group"
-      },
-      tags: {
-        label: "Tags"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, also the page's address. It cannot be changed after the page is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One line on what the page covers, shown in page lists."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the page comes in its group: lower numbers first, then by title."
+      },
+      tags: {
+        label: "Tags",
+        helpText: "A book group can gather its pages by tag: it then lists every page that has the tag."
+      },
+      group: {
+        label: "Group",
+        helpText: "Key of the book group this page belongs to. Leave it blank when the group already gathers the page by name or tag."
+      },
+      content: {
+        label: "Content",
+        helpText: "The text of the page, in Markdown."
+      },
+      translations: {
+        label: "Translations",
+        helpText: "The page in other languages, one entry per language, for example zh-CN. A reader whose language is missing sees the text above."
+      },
+      "translations.label": {
+        label: "Label",
+        helpText: "The title in this language."
+      },
+      "translations.description": {
+        label: "Description",
+        helpText: "The one-line description in this language."
+      },
+      "translations.content": {
+        label: "Content",
+        helpText: "The text of the page in this language, in Markdown."
       }
     }
   },
   book: {
     label: "Documentation Book",
     description: "A table of contents that groups help pages into ordered sections",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the book is called, and who can read it."
+      },
+      contents: {
+        label: "Table of contents",
+        description: "The groups readers see. Each group gathers its pages by name or tag, or takes them from a list you give."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the book name."
       },
-      audience: {
-        label: "Audience"
-      },
-      groups: {
-        label: "Groups"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the book is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the book covers."
+      },
+      audience: {
+        label: "Audience",
+        helpText: "Who can read the book. Blank: everyone who is signed in. To limit it to one permission set or capability, set that in the book's source.",
+        options: {
+          org: "Everyone who is signed in",
+          public: "Anyone, without signing in"
+        }
+      },
+      slug: {
+        label: "Address",
+        helpText: "Last part of the book's web address. Blank: made from the name."
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the title."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the book comes in the list of books: lower numbers first."
+      },
+      groups: {
+        label: "Groups",
+        helpText: "One entry per group, in reading order."
+      },
+      "groups.label": {
+        label: "Label",
+        helpText: "Group title."
+      },
+      "groups.key": {
+        label: "Key",
+        helpText: "Short identifier in snake_case, unique in this book. A page can name it to join the group."
+      },
+      "groups.include": {
+        label: "Pages to gather",
+        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book's source."
+      },
+      "groups.pages": {
+        label: "Pages in this order",
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
+      },
+      "groups.order": {
+        label: "Order",
+        helpText: "Where the group comes in the book: lower numbers first. Blank: as listed here."
+      },
+      "groups.package": {
+        label: "Package",
+        helpText: "ID of the package to gather pages from. Blank: the book's own package."
       }
     }
   },
@@ -3952,7 +4050,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",
@@ -4261,6 +4359,237 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "refresh.onRecordChange": {
         label: "Sync on record changes",
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the connector is called, and whether it is in use."
+      },
+      connection: {
+        label: "Connection",
+        description: "How the connector reaches the other system and signs in to it."
+      },
+      actions: {
+        label: "Actions",
+        description: "What a flow can ask the connector to do."
+      },
+      limits: {
+        label: "Time limit and retries",
+        description: "How long to wait for the other system, and when to try again."
+      },
+      notes: {
+        label: "Notes"
+      }
+    },
+    fields: {
+      label: {
+        label: "Label",
+        helpText: "The name people see, for example Billing API."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. Flows call the connector by it, and it cannot be changed after the connector is created."
+      },
+      type: {
+        label: "Kind of system",
+        helpText: "What the connector connects to.",
+        options: {
+          saas: "Business application",
+          database: "Database",
+          file_storage: "File storage",
+          message_queue: "Message queue",
+          api: "Web service (API)",
+          custom: "Other"
+        }
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the name."
+      },
+      description: {
+        label: "Description",
+        helpText: "What the connector is for."
+      },
+      enabled: {
+        label: "Enabled",
+        helpText: "Turn off to keep the connector without using it."
+      },
+      provider: {
+        label: "Provider",
+        helpText: "What makes the calls: rest, openapi or mcp, or a provider a plugin adds. Blank: the entry only describes a system and cannot be called."
+      },
+      providerConfig: {
+        label: "Provider settings",
+        helpText: "Settings for the provider, as JSON. For rest, the base address: {\"baseUrl\": \"https://api.example.com\"}. For openapi, add \"spec\" with the address of the API description. For mcp, \"transport\". Never put a password or key here."
+      },
+      auth: {
+        label: "Sign-in",
+        helpText: "How the connector signs in. When the system asks for no sign-in, choose none or leave all of it blank."
+      },
+      "auth.type": {
+        label: "Method",
+        helpText: "none: no sign-in. bearer: a token. api-key: a key in a header or in the address. basic: a user name and password. oauth2: OAuth 2.0. app-credential: a Feishu, DingTalk or WeCom app. signed: each request is signed with a key."
+      },
+      "auth.grant": {
+        label: "OAuth flow",
+        helpText: "Whether an administrator signs in once, or the connector signs in as itself.",
+        options: {
+          authorization_code: "An administrator signs in",
+          client_credentials: "The connector signs in as itself"
+        }
+      },
+      "auth.vendor": {
+        label: "Vendor",
+        helpText: "The platform the app belongs to.",
+        options: {
+          feishu: "Feishu app",
+          dingtalk: "DingTalk app",
+          wecom: "WeCom app"
+        }
+      },
+      "auth.scheme": {
+        label: "Signing scheme",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay."
+      },
+      "auth.username": {
+        label: "User name",
+        helpText: "The user name to sign in with."
+      },
+      "auth.appId": {
+        label: "App ID",
+        helpText: "Feishu: the App ID. DingTalk: the AppKey. WeCom: the corp ID."
+      },
+      "auth.keyId": {
+        label: "Key ID",
+        helpText: "Alibaba Cloud: the AccessKey ID. Tencent Cloud: the SecretId. Alipay: the app ID."
+      },
+      "auth.clientSource": {
+        label: "Client comes from",
+        helpText: "Set this when the administrator of each deployment registers their own OAuth client and enters it on the connection. Client ID and Secret name are then not asked for here.",
+        options: {
+          installer: "The administrator who connects it"
+        }
+      },
+      "auth.clientId": {
+        label: "Client ID",
+        helpText: "ID of the OAuth client registered with the other system."
+      },
+      "auth.credentialRef": {
+        label: "Secret name",
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Alipay public key name",
+        helpText: "The name the Alipay public key is stored under. It is used to check Alipay's answers."
+      },
+      "auth.headerName": {
+        label: "Header",
+        helpText: "HTTP header that carries the key. Blank: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Address parameter",
+        helpText: "Fill this in when the system takes the key as a query parameter instead of a header."
+      },
+      "auth.authorizationUrl": {
+        label: "Authorization address",
+        helpText: "Page where the administrator signs in. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.tokenUrl": {
+        label: "Token address",
+        helpText: "Address that issues tokens. Leave it blank only for mcp over HTTP, which finds it."
+      },
+      "auth.scopes": {
+        label: "Scopes",
+        helpText: "The permissions to ask for, as the other system names them."
+      },
+      "auth.resource": {
+        label: "Resource",
+        helpText: "Address of the API the token is for. Fill it in only when the other system asks for a resource or audience."
+      },
+      actions: {
+        label: "Actions",
+        helpText: "One entry per action. With a provider, the actions come from the provider and are not listed here."
+      },
+      "actions.label": {
+        label: "Label",
+        helpText: "The name people see."
+      },
+      "actions.key": {
+        label: "Key",
+        helpText: "Identifier of the action, unique in this connector."
+      },
+      "actions.description": {
+        label: "Description",
+        helpText: "What the action does."
+      },
+      "actions.effect": {
+        label: "Effect",
+        helpText: "Whether the action changes anything in the other system. Blank: not known.",
+        options: {
+          read: "Only reads",
+          write: "Makes changes"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Input",
+        helpText: "What the action takes, as a JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Output",
+        helpText: "What the action returns, as a JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Time limit (ms)",
+        helpText: "How long to wait for an answer, in milliseconds, from 1000 to 300000."
+      },
+      retryConfig: {
+        label: "Retries",
+        helpText: "When to try a failed request again."
+      },
+      "retryConfig.strategy": {
+        label: "Strategy",
+        helpText: "How the wait changes from one attempt to the next. Fixed: every wait is the first wait.",
+        options: {
+          exponential_backoff: "Longer each time, multiplied",
+          linear_backoff: "Longer each time, by the same step",
+          fixed_delay: "Fixed",
+          no_retry: "Do not retry"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Attempts",
+        helpText: "How many times to send the request in all, counting the first, up to 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "First wait (ms)",
+        helpText: "How long to wait before the first retry, in milliseconds."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Longest wait (ms)",
+        helpText: "No wait between two attempts is longer than this, in milliseconds."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Wait multiplier",
+        helpText: "Each later wait is the one before it times this number. Used by the multiplied strategy only."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Status codes to retry",
+        helpText: "HTTP status codes that count as worth another try. Blank: 408, 429, 500, 502, 503 and 504, or 429 and everything from 500 up when nothing under Retries is set."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Retry network errors",
+        helpText: "Also try again when the other system cannot be reached."
+      },
+      "retryConfig.jitter": {
+        label: "Vary the wait",
+        helpText: "Add a little random time to each wait, so that many requests do not retry at the same moment."
+      },
+      metadata: {
+        label: "Extra information",
+        helpText: "Notes of your own, as JSON. They do not change how the connector works."
       }
     }
   }
