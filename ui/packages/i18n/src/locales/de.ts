@@ -4582,6 +4582,10 @@ const de = {
     totals: "Summen",
     subtotal: "Zwischensumme",
     loading: "Wird geladen…",
+    noMeasures: "Dieser Bericht hat noch keine Kennzahlen. Wählen Sie mindestens eine Kennzahl, um ihn anzuzeigen.",
+    chartTypeUnsupported: "Dieser Bericht kann den Diagrammtyp {{type}} nicht zeichnen. Die Zahlen stehen in der Tabelle.",
+    sourceUnsupported: "Diese Datenquelle unterstützt keine Berichte.",
+    nothingToDisplay: "Kein Bericht zum Anzeigen",
     forbiddenMessage: "Sie haben keine Berechtigung, die Daten dieses Berichts anzuzeigen.",
     dateRange: {
       from: "Von",
@@ -4589,6 +4593,7 @@ const de = {
       comparePrevious: "Mit vorheriger Periode vergleichen",
       datasetUnreadable: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} konnte nicht gelesen werden, um seine Datumsdimension zu finden ({{reason}}).",
       noSingleDateDimension: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} deklariert {{total}} Datumsdimensionen ({{found}}), benötigt wird genau eine. Nennen Sie die Datumsdimension in dateRange.dimension des Berichts.",
+      dimensionWithoutField: "Das Dataset {{dataset}} nennt kein Feld für seine Datumsdimension {{dimension}}, daher lässt sich der Bericht nicht auf diesen Zeitraum eingrenzen.",
     },
     aggregate: {
       count: "Anzahl",

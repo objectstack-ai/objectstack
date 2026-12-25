@@ -4672,6 +4672,10 @@ const es = {
     totals: "Totales",
     subtotal: "Subtotal",
     loading: "Cargando…",
+    noMeasures: "Este informe aún no tiene medidas. Elige al menos una medida para mostrarlo.",
+    chartTypeUnsupported: "Este informe no puede dibujar el tipo de gráfico «{{type}}». Los números están en su tabla.",
+    sourceUnsupported: "Este origen de datos no admite informes.",
+    nothingToDisplay: "No hay ningún informe que mostrar",
     forbiddenMessage: "No tienes permiso para ver los datos de este informe.",
     dateRange: {
       from: "Desde",
@@ -4679,6 +4683,7 @@ const es = {
       comparePrevious: "Comparar con el período anterior",
       datasetUnreadable: "El periodo de este informe no indica ninguna dimensión y no se pudo leer el conjunto de datos «{{dataset}}» para encontrar su dimensión de fecha ({{reason}}).",
       noSingleDateDimension: "El periodo de este informe no indica ninguna dimensión y el conjunto de datos «{{dataset}}» declara {{total}} dimensiones de fecha ({{found}}) cuando necesita exactamente una. Indique la dimensión de fecha en dateRange.dimension del informe.",
+      dimensionWithoutField: "El conjunto de datos «{{dataset}}» no indica ningún campo para su dimensión de fecha «{{dimension}}», por lo que el informe no se puede limitar a este periodo.",
     },
     aggregate: {
       count: "Contar",

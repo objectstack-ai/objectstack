@@ -4581,6 +4581,10 @@ const ko = {
     totals: "합계",
     subtotal: "소계",
     loading: "로딩 중…",
+    noMeasures: "이 보고서에는 아직 지표가 없습니다. 표시하려면 지표를 하나 이상 선택하세요.",
+    chartTypeUnsupported: "이 보고서는 “{{type}}” 차트 유형을 그릴 수 없습니다. 수치는 표에서 확인할 수 있습니다.",
+    sourceUnsupported: "이 데이터 소스는 보고서를 지원하지 않습니다.",
+    nothingToDisplay: "표시할 보고서가 없습니다",
     forbiddenMessage: "이 보고서의 데이터를 볼 수 있는 권한이 없습니다.",
     dateRange: {
       from: "시작",
@@ -4588,6 +4592,7 @@ const ko = {
       comparePrevious: "이전 기간과 비교",
       datasetUnreadable: "이 보고서의 기간에 차원이 지정되지 않았으며, 날짜 차원을 찾기 위해 “{{dataset}}” 데이터셋을 읽을 수 없습니다({{reason}}).",
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
+      dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
     aggregate: {
       count: "개수",

@@ -4668,6 +4668,10 @@ const fr = {
     totals: "Totaux",
     subtotal: "Sous-total",
     loading: "Chargement…",
+    noMeasures: "Ce rapport n’a pas encore de mesure. Choisissez au moins une mesure pour l’afficher.",
+    chartTypeUnsupported: "Ce rapport ne peut pas dessiner le type de graphique « {{type}} ». Les chiffres sont dans son tableau.",
+    sourceUnsupported: "Cette source de données ne prend pas en charge les rapports.",
+    nothingToDisplay: "Aucun rapport à afficher",
     forbiddenMessage: "Vous n’avez pas l’autorisation de voir les données de ce rapport.",
     dateRange: {
       from: "Du",
@@ -4675,6 +4679,7 @@ const fr = {
       comparePrevious: "Comparer avec la période précédente",
       datasetUnreadable: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » n’a pas pu être lu pour trouver sa dimension de date ({{reason}}).",
       noSingleDateDimension: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » déclare {{total}} dimensions de date ({{found}}) alors qu’il en faut exactement une. Nommez la dimension de date dans dateRange.dimension du rapport.",
+      dimensionWithoutField: "Le jeu de données « {{dataset}} » n’indique aucun champ pour sa dimension de date « {{dimension}} », le rapport ne peut donc pas être limité à cette période.",
     },
     aggregate: {
       count: "Compter",

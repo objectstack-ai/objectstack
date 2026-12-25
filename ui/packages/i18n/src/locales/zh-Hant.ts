@@ -1894,6 +1894,10 @@ const zhHant = {
     totals: '彙總',
     subtotal: '小計',
     loading: '載入中…',
+    noMeasures: '這張報表還沒有指標，請至少選擇一個指標。',
+    chartTypeUnsupported: '無法繪製“{{type}}”型別的圖表，資料請看報表裡的表格。',
+    sourceUnsupported: '這個資料來源不支援報表。',
+    nothingToDisplay: '沒有可顯示的報表',
     forbiddenMessage: '你沒有檢視該報表資料的權限。',
     dateRange: {
       from: '開始',
@@ -1901,6 +1905,7 @@ const zhHant = {
       comparePrevious: '和上一期對比',
       datasetUnreadable: '該報表的時間範圍未指定維度，且無法讀取資料集“{{dataset}}”以確定其日期維度（{{reason}}）。',
       noSingleDateDimension: '該報表的時間範圍未指定維度，而資料集“{{dataset}}”聲明瞭 {{total}} 個日期維度（{{found}}），這裡需要恰好一個。請在報表的 dateRange.dimension 中指定日期維度。',
+      dimensionWithoutField: '資料集“{{dataset}}”的日期維度“{{dimension}}”沒有對應的欄位，報表無法按這段時間篩選。',
     },
     aggregate: {
       count: '計數',
