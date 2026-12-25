@@ -26,6 +26,8 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { formatDate, formatDateTime } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import type { ActivityEntry, CommentEntry, DetailViewSchema, FeedItem } from '@object-ui/types';
+// @ts-expect-error — plain-JS shared helper, intentionally untyped (`allowJs: false`)
+import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
 import { ActivityTimeline } from '../ActivityTimeline';
 import { CommentItem } from '../comments/CommentItem';
 import { ConcurrentUpdateDialog } from '../ConcurrentUpdateDialog';
@@ -356,7 +358,7 @@ describe('no source of this package prints a date without a zone (objectstack#44
 
   /** Each `toLocale*String(` and `Intl.DateTimeFormat(` call of `source`, by its arguments. */
   const zonelessCalls = (source: string): string[] => {
-    const code = source.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+    const code = stripComments(source);
     const calls: string[] = [];
     for (const match of code.matchAll(/\.toLocale(?:Date|Time)?String\(|\bIntl\.DateTimeFormat\(/g)) {
       let depth = 1;
@@ -377,6 +379,11 @@ describe('no source of this package prints a date without a zone (objectstack#44
     expect(zonelessCalls("new Intl.DateTimeFormat(tag, { dateStyle: 'medium' }).format(d);")).toHaveLength(1);
     expect(zonelessCalls("d.toLocaleString(tag, { dateStyle: 'medium', timeZone });")).toEqual([]);
     expect(zonelessCalls("new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone }).format(d);")).toEqual([]);
+  });
+
+  it('reads code only: a call in a comment is no finding, one after it is', () => {
+    expect(zonelessCalls('/* d.toLocaleString(tag) */\n// new Intl.DateTimeFormat(tag)\n')).toEqual([]);
+    expect(zonelessCalls("const u = 'https://x.test'; /* note */ d.toLocaleString(tag);")).toHaveLength(1);
   });
 
   it('finds none in src', () => {
