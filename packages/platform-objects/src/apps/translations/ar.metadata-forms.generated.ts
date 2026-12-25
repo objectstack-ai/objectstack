@@ -3213,7 +3213,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "الأساسيات",
-        description: "هوية التدفق وكيف يبدأ."
+        description: "ما اسم التدفق وما الغرض منه."
       },
       canvas: {
         label: "لوحة الرسم",

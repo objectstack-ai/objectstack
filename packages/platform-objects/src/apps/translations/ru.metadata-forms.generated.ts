@@ -3213,7 +3213,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Основное",
-        description: "Идентификация потока и способ его запуска."
+        description: "Как называется поток и для чего он нужен."
       },
       canvas: {
         label: "Холст",
