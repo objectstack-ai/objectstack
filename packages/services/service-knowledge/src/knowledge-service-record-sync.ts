@@ -129,6 +129,7 @@ export interface KnowledgeRecordSyncHost {
   readonly syncRows: KnowledgeService['syncRows'];
   readonly syncStateIdentity: KnowledgeService['syncStateIdentity'];
   readonly syncStateRecorded: KnowledgeService['syncStateRecorded'];
+  readonly syncStateTails: KnowledgeService['syncStateTails'];
   readonly syncStateWriteFailed: KnowledgeService['syncStateWriteFailed'];
   readonly whereUnenforceableReported: KnowledgeService['whereUnenforceableReported'];
   readonly writeSynced: KnowledgeService['writeSynced'];
@@ -138,20 +139,25 @@ export interface KnowledgeRecordSyncHost {
 export async function recordSources(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'options' | 'registry' | 'syncStateIdentity' | 'syncStateRecorded' | 'syncStateWriteFailed'
+    'options' | 'registry' | 'syncStateIdentity' | 'syncStateRecorded' | 'syncStateTails' | 'syncStateWriteFailed'
   >,
 ): Promise<void> {
   const store = this.options.syncState;
   if (!store) return;
-  for (const entry of this.registry.entries()) {
-    const { label } = entry.authored;
-    if (this.syncStateRecorded.get(entry.key) === label) continue;
-    try {
-      await store.ensure(this.syncStateIdentity(entry));
-      this.syncStateRecorded.set(entry.key, label);
-    } catch (err) {
-      this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
-    }
+  for (const { key } of this.registry.entries()) {
+    await chainAfter(this.syncStateTails, key, async () => {
+      // Read at its turn: the source may have been registered again, or removed, since the list was read.
+      const entry = this.registry.byIndexKey(key);
+      if (!entry) return;
+      const { label } = entry.authored;
+      if (this.syncStateRecorded.get(key) === label) return;
+      try {
+        await store.ensure(this.syncStateIdentity(entry));
+        this.syncStateRecorded.set(key, label);
+      } catch (err) {
+        this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
+      }
+    });
   }
 }
 

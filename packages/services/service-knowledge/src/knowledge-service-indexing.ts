@@ -144,6 +144,7 @@ export interface KnowledgeIndexingHost {
   readonly storedCounts: KnowledgeService['storedCounts'];
   readonly syncStateIdentity: KnowledgeService['syncStateIdentity'];
   readonly syncStateRecorded: KnowledgeService['syncStateRecorded'];
+  readonly syncStateTails: KnowledgeService['syncStateTails'];
   readonly syncStateWriteFailed: KnowledgeService['syncStateWriteFailed'];
   syncStateWriteReported: KnowledgeService['syncStateWriteReported'];
   readonly walkObjectSource: KnowledgeService['walkObjectSource'];
@@ -1056,7 +1057,8 @@ export function storedCounts(record: KnowledgeBuildRecord): KnowledgeStoredBuild
 export async function recordBuildStart(
   this: Pick<
     KnowledgeIndexingHost,
-    'options' | 'runningBuildIds' | 'syncStateIdentity' | 'syncStateRecorded' | 'syncStateWriteFailed'
+    'options' | 'registry' | 'runningBuildIds' | 'syncStateIdentity' | 'syncStateRecorded' | 'syncStateTails' |
+    'syncStateWriteFailed'
   >,
   entry: KnowledgeSourceEntry,
   record: KnowledgeBuildRecord,
@@ -1068,9 +1070,12 @@ export async function recordBuildStart(
   durable.buildId = buildId;
   this.runningBuildIds.set(entry.key, buildId);
   try {
-    const { label } = entry.authored;
-    await store.startBuild(this.syncStateIdentity(entry), buildId, record.trigger, record.startedAt);
-    this.syncStateRecorded.set(entry.key, label);
+    await chainAfter(this.syncStateTails, entry.key, async () => {
+      // The label the source has now: it may have changed while the build waited for its lease.
+      const { label } = (this.registry.byIndexKey(entry.key) ?? entry).authored;
+      await store.startBuild({ ...this.syncStateIdentity(entry), label }, buildId, record.trigger, record.startedAt);
+      this.syncStateRecorded.set(entry.key, label);
+    });
   } catch (err) {
     this.syncStateWriteFailed(`the start of the build of source '${entry.face}' was not recorded`, err);
   }

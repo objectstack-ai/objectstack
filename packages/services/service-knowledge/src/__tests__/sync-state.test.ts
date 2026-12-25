@@ -646,6 +646,57 @@ describe('the rows: one per source, removed with it, the service the only writer
     }
   });
 
+  it('two sources relabelled in one reload keep their new labels when the first write is answered late', async () => {
+    const n = await bootNode({
+      file: freshFile(), store: makeStore(), knowledge: { sources: [source(), source({ name: 'kb2', label: 'Second' })] },
+    });
+    const passes = vi.spyOn(n.service, 'recordSources');
+    const write = ObjectStoreKnowledgeSyncState.prototype.ensure;
+    const late = gate();
+    const ensure = vi.spyOn(ObjectStoreKnowledgeSyncState.prototype, 'ensure').mockImplementationOnce(async function (
+      this: ObjectStoreKnowledgeSyncState, identity,
+    ) {
+      await late.wait();
+      return write.call(this, identity);
+    });
+    try {
+      n.service.registerSource(source({ label: 'Help centre' }));
+      n.service.registerSource(source({ name: 'kb2', label: 'Second centre' }));
+      expect(passes).toHaveBeenCalledTimes(2);
+      // Time for the second pass to run past the held write, were it not made to wait.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      late.release();
+      await Promise.all(passes.mock.results.map((r) => r.value));
+    } finally {
+      ensure.mockRestore();
+      passes.mockRestore();
+    }
+    expect(Object.fromEntries((await n.stateRows()).map((r) => [r.source, r.source_label])))
+      .toEqual({ kb: 'Help centre', kb2: 'Second centre' });
+  });
+
+  it('a label changed while a build waits for its lease is kept by the build', async () => {
+    const lease = gate();
+    let booted = false;
+    const cluster: KnowledgeBuildLock = {
+      async acquire() {
+        if (booted) await lease.wait();
+        return { async release() {}, async renew() {}, isHeld: () => true };
+      },
+    };
+    const n = await bootNode({ file: freshFile(), store: makeStore(), cluster });
+    const row = async () => (await n.stateRows()).find((r) => r.source === 'kb');
+    booted = true;
+    const asked = n.rebuild();
+    n.service.registerSource(source({ label: 'Help centre' }));
+    await vi.waitFor(async () => expect((await row())?.source_label).toBe('Help centre'), { timeout: 5000, interval: 10 });
+    expect((await row())?.build_status ?? null).toBeNull();
+    lease.release();
+    expect((await asked).ok).toBe(true);
+    await vi.waitFor(async () => expect((await row())?.build_status).toBe('done'), { timeout: 3000, interval: 10 });
+    expect((await row())?.source_label).toBe('Help centre');
+  });
+
   it('a row another node removed between the read and the write of its label is no failure', async () => {
     const n = await bootNode({ file: freshFile(), store: makeStore() });
     const state = new ObjectStoreKnowledgeSyncState(n.ql);
