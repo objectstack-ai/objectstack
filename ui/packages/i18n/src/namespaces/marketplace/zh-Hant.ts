@@ -67,6 +67,8 @@ const zhHant = {
         upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',
+        unlisted: '應用市場裡沒有這個應用，例如它是從檔案安裝的。這裡顯示的是本系統掌握的資訊。',
+        disabledBadge: '已停用',
         versions: '版本',
         noApprovedVersions: '暫無已稽核版本。',
         prerelease: '預釋出',

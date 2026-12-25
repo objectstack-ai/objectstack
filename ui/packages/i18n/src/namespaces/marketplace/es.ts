@@ -112,6 +112,8 @@ const es = {
       upToDate: "Actualizado",
       about: "Acerca de",
       noReadme: "Sin readme disponible.",
+      unlisted: "El marketplace no incluye esta aplicación, por ejemplo porque se instaló desde un archivo. Esta página muestra lo que este sistema sabe de ella.",
+      disabledBadge: "Deshabilitada",
       versions: "Versiones",
       noApprovedVersions: "Sin versiones aprobadas.",
       prerelease: "Prelanzamiento",

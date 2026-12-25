@@ -41,7 +41,7 @@ export interface PhoneAppListProps {
 }
 
 const ROW_CLASS =
-  'flex min-h-12 w-full items-center gap-3 rounded-xl border bg-card px-3 text-left text-[15px] font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+  'flex min-h-12 w-full items-center gap-3 rounded-xl border bg-card px-3 text-start text-[15px] font-medium transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
 /** The current app's row: highlighted where it sits, never moved. */
 const CURRENT_ROW_CLASS = 'border-primary/40 bg-primary/5 hover:bg-primary/10';
 

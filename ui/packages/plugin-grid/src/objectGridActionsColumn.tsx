@@ -7,7 +7,7 @@
 import React from 'react';
 import type { ObjectGridSchema } from '@object-ui/types';
 import { useAction, usePredicateScope, useCapabilityGate } from '@object-ui/react';
-import { isActionSwitchedOff } from '@object-ui/core';
+import { isActionSwitchedOff, statedActionRecord } from '@object-ui/core';
 import { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from '@object-ui/components';
 import { resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -177,7 +177,7 @@ export function resolveObjectGridRowActionOffer({
  * `ObjectGrid` calls it where these lines used to stand.
  */
 export function resolveObjectGridActionsColumn({
-  schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
+  schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
   wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
   recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
   deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
@@ -190,6 +190,8 @@ export function resolveObjectGridActionsColumn({
    * (`RowActionMenuProps.onActionsDemand`).
    */
   demandRowActions: () => void;
+  /** The object the grid's rows are records of. */
+  objectName: string | undefined;
   executeAction: ReturnType<typeof useAction>['execute'];
   setRefreshKey: React.Dispatch<React.SetStateAction<number>>;
   t: ReturnType<typeof useGridTranslation>['t'];
@@ -301,7 +303,10 @@ export function resolveObjectGridActionsColumn({
           dispatch.actionParams = rawParams;
         }
         dispatch.params = { _rowRecord: r };
-        void executeAction(dispatch).then(res => {
+        // The runner's record is the page's, if any: the page a modal opens is
+        // told the row (objectstack#45410).
+        const stated = statedActionRecord(dispatch, objectName, r);
+        void (stated ? executeAction(dispatch, stated) : executeAction(dispatch)).then(res => {
           if (res?.success) setRefreshKey(k => k + 1);
         });
       },

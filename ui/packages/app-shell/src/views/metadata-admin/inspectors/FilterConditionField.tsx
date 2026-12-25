@@ -135,7 +135,9 @@ export function FilterConditionField({ label, help, value, onCommit, fields, dis
               </Button>
             )}
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-[440px] max-w-[90vw] p-3">
+          {/* Wide enough that "Greater than or equal" reads in full, as the
+              branch condition's box is (objectstack#45340). */}
+          <PopoverContent align="start" className="w-[680px] max-w-[90vw] p-3">
             {fields.length === 0 ? (
               <p className="text-xs text-muted-foreground">{noFieldsNote ?? t('engine.inspector.dataset.filterNeedsObject', locale)}</p>
             ) : (

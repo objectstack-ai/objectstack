@@ -238,6 +238,16 @@ function oracleParameterisedType(t: string): CanonicalSqlType | undefined {
 }
 
 /**
+ * [#43516] Whether MySQL or MariaDB reported a `BINARY(16)` column, the 16
+ * bytes of `UUID_TO_BIN()`. MySQL has no uuid type, and the SQL driver reads,
+ * filters and writes such a column as uuid text. `BINARY` of another width and
+ * `VARBINARY(16)`, the usual column for an IP address, stay `binary`.
+ */
+function isMysqlUuidBytes(rawType: string): boolean {
+  return rawType.toLowerCase().split(' ').join('') === 'binary(16)';
+}
+
+/**
  * Dialect-agnostic base map of common ANSI/SQL type names to canonical types.
  * Consulted after dialect aliases.
  */
@@ -356,6 +366,7 @@ export function canonicalizeSqlType(rawType: string, dialect?: SqlDialect): Cano
     const parameterised = oracleParameterisedType(t);
     if (parameterised) return parameterised;
   }
+  if (dialect === 'mysql' && isMysqlUuidBytes(t)) return 'uuid';
 
   // Drop precision/length: `numeric(10,2)` → `numeric`, `varchar(255)` →
   // `varchar`. Linear substring slice (no regex backtracking).
@@ -441,6 +452,8 @@ export function suggestFieldTypeForSqlType(rawType: string, dialect?: SqlDialect
  *   `RAW` to (its 32 hex digits, upper case, no hyphens), not as the string
  *   it reads; a fragment of that string with a hyphen, or in the case it is
  *   read in, answers no row instead of a refusal.
+ *   `mysql` / `uuid` → `text`, for a `BINARY(16)` column: the same half
+ *   service, with the pattern operators matched against the stored bytes.
  * - `addLossy` — field types the base row answers `false` for, which this
  *   dialect's column can carry with loss.
  *   `mssql` / `text`: SQL Server (before its 2025 `json` type) keeps JSON in
@@ -451,14 +464,23 @@ export function suggestFieldTypeForSqlType(rawType: string, dialect?: SqlDialect
  *   are refused on this dialect rather than approximated. Without the rule,
  *   validation reported every such field as a type mismatch on the very
  *   column shape the driver relies on (#31327).
+ *   `mysql` / `uuid` → `file`, `image`, `signature`, for a `BINARY(16)`
+ *   column: an import drafted it as a `file` field until #43516, and such an
+ *   object passed validation. Answered `false`, it would stop the server at
+ *   start under `onMismatch: 'fail'`.
+ *
+ * `spelled` narrows a rule to the columns reported in one spelling: MariaDB's
+ * own `UUID` type is the same canonical type, and its text is matched whole.
  */
 interface DialectLossyRule {
+  readonly spelled?: (rawType: string) => boolean;
   readonly demoteExact?: readonly FieldType[];
   readonly addLossy?: readonly FieldType[];
 }
 
 const DIALECT_LOSSY_RULES: Partial<Record<SqlDialect, Partial<Record<CanonicalSqlType, DialectLossyRule>>>> = {
   oracle: { uuid: { demoteExact: ['text'] } },
+  mysql: { uuid: { spelled: isMysqlUuidBytes, demoteExact: ['text'], addLossy: ['file', 'image', 'signature'] } },
   mssql: { text: { addLossy: ['json', 'tags', 'multiselect'] } },
 };
 
@@ -474,7 +496,8 @@ export function isCompatible(
 ): Compatibility {
   const canonical = canonicalizeSqlType(rawType, dialect);
   const entry = CANONICAL_TO_FIELD[canonical];
-  const rule = dialect ? DIALECT_LOSSY_RULES[dialect]?.[canonical] : undefined;
+  const declared = dialect ? DIALECT_LOSSY_RULES[dialect]?.[canonical] : undefined;
+  const rule = declared?.spelled?.(rawType.trim()) === false ? undefined : declared;
   if (entry.exact.includes(fieldType)) return rule?.demoteExact?.includes(fieldType) ? 'lossy' : true;
   if (entry.lossy.includes(fieldType) || rule?.addLossy?.includes(fieldType)) return 'lossy';
   // Unknown remote types are permissive-but-lossy against text/json only,

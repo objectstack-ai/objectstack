@@ -1498,12 +1498,52 @@ export async function fetchLocalInstalls(): Promise<LocalInstallEntry[]> {
   return items as LocalInstallEntry[];
 }
 
-/** {@link fetchLocalInstalls}, with any failure read as an empty list. */
-export async function listLocalInstalls(): Promise<LocalInstallEntry[]> {
+/**
+ * {@link fetchLocalInstalls}, with any failure read as an empty list.
+ * `onUnread` hears of that failure, for a reader that must tell "nothing is
+ * installed" from "it could not be read".
+ */
+export async function listLocalInstalls(onUnread?: (error: unknown) => void): Promise<LocalInstallEntry[]> {
   try {
     return await fetchLocalInstalls();
-  } catch {
+  } catch (e) {
+    onUnread?.(e);
     return [];
+  }
+}
+
+/** What this runtime says of a package it loaded: its own name and description, and whether it is enabled. */
+export interface RunningPackage {
+  id: string;
+  name?: string;
+  description?: string;
+  enabled: boolean;
+}
+
+/**
+ * One package as this runtime loaded it (`GET /api/v1/packages/:id`), or `null`
+ * when it holds none under that id or the read failed: the reader then draws
+ * the id alone.
+ */
+export async function getRunningPackage(manifestId: string): Promise<RunningPackage | null> {
+  try {
+    const res = await serverFetch(`/api/v1/packages/${encodeURIComponent(manifestId)}`, {
+      credentials: 'include',
+      headers: { 'Accept': 'application/json' },
+    });
+    if (!res.ok) return null;
+    const payload: any = await res.json();
+    const row: any = payload?.data ?? payload;
+    if (!row?.manifest) return null;
+    const { name, description } = row.manifest;
+    return {
+      id: manifestId,
+      ...(typeof name === 'string' && name.trim() ? { name } : {}),
+      ...(typeof description === 'string' && description.trim() ? { description } : {}),
+      enabled: row.enabled !== false && row.status !== 'disabled',
+    };
+  } catch {
+    return null;
   }
 }
 

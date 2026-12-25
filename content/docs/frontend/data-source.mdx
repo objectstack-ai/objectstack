@@ -180,7 +180,7 @@ Data-aware plugins may also use optional methods such as `batchTransaction`, `bu
 
 ### Bulk writes: per-record results and one refresh per run
 
-`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error }` entry per record the server refused, with the server's reason. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). An adapter that has only a count keeps returning the number. A caller handles both:
+`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
 ```typescript
 import type { DataSource } from '@object-ui/types';
@@ -192,11 +192,11 @@ if (typeof res === 'number') {
   console.log(`${res} updated`);
 } else if (res) {
   console.log(`${res.succeeded} updated`);
-  for (const { id, error } of res.errors) console.warn(`${id}: ${error}`);
+  for (const { id, error, userMessage } of res.errors) console.warn(`${id}: ${userMessage ?? error}`);
 }
 ```
 
-The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason, and **Retry** works on it, whatever the action's `batchSize`.
+The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason (the dialog shows `userMessage` when there is one, the CSV always keeps `error`), and **Retry** works on it, whatever the action's `batchSize`.
 
 Every `create` / `update` / `delete` normally fires one `onMutation` event, and every bound view refetches once per event. A loop that writes many rows (a bulk action on its per-row path, an undo) would refetch the list once per row. Wrap such a loop in the optional `batchMutationEvents(work)`: the events its writes fire are held and delivered when `work` settles, one per touched resource and mutation type, so bound views refresh once. The grid's bulk executor does this when the adapter has the method.
 

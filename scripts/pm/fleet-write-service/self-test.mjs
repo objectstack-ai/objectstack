@@ -35,13 +35,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'no payload text: a planted sentence reaches no column, answer or log': 4,
   'the answer: the relay validator and its age judgement': 6,
   'storage: one row a delivery, and a failure is said': 3,
-  'the bundle: the relay sources themselves, stamped': 8,
+  'the bundle: the relay sources themselves, stamped': 9,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 8,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 27,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 28,
   ...WRITER_BATTERIES,
 });
-const SELF_TEST_BATTERY_FLOOR = 16;
+const SELF_TEST_BATTERY_FLOOR = 18;
 let selfTestReachedVerdict = false;
 
 const SECRET = 'a-test-secret-and-nothing-else';
@@ -173,6 +173,7 @@ async function bundleBattery(t) {
   t('it carries its commit and digest', [text.includes(stamp.commit), text.includes(stamp.sourceDigest), /^[0-9a-f]{64}$/.test(stamp.sourceDigest)], [true, true, true]);
   t('one changed byte in one source changes the digest', digestOf(['a', 'b'], (path) => path) === digestOf(['b', 'a'], (path) => (path === 'a' ? 'A' : path)), false);
   const live = { service: 'fleet-write-service', commit: 'old', sourceDigest: stamp.sourceDigest };
+  t('…or another deploy than the one asked for', [lagOf({ ...live, deploy: 'a' }, stamp, 'a').lags, lagOf({ ...live, deploy: 'a' }, stamp, 'b').lags, lagOf(live, stamp, 'a').lags], [false, true, true]);
   t('a lag is a different digest, not a different commit, and another answer is no reading', [lagOf(live, stamp).lags, lagOf({ ...live, sourceDigest: 'x' }, stamp).lags, lagOf({ ok: true }, stamp)], [false, true, null]);
 }
 
@@ -250,7 +251,11 @@ async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], l
     }
     return '';
   };
-  const buildBundle = async (args) => (args.length === 0 ? 0 : (answers.length > 1 ? answers.shift() : answers[0]));
+  const buildBundle = async (args) => {
+    if (args.length === 0) return 0;
+    seen.checked = args;
+    return answers.length > 1 ? answers.shift() : answers[0];
+  };
   const lines = [];
   const [log, error] = [console.log, console.error];
   console.log = (line) => lines.push(line);
@@ -270,6 +275,7 @@ async function cloudflareBattery(t) {
   t('the uploaded configuration names the database and the bundle beside it', [first.seen.config.includes('"made-id"'), first.seen.config.includes('"main": "worker.mjs"'), first.seen.config.includes('SET_BY_THE_DEPLOY')], [true, true, false]);
   t('the Worker gets its secret with the upload, from a file that is gone afterwards', [first.seen.uploaded, (() => { try { readFileSync(first.seen.secrets); return 'there'; } catch { return 'gone'; } })()], [{ OS_FLEET_WEBHOOK_SECRET: SETTINGS.OS_FLEET_WEBHOOK_SECRET }, 'gone']);
   t('it waits for the live service to answer with this source, and prints the webhook URL', [first.seen.waits, first.said.includes('https://service.test/webhook')], [2, true]);
+  t('…from this very deploy, by its id', first.seen.checked, ['--check-live', 'https://service.test', JSON.parse(first.seen.config).vars.FLEET_WRITE_SERVICE_DEPLOY]);
   const stale = await onCloudflare(['deploy'], { live: [1] });
   t('a service that keeps answering with another source is a failed deploy', [stale.code, stale.seen.waits], [1, 11]);
   const bare = await onCloudflare(['deploy'], { env: { CLOUDFLARE_ACCOUNT_ID: 'PLANTED-account' } });
@@ -278,9 +284,9 @@ async function cloudflareBattery(t) {
   t('⛔ no setting is ever printed, a failed command that quotes them included', [refused.code, [first, stale, bare, refused].some(({ said }) => said.includes('PLANTED'))], [1, false]);
   t('a deploy replaces the running queue at once: its drain covers no 5 minutes', JSON.parse(first.seen.config).durable_objects.code_update_strategy, { mode: 'immediate' });
   t('the service answers on one address: no preview URL for any other version', JSON.parse(first.seen.config).preview_urls, false);
-  t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '' }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
+  t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '', FLEET_WRITE_SERVICE_DEPLOY: new Date(NOW).toISOString() }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
   const modes = { FLEET_WRITE_SERVICE_MODE: 'write', OS_FLEET_APP_ID: '123' };
-  t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, modes);
+  t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, { ...modes, FLEET_WRITE_SERVICE_DEPLOY: new Date(NOW).toISOString() });
   const workflow = readFileSync(new URL('../../../.github/workflows/fleet-write-service-deploy.yml', import.meta.url), 'utf8');
   const step = workflow.slice(workflow.indexOf('- name: Deploy, and check'), workflow.indexOf('cloudflare.mjs deploy'));
   t('the deploy workflow hands over every setting, the mode and the App id included', Object.keys({ ...SETTINGS, ...modes, GH_TOKEN: '' }).filter((name) => !step.includes(`          ${name}: \${{ `)), []);

@@ -205,6 +205,12 @@ described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
 A save waits at most 8 seconds for its turn. The option also bounds how many
 other writes wait at the database at once, so that reads still get through.
 
+`onShortTransaction: (reading) => …` is called when one has ended, for the host's log:
+`waitedMs` for the database's first answer, `heldMs` from there until the driver ended
+it, while every other write waited, the number of `requests`, and the `outcome`:
+`committed`, `rolled-back`, or the `reason` from the table below for which it ended
+before its caller was done.
+
 - **Limits.** The transaction ends by itself 5 seconds after its first answer;
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in

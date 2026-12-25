@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react';
 import React from 'react';
 import { UploadProvider } from './UploadProvider';
 import { Dialog, DialogContent, DialogTitle } from '@object-ui/components';
@@ -2163,8 +2163,8 @@ describe('GridField — the total of an amount the grid does not draw (objectsta
   });
 
   it('is worked out again on a copied line that leaves a cell this person may not write', () => {
-    const columns = drawnColumns.map((c) => (c.name === 'unit_price' ? { ...c, writeDenied: true } : c));
-    render(<Host start={stored()} field={{ columns, totalField: 'total_price' }} offGridColumns={[amount]} newRowValues={{ unit_price: 1 }} />);
+    const fieldAccess = { mayWrite: (name: string) => name !== 'unit_price', serverComputes: () => false };
+    render(<Host start={stored()} field={{ columns: drawnColumns, totalField: 'total_price' }} offGridColumns={[amount]} newRowValues={{ unit_price: 1 }} fieldAccess={fieldAccess} />);
     fireEvent.click(screen.getByTestId('line-items-duplicate-1'));
     expect(total()).toBe('522');
   });
@@ -2185,5 +2185,120 @@ describe('GridField — the total of an amount the grid does not draw (objectsta
     type('Quantity', 0, '10');
     expect(totalRow().querySelectorAll('td')[0].getAttribute('colspan')).toBe('4');
     expect(totalRow().textContent).toBe('Total70');
+  });
+});
+
+// objectstack#45351: a file reaches its line when the upload ends, and the
+// lines may have changed by then. It goes to the line it was picked in.
+describe('a file whose upload ends after the lines have changed', () => {
+  const uploadColumns = [
+    { name: 'note', label: 'Note', type: 'text' as const },
+    { name: 'receipt', label: 'Receipt', type: 'file' as const },
+  ];
+  type Line = Record<string, any>;
+
+  function mount(start: Line[], over: { field?: Record<string, unknown>; host?: (rows: Line[]) => Line[] } & Record<string, unknown> = {}) {
+    const { field: fieldOver, host = (rows: Line[]) => rows, ...props } = over;
+    const ends = new Map<string, () => void>();
+    const adapter = {
+      name: 'deferred',
+      upload: async (file: File | Blob) => {
+        const name = (file as File).name;
+        await new Promise<void>((resolve) => ends.set(name, resolve));
+        return { url: 'https://cdn.example/x', name, size: file.size, mimeType: file.type, meta: { fileId: `file_${name}` } };
+      },
+    };
+    let rows: Line[] = start;
+    function Host() {
+      const [value, setValue] = React.useState(start);
+      rows = value;
+      return <GridField value={value} onChange={(next: any) => setValue(host(next))} field={{ columns: uploadColumns, ...fieldOver } as any} {...props} />;
+    }
+    const { container } = render(<UploadProvider adapter={adapter as any}><Host /></UploadProvider>);
+    const note = (i: number) => screen.getAllByLabelText('Note')[i] as HTMLInputElement;
+    return {
+      rows: () => rows,
+      note,
+      pick: (i: number, name: string) => act(async () => {
+        fireEvent.change(container.querySelectorAll('tbody tr')[i].querySelector('input[type="file"]')!, { target: { files: [new File(['x'], name)] } });
+      }),
+      type: (i: number, value: string) => fireEvent.change(note(i), { target: { value } }),
+      /** Ends the uploads in one go, before the grid can draw in between. */
+      end: (...names: string[]) => act(async () => { names.forEach((name) => ends.get(name)!()); }),
+    };
+  }
+  const stored = () => [{ id: 'a', note: 'one', receipt: null }, { id: 'b', note: 'two', receipt: null }];
+  const held = (rows: Line[]) => rows.map((r) => [r.note, r.receipt]);
+
+  it('keeps what was typed meanwhile, in that line and in another', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    grid.type(0, 'ONE');
+    grid.type(1, 'TWO');
+    await grid.end('r1');
+    expect(held(grid.rows())).toEqual([['ONE', 'file_r1'], ['TWO', null]]);
+  });
+
+  it('keeps both files when two uploads end together', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    await grid.pick(1, 'r2');
+    await grid.end('r1', 'r2');
+    expect(held(grid.rows())).toEqual([['one', 'file_r1'], ['two', 'file_r2']]);
+  });
+
+  it('goes to its own line after a line above was removed, and nowhere once its own was', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    await grid.pick(1, 'r2');
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    await grid.end('r1', 'r2');
+    expect(held(grid.rows())).toEqual([['two', 'file_r2']]);
+  });
+
+  // `sortField` numbers the lines again, in new row objects, on every add and remove.
+  it.each([
+    ['as they are', {}],
+    ['numbered again', { field: { sortField: 'position' } }],
+  ])('follows a line that is not saved yet through an edit, a copy of it and a removal: lines %s', async (_name, over) => {
+    const grid = mount([{ note: 'one', receipt: null }, { note: 'two', receipt: null }], over);
+    await grid.pick(1, 'r2');
+    grid.type(1, 'TWO');
+    fireEvent.click(screen.getByTestId('line-items-duplicate-1'));
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    await grid.end('r2');
+    expect(held(grid.rows())).toEqual([['TWO', 'file_r2'], ['TWO', null]]);
+  });
+
+  it('follows a line that is not saved yet when the host hands back copies of the lines', async () => {
+    const grid = mount([{ note: 'one', receipt: null }, { note: 'two', receipt: null }], { host: (rows) => rows.map((r) => ({ ...r })) });
+    await grid.pick(1, 'r2');
+    grid.type(0, 'ONE');
+    await grid.end('r2');
+    expect(held(grid.rows())).toEqual([['ONE', null], ['two', 'file_r2']]);
+  });
+
+  it('goes to the entry line of an empty grid, or to the line it has become', async () => {
+    const untouched = mount([], { error: 'Required' });
+    await untouched.pick(0, 'r1');
+    await untouched.end('r1');
+    expect(held(untouched.rows())).toEqual([[null, 'file_r1']]);
+    cleanup();
+
+    const typed = mount([], { error: 'Required' });
+    await typed.pick(0, 'r1');
+    typed.type(0, 'first');
+    await typed.end('r1');
+    expect(held(typed.rows())).toEqual([['first', 'file_r1']]);
+  });
+
+  it('stays when Esc takes back another cell of its line', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    act(() => grid.note(0).focus());
+    grid.type(0, 'typo');
+    await grid.end('r1');
+    fireEvent.keyDown(grid.note(0), { key: 'Escape' });
+    expect(held(grid.rows())).toEqual([['one', 'file_r1'], ['two', null]]);
   });
 });

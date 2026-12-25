@@ -266,14 +266,12 @@ describe('interpretFlowResponse — paused is not a failure', () => {
         expect(out).toMatchObject({ kind: 'paused', runId: 'run-7', screen });
     });
 
-    it('does NOT treat a pause as terminal — a screen-less pause falls through to done', () => {
-        // `status: 'paused'` with no `screen` is a non-screen suspension (an
-        // approval / wait node). There is nothing for the runner to render, so
-        // it must not be reported as a screen pause.
-        const out = interpretFlowResponse(ok, {
-            success: true, data: { success: true, status: 'paused', runId: 'run-8' },
-        }, 'Flow "x"');
-        expect(out.kind).toBe('done');
+    it('answers a pause with no screen as waiting, never as done (objectstack#44726)', () => {
+        // A `wait`, an approval, a call answered later: there is nothing for
+        // the runner to render, and the run has not completed either.
+        const data = { success: true, status: 'paused', runId: 'run-8', flowLabel: 'Renewal' };
+        const out = interpretFlowResponse(ok, { success: true, data }, 'Flow "x"');
+        expect(out).toEqual({ kind: 'waiting', data, flowLabel: 'Renewal' });
     });
 });
 
@@ -424,6 +422,15 @@ describe('judgeFlowLaunch → ActionRunner — the onSuccess hop follows a compl
             success: true, data: { success: true, status: 'paused', runId: 'run-9', screen },
         });
         expect(judged.followUp).toMatchObject({ kind: 'screen', runId: 'run-9' });
+        expect(result.success).toBe(true);
+        expect(navigated).toEqual([]);
+    });
+
+    it.each([undefined, 'Renewal sent for approval'])('paused with no screen (action copy %s): the run goes on later, so no hop (objectstack#44726)', async (actionSuccessMessage) => {
+        const { judged, result, navigated } = await run({
+            success: true, data: { success: true, status: 'paused', runId: 'run-9', flowLabel: 'Renewal' },
+        }, actionSuccessMessage);
+        expect(judged.result.handedOff).toBe(true);
         expect(result.success).toBe(true);
         expect(navigated).toEqual([]);
     });
