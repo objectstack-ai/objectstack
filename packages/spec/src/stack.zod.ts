@@ -122,6 +122,7 @@ import { ToolSchema } from './ai/tool.zod';
 // Data Protocol (additional)
 import { HookSchema } from './data/hook.zod';
 import { MappingSchema } from './data/mapping.zod';
+import { documentMappingObjectRefusals } from './data/import-mapping-children';
 import { sourcedMappingFindings, type SourcedMappingFindingKind } from './data/sourced-mapping';
 import { PicklistSchema, PicklistExtensionSchema } from './data/picklist.zod';
 import { CubeSchema } from './data/analytics.zod';
@@ -3164,6 +3165,25 @@ function collectObjectNames(config: ObjectStackDefinition): Set<string> {
     }
   }
   return names;
+}
+
+/**
+ * [#44963] An object as the artifact registers it: its declaration, at the top
+ * level or in a `packages[i]` body, with the fields every `objectExtensions`
+ * entry adds. `undefined` when neither level declares it.
+ */
+function artifactObjectOf(config: ObjectStackDefinition, name: string): Record<string, unknown> | undefined {
+  const levels: Record<string, unknown>[] = [
+    config as unknown as Record<string, unknown>,
+    ...(config.packages ?? []).map((entry) => (isRecord(entry) && isRecord(entry.manifest) ? entry.manifest : {})),
+  ];
+  const listed = (key: string, by: string) => levels
+    .flatMap((level) => (Array.isArray(level[key]) ? (level[key] as unknown[]) : []))
+    .filter((item): item is Record<string, unknown> => isRecord(item) && item[by] === name);
+  const [declared] = listed('objects', 'name');
+  if (!declared) return undefined;
+  const added = listed('objectExtensions', 'extend').map((extension) => extension.fields);
+  return { ...declared, fields: Object.assign({}, declared.fields, ...added) };
 }
 
 /**
@@ -6695,6 +6715,14 @@ function validateCrossReferences(
               `or model the logic as a flow.`,
           );
         }
+      }
+      // [#44963] The lines of a document, judged as the import door judges them. The fields of
+      // an object only `artifactObjects` names are not here, so the door alone judges those.
+      const lines = m.children?.[0]?.targetObject;
+      const linesObject = lines === undefined ? undefined : artifactObjectOf(config, lines);
+      if (lines !== undefined && !linesObject && artifactScope.has(lines)) continue;
+      for (const { path, message } of documentMappingObjectRefusals(m, () => linesObject)) {
+        errors.push(`Mapping '${m.name}' (${path.join('.')}): ${message}`);
       }
     }
   }

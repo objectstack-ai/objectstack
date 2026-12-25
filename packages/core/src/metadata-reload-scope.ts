@@ -23,7 +23,12 @@
  * Deliberately absent: `app` (a package installed, removed or switched on or off
  * is announced as `app/ID`, and moves every type the package holds), `object`,
  * `object_extension` and `action`, and every type a caller synchronises
- * (`flow`, `connector`, `translation`).
+ * (`flow`, `connector`, `translation`, `hook`).
+ *
+ * @internal Public only because a test of a caller in another package walks it.
+ * "Every caller was read" holds for the callers in this repository alone: a
+ * plugin's own subscriber asks {@link reloadChangesOnlyDisplayMetadata} only
+ * when it reads none of these types.
  */
 export const DISPLAY_METADATA_TYPES: ReadonlySet<string> = new Set([
   'dashboard',

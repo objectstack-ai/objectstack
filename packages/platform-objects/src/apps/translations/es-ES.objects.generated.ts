@@ -3872,6 +3872,18 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de fallos"
       },
+      failures_in_a_row: {
+        label: "Fallos seguidos",
+        help: "Ejecuciones fallidas desde la última correcta. Una ejecución con reintentos cuenta una sola vez."
+      },
+      failing_since: {
+        label: "Falla desde",
+        help: "Inicio de la primera ejecución fallida tras la última correcta. Vacío mientras la tarea funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de fallo",
+        help: "Cuándo se avisó por última vez a los administradores de que esta tarea sigue fallando"
+      },
       created_at: {
         label: "Creado el"
       },
@@ -3927,6 +3939,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Creado el"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recientes",
+        emptyState: {
+          title: "Sin ejecuciones de tarea",
+          message: "Aún no se ha ejecutado ninguna tarea en segundo plano."
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Errores"
+      },
+      document_counts: {
+        label: "Documentos y líneas",
+        help: "Se rellena cuando termina una importación de documentos con sus líneas: cuántos documentos y cuántas líneas. Los recuentos anteriores son filas del archivo"
       },
       write_mode: {
         label: "Modo de escritura",

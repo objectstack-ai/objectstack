@@ -2,13 +2,12 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * Tests the drill "escape hatch": the in-place drill drawer offers an
- * "Open in list →" affordance (and honors `target: 'navigate'`) when the host
- * provides a `DrillNavigationContext.openRecordList` handler, and stays a
- * self-contained peek when it doesn't.
+ * `target: 'navigate'`: the drill goes straight to the object's list page when
+ * the host provides `DrillNavigationContext.openRecordList`, and stays in the
+ * drawer when it doesn't.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { DrillNavigationProvider } from '@object-ui/react';
@@ -38,27 +37,7 @@ function renderDrawer(
   );
 }
 
-describe('DrillDownDrawer — escape hatch & navigate target', () => {
-  it('shows "Open in list" when a host navigation handler is present and navigates with the drill filter', () => {
-    const openRecordList = vi.fn();
-    const onClose = vi.fn();
-    renderDrawer({ onClose }, openRecordList);
-
-    const btn = screen.getByTestId('drill-open-in-list');
-    expect(btn).toBeInTheDocument();
-
-    fireEvent.click(btn);
-    expect(openRecordList).toHaveBeenCalledWith('opportunity', { stage: 'won' });
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('hides the escape hatch when no host navigation handler is provided', () => {
-    renderDrawer({}, undefined);
-    expect(screen.queryByTestId('drill-open-in-list')).toBeNull();
-    // Still a working drawer.
-    expect(screen.getByTestId('drill-down-body')).toBeInTheDocument();
-  });
-
+describe('DrillDownDrawer — navigate target', () => {
   it("target='navigate' opens the list directly and renders no drawer body", async () => {
     const openRecordList = vi.fn();
     const onClose = vi.fn();
@@ -80,8 +59,7 @@ describe('DrillDownDrawer — escape hatch & navigate target', () => {
  * objectstack#30654 — the host's `canOpenRecordList` decides whether a drill
  * has a list destination at all. A drill filter the host's route cannot say
  * exactly (two conditions on one field, an `$in` scope) would open a WIDER
- * list than the drawer, so the drawer offers no "Open in list" and
- * `target: 'navigate'` stays in the drawer, the same fallback as a host with no
+ * list than the drawer, so `target: 'navigate'` stays in the drawer, the same fallback as a host with no
  * `openRecordList`. A host that does not provide the member keeps the old
  * behaviour exactly.
  */
@@ -108,40 +86,20 @@ describe('DrillDownDrawer — the host says whether the drill has an exact list 
     );
   }
 
-  it('offers no "Open in list" when the host answers false, and asks with the drill filter', () => {
-    const canOpenRecordList = vi.fn(() => false);
-    renderWith({ openRecordList: vi.fn(), canOpenRecordList });
-
-    expect(screen.queryByTestId('drill-open-in-list')).toBeNull();
-    expect(canOpenRecordList).toHaveBeenCalledWith('invoice', { $and: [{ status: 'paid' }, { status: 'sent' }] });
-    // Still a working drawer.
-    expect(screen.getByTestId('drill-down-body')).toBeInTheDocument();
-  });
-
-  it("target='navigate' stays in the drawer when the host answers false", () => {
+  it("target='navigate' stays in the drawer when the host answers false, asked with the drill filter", () => {
     const openRecordList = vi.fn();
+    const canOpenRecordList = vi.fn(() => false);
     const onClose = vi.fn();
-    renderWith({ openRecordList, canOpenRecordList: () => false }, { target: 'navigate', onClose });
+    renderWith({ openRecordList, canOpenRecordList }, { target: 'navigate', onClose });
 
     expect(screen.getByTestId('drill-down-body')).toBeInTheDocument();
+    expect(canOpenRecordList).toHaveBeenCalledWith('invoice', { $and: [{ status: 'paid' }, { status: 'sent' }] });
     expect(openRecordList).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('offers "Open in list" when the host answers true', () => {
+  it('CONTROL — a host without canOpenRecordList navigates', async () => {
     const openRecordList = vi.fn();
-    renderWith({ openRecordList, canOpenRecordList: () => true }, { filter: { status: 'sent' } });
-
-    fireEvent.click(screen.getByTestId('drill-open-in-list'));
-    expect(openRecordList).toHaveBeenCalledWith('invoice', { status: 'sent' });
-  });
-
-  it('CONTROL — a host without canOpenRecordList keeps the old behaviour: button shown, navigate navigates', async () => {
-    const openRecordList = vi.fn();
-    const { unmount } = renderWith({ openRecordList });
-    expect(screen.getByTestId('drill-open-in-list')).toBeInTheDocument();
-    unmount();
-
     renderWith({ openRecordList }, { target: 'navigate' });
     await waitFor(() =>
       expect(openRecordList).toHaveBeenCalledWith('invoice', { $and: [{ status: 'paid' }, { status: 'sent' }] }),

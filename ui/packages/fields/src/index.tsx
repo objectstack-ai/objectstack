@@ -4100,18 +4100,29 @@ export function isMaskedFieldType(fieldType: string | undefined): boolean {
  * called filled. A clause for a value the contract cannot produce would also be
  * the renderer-side tolerance AGENTS.md #0.1 refuses.
  *
- * The populated face is byte-for-byte what it was. Whether a stored vector or
+ * The populated face is the pack's word, and English when no language provider is
+ * mounted (objectstack#44828). Whether a stored vector or
  * grid deserves a face richer than a literal is a separate question.
  */
 function VectorCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Vector]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.vector', { defaultValue: '[Vector]' })}
+    </span>
+  );
 }
 
 /** See {@link VectorCellRenderer}: the same rule, with `grid`'s literal. */
 function GridCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Grid]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.grid', { defaultValue: '[Grid]' })}
+    </span>
+  );
 }
 
 /**

@@ -62,6 +62,7 @@ import {
 import { SysMetadataRepository, type SysMetadataEngine } from './sys-metadata-repository.js';
 import { ensureMetadataOverlayIndexes } from './migrations/overlay-index.js';
 import { currentLiveMysqlDatabase } from './migrations/live-mysql-database.testkit.js';
+import type { EngineOrder } from './engine-order.testkit.js';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const MYSQL_URL = process.env.OS_TEST_MYSQL_URL;
@@ -182,11 +183,11 @@ function makeLiveEngine(b: Backend) {
 
     const engine = {
         hooks,
-        async find(table: string, opts: { where: Row; limit?: number; orderBy?: unknown; context?: unknown }) {
-            if (opts.orderBy !== undefined) throw new Error('live engine: orderBy is not compiled here');
+        async find(table: string, opts: { where: Row; limit?: number; orderBy?: EngineOrder; context?: unknown }) {
+            const order = (opts.orderBy ?? []).map((key) => `${b.q(key.field)} ${key.order === 'desc' ? 'DESC' : 'ASC'}`).join(', ');
             const params: unknown[] = [];
             const limit = typeof opts.limit === 'number' ? ` LIMIT ${opts.limit}` : '';
-            const { rows } = await on(opts.context).run(`SELECT * FROM ${b.q(table)} WHERE ${compileWhere(b, opts.where, params)}${limit}`, params);
+            const { rows } = await on(opts.context).run(`SELECT * FROM ${b.q(table)} WHERE ${compileWhere(b, opts.where, params)}${order && ` ORDER BY ${order}`}${limit}`, params);
             // As the platform's engine answers: numbers, not the drivers' decimal strings.
             return rows.map((r) => ({
                 ...r,

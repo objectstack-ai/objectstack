@@ -143,7 +143,8 @@ export interface PageFieldBindingsOptions {
 
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
-import { filterGroupRules, walkFilterFieldKeys } from './filter-walk.js';
+import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
+import { filterGroupRules, ruleComparedWith, walkFilterFieldKeys } from './filter-walk.js';
 // Real pages DO reference registry-injected columns — e.g. `sys_user.page.ts`
 // lists `created_at` in a related-list's columns — so the shared set is load-
 // bearing here, not merely defensive.
@@ -184,6 +185,8 @@ export interface FieldRef {
   path: string;
   /** The property that names it (`columns`), when the message is to say so. */
   slot?: string;
+  /** [#45477] The field a filter rule compares this one with (`value: { $field }`), when that is what names it. */
+  comparedBy?: string;
 }
 
 /**
@@ -823,12 +826,16 @@ export function valuesAtSlot(root: AnyRec, slot: string, basePath: string): { va
   return at;
 }
 
-/** The names a stored page filter filters by. A rule needs no operator to name its field. */
+/** The names a stored page filter reads: each rule's field, and the field its value names. A rule needs no operator to name its field. */
 function pageFilterRefs(value: unknown, path: string): FieldRef[] {
   const refs: FieldRef[] = [];
   const read = (node: unknown, at: string): void => {
-    if (isRec(node) && strName(node.field)) refs.push({ name: node.field as string, path: `${at}.field` });
-    else walkFilterFieldKeys(node, at, (key) => refs.push({ name: key.field, path: key.path }));
+    if (isRec(node) && strName(node.field)) {
+      const field = node.field as string;
+      refs.push({ name: field, path: `${at}.field` });
+      const comparedWith = ruleComparedWith(node, at);
+      if (comparedWith) refs.push({ name: comparedWith.field, path: comparedWith.path, comparedBy: field });
+    } else walkFilterFieldKeys(node, at, (key) => refs.push({ name: key.field, path: key.path }));
   };
   if (Array.isArray(value) && value.every(isRec)) {
     value.forEach((rule, i) => {
@@ -946,6 +953,20 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       const inline = inlineControlNames(props);
       for (const { ref, grade } of gradedSlotRefs(slots, props, path, blockProps)) {
         if (!inline.has(ref.name)) checkRefs([ref], objectName, where, block, grade);
+        // [#45477] Both names may exist and still not be comparable. One tier
+        // whatever the slot: a pair the engine refuses breaks the block's read,
+        // and one in two currencies shows the wrong records.
+        const refusal = ref.comparedBy ? fieldComparisonRefusal(objectGraph, objectName, ref.comparedBy, ref.name) : undefined;
+        if (refusal) {
+          findings.push({
+            severity: 'error',
+            rule: FILTER_FIELD_COMPARISON_REFUSED,
+            where,
+            path: ref.path,
+            message: (ref.slot ? `\`${ref.slot}\`: ` : '') + refusal.message,
+            hint: refusal.hint,
+          });
+        }
       }
     };
 

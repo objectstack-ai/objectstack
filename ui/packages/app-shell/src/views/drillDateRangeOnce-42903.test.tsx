@@ -120,7 +120,6 @@ function mount(
   { stageRows = null, dateRange }: { stageRows?: string[] | null; dateRange?: { field: string; defaultRange: string } } = {},
 ) {
   const ds = server(stageRows);
-  const openRecordList = vi.fn();
   const schema = {
     type: 'dashboard',
     name: 'sales',
@@ -132,12 +131,12 @@ function mount(
   };
   render(
     <SchemaRendererProvider dataSource={ds as any}>
-      <DrillNavigationProvider value={{ openRecord: vi.fn(), openRecordList }}>
+      <DrillNavigationProvider value={{ openRecord: vi.fn() }}>
         <DashboardRenderer schema={schema as any} dataSource={ds as any} />
       </DrillNavigationProvider>
     </SchemaRendererProvider>,
   );
-  return { ds, openRecordList };
+  return { ds };
 }
 
 const CHIP = /^filter-chip-/;
@@ -214,13 +213,5 @@ describe('a dashboard drill lists its date range once (#42903)', () => {
     chartProps.onSegmentClick({ category: String(row.stage), categoryId: chartRowBucketId(row) });
     expect((await chips()).filter((c) => c.startsWith('Close date'))).toEqual(CLOSE);
     expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd4']);
-  });
-
-  it('"open in list" hands the host the range once', async () => {
-    const { openRecordList } = mount({ type: 'metric', filter: { close_date: Q4 } });
-    fireEvent.click(await screen.findByTestId('dataset-metric-drill'));
-    await chips();
-    fireEvent.click(await screen.findByTestId('drill-open-in-list'));
-    expect(openRecordList).toHaveBeenCalledWith('deal_42903', { close_date: { $gte: '2026-10-01', $lt: '2027-01-01' } });
   });
 });

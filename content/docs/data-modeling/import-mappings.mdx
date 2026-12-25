@@ -123,6 +123,7 @@ mapping under its own name.
 | `mode` | `'insert' \| 'update' \| 'upsert'` | Supplies the request's `writeMode` when the request omits it. Defaults to `insert`. |
 | `upsertKey` | `string[]` | Supplies the request's `matchFields` when the request omits them. |
 | `blankKeyFields` | `string[]` | The fields of `upsertKey` a row may leave blank. See [a key field left blank](#a-key-field-left-blank-blankkeyfields). |
+| `children` | `ImportChildMapping[]` | The lines the same file brings with each document. See [documents with their lines](#documents-with-their-lines-children). |
 
 An `upsertKey` names fields that identify one record and that the mapping writes. A key that is
 no field of the object, or that nothing fills, matches no record, so an upsert would create
@@ -245,6 +246,10 @@ condition makes required: a field its `requiredWhen` requires, or a `required` f
 |:---|:---|:---|
 | `writeMode` | Falls back to the artifact's `mode` (when that is `update` or `upsert`). | The request wins. |
 | `matchFields` | Falls back to the artifact's `upsertKey`. | The request wins. |
+
+A mapping with [`children`](#documents-with-their-lines-children) decides both itself: a request
+that sends `writeMode`, `matchFields` or `skipBlankMatchKey` with it is refused with
+`400 INVALID_REQUEST`.
 
 Everything else on the request — `dryRun`, `runAutomations`, `treatAsHistorical`,
 `trimWhitespace`, `nullValues`, `createMissingOptions`, `skipBlankMatchKey` — belongs
@@ -394,6 +399,163 @@ does.
 
 ---
 
+## Documents with their lines: `children`
+
+An order, an invoice or a journal entry is one record with lines under it. A mapping with
+`children` brings both in one file. **Each row of the file is one line.** The mapping's own
+`fieldMapping` names the columns of the document, and the child's `fieldMapping` names the
+columns of the line:
+
+{/* os:check */}
+```typescript
+import { defineMapping } from '@objectstack/spec/data';
+
+export const PurchaseOrderFile = defineMapping({
+  name: 'purchase_order_file',
+  label: 'Purchase orders with lines',
+  sourceFormat: 'csv',
+  targetObject: 'purchase_order',
+  mode: 'upsert',
+  upsertKey: ['order_no'],
+  fieldMapping: [
+    { source: 'Order No.', target: 'order_no' },
+    { source: 'Supplier', target: 'supplier' },
+    { source: 'Order Date', target: 'order_date' },
+  ],
+  children: [
+    {
+      targetObject: 'purchase_order_line',
+      absentLines: 'delete',
+      fieldMapping: [
+        { source: 'Product', target: 'product' },
+        { source: 'Quantity', target: 'quantity' },
+        { source: 'Price', target: 'unit_price' },
+      ],
+    },
+  ],
+});
+```
+
+The file may repeat the document on each of its rows, as an export from another system does:
+
+| Order No. | Supplier | Order Date | Product | Quantity | Price |
+|:---|:---|:---|:---|:---|:---|
+| PO-1001 | Northwind | 2026-03-02 | Paper A4 | 20 | 4.50 |
+| PO-1001 | Northwind | 2026-03-02 | Toner | 2 | 89.00 |
+| PO-1002 | Contoso | 2026-03-03 | Desk | 1 | 310.00 |
+
+Or it names the document once, above its lines, as people write it by hand:
+
+| Order No. | Supplier | Order Date | Product | Quantity | Price |
+|:---|:---|:---|:---|:---|:---|
+| PO-1001 | Northwind | 2026-03-02 | Paper A4 | 20 | 4.50 |
+| | | | Toner | 2 | 89.00 |
+| PO-1002 | Contoso | 2026-03-03 | Desk | 1 | 310.00 |
+
+Both files bring the same two orders, and one file may mix the two ways.
+
+### Which rows are one document
+
+- A row that fills no column of the document belongs to the document above it.
+- A row that repeats the key (`upsertKey`) belongs to the document above it when that has the same
+  key. A mapping without a key compares every document column the row fills.
+- Any other row that fills a column of the document starts the next one.
+
+The rows of one document must stand together and must agree. A document is refused with
+`DOCUMENT_ROWS_INVALID` when two of its rows give one column different values, when its key comes
+back further down the file, when a line has no document above it, or when it has more than
+1,000 lines.
+
+### Whole or not at all
+
+A document and its lines are written in one transaction. When one row is wrong, nothing of that
+document is written: no record, no notification and no webhook. The row at fault reports its own
+error, every other row of the document reports `DOCUMENT_REFUSED` and names that row, and the
+import goes on with the next document. Correct the row and import the document again with all of
+its rows.
+
+A document that arrives in one of its object's `closedStates`, such as an old order that is
+confirmed already, would refuse its own lines. So it is written without that value first, then its
+lines, and the value last, in the same transaction, as a person would do it. So the person who
+imports needs the right to change the document, the state rules must allow that step, and the field
+needs a default when it is required. Flows and webhooks see a create and an update, or two updates
+of a stored document.
+
+The database must be able to undo a write. On one that cannot, the import is refused with
+`501 NOT_IMPLEMENTED` before any row, on a dry run too.
+
+### Importing a document that is stored already
+
+`mode: 'upsert'` and `mode: 'update'` find the stored document by its `upsertKey` and change it.
+Lines have no key, so the lines of the file **replace** the stored ones: every stored line of that
+document is deleted, then the lines of the file are written, in the same transaction. The mapping
+says so with `absentLines: 'delete'`, which these two modes require.
+
+- A document that has no line in the file, only its own columns, keeps its stored lines.
+- The delete and the write run as the person who imports, with every rule of the two objects. An
+  order that is confirmed, and so no longer lets its lines change, is refused and stays as it is.
+- When the document has a line that the person cannot see, because a row rule hides it, the document
+  is refused with `RECORD_NOT_FOUND` on its first row and stays as it is.
+- Each line is a new record with a new id. When other records refer to a line, such as a receipt
+  that names the order line it received, the reference's own delete behaviour decides: a
+  `restrict` refuses the document.
+- The replaced lines do not go to the recycle bin, as with any delete of many records.
+
+`mode: 'insert'` takes no `absentLines`, because it looks for no stored document. It suits documents
+that have no number of their own in the file. **Importing the same file again adds every document
+again**, so give the mapping a key wherever the file has one.
+
+### What the child declares
+
+| Key | Type | What it does |
+|:---|:---|:---|
+| `targetObject` | `string` | The object of the lines. It must have a `master_detail` field to the mapping's `targetObject`; a `lookup` is refused, because only a `master_detail` line is protected together with its document. |
+| `relationshipField` | `string` | The `master_detail` field that names the document. Needed only when the object has more than one to it. The import fills this field, so the `fieldMapping` may not. |
+| `fieldMapping` | `ImportFieldMapping[]` | The columns of the line, with the same entries and transforms as the mapping's own. A column belongs to the document or to the line, not to both. |
+| `absentLines` | `'delete'` | Required with `upsert` and `update`, refused with `insert`. The lines must take their access from the document (`sharingModel: 'controlled_by_parent'` on that field), so that a person never replaces lines they cannot see. |
+
+One child per mapping, and none on a mapping with a `connectorSource` or a `datasourceSource`.
+The import wizard does not list a mapping with `children` yet: name it in the import request.
+`defineStack()` and the import both check these rules. An object of a sibling package that the stack
+only names in `artifactObjects` is checked by the import alone.
+
+The lines' object is written as well, so its own
+[API exposure](/docs/api/data-api) must allow the import, and the delete when lines are
+replaced; otherwise the request answers as a direct write to that object would.
+
+### What the import reports
+
+`total`, `ok` and the other counters still count **rows**. Two more counts say what became of the
+documents and of their lines:
+
+```json
+{
+  "total": 3, "ok": 3, "errors": 0, "created": 1, "updated": 2, "skipped": 0,
+  "documents": { "total": 2, "created": 1, "updated": 1, "skipped": 0, "failed": 0 },
+  "lines": { "created": 3, "deleted": 4 }
+}
+```
+
+A row's `id` is the id of its document. `documents` and `lines` are there only for a mapping with
+`children`. A job has them once its import ran to its end, or was cancelled while it ran. One that
+broke off with an error, or was cancelled before it began, has neither.
+
+A dry run writes nothing, so it cannot see everything. It judges the document as any import does,
+and each line cell by cell. Totals, the validation and state rules of a line, whether the lines of a
+stored document may be changed, and a value that closes the document are checked when the import
+runs. When the document has lines in the file, its first row says so in a warning with the code
+`judged_on_import`, and the import may still refuse it.
+
+One large document is quick: 1,000 lines take about a second, replaced or new. Many documents take
+longer, because each is a transaction of its own with its flows and webhooks. Import a file with
+hundreds of documents through the job route.
+
+A job that only created documents can be undone: the undo deletes them with their lines. A job that
+changed a stored document cannot, because the lines it replaced are gone. The undo leaves a document
+that arrived closed, because a closed document may not be deleted.
+
+---
+
 ## Rejections before any row is read
 
 These are whole-request failures — nothing is written, and there is no per-row report:
@@ -408,7 +570,9 @@ These are whole-request failures — nothing is written, and there is no per-row
 | 400 | `UNSUPPORTED_TRANSFORM` | Some artifact entry declares `javascript`, or a transform name the pipeline does not implement; or an inline entry declares `date_format` (it carries no format to apply) or a name outside `none`, `lookup`, `trim`, `uppercase`, `lowercase`. |
 | 400 | `MISSING_REQUIRED_FIELD` | An inline entry is marked `required: true` and some row leaves its column blank after its `defaultValue`. The error names the column and the rows; it applies to the dry run and the commit alike. |
 | 400 | `CONFLICTING_MAPPING` | Both `mappingName` and an inline `mapping` were supplied. |
-| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); a match key naming no such field but a part of an address field, refused the same way, naming the first such part; `skipBlankMatchKey: true` with key sets; an inline entry's `applyOn` outside `create` / `always`; or entries that write one address field, whole or by part, with a different `applyOn`; or a mapping whose [`blankKeyFields`](#a-key-field-left-blank-blankkeyfields) names a field the object fills itself on an upsert, or one no row has a column for. |
+| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); a match key naming no such field but a part of an address field, refused the same way, naming the first such part; `skipBlankMatchKey: true` with key sets; an inline entry's `applyOn` outside `create` / `always`; or entries that write one address field, whole or by part, with a different `applyOn`; or a mapping whose [`blankKeyFields`](#a-key-field-left-blank-blankkeyfields) names a field the object fills itself on an upsert, or one no row has a column for; or a mapping with [`children`](#documents-with-their-lines-children) that breaks one of its rules, or a request that sends `writeMode`, `matchFields` or `skipBlankMatchKey` with one. |
+| 403, 404 or 405 | as a direct write answers | A mapping with `children`, and the API exposure of the lines' object does not admit the write, or the delete when lines are replaced. |
+| 501 | `NOT_IMPLEMENTED` | A mapping with `children`, on a database that cannot undo a write. |
 | 413 | `PAYLOAD_TOO_LARGE` | More than 5,000 rows on the synchronous route. |
 
 ---
@@ -424,13 +588,15 @@ fails does **not** stop the import.
 | `updated` | `true` | — | Matched an existing record and updated it. |
 | `skipped` | `true` | `NO_MATCH` | `writeMode: 'update'` and the match fields matched nothing. Nothing is created. |
 | `skipped` | `true` | `BLANK_MATCH_KEY` | One key set in `matchFields`, and the row is blank in a field of it that the mapping's `blankKeyFields` does not name, or in every field of it. Upsert creates such a row by default; `update` skips it, and `skipBlankMatchKey: true` skips it in either mode. |
-| `failed` | `false` | `BLANK_MATCH_KEY` | Ordered key sets in `matchFields`, and every set has a blank field on the row. Nothing is written for that row. |
+| `failed` | `false` | `BLANK_MATCH_KEY` | Ordered key sets in `matchFields`, and every set has a blank field on the row. Nothing is written for that row. Also a document of a mapping with `children` that leaves its `upsertKey` blank, in every mode that has one. |
 | `failed` | `false` | `AMBIGUOUS_MATCH` | The match fields matched **more than one** record. Nothing is written for that row. |
 | `failed` | `false` | `DUPLICATE_MATCH_KEY` | `update` or `upsert`, and another row of the same import has the same match key, compared after cell coercion (`ISO 14001` and `ISO14001` coerce to one option value). Every row of that key fails, `error` names them all, and none of them is written, on a dry run too: keep one row per key and import again. |
 | `failed` | `false` | `NON_SCALAR_MATCH_KEY` | `update` or `upsert`, and the row's value for a match key field is an object or an array (a JSON row can carry one), which has no one value to compare. `field` names the first such field. The row is never matched and never created, on a dry run too: send one plain value per key field. |
 | `failed` | `false` | `INEXACT_MATCH_KEY` | `update` or `upsert`, and the row is matched by a number field whose value the field cannot hold exactly: an integer past ±(2^53 − 1), such as a 17-digit order number, or a decimal with more digits than a number carries (about 15 to 17). Rounded, it would match another record. `field` names the first such field. The row is never matched and never created, on a dry run too: keep numbers this long in a text field and match on that field. A row matched by any other field whose value a JSON row sends as a number past that range fails the same way: send it as a string. Two inputs lose their digits before they are read and are matched as the number they read as: a decimal sent as a JSON number, and a number cell of an xlsx file matched by a text field. Send the first as a string, and format the column as text in the file for the second. |
 | `failed` | `false` | `VALIDATION_ERROR` | Only for a caller that hands rows to the import runner without this endpoint (a mapping's connector pull): the match key names a field that holds a list or a structured value, the case this endpoint refuses with `400 INVALID_REQUEST` above. Every row fails with that code, `field` names the first such field, and nothing is read or written. `error` is not the endpoint's English refusal: it is the `import_multi_value_match_key` sentence of the validation message catalog, naming the fields by label, in the caller's locale when the caller carries one and English otherwise (a pull carries none); a deployment override reaches it only where the caller passes a translator, which the pulls do not. |
-| `failed` | `false` | `IMPORT_ROW_OUTCOME_UNKNOWN` | A new row of an external table whose key the database makes (an identity, a `serial`, an auto-increment column), and the database's answer was lost. Such rows are written one by one. The row may be stored or not, and the import does not send it again: look for the record before you import the row again. |
+| `failed` | `false` | `IMPORT_ROW_OUTCOME_UNKNOWN` | A new row of an external table whose key the database makes (an identity, a `serial`, an auto-increment column), and the database's answer was lost. Such rows are written one by one. The row may be stored or not, and the import does not send it again: look for the record before you import the row again. Also every row of a document of a mapping with `children`, when the database did not confirm that it was stored. |
+| `failed` | `false` | `DOCUMENT_ROWS_INVALID` | A mapping with `children`, and the rows of one document do not form one: they disagree, stand in two places of the file, have no document above them, or are too many. Nothing of the document is written. |
+| `failed` | `false` | `DOCUMENT_REFUSED` | A mapping with `children`, and another row of the same document is at fault. `error` names that row. Nothing of the document is written. |
 | `failed` | `false` | a field error code | A cell could not be coerced, or the engine rejected the record. `field` names the column and `error` carries the message. |
 
 So "a row that does not match" is not one behaviour but three, chosen by `writeMode`
