@@ -785,11 +785,25 @@ every checkpoint from the rows the database holds now, in the hot store and in t
 `archive` datasource, and judges each row. **It is read-only: it writes no row**, and
 starts no sealer.
 
+It checks every sealed object of the deployment: the platform's `sys_audit_log`, and any
+that a plugin of `objectstack.config.ts`, a plugin installed with `os plugin install` or an
+installed package declares, on a deployment without a project config too. For that it
+composes the object set `os serve` registers. Each plugin of the config and each installed
+plugin runs its `init()`, where it declares its objects, and not its `start()`. One plugin
+is the exception: the one that declares the crypto provider (`crypto-provider` in its
+`providesServices`) runs its `start()` too. A row write through the data driver is refused while the
+plugins load. Raw SQL that a plugin runs then, and an immediate `dropTable()`, are not held
+back. The report names both kinds (`guardNote` in `--json`). Run the command with the
+environment the config needs, a licence key and the `OS_HOME` of the deployment included. The
+run prints which installations file it read and how many plugins that file records
+(`installedPlugins` in `--json`).
+
 ```bash
 os audit verify                                     # every chain, the deployment chain included
 os audit verify --org org_123 --org org_456          # only these organizations' chains
 os audit verify --from 2026-11-01 --to 2026-11-08    # only the rows of these windows
 os audit verify --json                               # the machine-readable report
+os audit verify --expect-signer local --json         # state who signs, as a scheduled run should
 os audit verify --out ledger-proof.json              # also write the proof bundle
 os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check a bundle offline
 ```
@@ -800,6 +814,8 @@ os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check
 - `--from <iso>`, `--to <iso>` — judge only the rows of the windows this range overlaps
   (ISO-8601). Links and signatures are still checked over each whole chain. A row that a
   trusted checkpoint outside the range lists is left to a run that includes it.
+- `--expect-signer <local|registered>` — state who signs this deployment's checkpoints: its
+  own local key, or a checkpoint signer that a plugin registers (see below).
 - `--out <file>` — also write the run's proof bundle (see below), an export of the ledger
   that carries personal data. It is written whatever the verdict.
 - `--bundle <file>` — check a proof bundle offline instead of the live ledger (see below).
@@ -838,30 +854,98 @@ while their window still counts as sealed (another checkpoint of the object name
 window, or one's sealed-through passes it); otherwise the removal does not show. A row
 that two checkpoints list is a fault of its own.
 
+**A ledger that was not checked is not a pass.** When the database holds checkpoints of an
+object that this run does not know, none of its rows can be read. Its plugin was removed,
+its licence lapsed, or its installed package could not be read (named in the text,
+`installedPackages` in `--json`). A plugin that this run left out, a disabled one included,
+is a cause too when a signer is registered or you stated `--expect-signer local`. Without
+either, such a run ends before this report, because the signer is not known (see below).
+The report names the object as `NOT checked` (`unchecked` in `--json`) and the run does not
+exit 0. Run the check where the stack still declares the object. If the plugin is gone for good, or the
+object was renamed, every later run keeps exit 2: a script then reads `unchecked` in
+`--json` and accepts the names it knows. A stored checkpoint that names no object at all is
+counted too (`unnamed_checkpoints` in `--json`), and the run does not exit 0. The sealer
+never writes one.
+
 Trust comes only from the deployment's own signing key. A key is trusted only when its
 wrapped private half opens with the crypto provider `os serve` seals with (the declaring
 plugin's, or the existing data key from `OS_SECRET_KEY` or the persisted key file; this
 command never mints a key). A key row added to the database by hand is named and trusted
-by nothing. The command prints the fingerprints of the keys it trusted, so you can
-publish them out of band.
+by nothing. When a plugin of the host config, or an installed one, registers its own
+checkpoint signer in `init()`, that signer is asked instead. The command prints which of the
+two it judged with (`signer` in `--json`: `local` or `registered`) and the fingerprints of
+the keys it trusted, so you can publish them out of band. On a host with a signer of its
+own, `local` means that this run did not find it. When checkpoints are stored, none is
+registered and you did not state the signer, the report says that it checked with the local
+key and names the flag that settles it (`signerNote` in `--json`).
+
+**State the signer.** `--expect-signer` tells the run what you know about the deployment:
+
+- `local`: the deployment has no signer of its own. The check uses the local key, whatever
+  plugins this run does not hold. If a signer is registered in this run, that contradicts the
+  statement, and the run gives no verdict (`signer_registered` in `--json`, exit 2).
+- `registered`: a checkpoint signer that a plugin registers signs. If none is registered in
+  this run, it gives no verdict (`signer_unknown`, exit 2). It never uses the local key.
+
+State the signer with this flag in scheduled runs.
+
+**Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
+a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
+adds by itself, and these installed plugins: one that is disabled, one that waits for its
+uninstall, one whose manifest declares another `runtime` than `node` or none, and one that
+was refused after its import and declares no crypto provider, for example because another
+plugin holds its name. Each is named (`notComposed` in `--json`).
+
+An installed plugin that is refused in any other way is not left out: it ends the run,
+because it may be the one that provides the crypto. Its files are missing or changed, its
+signing key is revoked or not known, its import failed, or it declares the crypto provider
+and a plugin of the config or another installed plugin holds its name. The run names it,
+checks nothing and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel
+refuses, for its version string for example, or that needs a service of the running auth
+plugin in any other way, through `requiresServices` or a lookup in `init()`, stops the stack
+from booting (`boot_failed`, exit 2).
+
+**When the signer is not known.** If a signer is registered, the check runs under it, and a
+plugin left out is only named. If none is and you did not state the signer, one of these
+plugins may register one that this run does not hold: a plugin left out, a disabled one
+included; a plugin that declares `audit.checkpointSigner` in `providesServices` and did not
+register it in `init()`; and a plugin of yours whose `init()` hooks `kernel:bootstrapped` or
+`kernel:listening`, two phases that this command does not reach. When checkpoints are stored,
+the run then answers `Not checked: the signer is not known` (`signer_unknown` in `--json`,
+the plugins in `mayRegisterSigner`) and exits 2, with no verdict from the local key. To get
+one:
+
+- If the deployment has no signer of its own, run with `--expect-signer local`. The plugins
+  stay as they are.
+- If one of the plugins registers the signer, make it loadable here and run with
+  `--expect-signer registered`. Enable an installed plugin that is disabled. List the AI
+  plugin that `os serve` adds in `plugins` of the config. Register a checkpoint signer in
+  `init()`, and declare it in `providesServices`.
 
 Exit codes:
 
 - **0**: every chain, link and signature verifies under a trusted key, and every row is
-  `unmodified`, `late` (sealed), `redacted` or `expired`. Also 0 when nothing is sealed.
+  `unmodified`, `late` (sealed), `redacted` or `expired`, and no sealed ledger and no
+  stored checkpoint was left unchecked. Also 0 when nothing is sealed.
 - **1**: a row is `modified`, `missing` or `late` and unsealed, a link or signature
   fails, or two checkpoints list the same row. The report names every row that is not
-  `unmodified` and every fault.
-- **2**: no verdict is given. The cause is one of these: a usage error, a stack that would
-  not boot, a crypto provider that cannot open what is sealed, an archive datasource a
-  sealed object declares that this run did not connect (every archived row would read
-  `missing`), or a check that stopped partway.
+  `unmodified` and every fault. It is 1 also when a ledger was left unchecked beside them.
+- **2**: a sealed ledger was not checked, or a stored checkpoint names no object, and
+  nothing that was checked failed. Also 2 when no verdict is given. The cause is one of
+  these: a usage error, a stack that would not boot (a plugin whose `init()` throws
+  included), a host config that does not load, a checkpoint signer that is registered and
+  cannot be resolved, a checkpoint signer that is not known or that contradicts
+  `--expect-signer`, an installed plugin that was refused, a crypto provider that cannot
+  open what is sealed, an archive datasource a sealed object declares that this run did not
+  connect (every archived row would read `missing`), or a check that stopped partway.
 
 **The proof bundle.** `--out <file>` writes what an auditor needs to repeat the check
-without your database (format `objectstack.audit.proof-bundle.v1`): the public halves of
+without your database (format `objectstack.audit.proof-bundle.v1`, or `v2` when the run left
+something unchecked): the public halves of
 the keys this run trusted, every checkpoint and amendment in scope, and each judged row's
 leaf input. A leaf input holds the row's clear columns and, for its value columns, only
-the salted commitments. The bundle holds no value, no salt and no seed.
+the salted commitments. The bundle holds no value, no salt and no seed. It also says which
+signer the run judged with (`signer`: `local` or `registered`), as that run's own statement.
 
 **A bundle carries personal data.** Its clear columns (`user_id`, `actor`, `ip_address`,
 `user_agent`, `tenant_id`) identify people. It is an export of the ledger: keep it and pass
@@ -879,10 +963,15 @@ bundle carries is used only when it hashes to a fingerprint you gave. A bundle c
 for its own keys.
 
 - A bundle keeps the scope of the run that wrote it, so `--bundle` takes no `--org`,
-  `--from` or `--to`. It also takes no `--out` and no `--database-url`.
+  `--from` or `--to`. It also takes no `--out`, no `--database-url` and no
+  `--expect-signer`: the bundle says which signer that run judged with.
 - `--trusted-key` applies to `--bundle` only.
 - Any other combination is a usage error (exit 2), as are a missing `--trusted-key` and a
   file that is not a proof bundle.
+- A `v2` bundle names what the writing run left unchecked (`unchecked` and
+  `unnamed_checkpoints`) and does not pass (exit 2). An older version of this command
+  refuses it. The two values are information from that run and are not signed: a bundle
+  without them does not prove that every ledger was checked.
 - A bundle proves what its checkpoints hold. Rows of a sealed window that no checkpoint
   lists (`late` and unsealed) are carried as the writing run found them.
 
@@ -2193,7 +2282,9 @@ each in its own home currency, and is never refused for that (it writes no value
 chose). A malformed `--since` is refused with `VALIDATION_FAILED` /
 400 before the database is opened; an object the deployment does not declare
 (`OBJECT_NOT_FOUND`), or one or a `--field` that declares no home amount (`INVALID_FIELD`),
-is refused after the boot and before any row is read.
+is refused after the boot and before any row is read. So is an object with an amount whose
+declaration in an object extension is refused at the write (`INVALID_FIELD`, naming the
+amount): correct it first, or give `--field` another amount of the object.
 
 **Rows it cannot convert are listed and skipped**, each with its reason, and never written:
 
@@ -2215,6 +2306,10 @@ partway still writes that entry, marked `aborted` with the counts it reached, be
 command fails. A walk cut short by `--max-records` also exits 1: rows past the bound were
 not looked at. Idempotent: re-running until it lists nothing and changes nothing *is* the
 verification, which is why it records no flag.
+
+Where the object refuses the update of a row (a rule, a locked record, an object whose rows
+take no updates), that row is reported as a failed write and keeps the run open: the command
+exits 1 while one is left.
 
 #### `os migrate recompute-base-quantities`
 
@@ -2250,7 +2345,9 @@ organization.
 An apply writes both kinds that change. It writes only the base quantity and the factor
 used, and `updated_at` keeps its stored value, so a consumer that syncs by `updated_at` does
 not see a recomputed row. Each one is an ordinary write: hooks and validation rules run, and
-parent summaries move with it. A row that a rule refuses is reported and the others are written.
+parent summaries move with it. A row whose update the object refuses (a rule, a locked record,
+an object whose rows take no updates) is reported as a failed write, keeps the run open and
+makes the command exit 1; the others are written.
 
 **Rows it cannot convert are listed and skipped**, each with the field to correct:
 

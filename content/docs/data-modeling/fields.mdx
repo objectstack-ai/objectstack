@@ -487,6 +487,19 @@ import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
 until the next child write that can move the summary recomputes it.
 
+A summary names no column the platform never returns: a field declared
+`internal: true`, or a `secret` or `password` field. That covers
+`relationshipField`, the summed `field`, and every condition of the `filter`,
+one on a related object included, wherever it stands in the `filter`. A `filter`
+may still ask whether a `secret` or `password` field holds a value
+(`{ api_token: { $null: false } }`). Each name is a field its object declares, or a
+column the platform provisions such as `created_at`. Saving, publishing or restoring an object with
+a summary that names any other column is refused with `422 INVALID_METADATA`, naming
+the column; a draft save leaves a field nobody declares yet to the publish. One that
+is stored already, or that a package ships in code, is not computed: the server
+log names it once, a parent record keeps the value it holds, a new one gets
+none, and writes of the child object succeed.
+
 Because the roll-up is engine-derived state rather than a user write, the
 recompute runs under a system context: a user who may create a child does not
 also need edit access on the parent, and the aggregate is computed over the

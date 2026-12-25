@@ -3321,10 +3321,9 @@ export class SqlDriver implements IDataDriver {
   /**
    * Batch-update multiple records by ID — atomically, as ONE unit.
    *
-   * [#13854] The loop itself is unchanged, and deliberately so: each id carries
-   * its OWN patch, so there is no single statement that expresses N different
-   * SET lists (the reason `bulkCreate`'s "send it as one INSERT" shape does not
-   * transfer). What this card changed is the transaction boundary around it.
+   * [#44290] On PostgreSQL one statement for the entries that write the same columns, its rows locked in the
+   * order its plan reads them and not in the batch's (`sql-driver-update-each.ts`); else one `update` for each id.
+   * [#13854] The loop runs in one transaction.
    *
    * ## The defect
    *

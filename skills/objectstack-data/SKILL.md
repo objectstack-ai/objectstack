@@ -54,7 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`) is not, `400` in Studio, MCP or a pair: look it up from your object, or in code extend `sys_user`, no `__c` ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, added fields and validation rules ending in `__c`; a kernel object (scope `system`/`cloud`) is not at runtime, `400`, except `sys_user`/`sys_organization` from one package: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 

@@ -404,7 +404,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
             type="button"
             onClick={() => goTab('approvals')}
             data-testid="inbox-page-needs-you"
-            className="mx-4 my-3 flex w-[calc(100%-2rem)] items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-left text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            className="mx-4 my-3 flex w-[calc(100%-2rem)] items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-start text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
           >
             <span className="font-semibold">{t('notifications.needsYou', { defaultValue: 'Needs your action' })}</span>
             <span>
@@ -644,7 +644,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         {listShown && (
           <section
             aria-label={tabLabel[tab]}
-            className="min-h-0 w-full shrink-0 overflow-y-auto border-r md:w-[360px] lg:w-[400px]"
+            className="min-h-0 w-full shrink-0 overflow-y-auto border-e md:w-[360px] lg:w-[400px]"
             data-testid="inbox-page-list"
           >
             {renderList()}

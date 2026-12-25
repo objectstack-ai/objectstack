@@ -214,7 +214,7 @@ export class DeleteAndAggregateFacet {
     // writes; the cascade claim below is an in-memory marker.
     const ownUnit = this.opensAfterAbortUnit('afterDelete', object, options?.context);
     const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-      ownUnit ? () => this.inAfterAbortUnit(body) : body;
+      ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
     this.logger.debug('Delete operation starting', { object });
     this.assertWriteAllowed(object, 'delete');
     // [#8844] See the insert face — deleting the install's only organization

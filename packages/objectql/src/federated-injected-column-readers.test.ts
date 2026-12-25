@@ -209,10 +209,6 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "compares a field name with the object's tenant column, on a relation its callers already read through cascadeRelationBehavior; it reads no row",
   },
-  'engine-top-level.ts#<module> :: organization_id': {
-    disposition: 'not-a-read',
-    why: "names the field a write-wall verdict (WriteWallRowVerdict, #25062) refuses, in the verdict's type; the plugin that owns the wall decides it, and the engine reads no row",
-  },
   'lifecycle/lifecycle-service.ts#tenantWindowsFor :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'a federated object whose organization_id is the injection has no tenant partition',
@@ -439,6 +435,10 @@ const READERS: Record<string, Row> = {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
   },
+  'summary-read-guard.ts#summaryReadRefusal :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
+  },
   'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
     disposition: 'author-declared',
     why: UNNAMED_ROLL_UP,
@@ -610,6 +610,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
   },
+  'engine-update-each.ts#isReferenceTo :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a field refers to its own object, to decide if the entries of an updateEach run one by one; it reads no row',
+  },
+  'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
+  },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
   'declared-read-columns.ts#<module> :: created_at': { disposition: 'not-a-read', why: VOCABULARY },
@@ -633,6 +641,10 @@ const READERS: Record<string, Row> = {
   'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#rollUpRefusal :: summaryRelationOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which reference the engine would read through where none is written, when a declaration is judged; it reads no row',
   },
   'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
     disposition: 'not-a-read',

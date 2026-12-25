@@ -208,7 +208,7 @@ export class UpdateFacet {
      // the row, the `after*` chain — runs inside the executor.
      let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-       ownUnit ? () => this.inAfterAbortUnit(body) : body;
+       ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own
@@ -321,7 +321,7 @@ export class UpdateFacet {
      const inPlace = <T>(body: () => Promise<T>): (() => Promise<T>) => (place ? () => place.around(body) : body);
      let unlockedRow: Record<string, unknown> | null = null;
      if (increment) {
-       ownUnit = guard!.by === 'unit' || ownUnit;
+       if (guard!.by === 'unit') ownUnit ||= 'abort';
        unlockedRow = await this.readUpdatePriorRow(object, id, options?.context, { transaction });
        data = { ...data, ...provisionalAmounts(increment, unlockedRow) };
      }

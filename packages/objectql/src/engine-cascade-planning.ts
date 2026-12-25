@@ -58,7 +58,7 @@ import {
 import type { ReferentialClearOption } from './engine-top-level.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { ORGANIZATION_UNIT_OBJECT } from './validation/unit-code-membership.js';
-import { forgetCollectedProbes, takeCollectedProbe } from './engine-delete-cascade.js';
+import { forgetCollectedProbes, nameRefusedCascadeChild, takeCollectedProbe } from './engine-delete-cascade.js';
 import type { CascadeDeleteSet } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
@@ -885,7 +885,7 @@ export class CascadePlanningFacet {
    * a `restrict` and a `set_null` consider only rows OUTSIDE it, and a row the
    * walk has already entered is not cascaded into again.
    */
-  static async walkReferencingRelations(this: Pick<CascadePlanningHost, 'cascadeIssuedDeletes' | 'cascadeRelationBehavior' | 'delete' | 'deleteRestrictedError' | 'fileReferenceCheckElevation' | 'find' | 'getDriver' | 'isTenantColumnSetNull' | 'logger' | 'probeReferencingRowsOfSet' | 'referenceProbeFilter' | 'refuseOrganizationDeleteWhileOwned' | 'update'>, object: string, ids: ReadonlyArray<string | number>, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
+  static async walkReferencingRelations(this: Pick<CascadePlanningHost, '_registry' | 'cascadeIssuedDeletes' | 'cascadeRelationBehavior' | 'delete' | 'deleteRestrictedError' | 'fileReferenceCheckElevation' | 'find' | 'getDriver' | 'isTenantColumnSetNull' | 'logger' | 'probeReferencingRowsOfSet' | 'referenceProbeFilter' | 'refuseOrganizationDeleteWhileOwned' | 'update' | 'validationMessageContext'>, object: string, ids: ReadonlyArray<string | number>, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
     // Entered before the first nested `delete()` can come back here: every
     // record of the set, so one member's cascade never deletes another.
     for (const id of ids) cascadeSetAdd(cascadeSet.entered, object, id);
@@ -1217,7 +1217,16 @@ export class CascadePlanningFacet {
         if (cascaded.length > 0) {
           // [ruling 6893104201 c1] A write, and the children's hooks run with it.
           forgetCollectedProbes(cascadeSet);
-          await deleteCascadedChildren(this, childName, cascaded, context, cascadeSet);
+          try {
+            await deleteCascadedChildren(this, childName, cascaded, context, cascadeSet);
+          } catch (error) {
+            // [#45044] The person asked to delete the parent: say which related
+            // object they may not delete, if they can see the records in question.
+            const left = cascaded.filter((depId) => !cascadeSetHas(cascadeSet.entered, childName, depId));
+            await nameRefusedCascadeChild(this, childName, left, error, context, async (ids) =>
+              ids.length > 0 && await readDoorReturnsChunk(this, childName, ids.slice(0, ObjectQL.REFERENCE_PROBE_BATCH), context));
+            throw error;
+          }
         }
       }
     }
