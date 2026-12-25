@@ -1,5 +1,5 @@
 ---
-'@objectstack/plugin-auth': minor
+'@objectstack/plugin-auth': patch
 ---
 
 feat(plugin-auth): a value written to a field an administrator adds to Users or Organizations is saved
