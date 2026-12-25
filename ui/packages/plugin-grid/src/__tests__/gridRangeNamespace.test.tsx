@@ -24,8 +24,7 @@ vi.mock('@object-ui/i18n/namespaces/grid-range/zh-Hans', async (importOriginal) 
 import { I18nProvider } from '@object-ui/i18n';
 import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import zhHans from '@object-ui/i18n/locales/zh-Hans';
-import en from '@object-ui/i18n/namespaces/grid-range/en';
-import { isGridRangeCatalogueLoaded } from '@object-ui/i18n/namespaces/grid-range';
+import { isGridRangeCatalogueLoaded, loadGridRangeCatalogue } from '@object-ui/i18n/namespaces/grid-range';
 import { useGridRangeSave } from '../objectGridRangeSave';
 import { GRID_DEFAULT_TRANSLATIONS, useGridRangeTranslation } from '../objectGridTranslations';
 
@@ -67,7 +66,8 @@ describe('grid.range.* in a list', () => {
     await waitFor(() => expect(said()).toEqual(['已改 1 条记录', '已改 3 条记录', '只读列，没有改动：Owner']));
   });
 
-  it('holds the same English as the defaults', () => {
+  it('holds the same English as the defaults', async () => {
+    const en = (await loadGridRangeCatalogue('en')) as { grid: { range: Record<string, string> } };
     const rows = Object.entries(GRID_DEFAULT_TRANSLATIONS).filter(([key]) => key.startsWith('grid.range.'));
     expect(Object.fromEntries(rows.map(([key, text]) => [key.slice('grid.range.'.length), text]))).toEqual(en.grid.range);
   });
