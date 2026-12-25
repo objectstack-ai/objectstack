@@ -604,7 +604,7 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     hasObjectMiddleware?(objectName: string): boolean;
     /**
      * [ADR-0155 D4, plan step 5] Which of D4's two classes the fixed-read leaf
-     * `leaf` (`SharedRecordIds`) falls in on this engine, or `null` when
+     * `leaf` (`isFixedReadLeaf`) falls in on this engine, or `null` when
      * neither applies: the engine seam's own recognition
      * (`fixedReadLeafClassOfEngine`), the one the executor boundary runs.
      *
