@@ -57,7 +57,7 @@ async function run(command: { run: (argv: string[], options: { root: string }) =
 
 const config = (hook: string, others = ''): string => `import { defineStack } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
-import { mark, outside } from './src/logic/mark.js';
+import { mark, outside, plain } from './src/logic/mark.js';
 import { huge, large } from './src/logic/size.js';
 import { untrue } from './src/logic/untrue.js';
 
@@ -84,6 +84,7 @@ const app = (label: string, hook: string, others?: string): { config: string; di
     "import { SIGN } from '../sign.js';",
     'export async function mark(ctx: any) { ctx.input.mark = SIGN; }',
     "export async function outside(ctx: any) { ctx.input.mark = await fetch('https://example.com'); }",
+    "export async function plain(ctx: any) { ctx.input.mark = 'x'; }",
   ].join('\n'));
   writeFileSync(join(dir, 'src/logic/size.ts'), [['large', 13], ['huge', 33]].map(([name, kilobytes]) =>
     `export function ${name}(ctx: any) { ctx.input.mark = '${'x'.repeat(Number(kilobytes) * 1024)}'; }\n`).join(''));
@@ -199,7 +200,7 @@ describe('a hook over 8 KB', () => {
 
   it('beside a warning leaves that warning to fail `--strict`, alone', async () => {
     const { config: file } = app('mixed', "handler: large, capabilities: [] }), defineHook({ name: 'bnd_older', "
-      + "object: 'bnd_note', events: ['beforeInsert'], handler: mark");
+      + "object: 'bnd_note', events: ['beforeInsert'], handler: plain");
     const lint = await run(Lint, [file, '--strict', '--json']);
     expect(JSON.parse(lint.stdout)).toMatchObject({ failing: 1, warnings: 1, suggestions: 1 });
     expect(lint.code).toBe(1);
@@ -223,10 +224,10 @@ describe('a hook over 8 KB', () => {
 
 describe('a function of `logic/` without `capabilities`', () => {
   it('stays a warning, which `--strict` counts', async () => {
-    const { config: file } = app('older', 'handler: mark');
+    const { config: file } = app('older', 'handler: plain');
     const lint = await run(Lint, [file, '--strict', '--json']);
-    expect(JSON.parse(lint.stdout).issues.filter((i: { rule: string }) => i.rule === 'handler-bundle'))
-      .toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('without `capabilities`') })]);
+    expect(JSON.parse(lint.stdout).issues)
+      .toEqual([expect.objectContaining({ rule: 'handler-bundle', severity: 'warning', message: expect.stringContaining('without `capabilities`') })]);
     expect(lint.code).toBe(1);
     const machine = await run(Validate, [file, '--strict', '--json']);
     expect(JSON.parse(machine.stdout).warnings).toEqual([expect.objectContaining({ slot: 'hook', severity: 'warning' })]);
