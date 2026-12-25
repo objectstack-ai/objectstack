@@ -9,11 +9,15 @@
 /**
  * What a range of cells is on the clipboard (objectstack#45404).
  *
- * Two forms are written together. The text is the tab-separated table every
+ * A range is written in two forms. The text is the tab-separated table every
  * spreadsheet reads. The HTML is the same table, which spreadsheets prefer,
  * and carries on each cell that needs one a TOKEN: what the host says the
  * cell's value is, for a value its text cannot stand for (a record behind a
  * name). Only a paste into a list of the same site reads a token.
+ *
+ * One cell alone is its bare text, never a table: it is pasted into a sentence
+ * as often as into a list. What a list needs to read it back whole, and its
+ * token, go under a type of their own that no other program reads.
  */
 
 /** One cell on the clipboard. */
@@ -28,6 +32,8 @@ export type ClipboardTable = ClipboardCell[][];
 
 const TABLE_MARK = 'data-object-grid-cells';
 const TOKEN_MARK = 'data-object-grid-value';
+/** The clipboard type that says the text is one cell of a list. */
+export const CELL_TYPE = 'application/x-object-grid-cell';
 
 /** A cell with a tab, a line break or a leading quote is quoted, its quotes doubled. */
 const tsvCell = (text: string): string => (/[\t\r\n]|^"/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
@@ -37,7 +43,7 @@ const onlyCell = (table: ClipboardTable): ClipboardCell | null => (table.length 
 
 /** One cell alone is its text as it is, for a paste outside a table. */
 export function clipboardText(table: ClipboardTable): string {
-  return onlyCell(table)?.text ??  table.map((row) => row.map((cell) => tsvCell(cell.text)).join('\t')).join('\r\n');
+  return onlyCell(table)?.text ?? table.map((row) => row.map((cell) => tsvCell(cell.text)).join('\t')).join('\r\n');
 }
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -49,15 +55,18 @@ const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => HTM
  * a cell is marked as text, so `013800138000` keeps its zero and nothing
  * copied from a list runs as a formula. A negative number stays a number.
  */
-const staysText = (text: string): boolean =>
-  /^0\d|^\d{12,}$|^[=@]|^\+\S|^-(?!\.?\d[\d.,]*(?:e[+-]?\d+)?%?$)./i.test(text);
+const staysText = (text: string): boolean => text.split(/\r\n|\r|\n/).some((line) =>
+  /^0\d|^\d{12,}$|^[=@]|^\+\S|^-(?!\.?\d[\d.,]*(?:e[+-]?\d+)?%?$)./i.test(line.trim()));
+
+/** A line break that stays inside its cell: a spreadsheet starts a new row at a plain `<br>`. */
+const BREAK = '<br style="mso-data-placement:same-cell">';
 
 /** The table as HTML; `site` names the site a token of it is good for. */
 export function clipboardHtml(table: ClipboardTable, site: string): string {
   const rows = table.map((row) => `<tr>${row.map(({ text, token }) => {
     const style = staysText(text) ? ' style="mso-number-format:\'\\@\'"' : '';
     const mark = token === undefined ? '' : ` ${TOKEN_MARK}="${escapeHtml(token)}"`;
-    return `<td${style}${mark}>${escapeHtml(text).replace(/\r\n|\r|\n/g, '<br>')}</td>`;
+    return `<td${style}${mark}>${escapeHtml(text).replace(/\r\n|\r|\n/g, BREAK)}</td>`;
   }).join('')}</tr>`);
   return `<table ${TABLE_MARK}="${escapeHtml(site)}"><tbody>${rows.join('')}</tbody></table>`;
 }
@@ -106,17 +115,36 @@ function closesAt(text: string, start: number): number {
   return -1;
 }
 
+/** What {@link CELL_TYPE} holds for one cell, or `null` for a range. */
+export function clipboardCellMark(table: ClipboardTable, site: string): string | null {
+  const cell = onlyCell(table);
+  return cell && JSON.stringify({ site, token: cell.token });
+}
+
+/** One copied cell: its whole text, and its token on the site it was copied on. */
+function readCell(text: string, mark: string, site: string): ClipboardTable {
+  try {
+    const { site: from, token } = JSON.parse(mark) as { site?: unknown; token?: unknown };
+    if (from === site && typeof token === 'string') return [[{ text, token }]];
+  } catch {
+    // Not a mark of ours after all: the text is what there is.
+  }
+  return [[{ text }]];
+}
+
 /**
  * The clipboard as a table. The text always gives the cells; tokens are added
  * from the HTML when a list of this site wrote it and it is the same table.
- * One cell a list copied is the whole text, its line breaks and quotes included.
+ * One cell a list copied (`mark`) is the whole text, its line breaks and
+ * quotes included.
  */
-export function readClipboard(text: string, html: string, site: string): ClipboardTable | null {
+export function readClipboard(text: string, html: string, site: string, mark = ''): ClipboardTable | null {
   if (text === '') return null;
-  const marked = html.includes(TABLE_MARK) && typeof DOMParser !== 'undefined'
-    ? new DOMParser().parseFromString(html, 'text/html').querySelector(`table[${TABLE_MARK}]`) : null;
-  const table = marked?.querySelectorAll('td').length === 1 ? [[{ text }]] : parseClipboardText(text);
-  if (!marked || marked.getAttribute(TABLE_MARK) !== site) return table;
+  if (mark !== '') return readCell(text, mark, site);
+  const table = parseClipboardText(text);
+  if (!html.includes(TABLE_MARK) || typeof DOMParser === 'undefined') return table;
+  const marked = new DOMParser().parseFromString(html, 'text/html').querySelector(`table[${TABLE_MARK}]`);
+  if (marked?.getAttribute(TABLE_MARK) !== site) return table;
   const rows = Array.from(marked.querySelectorAll('tr'), (tr) => Array.from(tr.querySelectorAll('td')));
   if (rows.length !== table.length || rows.some((cells, i) => cells.length !== table[i].length)) return table;
   return table.map((row, r) => row.map((cell, c) => {
@@ -135,20 +163,22 @@ export const lastCopiedAs = (text: string): ClipboardTable | null => {
 };
 
 /**
- * Put a table on the clipboard, both forms. The copy event is the one way that
- * writes the HTML untouched and asks no permission; where the browser fires
- * none, the clipboard API takes both forms, or the text alone.
+ * Put a table on the clipboard. The copy event is the one way that writes the
+ * HTML untouched, takes a type of our own and asks no permission; where the
+ * browser fires none, the clipboard API takes a range's two forms, or the text.
  */
 export function writeClipboard(table: ClipboardTable, site: string): void {
   const text = clipboardText(table);
-  const html = clipboardHtml(table, site);
+  const mark = clipboardCellMark(table, site);
+  const html = mark === null ? clipboardHtml(table, site) : null;
   lastCopy = { text, table };
   if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
     let written = false;
     const fill = (e: ClipboardEvent) => {
       if (!e.clipboardData) return;
       e.clipboardData.setData('text/plain', text);
-      e.clipboardData.setData('text/html', html);
+      if (html !== null) e.clipboardData.setData('text/html', html);
+      if (mark !== null) e.clipboardData.setData(CELL_TYPE, mark);
       e.preventDefault();
       e.stopImmediatePropagation();
       written = true;
@@ -165,7 +195,7 @@ export function writeClipboard(table: ClipboardTable, site: string): void {
   }
   const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
   const writeText = () => { clipboard?.writeText?.(text)?.catch(() => {}); };
-  if (typeof clipboard?.write === 'function' && typeof ClipboardItem === 'function') {
+  if (html !== null && typeof clipboard?.write === 'function' && typeof ClipboardItem === 'function') {
     clipboard.write([new ClipboardItem({
       'text/plain': new Blob([text], { type: 'text/plain' }),
       'text/html': new Blob([html], { type: 'text/html' }),

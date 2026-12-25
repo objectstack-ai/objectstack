@@ -153,13 +153,42 @@ export function useGridRangeSave(): {
     setMove(null);
     resolve?.(confirmed);
   };
-  // Leaving the grid answers an open question no: nothing was written yet.
-  React.useEffect(() => () => { answerRef.current?.(false); answerRef.current = null; }, []);
-  const askMove = (asked: StateMove): Promise<boolean> => new Promise((resolve) => {
-    answerRef.current?.(false);
-    answerRef.current = resolve;
-    setMove(asked);
-  });
+  // Leaving the grid answers an open question no: nothing was written yet. One
+  // still to be asked then has nobody to answer it, and is a no said aloud.
+  const goneRef = React.useRef(false);
+  React.useEffect(() => {
+    goneRef.current = false;
+    return () => { goneRef.current = true; answerRef.current?.(false); answerRef.current = null; };
+  }, []);
+  // One question at a time: the next waits for the answer.
+  const askedRef = React.useRef<Promise<boolean>>(Promise.resolve(false));
+  const askMove = (asked: StateMove): Promise<boolean> => {
+    askedRef.current = askedRef.current.then(() => {
+      if (goneRef.current) {
+        latest.current.toast.warning(t('grid.range.nothing'));
+        return false;
+      }
+      return new Promise<boolean>((resolve) => {
+        answerRef.current = resolve;
+        setMove(asked);
+      });
+    });
+    return askedRef.current;
+  };
+  // A write waits for the one before it on the same records, an Undo included:
+  // it reads the values and the versions that one left.
+  const turnsRef = React.useRef<Map<string, Promise<unknown>>>(new Map());
+  const inTurn = async <T,>(ids: readonly string[], write: () => Promise<T>): Promise<T> => {
+    const turns = turnsRef.current;
+    const earlier = ids.flatMap((id) => turns.get(id) ?? []);
+    const turn = earlier.length > 0 ? Promise.allSettled(earlier).then(write) : write();
+    for (const id of ids) turns.set(id, turn);
+    try {
+      return await turn;
+    } finally {
+      for (const id of ids) if (turns.get(id) === turn) turns.delete(id);
+    }
+  };
 
   const send = async (records: RecordUpdate[]): Promise<RecordUpdateOutcome[]> => {
     const { dataSource, objectName } = latest.current;
@@ -212,8 +241,12 @@ export function useGridRangeSave(): {
   };
 
   const undoRange = async (entry: RangeSaveUndo): Promise<void> => {
-    const { dataSource, objectName, undoStack, toast } = latest.current;
+    const { dataSource, objectName, undoStack } = latest.current;
     if (!dataSource || !objectName || !undoStack.take(entry) || entry.objectName !== objectName) return;
+    await inTurn(entry.rows.map(({ id }) => id), () => writeUndo(entry));
+  };
+  const writeUndo = async (entry: RangeSaveUndo): Promise<void> => {
+    const { toast } = latest.current;
     const records = entry.rows.map(({ id, version, restore, shown, row }) => ({
       id, changes: restore, shown, row: latest.current.currentRowOf(id) ?? row, readVersion: version,
       ifMatch: latest.current.writtenVersion(id) ?? version,
@@ -245,7 +278,10 @@ export function useGridRangeSave(): {
     };
   };
 
-  const saveRange = async (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => {
+  const saveRange = (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => inTurn(
+    write.rows.flatMap(({ row }) => latest.current.recordIdOf(row) ?? []).map(String), () => writeRange(write),
+  );
+  const writeRange = async (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => {
     const { objectName, objectSchema, objectFields, recordIdOf, currentRowOf, versionToSend, undoStack, labelOf, showsField, stateLabel, toast } = latest.current;
     const refused: GridRangeRefusal[] = [];
     const rows = write.rows.flatMap(({ row: gathered, startedOn, changes }) => {

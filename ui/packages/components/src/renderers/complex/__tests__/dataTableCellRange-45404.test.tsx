@@ -9,7 +9,7 @@
 /** Where a clipboard lands, and what goes on it and comes off it (objectstack#45404). */
 import { describe, expect, it } from 'vitest';
 import { planPaste, rectBetween, rectHolds } from '../dataTableCellRange';
-import { clipboardHtml, clipboardText, parseClipboardText, readClipboard } from '../dataTableCellClipboard';
+import { clipboardCellMark, clipboardHtml, clipboardText, parseClipboardText, readClipboard, writeClipboard, CELL_TYPE } from '../dataTableCellClipboard';
 import { gatherRangeWrite } from '../dataTableRangeWrite';
 
 const page = { rows: 10, columns: 6 };
@@ -56,8 +56,32 @@ describe('the clipboard', () => {
   it('keeps one cell copied alone as the whole text it is', () => {
     for (const text of ['Line one\nLine two', '"Acme"', 'a\tb']) {
       expect(clipboardText([[{ text }]])).toBe(text);
-      expect(readClipboard(text, clipboardHtml([[{ text }]], 'https://one.example'), 'https://two.example')).toEqual([[{ text }]]);
+      const mark = clipboardCellMark([[{ text, token: 'r1' }]], 'https://one.example')!;
+      expect(readClipboard(text, '', 'https://one.example', mark)).toEqual([[{ text, token: 'r1' }]]);
+      expect(readClipboard(text, '', 'https://two.example', mark)).toEqual([[{ text }]]);
     }
+    expect(clipboardCellMark([[{ text: 'a' }, { text: 'b' }]], 's')).toBeNull();
+  });
+  it('writes one cell as text alone, so it pastes into a sentence and not as a table', () => {
+    const exec = document.execCommand;
+    const copyOf = (table: Array<Array<{ text: string }>>) => {
+      const types: string[] = [];
+      document.execCommand = () => {
+        const copy = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { setData: (type: string) => types.push(type) } });
+        return document.dispatchEvent(copy);
+      };
+      writeClipboard(table, 's');
+      return types;
+    };
+    try {
+      expect(copyOf([[{ text: 'Acme' }]])).toEqual(['text/plain', CELL_TYPE]);
+      expect(copyOf([[{ text: 'Acme' }, { text: '5' }]])).toEqual(['text/plain', 'text/html']);
+    } finally {
+      document.execCommand = exec;
+    }
+  });
+  it('keeps a line break inside its cell in a spreadsheet', () => {
+    expect(clipboardHtml([[{ text: 'a\nb' }]], 's')).toContain('a<br style="mso-data-placement:same-cell">b');
   });
   it('reads a token only from a list of this site', () => {
     const table = [[{ text: 'Acme', token: '{"object":"account","ids":["a1"]}' }, { text: '<5>' }]];
@@ -69,7 +93,7 @@ describe('the clipboard', () => {
   });
   it('marks as text what a spreadsheet would change or run', () => {
     const marked = (text: string) => clipboardHtml([[{ text }]], 's').includes('mso-number-format');
-    for (const text of ['013800138000', '=1+1', '-2+3', '-ABC']) expect(marked(text), text).toBe(true);
+    for (const text of ['013800138000', '=1+1', '-2+3', '-ABC', ' =1+1', '\t@a', 'a\n=1+1']) expect(marked(text), text).toBe(true);
     for (const text of ['-5', '-1,200.50', '-.5', '-12%', '-1e-7', '-', 'A-1']) expect(marked(text), text).toBe(false);
   });
 });

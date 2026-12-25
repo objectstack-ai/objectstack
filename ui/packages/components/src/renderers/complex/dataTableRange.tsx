@@ -21,7 +21,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { TableColumn } from '@object-ui/types';
 import type { GridCellFacts, GridCellSelection, GridRangeRefusal } from '../../context/gridCellSelection';
 import { cn } from '../../lib/utils';
-import { lastCopiedAs, readClipboard, writeClipboard, type ClipboardCell, type ClipboardTable } from './dataTableCellClipboard';
+import { CELL_TYPE, lastCopiedAs, readClipboard, writeClipboard, type ClipboardCell, type ClipboardTable } from './dataTableCellClipboard';
 import { type CellPosition, type CellRect, isOneCell, planPaste, rectBetween, rectColumns, rectHolds, rectRows } from './dataTableCellRange';
 import { followRangeDrag } from './dataTableRangeDrag';
 import { gatherRangeWrite, type GatheredRangeWrite, type RangeWriteCell } from './dataTableRangeWrite';
@@ -101,7 +101,8 @@ export const readTable = (text: string): ClipboardTable | null => lastCopiedAs(t
 export const pastedTable = (data: DataTransfer | null): ClipboardTable | null => {
   const text = data?.getData('text/plain') ?? '';
   const html = data?.getData('text/html') ?? '';
-  return html === '' ? readTable(text) : readClipboard(text, html, siteOf());
+  const mark = data?.getData(CELL_TYPE) ?? '';
+  return html === '' && mark === '' ? readTable(text) : readClipboard(text, html, siteOf(), mark);
 };
 
 /** The marks a write leaves, by record and column. */

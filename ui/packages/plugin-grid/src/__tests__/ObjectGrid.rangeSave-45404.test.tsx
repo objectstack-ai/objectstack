@@ -191,6 +191,56 @@ describe('ObjectGrid saves a pasted block', () => {
     expect(sent(ds, 1)).toEqual([['d1', { amount: 20 }], ['d2', { amount: 20 }]]);
   });
 
+  it('Undo waits for a paste still saving on the same records', async () => {
+    const ds = makeDataSource();
+    const { paste } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    await paste(0, 'amount', '1\n2');
+    const { undo } = await told('success');
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'name', 'one\ntwo');
+    await act(async () => { undo(); });
+    expect(ds.updateRecords).toHaveBeenCalledTimes(2);
+    await act(async () => { land(); });
+    await waitFor(() => expect(ds.updateRecords).toHaveBeenCalledTimes(3));
+    expect(ds.store.d1).toMatchObject({ amount: 10, name: 'one' });
+    expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it('two pastes over a state field ask one after the other', async () => {
+    const ds = makeDataSource();
+    const { paste } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'name', 'one\ntwo');
+    await paste(0, 'stage', 'Won\nWon');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await paste(2, 'amount', '5\tWon');
+    expect(await screen.findByText('Change Stage on 1 record?')).toBeInTheDocument();
+    await act(async () => { land(); });
+    expect(screen.queryByText('Change Stage on 2 records?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(await screen.findByText('Change Stage on 2 records?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await waitFor(() => expect(ds.store).toMatchObject({ d1: { stage: 'won' }, d2: { stage: 'won' }, d3: { stage: 'won', amount: 5 } }));
+  });
+
+  it('a question nobody is there to answer writes nothing and says so', async () => {
+    const ds = makeDataSource();
+    const { paste } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'name', 'one\ntwo');
+    await paste(0, 'stage', 'Won\nWon');
+    cleanup();
+    await act(async () => { land(); });
+    await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith('Nothing was changed'));
+    expect(ds.updateRecords).toHaveBeenCalledTimes(1);
+  });
+
   it('Undo counts a record whose field the server kept', async () => {
     const ds = makeDataSource();
     const { paste } = await renderGrid(ds);

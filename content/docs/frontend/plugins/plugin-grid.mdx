@@ -694,7 +694,7 @@ The title's own link and a button keep their press: begin beside them.
 
 | Do | What happens |
 |:--|:--|
-| Copy (Ctrl/Cmd+C, or the cell menu) | The range goes to the clipboard as rows and columns, so it lines up in Excel or Google Sheets. Each cell copies as it does alone; a masked cell copies nothing |
+| Copy (Ctrl/Cmd+C, or the cell menu) | The range goes to the clipboard as rows and columns, so it lines up in Excel or Google Sheets. A masked cell copies nothing. One cell alone is copied as its bare text, for a sentence as much as for a list |
 | Paste one value on a range | It fills every cell |
 | Paste a block | It goes in from the range's first cell, by position. Over a range the block fits a whole number of times it repeats; otherwise it goes in once, and the selection becomes what was pasted. Cells that would fall outside the list are left out and the message says how many |
 | Clear (Backspace, Delete, or the cell menu) | Every cell is emptied. A required cell keeps its value, and a yes/no cell is left as it is |
@@ -704,6 +704,12 @@ empties the one it lands on. A lookup or a person is pasted only from a cell
 copied in a list of the same site, which carries the record itself: a name alone
 can match several records.
 
+A line break in pasted text starts a new row and a tab a new column, as in a
+spreadsheet. One cell copied in a list is pasted back whole, its line breaks
+included, with Ctrl/Cmd+V; the cell menu knows it only in the page it was copied
+in, since a browser hands a menu the text alone. To keep text from another
+program together in one cell, open the cell's editor and paste there.
+
 - **A cell that cannot take its value keeps the one it has.** It is marked in
   its corner, and selecting it says why: the reader may not edit it, an approval locks
   the record, the text cannot be read, a required cell would be empty, or the
@@ -712,7 +718,9 @@ can match several records.
   next paste or clear, takes the marks away; editing a marked cell takes its own.
 - **One record is one update.** Its cells go together, so when the server refuses
   a record none of its cells change. Each record goes with the version the reader
-  saw: one that someone else changed meanwhile is not overwritten.
+  saw: one that someone else changed meanwhile is not overwritten. A paste on a
+  record that is still being saved waits for that save; its cells show the new
+  value at once, and what is typed into one meanwhile is saved after it.
 - **One message** says how many records changed, how many cells did not and why,
   with **View** (selects the first of them) and **Undo**.
 - **Undo** (the message's button, or Ctrl/Cmd+Z) takes the whole paste back in one

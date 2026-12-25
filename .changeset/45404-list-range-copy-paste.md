@@ -18,3 +18,4 @@ Metadata-protocol: none
 - **Copied and pasted back as itself:** a tag that holds a comma (it is copied in quotes), and a date and time in the hour a clock change repeats (it is copied with its zone).
 - **A cell that refuses pasted text says what its column takes,** such as "This column takes a date with the year first, such as 2027-01-07."
 - `GridCellSelection` has a new optional member, `saveRange`, and `GridCellFacts` has `textRefusal`, `toToken`, `fromToken` and `readOnlyColumn`. A host that provides no `saveRange` gets select and copy. The grid writes through `DataSource.updateRecords`, or one record at a time where the data source has none.
+- `@object-ui/i18n` has a new entry, `./namespaces/grid-range`: the words of a range write, which a list loads once its cells can be selected.

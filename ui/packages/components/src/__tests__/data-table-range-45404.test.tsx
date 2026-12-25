@@ -36,12 +36,12 @@ afterEach(cleanup);
 
 const ROWS = ['Alpha', 'Beta', 'Gamma', 'Delta'].map((name, i) => ({ id: String(i + 1), name, amount: (i + 1) * 10, code: `C-${i + 1}` }));
 
-function renderTable(facts: (row: any, columnKey: string) => object | null = () => null, answer: GridRangeRefusal[] | null = []) {
+function renderTable(facts: (row: any, columnKey: string) => object | null = () => null, answer: GridRangeRefusal[] | null = [], block = true) {
   const DataTable = ComponentRegistry.get('data-table')!;
   const saveRange = vi.fn(async (_write: GridRangeWrite) => answer);
-  const onRowSave = vi.fn(async () => {});
+  const onRowSave = vi.fn(async (..._args: unknown[]) => {});
   const selection: GridCellSelection = {
-    saveRange,
+    ...(block ? { saveRange } : {}),
     describeCell: (row, key) => ({
       ...(key === 'amount' ? { fromText: (text: string) => (/^\d+$/.test(text) ? Number(text) : undefined) } : {}),
       ...facts(row, key),
@@ -154,6 +154,40 @@ describe('copying, pasting and clearing a range', () => {
     expect(t.saveRange).toHaveBeenCalledTimes(1);
     await act(async () => { landed([]); });
     expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { amount: 1 }], ['2', { amount: 2 }]]);
+  });
+  it('a paste that waits holds its cells: what is typed there meanwhile is saved after it', async () => {
+    const t = renderTable();
+    let landed = (_refused: GridRangeRefusal[]) => {};
+    t.saveRange.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; }));
+    fireEvent.click(t.cell(0, 0));
+    await t.paste('One\nTwo');
+    fireEvent.click(t.cell(0, 1));
+    await t.paste('1\n2');
+    // Drawn at once, though the write waits for the first.
+    expect(t.cell(1, 1)).toHaveTextContent('2');
+    fireEvent.click(t.cell(1, 1));
+    await t.paste('3');
+    expect(t.onRowSave).not.toHaveBeenCalled();
+    await act(async () => { landed([]); });
+    await waitFor(() => expect(t.onRowSave).toHaveBeenCalledTimes(1));
+    expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { amount: 1 }], ['2', { amount: 2 }]]);
+    expect(t.onRowSave.mock.calls[0].slice(0, 2)).toEqual([1, { amount: 3 }]);
+    expect(t.onRowSave.mock.invocationCallOrder[0]).toBeGreaterThan(t.saveRange.mock.invocationCallOrder[1]);
+  });
+  it('a paste on other records does not wait', async () => {
+    const t = renderTable();
+    t.saveRange.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(t.cell(0, 0));
+    await t.paste('One\nTwo');
+    fireEvent.click(t.cell(2, 0));
+    await t.paste('Three\nFour');
+    expect(t.saveRange).toHaveBeenCalledTimes(2);
+  });
+  it('a list that writes no block keeps pasted lines in the one cell', async () => {
+    const t = renderTable(undefined, undefined, false);
+    fireEvent.click(t.cell(0, 0));
+    await t.paste('Line one\nLine two');
+    await waitFor(() => expect(t.onRowSave).toHaveBeenCalledWith(0, { name: 'Line one\nLine two' }, ROWS[0]));
   });
   it('copies rows and columns as a spreadsheet lays them out', () => {
     const t = renderTable();
