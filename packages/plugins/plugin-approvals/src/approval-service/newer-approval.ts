@@ -4,6 +4,8 @@
  * Whether a newer approval took the record from an older one: before the older
  * one opens a further request ({@link newerApprovalOnRecord}), and before its
  * flow goes on once it is over ({@link newerApprovalSinceOutcome}).
+ * Both are asked of a status field that closes on `approved`, on `rejected` or
+ * on both, and go by the outcomes the object closes on.
  *
  * The first question: the newer one was decided, and the record's status field
  * reads a closed value now.
@@ -26,7 +28,9 @@
  * The second question: the outcome of the older one was written on the record as
  * a closed value, and a newer approval has opened a request on the same field
  * since, whatever became of it. It reads approvals only, never what the record
- * holds. `flow-after-approval.ts` asks it as a run goes on from a pause.
+ * holds. `flow-after-approval.ts` asks it as a run goes on from a pause. Where
+ * the object closes on `rejected` alone and the older one was approved, which
+ * is no closed value there, the first question is asked in its place.
  *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
@@ -65,17 +69,12 @@ export interface NewerApproval {
   request: string;
 }
 
-/**
- * Whether the rule applies to a status field that closes on `closed`. It does
- * where the object closes on `approved`. Where it closes on `rejected` and not
- * on `approved` it does not, and an approval goes on there beside a newer one
- * that was rejected: this is the one place to switch that on.
- */
+/** Whether the rules apply to a status field that closes on `closed`: where that is the outcome of an approval, `approved`, `rejected` or both. */
 function ruleApplies(closed: readonly string[]): boolean {
-  return closed.includes('approved');
+  return closed.includes('approved') || closed.includes('rejected');
 }
 
-/** The status fields of `object` the rule applies to, each with what it closes on. A schema that cannot be read closes on nothing, as for the mirror. */
+/** The status fields of `object` the rules apply to, each with what it closes on. A schema that cannot be read closes on nothing, as for the mirror. */
 function fieldsJudged(engine: Pick<ApprovalEngine, 'getSchema'>, object: string): Map<string, readonly string[]> {
   let closed: ReturnType<typeof closedValuesOf>;
   try {
@@ -158,6 +157,10 @@ export interface ApprovalPassed {
  * latest request of `own`; `undefined` where none did. One that is open, not
  * judged yet, or whose outcome is not on the record is not asked about.
  *
+ * Where the field closes on `rejected` alone and `own` was approved, the newer
+ * approval that was rejected and holds the field in a closed value now
+ * ({@link newerApprovalOnRecord}).
+ *
  * Nothing is read on an object the rule does not apply to, one time for an
  * approval that is not over, and two times where no approval opened since. A
  * read that fails is thrown.
@@ -177,10 +180,21 @@ export async function newerApprovalSinceOutcome(
   const latest = requests[0];
   const outcome = String(latest?.status);
   const field = latest && statusFieldOf(latest);
-  if (!field || (outcome !== 'approved' && outcome !== 'rejected') || !judged.get(field)?.includes(outcome)) return undefined;
+  const closed = field ? judged.get(field) : undefined;
+  if (!field || !closed || (outcome !== 'approved' && outcome !== 'rejected')) return undefined;
+  // `approved` closes nothing here: what counts is a newer approval that was rejected.
+  const byRejection = outcome === 'approved' && !closed.includes('approved');
+  if (!byRejection && !closed.includes(outcome)) return undefined;
   const snapshot = parseJson<Row>(latest.node_config_json, {});
   // The mark of a stop that was noted is not one of an outcome still to be judged.
   if (requests.some((r) => r.status === 'pending' || (isMarked(r) && !(r === latest && snapshot[FLOW_STOPPED_KEY])))) return undefined;
+
+  if (byRejection) {
+    const newer = await newerApprovalOnRecord(host, {
+      object: own.object, recordId: own.recordId, rootRunId: latest.root_run_id ?? own.rootRunId, runId: latest.flow_run_id, statusField: field,
+    });
+    return newer && { latest, newer: newer.request };
+  }
 
   const later: Row[] = await host.engine.find('sys_approval_request', {
     where: { ...on, created_at: { $gte: snapshot[OUTCOME_WRITTEN_KEY]?.at ?? latest.completed_at } },

@@ -8,7 +8,9 @@
  * The rule (`newer-approval.ts`, {@link newerApprovalSinceOutcome}): once the
  * outcome of the approval was written on the record as a closed value, its flow
  * goes no further where a newer approval has opened a request on the same field
- * since. The run is cancelled with the runs that wait on it, a batch above it
+ * since. Where the object closes on `rejected` alone, an approval that was
+ * approved goes no further once a newer one was rejected and holds the field in
+ * a closed value. The run is cancelled with the runs that wait on it, a batch above it
  * goes on, and it is told (`stopped-approval.ts`).
  *
  * The engine asks before every resume of a run that passed an approval step on

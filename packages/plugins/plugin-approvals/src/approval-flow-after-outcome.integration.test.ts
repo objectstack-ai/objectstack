@@ -41,6 +41,7 @@ const CLOSED: Array<[string, Record<string, string[]> | undefined]> = [
   ['crm_invoice', { approval_status: ['approved', 'rejected', 'paid'], other_status: ['approved', 'rejected'] }],
   ['crm_order', { approval_status: ['approved'] }],
   ['crm_claim', { approval_status: ['rejected'] }],
+  ['crm_payment', { approval_status: ['paid'] }],
   ['crm_memo', undefined],
 ];
 const OBJECTS = CLOSED.map(([name, closedStates]) => ({
@@ -260,6 +261,22 @@ async function expectStopped(older: { id: string; run: string; request: any }, r
   expect(told.map((n) => [...n.audience].sort())).toEqual([['boss', 'owner']]);
   expect((await requestsOn(older.id))[0]).toMatchObject({ status: older.request.status, unjudged_since: null });
 }
+/** An approval that is over and waits, its outcome kept off the record by a newer one; `before` runs ahead of that. */
+async function notWritten(before?: (older: any, newer: any) => Promise<unknown>, object = 'crm_invoice', decision: 'approve' | 'reject' = 'approve'): Promise<{ id: string; run: string; request: any }> {
+  const id = `r${++records}`;
+  await create(object, id);
+  const run = await start('holds', object, id);
+  const judge = (svc as any).judgeApproval;
+  (svc as any).judgeApproval = async () => 'undetermined';
+  await decide(id);
+  (svc as any).judgeApproval = judge;
+  await newer(id, 'pending', object);
+  const [older, later] = await requestsOn(id);
+  await before?.(older, later);
+  await decide(id, decision);
+  await svc.reconcileMarkedApprovals();
+  return { id, run, request: (await requestsOn(id))[0] };
+}
 /** Reads of the approval requests fail while `fn` runs. */
 async function unreadable<T>(fn: () => Promise<T>): Promise<T> {
   const engine = (svc as any).engine;
@@ -302,6 +319,64 @@ describe('the flow after an approval, where a newer approval opened on the recor
     await automation.resume(older.run);
 
     await expectStopped(older);
+  });
+
+  it.each<[string, End]>([['pending', 'pending'], ['approved', 'approve'], ['rejected', 'reject'], ['recalled', 'recall']])(
+    'does not go on after a rejection where the object closes on `rejected` alone, beside one that is %s', async (_what, end) => {
+      const older = await waiting('holds', 'crm_claim', 'reject');
+      await newer(older.id, end, 'crm_claim');
+      const before = await recordOf('crm_claim', older.id);
+
+      expect(await automation.resume(older.run)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+
+      await expectStopped(older);
+      expect(await recordOf('crm_claim', older.id)).toEqual(before);
+    });
+
+  describe('after an approval that was approved, where the object closes on `rejected` alone', () => {
+    it('does not go on once a newer approval was rejected, and the record is not written', async () => {
+      const older = await waiting('holds', 'crm_claim');
+      await newer(older.id, 'reject', 'crm_claim');
+      const before = await recordOf('crm_claim', older.id);
+      expect(before.approval_status).toBe('rejected');
+
+      expect(await automation.resume(older.run)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+
+      await expectStopped(older);
+      expect(await recordOf('crm_claim', older.id)).toEqual(before);
+    });
+
+    it('does not go on from a timer either', async () => {
+      const older = await waiting('waits', 'crm_claim');
+      await newer(older.id, 'reject', 'crm_claim');
+
+      await jobs.get([...jobs.keys()].find((name) => name.includes(older.run))!)!();
+
+      await expectStopped(older);
+    });
+
+    it('does not go on where its outcome was not written, because the newer approval had closed the record', async () => {
+      const { id, run, request } = await notWritten(undefined, 'crm_claim', 'reject');
+      expect(await recordOf('crm_claim', id)).toMatchObject({ approval_status: 'rejected' });
+
+      await automation.resume(run);
+
+      expect(await statusOf(run)).toBe('cancelled');
+      expect(passed).toEqual([]);
+      expect(await linesOf(request.id)).toHaveLength(1);
+    });
+
+    it('is not resumed while what was decided on the record cannot be read, and is judged once it can', async () => {
+      const older = await waiting('holds', 'crm_claim');
+      await newer(older.id, 'reject', 'crm_claim');
+
+      expect((await unreadable(() => automation.resume(older.run))).success).toBe(false);
+      expect(await statusOf(older.run)).toBe('paused');
+      expect(passed).toEqual([]);
+
+      await automation.resume(older.run);
+      await expectStopped(older);
+    });
   });
 
   it('does not go on from a timer: no edge is followed, and the timer is taken down', async () => {
@@ -528,13 +603,40 @@ describe('the flow after an approval goes on', () => {
 
   it.each([
     ['closes on no value', 'crm_memo', 'approve'],
-    // The rule is not switched on there: `newer-approval.ts` has the one place.
-    ['closes on `rejected` alone', 'crm_claim', 'reject'],
-    ['does not close on what the older one was decided with', 'crm_order', 'reject'],
+    ['closes on neither decision and the older one was approved', 'crm_payment', 'approve'],
+    ['closes on neither decision and the older one was rejected', 'crm_payment', 'reject'],
+    ['closes on `approved` alone and the older one was rejected', 'crm_order', 'reject'],
+    ['closes on `rejected` alone and the older one was approved', 'crm_claim', 'approve'],
   ] as const)('where the object %s', async (_what, object, decision) => {
     const older = await waiting('holds', object, decision);
     await newer(older.id, 'approve', object);
     await goesOn(older);
+  });
+
+  it.each<[string, End]>([['pending', 'pending'], ['recalled', 'recall']])(
+    'where the object closes on `rejected` alone, the older one was approved and the newer one is %s', async (_what, end) => {
+      const older = await waiting('holds', 'crm_claim');
+      await newer(older.id, end, 'crm_claim');
+      await goesOn(older);
+    });
+
+  it('where the object closes on `rejected` alone, the older one was approved, and the record was moved to an open value since the newer one was rejected', async () => {
+    const older = await waiting('holds', 'crm_claim');
+    await newer(older.id, 'reject', 'crm_claim');
+    await ql.update('crm_claim', { id: older.id, approval_status: 'draft' }, { context: SYS });
+    await goesOn(older);
+  });
+
+  it('where the object closes on `rejected` alone, beside an approval that started earlier and was rejected later', async () => {
+    const earlier = await waitingBetween('crm_claim');
+    const run = await start('holds', 'crm_claim', earlier.id);
+    await decide(earlier.id);
+    await automation.resume(earlier.run);
+    await decide(earlier.id, 'reject');
+    expect((await requestsOn(earlier.id)).map((r) => r.status)).toEqual(['approved', 'approved', 'rejected']);
+    expect((await recordOf('crm_claim', earlier.id)).approval_status).toBe('rejected');
+
+    await goesOn({ id: earlier.id, run, request: (await requestsOn(earlier.id))[1] });
   });
 
   it('beside an older approval that opens a later step', async () => {
@@ -638,23 +740,6 @@ describe('the flow after an approval goes on', () => {
     expect(asked).toBe(1);
   });
 
-  /** An approval that is over and waits, its outcome kept off the record by a newer one; `before` runs ahead of that. */
-  async function notWritten(before?: (older: any, newer: any) => Promise<unknown>): Promise<{ id: string; run: string; request: any }> {
-    const id = `r${++records}`;
-    await create('crm_invoice', id);
-    const run = await start('holds', 'crm_invoice', id);
-    const judge = (svc as any).judgeApproval;
-    (svc as any).judgeApproval = async () => 'undetermined';
-    await decide(id);
-    (svc as any).judgeApproval = judge;
-    await newer(id);
-    const [older, later] = await requestsOn(id);
-    await before?.(older, later);
-    await decide(id);
-    await svc.reconcileMarkedApprovals();
-    return { id, run, request: (await requestsOn(id))[0] };
-  }
-
   const outcomeLinesOf = async (request: string) =>
     (await ql.find('sys_approval_action', { where: { request_id: request, action: 'comment' }, context: SYS }) as any[])
       .filter((a) => String(a.comment).includes('was not written on the record'));
@@ -664,10 +749,10 @@ describe('the flow after an approval goes on', () => {
   }, { context: SYS } as any);
 
   /** A record whose approval waits between its two steps. */
-  async function waitingBetween(): Promise<{ id: string; run: string }> {
+  async function waitingBetween(object = 'crm_invoice'): Promise<{ id: string; run: string }> {
     const id = `r${++records}`;
-    await create('crm_invoice', id);
-    const run = await start('two_steps', 'crm_invoice', id);
+    await create(object, id);
+    const run = await start('two_steps', object, id);
     await decide(id);
     return { id, run };
   }
