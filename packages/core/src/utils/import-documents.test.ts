@@ -147,6 +147,16 @@ describe('writing one document', () => {
     expect(store.calls).toEqual(['create order', 'create 1 line']);
   });
 
+  it('deletes the stored lines with one write, and by id those it passed over, so that one refuses for itself', async () => {
+    await load([['A', '', '', 'p1', 1], ['', '', '', 'p2', 1]]);
+    const protocol = { ...store.protocol, deleteData: async ({ id }: Row) => { throw Object.assign(new Error(`${id} stays`), { code: 'PERMISSION_DENIED' }); } };
+    const deleteLines = (go: number) => async (ids: string[]) => { store.lines = store.lines.filter((l) => !ids.slice(0, go).includes(l.id)); return go; };
+    const refused = await load([['A', '', '', 'p3', 1]], { p: protocol, deleteLines: deleteLines(1) });
+    expect(refused.results[0]).toMatchObject({ code: 'PERMISSION_DENIED', error: expect.stringContaining('line-2 stays') });
+    expect(store.lines.map((l) => l.product)).toEqual(['p1', 'p2']);
+    expect((await load([['A', '', '', 'p3', 1]], { p: protocol, deleteLines: deleteLines(2) })).lines).toEqual({ created: 1, deleted: 2 });
+  });
+
   it('names every bad line of one call, and undoes the whole document', async () => {
     store.refuse = (line) => (line.qty > 5 ? Object.assign(new Error('too many'), { code: 'VALIDATION_FAILED' }) : undefined);
     const done = await load([['A', '', '', 'p1', 9], ['', '', '', 'p2', 1], ['', '', '', 'p3', 9]]);

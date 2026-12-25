@@ -490,6 +490,7 @@ says so with `absentLines: 'delete'`, which these two modes require.
 - Each line is a new record with a new id. When other records refer to a line, such as a receipt
   that names the order line it received, the reference's own delete behaviour decides: a
   `restrict` refuses the document.
+- The replaced lines do not go to the recycle bin, as with any delete of many records.
 
 `mode: 'insert'` takes no `absentLines`, because it looks for no stored document. It suits documents
 that have no number of their own in the file. **Importing the same file again adds every document
@@ -532,6 +533,10 @@ A dry run writes nothing, so it cannot see everything. It judges the document as
 and each line cell by cell. Totals, rules that read the stored document, and whether the lines of a
 stored document may be changed are checked when the import runs, and a warning on the document's
 first row says so.
+
+One large document is quick: 1,000 lines take about a second, replaced or new. Many documents take
+longer, because each is a transaction of its own with its flows and webhooks. Import a file with
+hundreds of documents through the job route.
 
 A job that only created documents can be undone: the undo deletes them with their lines. A job that
 changed a stored document cannot, because the lines it replaced are gone.

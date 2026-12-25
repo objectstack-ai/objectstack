@@ -1062,27 +1062,9 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
 /**
  * The server-scoped envelope for an import's own `findData` calls.
  *
- * [#16638] The server-scoped envelope for this file's `findData` calls, and
- * the reason its parameter is TYPED. It used to be `query: any`, so the three
- * call sites below were type-checked by nothing at all and their undeclared
- * `$filter` / `$top` wire spellings cost no diagnostic — the same erasure
- * #16337 found on `loadImportJob`'s `p: any` handle in `rest-server.ts`,
- * whose signpost prescribes exactly this rewrite. Compiled against
- * `FindDataRequest` every member is now held to the contract
- * `FindDataRequestSchema` declares (`QuerySchema`: `where` / `limit` /
- * `offset` / `fields` / `orderBy` / `expand`), so a wire alias is a compile
- * error at the call site instead of a payload no schema has seen. It also
- * retires the `object: ''` placeholder every caller had to override.
- *
- * ⚠️ The rewrite is a SPELLING change only: `@objectstack/metadata-protocol`
- * folds `$filter`→`where` and `$top`→`limit` by the spec's own
- * `RPC_QUERY_ALIAS_SLOTS` with the value moved verbatim, so all three calls
- * reach `engine.find` with the same option bag as before —
- * `rest-server-canonical-query-ast.test.ts` §3 measures that pair by pair.
- *
- * ⛔ Server-built means server-built: the wire aliases stay accepted at the
- * HTTP door for CALLERS. Declaring them there is #16066's spec half and is
- * not this file's business.
+ * [#16638] Its parameter is TYPED: held to `FindDataRequest`, a wire alias
+ * (`$filter`, `$top`) is a compile error at the call site instead of a payload
+ * no schema has seen. ⛔ The aliases stay accepted at the HTTP door, for callers.
  */
 export const importReadRequest = (
   request: FindDataRequest,
@@ -1229,11 +1211,8 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
     // Cell-coercion failures land in the same row report as the engine's
     // validation errors, so they speak the same language (#3957).
     locale: context?.locale, translate,
-    // [#8485] The clock an offset-free datetime cell is read in. Already
-    // on the resolved context beside `locale` (the localization cascade's
-    // `ExecutionContext.timezone`) — the SAME value the export renders
-    // cells in (#8373), which is what makes the round trip an inverse
-    // instead of a host-`TZ` lottery. Absent ⇒ UTC, as the export writes.
+    // [#8485] The clock an offset-free datetime cell is read in: the SAME value
+    // the export renders cells in (#8373). Absent ⇒ UTC, as the export writes.
     timezone: typeof context?.timezone === 'string' && context.timezone
       ? String(context.timezone) : undefined,
   };

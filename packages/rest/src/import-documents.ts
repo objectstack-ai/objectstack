@@ -114,7 +114,7 @@ export interface DocumentImportHost {
 
 /** Run one import of documents, with the options both routes share filled in. */
 export type DocumentImportRun = (
-    options: Omit<RunDocumentImportOptions, keyof PreparedImport | keyof PreparedImportDocuments | 'unit'>,
+    options: Omit<RunDocumentImportOptions, keyof PreparedImport | keyof PreparedImportDocuments | 'unit' | 'deleteLines'>,
 ) => Promise<ImportDocumentSummary>;
 
 /**
@@ -156,9 +156,11 @@ export async function admitDocumentImport(
             : write(trx)),
         ctx, { require: true },
     );
+    // One write for many lines: deleted by id, a line costs about fifteen statements of its own.
+    const deleteLines = (ids: string[], ctx: unknown) => engine.delete(lines.objectName, { where: { id: { $in: ids } }, multi: true, context: ctx });
     const { documents, matchFields, ...common } = prepared;
     return (options) => runDocumentImport({
-        ...common, ...options, unit, matchFields: matchFields as string[],
+        ...common, ...options, unit, deleteLines, matchFields: matchFields as string[],
         lines, filled: documents.filled, documentLabel: documents.documentLabel, closedStates: documents.closedStates,
     });
 }

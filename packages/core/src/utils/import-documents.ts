@@ -3,27 +3,21 @@
 /**
  * [#44963] Import documents together with their lines: a mapping with `children`.
  *
- * A row of the file is one LINE. The columns of the mapping's own
- * `fieldMapping` name the DOCUMENT it belongs to. `runImport` writes a row as
- * one record; this module writes the rows of one document as one unit, and
- * borrows everything else from it: how a cell is read (`createImportCoercion`),
- * how a stored record is found (`match-key.ts`) and how a refused write is said
- * (`toFailedResult`).
+ * A row of the file is one LINE; the columns of the mapping's own `fieldMapping`
+ * name the DOCUMENT it belongs to. `runImport` writes a row as one record, this
+ * module the rows of one document as one unit. Reading a cell, finding a stored
+ * record and saying a refused write are `runImport`'s own.
  *
  * ## Which rows are one document
  *
- * Read in the order of the file. Both ways a business file is laid out are one
- * rule: the document repeated on each row, or written once above its lines.
+ * Read in the order of the file, so that a document repeated on each row and one
+ * written once above its lines are one rule:
  *
  *  - A row with every document cell blank goes on with the document above.
  *  - A row with document cells goes on with it when it has the same key; with no
  *    key to compare, when each cell it fills equals the document's.
  *  - Any other row with document cells starts a document, ⛔ also one that is
  *    then refused: its lines must never slide into the document above.
- *
- * What the file itself has wrong refuses the document (`DOCUMENT_ROWS_INVALID`):
- * rows of one document that disagree, one key in two places of the file, a row
- * with no document above it, more lines than one import writes.
  *
  * ## Whole or not at all
  *
@@ -39,21 +33,19 @@
  *
  * ## A stored document
  *
- * It is found by its key and changed. Its lines have no key, so the lines of
- * the file take the place of the stored ones: those are deleted first, record by
- * record and as the caller, so the object's own delete rules run. Then the
- * document, then the new lines. A write that closes the document (ADR-0162)
- * goes last, because a closed document refuses its lines. A document with no
- * line in the file keeps its lines.
+ * Its lines have no key, so the lines of the file take the place of the stored
+ * ones: those are deleted first, as the caller, and the object's own delete
+ * rules run for each. Then the document, then the new lines. A write that closes
+ * the document (ADR-0162) goes last, because a closed document refuses its
+ * lines. A document with no line in the file keeps its lines.
  *
  * ## A dry run
  *
- * It writes nothing, and so knows less. The document is judged as `runImport`
- * judges a row. A line is judged cell by cell and field by field only: the
- * document it belongs to is not stored yet, or still holds the lines this
- * import would remove, so a rule that reads it would answer about something
- * else. Each document says so in a warning. Not the real write rolled back: the
- * app's hooks would run, and a message they send is not taken back.
+ * The document is judged as `runImport` judges a row, a line cell by cell and
+ * field by field only: its document is not stored yet, or still holds the lines
+ * this import would remove. Each document says so in a warning. Not the real
+ * write rolled back: the app's hooks would run, and a message they send is not
+ * taken back.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -118,6 +110,8 @@ export interface RunDocumentImportOptions
   filled: boolean[];
   lines: ImportDocumentLines;
   unit: ImportDocumentUnit;
+  /** Delete these lines with one write, as the caller; answers how many went. Without it they are deleted one by one. */
+  deleteLines?: (ids: string[], context: any) => Promise<unknown>;
   /** What a refusal calls the document, in the caller's language. */
   documentLabel: string;
   /** The `closedStates` of the document's object: the write that closes one goes last. */
@@ -197,7 +191,7 @@ const LINE_FINDINGS: ReadonlySet<string> = new Set<string>([
 /** Import documents with their lines. Every option means what it means to `runImport`. */
 export async function runDocumentImport(opts: RunDocumentImportOptions): Promise<ImportDocumentSummary> {
   const {
-    p, objectName, environmentId, context, rows, metaMap, filled, lines, unit, documentLabel, closedStates, translate,
+    p, objectName, environmentId, context, rows, metaMap, filled, lines, unit, documentLabel, closedStates, translate, deleteLines,
     writeMode, matchFields, dryRun, nullValues, onProgress, shouldCancel, shouldStop, onBeforeCreate,
   } = opts;
   const blankKeyFields = opts.blankKeyFields ?? [];
@@ -465,10 +459,14 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     let deleted = 0;
     if (existing && newLines.length > 0) {
       await step(first, lines.objectName, async () => {
-        for (const line of await storedLines(id!, ctx)) {
-          await p.deleteData({ object: lines.objectName, id: line, context: ctx, ...environment });
-          deleted++;
+        let stored = await storedLines(id!, ctx);
+        deleted = stored.length;
+        while (deleteLines && stored.length > 0) {
+          const some = stored.splice(0, LINE_PAGE);
+          // Lines the caller may not delete are passed over, not refused. Deleted by id below, they say why.
+          if (await deleteLines(some, ctx) !== some.length) { stored = await storedLines(id!, ctx); break; }
         }
+        for (const line of stored) await p.deleteData({ object: lines.objectName, id: line, context: ctx, ...environment });
       });
       settle();
     }
