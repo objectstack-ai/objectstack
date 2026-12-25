@@ -46,7 +46,7 @@
 
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { ReferentialIntegrityHost } from './engine-referential-integrity.js';
+import { assertReferencesResolve, type ReferentialIntegrityHost } from './engine-referential-integrity.js';
 import { isFederatedObject } from './federated-object.js';
 
 /**
@@ -181,6 +181,15 @@ export class BatchReferenceAnswers {
       // is asked on its own below, and that read's fault is the one reported.
     }
   }
+}
+
+/** `assertReferencesResolve`, asked through `answers` where the write holds some; without them, the check itself. */
+export function resolveReferencesAnswered(
+  this: ReferentialIntegrityHost,
+  answers: BatchReferenceAnswers | undefined,
+  ...check: Parameters<typeof assertReferencesResolve>
+): Promise<void> {
+  return assertReferencesResolve.apply(answers ? answers.over(this) : this, check);
 }
 
 function keyOf(question: Question, target: string, id: unknown): string {

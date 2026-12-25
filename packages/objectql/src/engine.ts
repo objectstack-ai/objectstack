@@ -106,8 +106,8 @@ import { buildEvalUser, buildProvenance, buildSession, buildUser } from './engin
 // [#25522 cut 10] The write path's reference check and the caller's read of a
 // master-detail header; the methods of the same names below hand each body the
 // members it reads (`ReferentialIntegrityHost`).
-import { assertReferencesResolve, masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
-import type { BatchReferenceAnswers } from './reference-check-batch.js';
+import { masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
+import { resolveReferencesAnswered, type BatchReferenceAnswers } from './reference-check-batch.js';
 // [#25522 cut 11] File-field hydration on read; the methods of the same names
 // below hand each body the members it reads (`FileReferenceHydrationHost`).
 import { callerMayReadSysFile, readParentDerivedFiles, resolveFileReferences, servableFileRows, serveRefusedFileHydration } from './engine-file-reference-hydration.js';
@@ -2697,7 +2697,7 @@ export class ObjectQL implements IObjectQLEngine {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
     const readLogger = () => this.logger;
-    const host: ThisParameterType<typeof assertReferencesResolve> = {
+    const host: ThisParameterType<typeof resolveReferencesAnswered> = {
       get logger() { return readLogger(); },
       // [#29029] The stored rows a refused value is forgiven against are read through the caller's own door.
       find: (...a) => this.find(...a),
@@ -2706,7 +2706,7 @@ export class ObjectQL implements IObjectQLEngine {
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
     };
-    return assertReferencesResolve.call(answers?.over(host) ?? host, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
+    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
   }
 
   private referenceRow(target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {
