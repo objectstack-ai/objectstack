@@ -550,7 +550,11 @@ describe('a stored connect whose vendor has not answered yet (objectstack#44597)
   });
 
   describe('a poll between the answer that ends a wait or a check and React\'s clean-up sends no read', () => {
-    /** The page's own polls, run by hand: no clock drives them, so the machine's speed cannot. */
+    /**
+     * The page's own polls, run by hand: no clock drives them, so the machine's speed cannot.
+     * Answers a wait for the next state's poll: the page registers it, and clears the last
+     * state's, in an effect that can run after the state's text is on screen.
+     */
     const manualPolls = () => {
       const polls = new Map<unknown, () => void>();
       const { setInterval: realSet, clearInterval: realClear } = globalThis;
@@ -563,9 +567,19 @@ describe('a stored connect whose vendor has not answered yet (objectstack#44597)
       vi.spyOn(globalThis, 'clearInterval').mockImplementation(((id: never) => {
         if (!polls.delete(id)) realClear(id);
       }) as never);
-      return () => {
-        expect(polls.size).toBe(1);
-        polls.forEach((fn) => fn());
+      let last: unknown;
+      return async () => {
+        const id = await waitFor(() => {
+          const registered = [...polls.keys()];
+          expect(registered).toHaveLength(1);
+          expect(registered[0]).not.toBe(last);
+          return registered[0];
+        });
+        last = id;
+        return () => {
+          expect([...polls.keys()]).toEqual([id]);
+          polls.get(id)!();
+        };
       };
     };
     /** Poll twice, the second time after the first one's answer, while `act` holds React's render and clean-up back. Answers the reads of `url` it took. */
@@ -580,21 +594,23 @@ describe('a stored connect whose vendor has not answered yet (objectstack#44597)
     });
 
     it('two polls read twice while the answer is open, and once when the first answer ends it', async () => {
-      const poll = manualPolls();
+      const nextPoll = manualPolls();
       begins('notion');
       renderPage();
       await screen.findByTestId('connection-row-notion');
       fireEvent.click(within(row('notion')).getByRole('button', { name: 'Connect' }));
       await within(row('notion')).findByText(WAITING);
 
-      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(2);
+      const wait = await nextPoll();
+      expect(await readsOfTwoPolls(wait, door('notion'))).toBe(2);
       stored('notion');
-      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(1);
+      expect(await readsOfTwoPolls(wait, door('notion'))).toBe(1);
 
       await within(row('notion')).findByText(CHECKING);
-      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(2);
+      const check = await nextPoll();
+      expect(await readsOfTwoPolls(check, REGISTRY)).toBe(2);
       registry('notion');
-      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(1);
+      expect(await readsOfTwoPolls(check, REGISTRY)).toBe(1);
       expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
     });
   });

@@ -20,6 +20,10 @@
  *    the item. ⛔ Nothing but the extensions: told an earlier position or view,
  *    the judge leaves some refusals to the write, and this install takes back
  *    nothing it has written.
+ *  - [#45229] An object extension is judged with every other extension of the
+ *    file in place ({@link requestObjectExtensionsOf}), the later ones too: a
+ *    roll-up on one object may read a field the file adds to the other. The
+ *    writes state the same.
  *  - A grant on an object this environment does not have is accepted when a
  *    permission set the PLATFORM ships here grants on it too
  *    ({@link platformGrantObjects}): a copy of `member_default` carries the
@@ -58,6 +62,11 @@ const WRITE_RANK: Readonly<Record<(typeof ORGANIZATION_CUSTOMIZATION_METADATA_TY
 export function inOrganizationWriteOrder(items: readonly PairInstallItem[]): PairInstallItem[] {
     const rank = (item: PairInstallItem): number => WRITE_RANK[item.type as keyof typeof WRITE_RANK];
     return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The bodies of the file's object extensions, as the check and each write state them to the save door. */
+export function requestObjectExtensionsOf(items: readonly PairInstallItem[]): unknown[] {
+    return items.filter((item) => item.type === 'object_extension').map((item) => item.item);
 }
 
 /** One item the install would be refused at, as `details.refused[]` carries it. */
@@ -143,10 +152,11 @@ export async function checkOrganizationCustomizationItems(args: {
     const { protocol, engine, packageId, items, actor, refusalText } = args;
     try {
         const inheritedGrantObjects = await platformGrantObjects(engine);
+        const requestObjectExtensions = requestObjectExtensionsOf(items);
         const refused: RefusedOrganizationItem[] = [];
         for (const [at, { type, name, path, item }] of items.entries()) {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item, mode: 'publish', packageId, inheritedGrantObjects,
+                type, name, item, mode: 'publish', packageId, inheritedGrantObjects, requestObjectExtensions,
                 ...(actor ? { actor } : {}),
             }, items.slice(0, at).filter((earlier) => earlier.type === 'object_extension'));
             if (verdict.accepted) continue;

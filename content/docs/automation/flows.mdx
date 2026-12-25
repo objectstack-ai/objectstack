@@ -2222,11 +2222,12 @@ the chain resolves from either end:
 
 **A calling flow waits for the flow it called.** The parent goes on only when the
 child has ended. While the child is being resumed, a resume of the parent answers
-**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
-again once the child has paused again or ended. If the process that resumed the
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the parent can be resumed
+again once the child has paused again or ended. Read the run first: it can be at
+another step by then. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
-the parent, the answer stays the same; the message and the server log name the
-parent run, and an operator ends it by cancelling that run
+the parent, or its failure could not, the answer stays the same; the message and
+the server log name the parent run, and an operator ends it by cancelling that run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`).
 
 **A calling run shows the form of the flow it called.** Reading the parent's
@@ -2237,8 +2238,11 @@ When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
 **A child that ended with no result gives none.** A child that was cancelled is the
-usual case; one that failed while the parent still waits is another. A resume of
-the parent then moves it on along the way the flow has for no result.
+usual case. The other is rare: the child failed while it was itself being resumed,
+and the server could not read the parent at that moment to fail it too. A resume of
+the parent then moves it on along the way the flow has for no result. A failure that
+did not reach a run further up, or a parent slow to pause, answers **409** instead,
+as above.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
@@ -2833,7 +2837,10 @@ characters, and a space becomes `_`; a step's boxes take the dots of a name like
 A flow published with such a name before the rule keeps loading, running and
 resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
 publishes with a warning for each name the live flow already has; a new one is
-refused. To rename it, change the name where it is bound and every place that
+refused. Duplicating its package leaves the flow out: the answer lists it under
+`failed` and copies the rest, so rename the variable before you duplicate.
+
+To rename it, change the name where it is bound and every place that
 reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
 functions that read `variables`, the inputs a caller or a `subflow` passes, and
 the outputs they read. A run paused before the rename holds the old name, so let

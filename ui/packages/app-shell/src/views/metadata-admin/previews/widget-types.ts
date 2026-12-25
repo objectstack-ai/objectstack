@@ -59,11 +59,10 @@
  *   the English `label` below, word for word.
  * - `selectLabelKey` is what the inspector's Type select shows
  *   (`engine.inspector.widget.type.*`, objectui#10748).
- * - `label` is what a new widget's default `New TYPE` title is WRITTEN from
- *   (`DashboardDefaultInspector`, `DashboardPreview`). That title is stored
- *   author data, left literal on purpose (the objectui#10678 / objectui#10651
- *   ruling), so `label` stays English in every locale and is never shown by
- *   the picker. The stored `type` is the `id`, which no locale moves.
+ *   A new widget's default title is WRITTEN from the same name, in the
+ *   author's display language ({@link newWidgetTitle}, objectstack#44760).
+ * - `label` is the English name, the one the `labelKey` en row repeats. No
+ *   surface shows it. The stored `type` is the `id`, which no locale moves.
  */
 
 import {
@@ -92,14 +91,15 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { ChartTypeSchema, type ChartType } from '@objectstack/spec/ui';
+import { t, tFormat } from '../i18n.js';
 
 export type WidgetCategory = 'kpi' | 'chart' | 'data';
 
 export interface WidgetTypeMeta {
   id: ChartType;
-  /** English name the stored default `New TYPE` title is written from — never displayed by the picker. */
+  /** English name, never displayed: a reader sees `labelKey` or `selectLabelKey`. */
   label: string;
-  /** Designer catalogue key of the name the Add menu displays (`engine.widgetPicker.type.*`). */
+  /** Designer catalogue key of the name the Add menu displays, and a new widget's title is written from (`engine.widgetPicker.type.*`). */
   labelKey: string;
   /** Designer catalogue key of the name the inspector's Type select displays (`engine.inspector.widget.type.*`). */
   selectLabelKey: string;
@@ -169,6 +169,22 @@ export const WIDGET_TYPE_META: Record<string, WidgetTypeMeta> = Object.fromEntri
  */
 export function widgetTypeChoices(stored?: string): WidgetTypeMeta[] {
   return WIDGET_TYPE_IDS.map((id) => WIDGET_TYPE_META[id]).filter((m) => m.offered !== false || m.id === stored);
+}
+
+/**
+ * objectstack#44760 — the title a new widget of `type` is stored with, in the
+ * author's display language: "New pie chart", 新饼图. The three doors that add a
+ * widget (the canvas, the dashboard inspector, the page's design mode) write
+ * it, and the people who open the dashboard read it until someone renames the
+ * card. So the name is the one the Add menu shows, less a gloss in brackets
+ * ("Metric (KPI)" gives "New metric"), and its capital goes down inside the
+ * sentence (an acronym keeps its capitals).
+ */
+export function newWidgetTitle(type: string, locale?: string): string {
+  const name = t(WIDGET_TYPE_META[type]?.labelKey ?? 'engine.inspector.widget.kind', locale)
+    .replace(/\s*\([^()]*\)$/, '')
+    .replace(/^\p{Lu}(?=\p{Ll})/u, (capital) => capital.toLowerCase());
+  return tFormat('engine.widgetPicker.newTitle', locale, { type: name });
 }
 
 /** Designer catalogue key of each category heading the picker displays. */

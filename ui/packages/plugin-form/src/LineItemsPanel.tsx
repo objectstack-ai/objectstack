@@ -37,7 +37,7 @@ import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 import {
   mergeFilterNodes,
@@ -988,6 +988,15 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
   );
 
+  // objectstack#45096 — the summed column, worked out when `columns` leaves it out.
+  const offGridColumns = useMemo(
+    () => {
+      const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
+      return servedColumns(offGridAmountColumns(gridField.columns, gridField.totalField, childSchema), served);
+    },
+    [gridField, childSchema, perms, schema.childObject],
+  );
+
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
   // the hint renders the text on either side of it around the `<code>`.
@@ -1113,6 +1122,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               columnCurrencies={lineColumnCurrencies}
               columnFields={lineCurrencyFields}
               columnHelp={lineColumnHelp}
+              offGridColumns={offGridColumns}
               readonly={schema.readonly}
               // No input while the save is in flight (objectui#10631): `save`
               // reloads the rows once the batch lands, so a line edited in the

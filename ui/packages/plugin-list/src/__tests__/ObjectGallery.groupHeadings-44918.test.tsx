@@ -13,6 +13,10 @@
  *
  * objectstack#44921 — grouped by several fields, each level sorts in its own
  * `order`, as the grid's nested groups do. Every level took the first one's.
+ *
+ * objectstack#45140 — a section on a yes/no field is headed by the word the
+ * grid's group heading draws (`grid.yes` / `grid.no`). It was headed `true`
+ * or `false` in every language.
  */
 import { describe, it, expect, vi } from 'vitest';
 import type * as React from 'react';
@@ -28,6 +32,7 @@ const objectSchema = {
     owner: { type: 'lookup', label: 'Owner', reference: 'person' },
     phase: { type: 'text', label: 'Phase' },
     team: { type: 'text', label: 'Team' },
+    done: { type: 'boolean', label: 'Done' },
     // Declared out of alphabetical order, by code and by label, in both languages.
     status: {
       type: 'select',
@@ -63,10 +68,10 @@ const zh = {
   },
 };
 
-type Row = { id: string; title: string; team?: string; phase?: string | null; owner?: { id: string; name: string }; status?: string | null; priority?: string | null };
+type Row = { id: string; title: string; team?: string; done?: boolean | string | null; phase?: string | null; owner?: { id: string; name: string }; status?: string | null; priority?: string | null };
 type Level = { field: string; order?: 'asc' | 'desc' };
 
-const renderSections = async (rows: Row[], fields: Level[], language?: 'zh') => {
+const renderSections = async (rows: Row[], fields: Level[], language?: 'zh' | 'ko') => {
   const dataSource = {
     find: vi.fn().mockResolvedValue(rows),
     findOne: vi.fn(),
@@ -205,5 +210,36 @@ describe('ObjectGallery: each grouping level sorts in its own direction (objects
     expect(await drawn(rows, [{ field: 'status', order: 'desc' }])).toEqual(['Done', 'In Progress', 'To Do']);
     expect(await drawn(texts, [{ field: 'phase', order: 'asc' }])).toEqual(['(empty)', '1', '2', '10']);
     expect(await drawn(texts, [{ field: 'phase', order: 'desc' }])).toEqual(['10', '2', '1', '(empty)']);
+  });
+});
+
+describe('ObjectGallery: a section on a yes/no field is headed by the word the grid draws (objectstack#45140)', () => {
+  const tasks: Row[] = [
+    { id: 'd1', title: 'Send the offer', done: true, team: 'false' },
+    { id: 'd2', title: 'Call the bank', done: false, team: 'true' },
+    { id: 'd3', title: 'Order the parts', done: null, team: 'North' },
+  ];
+
+  it.each([
+    ['with no provider, in English', undefined, ['(empty)', 'No', 'Yes']],
+    ['in Chinese', 'zh', ['(empty)', '否', '是']],
+    // The one language where the grid's word is not the word of `common.no`.
+    ['in Korean', 'ko', ['(empty)', '아니요', '예']],
+  ] as const)('%s: both values read as words, in their place, and an empty value keeps its word', async (_name, language, expected) => {
+    const { headings } = await renderSections(tasks, [{ field: 'done', order: 'asc' }], language);
+    expect(headings()).toEqual(expected);
+  });
+
+  it('a value the server sends as text reads as the same word', async () => {
+    const { headings } = await renderSections(
+      tasks.map((row) => ({ ...row, done: row.done === null ? null : String(row.done) })),
+      [{ field: 'done', order: 'desc' }],
+    );
+    expect(headings()).toEqual(['Yes', 'No', '(empty)']);
+  });
+
+  it('a text field that holds the letters true or false is left as written', async () => {
+    const { headings } = await renderSections(tasks, [{ field: 'team', order: 'asc' }], 'zh');
+    expect(headings()).toEqual(['false', 'North', 'true']);
   });
 });

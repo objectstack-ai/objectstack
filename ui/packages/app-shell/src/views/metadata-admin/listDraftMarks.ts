@@ -10,9 +10,9 @@
  *
  * Read through the list's own metadata client (`listDrafts`, the read the
  * client's draft reads already ask first), so it is scoped exactly as the
- * list's items are. Re-read with the list, and on the publish pulse
- * (`emitMetadataRefresh`, which every publish path sends), so a publish takes
- * the mark away from whichever door it came. The list may sit outside
+ * list's items are. Re-read with the list, which reads again on the publish
+ * pulse (`listRefreshPulse.ts`), so a publish takes the mark away from
+ * whichever door it came. The list may sit outside
  * Studio's `StudioPendingDraftsContext` (Setup's lists do), and that
  * context's rows carry no package or bundle member, so the list does not
  * read it.
@@ -43,7 +43,6 @@ import * as React from 'react';
 import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { readDraftChanges, type DraftChange, type MetadataClient } from '@object-ui/data-objectstack';
 import { appPackageOf } from '../../preview/usePendingDrafts.js';
-import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { isAgentDraftSurface } from '../studio-design/StudioDraftMark.js';
 
 /** The mark a row carries: an AI tool's unpublished draft, or anyone else's. */
@@ -100,9 +99,6 @@ export function useListDraftMarks(
   type: string,
   refreshKey: unknown,
 ): (row: ListDraftRow) => ListDraftMarkKind | null {
-  const [pulse, setPulse] = React.useState(0);
-  React.useEffect(() => subscribeMetadataRefresh(() => setPulse((n) => n + 1)), []);
-
   const [judged, setJudged] = React.useState<{ type: string; entries: JudgedEntry[] } | null>(null);
   React.useEffect(() => {
     let cancelled = false;
@@ -131,7 +127,7 @@ export function useListDraftMarks(
     return () => {
       cancelled = true;
     };
-  }, [client, type, refreshKey, pulse]);
+  }, [client, type, refreshKey]);
 
   const entries = judged?.type === type ? judged.entries : NONE;
   return (row: ListDraftRow) => draftEntryOf(entries, type, row)?.kind ?? null;

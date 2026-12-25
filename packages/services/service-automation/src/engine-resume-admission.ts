@@ -195,6 +195,12 @@ export class ResumeAdmissionModule {
     private advanceClaimDegradationWarned = false;
     /** The called runs this process is advancing, each with its mark in the store when the store keeps marks. */
     private readonly advances = new Map<string, MarkedAdvance>();
+    /**
+     * The called runs a failure walk has failed, held until it has failed the runs above them. Apart from
+     * `advances`: a resume of such a run finds no pause and still ends in
+     * {@link ResumeAdmissionModule.releaseAdvance}, which must not end the walk's mark.
+     */
+    private readonly failedAdvances = new Map<string, MarkedAdvance>();
     /** The ones whose calling run resumed them and has yet to go on with their result. */
     private readonly handedAdvances = new Map<string, MarkedAdvance>();
     /** The ones whose next advance here goes on under the mark they kept: parked again in this process only, or claimed with no answer. */
@@ -313,6 +319,29 @@ export class ResumeAdmissionModule {
             if (claim.kind === 'claimed' || claim.kind === 'unguarded') this.resumedRunMarks.begin(run);
             return claim;
         }
+        return this.claimUnderMark(run, this.advances, this.retainedAdvances);
+    }
+
+    /**
+     * {@link ResumeAdmissionModule.claimMarkedAdvance} for a run that a failure
+     * below it ends: nothing of it goes on, so there is no next advance to keep
+     * a mark for. The walk answers with
+     * {@link ResumeAdmissionModule.releaseFailedAncestor}.
+     */
+    async claimFailedAncestor(run: SuspendedRun): Promise<AdvanceClaim> {
+        return isCalledRun(run) ? this.claimUnderMark(run, this.failedAdvances, this.failedAdvances) : this.claimAdvance(run);
+    }
+
+    /** The walk that failed `runId` is done with the runs above it. A mark {@link ResumeAdmissionModule.keepAdvance} kept stays. */
+    async releaseFailedAncestor(runId: string): Promise<void> {
+        const advance = this.failedAdvances.get(runId);
+        if (!advance) return;
+        this.failedAdvances.delete(runId);
+        await this.dropMark(runId, advance.marks, advance.markId);
+    }
+
+    /** Mark the called run `run`, then claim it. Its mark goes to `held`, or to `unanswered` when the claim did not answer. */
+    private async claimUnderMark(run: SuspendedRun, held: Map<string, MarkedAdvance>, unanswered: Map<string, MarkedAdvance>): Promise<AdvanceClaim> {
         const marks = calledRunMarksOf(this.store);
         let markId: string | undefined;
         try {
@@ -323,7 +352,7 @@ export class ResumeAdmissionModule {
         const claim = await this.claimAdvance(run);
         this.retainedAdvances.delete(run.runId);
         if (claim.kind === 'lost') await this.dropMark(run.runId, marks, markId);
-        else (claim.kind === 'unavailable' ? this.retainedAdvances : this.advances).set(run.runId, { marks, markId });
+        else (claim.kind === 'unavailable' ? unanswered : held).set(run.runId, { marks, markId });
         return claim;
     }
 
@@ -388,9 +417,10 @@ export class ResumeAdmissionModule {
      * result. Answers `false` when this process holds no mark to keep.
      */
     keepAdvance(runId: string): boolean {
-        const advance = this.advances.get(runId);
+        const advance = this.advances.get(runId) ?? this.failedAdvances.get(runId);
         if (advance) {
             this.advances.delete(runId);
+            this.failedAdvances.delete(runId);
             this.handedAdvances.set(runId, advance);
         }
         return this.handedAdvances.has(runId);
@@ -433,7 +463,7 @@ export class ResumeAdmissionModule {
      * absence of a stored pause says nothing about such a run.
      */
     async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
-        if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
+        if ([this.advances, this.failedAdvances, this.handedAdvances].some((held) => held.has(runId))) return 'advancing';
         const store = this.store;
         if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
         if (this.cacheOnlySuspensions.has(runId)) {

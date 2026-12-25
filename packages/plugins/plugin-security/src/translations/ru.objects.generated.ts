@@ -41,8 +41,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Организация, к которой относится это предоставление."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "Приложение набора разрешений",
+        help: "Приложение, из которого взят набор разрешений. Предоставление указывает его, чтобы выбрать между приложениями, у которых есть набор с тем же именем; в остальных случаях поле заполняет платформа. Пусто, если набор создан здесь или если набор с таким именем есть у нескольких приложений, а предоставление не указывает ни одно из них."
       },
       granted_by: {
         label: "Кем выдано",
