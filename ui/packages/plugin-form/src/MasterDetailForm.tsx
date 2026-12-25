@@ -2465,16 +2465,23 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
-  /** List/form mode "Add": append a blank row and open it in the full form. */
+  /**
+   * List/form mode "Add": append a line and open it in the full form. It starts
+   * as a line of the grid's Add does: on the child's defaults, those of a field
+   * the form does not draw or this person may not write included, and untouched
+   * until the form is applied, so no save writes it and no total counts it.
+   */
   const addRowViaForm = useCallback((entryId: string) => {
     nextEntryStarted(true);
+    const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
+    const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
-      const rows = [...cur.rows, {}];
+      const rows = [...cur.rows, line];
       setExpanded({ entryId, rowIdx: rows.length - 1, isNew: true });
       return { ...prev, [entryId]: { ...cur, rows } };
     });
-  }, [nextEntryStarted]);
+  }, [nextEntryStarted, entries, newRowValuesByChild]);
 
   /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
   const cancelRowEdit = useCallback(() => {
@@ -3056,7 +3063,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 schema={{
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
-                  mode: 'edit',
+                  // A new line is saved as a create, so its form asks the
+                  // create right, as its cells in the grid do (`fieldAccess`).
+                  mode: idOf(expandedRow) == null ? 'create' : 'edit',
                   connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
                   initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
