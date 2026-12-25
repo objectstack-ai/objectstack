@@ -378,7 +378,8 @@ async function assertTakenRatesUnchanged(
           + `'${follower.via}'${hit.binned ? ' (it is in the recycle bin)' : ''} and took over the exchange rate of '${entry.amountField}', `
           + (converts
             ? `and this update converts '${entry.amountField}' at the rate in force now, which is another one. The update was not written. `
-              + `Recompute the home amounts of '${object}' first (os migrate recompute-home-amounts), which moves both, then write again`
+              + `Recompute the home amounts of '${object}'${follower.childObject === object ? '' : `, then those of '${follower.childObject}',`} `
+              + 'first (os migrate recompute-home-amounts), so that both move, then write again'
             : 'so the two would no longer cancel. The update was not written. Reverse this record with a new one instead, or clear '
               + `'${follower.via}' there first`),
       }]);
