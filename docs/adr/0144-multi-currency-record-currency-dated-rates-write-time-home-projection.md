@@ -342,8 +342,9 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > answers `reference_not_found` on the lookup, as a missing one does, whichever organization holds it. So does a
 > system write that names a missing record. Only a record the door returned is judged further: `invalid_value` on
 > the lookup (`VALIDATION_FAILED` / 400) when it is the record itself, belongs to another organization, stores no
-> rate or is in another currency. No message states a value of the named record, and no error code is new. The
-> engine reads the named record's rate and home amount itself. What it stores on the follower is from then on
+> rate or is in another currency, or when its currency cannot be read. No message states a value of the named
+> record, and no error code is new. The engine reads the named record's rate and home amount itself: the writer's
+> field permissions on that record play no part in what is stored. What it stores on the follower is from then on
 > governed by the follower's field permissions. For administrators: give a follower's rate and home fields the
 > same field permissions as the original's.
 >
@@ -355,8 +356,9 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > rate. The answer is D2's `invalid_value`, before anything is written. Its limits: the same value again, or a
 > first date or code over a blank one, passes where the stored rate stays the same or where none was stored. A
 > follower in the recycle bin counts, as in D2. The lock lifts once no row names the record. For a write refused
-> as converting again, the remedy is to recompute first, then write: the explicit recompute is not held, for the
-> record it writes and nothing else. A `validate()` preview sees no converted rate, so it does not name that
+> as converting at another rate, the remedy is to recompute first, then write: the explicit recompute is not
+> held, for the record it writes and nothing else. Where the write would leave the amount no rate, the remedy is
+> to reverse the record with a new one. A `validate()` preview sees no converted rate, so it names neither
 > refusal; the write does. A delete is `restrict`'s to refuse, on live rows. A follower restored after its
 > original was deleted returns as stored: a write that converts it answers `reference_not_found`, and a recompute
 > skips it for the first reason below.
