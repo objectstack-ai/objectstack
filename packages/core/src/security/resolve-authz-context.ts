@@ -1501,9 +1501,12 @@ const defaultOrganizationFlights = new WeakMap<object, DefaultOrganizationFlight
  *    no row the seam would see.
  *
  * Exported for the audit plugin, which asks it for every activity row that
- * names no organization of its own. A caller inside a `sys_organization`
- * write's own hooks runs BEFORE that write retires the answer (the middleware
- * bumps after the write settles), so it must not ask there.
+ * names no organization of its own. Inside a `sys_organization` write's own
+ * hooks the answer can still be the one from before that write (the middleware
+ * bumps after the write settles). A caller there may use it only to confirm an
+ * organization it already holds, and only when the write in hand did not delete
+ * that organization: the audit plugin drops the answer it holds in an
+ * `afterDelete` hook first.
  */
 export async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefined> {
   if (!ql || typeof ql !== 'object' || !registryHoldsObject(ql, SystemObjectName.ORGANIZATION)) {

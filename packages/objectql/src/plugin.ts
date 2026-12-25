@@ -20,7 +20,7 @@ import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } fr
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
 import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
-import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement } from '@objectstack/core';
+import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement, reloadChangesOnlyDisplayMetadata } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
 // multi-package stack no body declares, and the id they take. See
 // `unclaimedTopLevelObjects` below.
@@ -538,7 +538,8 @@ export const OBJECTQL_DRIVERS_READY_HOOK = 'objectql:drivers-ready';
  * [#32164] The kernel-bus event every schema-sync pass of this plugin triggers
  * when its DDL is done, with the live engine as its one argument: each boot
  * phase that syncs (`start()`'s first and third phases, inside the boot's
- * schema-migration lock) and each `metadata:reloaded` re-sync. Never on a
+ * schema-migration lock) and each `metadata:reloaded` re-sync (none for a
+ * publish of display metadata alone). Never on a
  * `skipSchemaSync` boot, which runs no DDL.
  *
  * Only this plugin's passes trigger it. The engine's own doors,
@@ -1633,7 +1634,17 @@ export class ObjectQLPlugin implements Plugin {
         // a boot refusal (`knowledge-source-unserved.ts`).
         await announceUnservedKnowledgeSources({ getService: (name) => ctx.getService(name), logger: ctx.logger });
     });
+    // A publish of display metadata alone (a dashboard, a page, a view) runs none
+    // of the parts below, because none reads such a type. The hook and action
+    // re-binds read `hook`, `action` and `object` items and which package ships
+    // each; the activation ledger is its own table; the registration run reads the
+    // artifact on the payload, which such a publish has not; the extension
+    // judgement, the schema sync and the index checks behind it
+    // ({@link OBJECTQL_SCHEMA_SYNCED_HOOK}) read the registered objects and the
+    // database's catalog; the inventory reads objects, `action` items and the bound
+    // handlers. A part that comes to read a display type must run before this line.
     ctx.hook('metadata:reloaded', async (payload?: unknown) => {
+        if (reloadChangesOnlyDisplayMetadata(payload)) return;
         await this.resyncAuthoredHooks(ctx);
         await this.resyncAuthoredActions(ctx);
         // [ADR-0126 §8] Re-attempt the ledger attach — a no-op once attached.
@@ -1695,7 +1706,7 @@ export class ObjectQLPlugin implements Plugin {
                     ctx.logger.error(
                         '[ObjectQLPlugin] reload-time schema sync FAILED — objects changed by this metadata reload are live in the ' +
                             'registry, UI and API, but their new/altered columns were NOT created: writes against them are accepted and ' +
-                            'then silently lost or rejected. Fix the driver error below and reload again (or restart) to re-run DDL.',
+                            'then silently lost or rejected. Fix the driver error below, then publish one of them again (or restart) to re-run DDL.',
                         e instanceof Error ? e : new Error(String(e?.message ?? e)),
                     );
                 }
@@ -2829,7 +2840,7 @@ export class ObjectQLPlugin implements Plugin {
           'routes and keeps rendering in the UI, while every read against it resolves to a table named after the OBJECT ' +
           'instead of the remote table it declares — so those reads fail with "no such table", or answer from the wrong ' +
           'table. This is NOT "no federated objects to bind": that answer was never obtained. Fix the registry error ' +
-          'below and restart (or trigger a metadata reload) to re-run this binding.',
+          'below and restart (or publish any object) to re-run this binding.',
         e instanceof Error ? e : new Error(String(e)),
       );
       return;
@@ -2905,7 +2916,7 @@ export class ObjectQLPlugin implements Plugin {
           ? `Driver does not implement external-object registration (ADR-0015 federation): ${unsupported.join(', ')}. `
           : '') +
         (failed.length ? `Registration threw: ${failed.join(', ')}. ` : '') +
-        `Fix the datasource/driver named above and restart (or trigger a metadata reload) to re-run this binding.`,
+        `Fix the datasource/driver named above and restart (or publish any object) to re-run this binding.`,
       undefined,
       { bound, unbound: unbound.length, unsupported: unsupported.length, failed: failed.length },
     );
@@ -3130,7 +3141,7 @@ export class ObjectQLPlugin implements Plugin {
         `Schema sync FAILED for object '${obj?.name}' — its table/columns were NOT created or altered, but the object stays ` +
           `registered and served: writes to it will fail, or silently drop the columns that were never created. ` +
           `Nothing that claims to be persisted for this object is guaranteed to be on disk. ` +
-          `Fix the driver/datasource error below and restart (or trigger a metadata reload) to re-run DDL; ` +
+          `Fix the driver/datasource error below and restart (or publish any object) to re-run DDL; ` +
           `if this deployment manages DDL out-of-band, set \`skipSchemaSync\` / OS_SKIP_SCHEMA_SYNC so the omission is deliberate.`,
         err instanceof Error ? err : new Error(String(err)),
         { object: obj?.name, tableName, driver: driverName },
@@ -4737,7 +4748,8 @@ export class ObjectQLPlugin implements Plugin {
   /**
    * [ADR-0126 §8] Whether the packaged-action activation ledger is attached to
    * the engine yet. `false` is NOT a verdict — it means "not yet", and the
-   * attempt is repeated on every `metadata:reloaded`, which is when an object
+   * attempt is repeated on every `metadata:reloaded` that names more than display
+   * metadata, which is when an object
    * registered after `kernel:ready` becomes visible.
    */
   private actionActivationAttached = false;
@@ -4805,7 +4817,7 @@ export class ObjectQLPlugin implements Plugin {
     if (!registered) {
       ctx.logger.debug?.(
         `[ObjectQLPlugin] no ${ACTION_ACTIVATION_TABLE} object in this composition — packaged-action enable/disable ` +
-          'is not available here (ADR-0126 §8). Nothing was read; this is re-checked on the next metadata reload.',
+          'is not available here (ADR-0126 §8). Nothing was read; this is re-checked when a package is installed or an object is published.',
       );
       return;
     }
@@ -4991,7 +5003,7 @@ export class ObjectQLPlugin implements Plugin {
           'registered handlers with no declaration (REFUSED at dispatch, ADR-0110 D3) and declared actions with no ' +
           'handler are neither found nor named. Deliberately NOT audited against an empty object set — that would ' +
           'report every object-declared action as an undeclared handler. The audit re-runs at the next boot or on the ' +
-          'next `metadata:reloaded`; fix the registry error named here.',
+          'next publish of an object or an action; fix the registry error named here.',
         { error: e instanceof Error ? e.message : String(e) },
       );
       return;
