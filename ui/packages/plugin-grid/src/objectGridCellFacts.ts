@@ -8,9 +8,9 @@
 
 /**
  * What `ObjectGrid` tells the select-first table about a cell
- * (objectstack#35684, objectstack#35687): why it opens no editor, what typing
- * on it does, and what pasted text stands for. The table asks when the reader
- * acts on a cell, never while it draws.
+ * (objectstack#35684, objectstack#35687): why it opens no editor and what
+ * typing on it does. What pasted text stands for is `./objectGridCellText`'s.
+ * The table asks when the reader acts on a cell, never while it draws.
  */
 import { buildValidationRules, RICH_TEXT_FIELD_TYPES } from '@object-ui/fields';
 import { fieldReadOnlyByHand, type FieldHandLockDef, type ObjectHandLockDef } from '@object-ui/core';
@@ -111,60 +111,6 @@ const TYPED_FIELD_TYPES: ReadonlySet<string> = new Set([
 export function inlineTyping(fieldType: unknown): 'replace' | 'open' | undefined {
   if (typeof fieldType !== 'string') return undefined;
   return TYPED_FIELD_TYPES.has(fieldType) ? 'replace' : 'open';
-}
-
-const CHOICE_FIELD_TYPES: ReadonlySet<string> = new Set(['select', 'radio']);
-const MULTI_CHOICE_FIELD_TYPES: ReadonlySet<string> = new Set(['multiselect', 'checkboxes', 'tags']);
-
-/** The declared option a pasted word names, by value or by label, ignoring case. */
-function optionOf(options: unknown, word: string): unknown {
-  if (!Array.isArray(options)) return undefined;
-  const wanted = word.trim().toLowerCase();
-  if (wanted === '') return undefined;
-  for (const option of options) {
-    const value = option !== null && typeof option === 'object' ? (option as any).value : option;
-    const label = option !== null && typeof option === 'object' ? (option as any).label : option;
-    if (String(value).toLowerCase() === wanted || (typeof label === 'string' && label.toLowerCase() === wanted)) return value;
-  }
-  return undefined;
-}
-
-/**
- * The value pasted text stands for in a choice field: the option it names
- * (for a multi-choice field, every option of a comma-separated list), or
- * `undefined` when it names none, so nothing is written. `null` for a type
- * this answers nothing about: the table's own reading of the column applies.
- */
-export function choiceFromText(
-  fieldDef: { type?: unknown; options?: unknown } | null | undefined,
-): ((text: string) => unknown) | null {
-  const type = typeof fieldDef?.type === 'string' ? fieldDef.type : '';
-  if (CHOICE_FIELD_TYPES.has(type)) return (text) => optionOf(fieldDef!.options, text.replace(/\r?\n$/, ''));
-  if (MULTI_CHOICE_FIELD_TYPES.has(type)) {
-    return (text) => {
-      const words = text.split(/[,;\n]/).map((w) => w.trim()).filter(Boolean);
-      const values = words.map((w) => optionOf(fieldDef!.options, w));
-      return words.length > 0 && values.every((v) => v !== undefined) ? values : undefined;
-    };
-  }
-  // A record reference holds an id, which pasted text is not.
-  if (type === 'lookup' || type === 'master_detail' || type === 'user' || type === 'owner') return () => undefined;
-  return null;
-}
-
-/**
- * Field types a list cell's menu Paste writes pasted text into
- * (objectstack#36289): text, figures, dates and a single choice, matched by
- * an option's value or label. A record reference, a person, a multi-choice and
- * every other type draw Paste unavailable.
- */
-const PASTE_FIELD_TYPES: ReadonlySet<string> = new Set([
-  ...TYPED_FIELD_TYPES, 'date', 'datetime', ...CHOICE_FIELD_TYPES,
-]);
-
-/** Whether a list cell's menu offers Paste on a field of this type. */
-export function pastesFromText(fieldType: unknown): boolean {
-  return typeof fieldType === 'string' && PASTE_FIELD_TYPES.has(fieldType);
 }
 
 /**

@@ -132,6 +132,8 @@ const { ADAPTER, WORLD, GATED_REASON } = vi.hoisted(() => {
     conflict: false,
     exact: false,
     platform: false,
+    // objectstack#45429 — every list read fails.
+    listsFail: false,
     reads: [] as Array<string | undefined>,
     apps: [] as Array<Record<string, unknown>>,
     contentReads: 0,
@@ -140,6 +142,7 @@ const { ADAPTER, WORLD, GATED_REASON } = vi.hoisted(() => {
     getClient: () => ({
       meta: {
         getItems: async (type: string, options?: { include?: string }) => {
+          if (WORLD.listsFail) throw failure(503, 'SERVICE_UNAVAILABLE', 'The metadata service is unavailable');
           const list = WORLD.conflict
             ? (type === 'doc' ? CONFLICT_DOCS : []) // implicit books only
             : WORLD.authored
@@ -1199,6 +1202,7 @@ describe('objectstack#37197 — the portal\'s tree in the app-less shell, 「All
     WORLD.authored = false;
     WORLD.shellActions = false;
     WORLD.platform = false;
+    WORLD.listsFail = false;
     WORLD.apps = [];
   });
 
@@ -1307,5 +1311,26 @@ describe('objectstack#37197 — the portal\'s tree in the app-less shell, 「All
       expect(screen.queryByTestId('docs-page-header'), entry).toBeNull();
       cleanup();
     }
+  });
+
+  it.each([
+    ['an app with no documentation', '/apps/com.example.none/docs', false],
+    ['the document list failed to load', '/docs/beta', true],
+  ])('objectstack#45429: %s → no search field and no word of a match in the column', async (_case, entry, listsFail) => {
+    WORLD.listsFail = listsFail;
+    render(<InPortalShell entry={entry} />);
+    expect(await within(sidebar()).findByTestId('docs-nav-all-docs')).toBeInTheDocument();
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
+    expect(within(column()).queryByTestId('docs-nav-search')).toBeNull();
+  });
+
+  it('objectstack#45429: the column says that none match only while a search word is in the field', async () => {
+    render(<InPortalShell entry="/docs" />);
+    const search = await within(sidebar()).findByTestId('docs-nav-search');
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(within(column()).getByTestId('docs-nav-no-match')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '  ' } });
+    expect(within(column()).queryByTestId('docs-nav-no-match')).toBeNull();
   });
 });

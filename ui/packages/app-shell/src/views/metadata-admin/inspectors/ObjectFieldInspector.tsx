@@ -53,6 +53,7 @@ import {
   SelectOptionSchema,
   summaryFunctionReadsField,
   VALUE_DOMAIN_FIELD_TYPES,
+  type Field as SpecField,
   type SelectOptionKind,
 } from '@objectstack/spec/data';
 import {
@@ -1316,7 +1317,9 @@ export function ObjectFieldInspector({
     const dropsReference =
       'reference' in def
       && (!readsReference(nextType) || (nextType === 'user' && def.reference !== 'sys_user'));
-    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsDeleteBehavior && !dropsReference) {
+    // The spec refuses `requiredParts` off `address`, the one type with parts.
+    const dropsRequiredParts = 'requiredParts' in def && nextType !== 'address';
+    if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsRequiredParts && !dropsDeleteBehavior && !dropsReference) {
       patchDef(requireMaster ? { type: nextType, required: true } : { type: nextType });
       return;
     }
@@ -1325,6 +1328,7 @@ export function ObjectFieldInspector({
     if (!keepsPicklist) delete nextDef.picklist;
     if (dropsKinds) nextDef.options = withoutOptionKinds(def.options as unknown[]);
     if (dropsNameVisible) delete nextDef.referenceNameVisible;
+    if (dropsRequiredParts) delete nextDef.requiredParts;
     if (dropsDeleteBehavior) delete nextDef.deleteBehavior;
     if (dropsReference) delete nextDef.reference;
     const nextEntries = [...view.entries];
@@ -1710,6 +1714,16 @@ export function ObjectFieldInspector({
             />
           </div>
         </DisplayPatchLock>
+        {type === 'address' && (
+          <DisplayPatchLock>
+            <RequiredPartsField
+              value={def.requiredParts}
+              onCommit={(parts) => (parts.length > 0 ? patchDef({ requiredParts: parts }) : unsetDefKey('requiredParts'))}
+              disabled={locked}
+              locale={locale}
+            />
+          </DisplayPatchLock>
+        )}
         {cbpMasterDetail && (
           <p data-testid="field-required-cbp-master" className="text-[11px] text-muted-foreground">
             {tr(cbpOptionalMasterAllowed ? 'designer.field.requiredCbpOptionalMaster' : 'designer.field.requiredCbpMaster')}
@@ -3086,6 +3100,56 @@ function LookupConfigFields({
         </div>
       </div>
     </div>
+  );
+}
+
+/* ─────────────── Required parts of an address (requiredParts) ─────────────── */
+
+/** The parts the spec takes in `requiredParts`, in the order the address form asks for them. */
+const ADDRESS_PARTS = ['street', 'city', 'state', 'postalCode', 'country'] as const satisfies ReadonlyArray<
+  NonNullable<SpecField['requiredParts']>[number]
+>;
+
+/**
+ * Which parts of an address must be filled in: one checkbox per part, beside
+ * the field's own Required. The list is written in the form's order, and
+ * clearing the last box removes the key, because the spec refuses an empty
+ * list. The parts carry the names the address form gives its inputs.
+ */
+function RequiredPartsField({
+  value,
+  onCommit,
+  disabled,
+  locale,
+}: {
+  value: unknown;
+  onCommit: (parts: string[]) => void;
+  disabled?: boolean;
+  locale?: string;
+}) {
+  const id = React.useId();
+  const chosen: unknown[] = Array.isArray(value) ? value : [];
+  return (
+    <fieldset className="space-y-1" aria-describedby={`${id}-help`} data-testid="field-required-parts">
+      <legend className="text-xs text-muted-foreground">{t('designer.field.address.requiredParts', locale)}</legend>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+        {ADDRESS_PARTS.map((part) => (
+          <label key={part} className="flex items-center gap-2 text-xs cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={chosen.includes(part)}
+              disabled={disabled}
+              onChange={(e) => onCommit(ADDRESS_PARTS.filter((p) => (p === part ? e.target.checked : chosen.includes(p))))}
+              className="h-3.5 w-3.5"
+            />
+            <span>{t(`designer.field.address.${part}`, locale)}</span>
+          </label>
+        ))}
+      </div>
+      <p id={`${id}-help`} className="text-3xs leading-snug text-muted-foreground">
+        {t('designer.field.address.requiredParts.help', locale)}
+      </p>
+    </fieldset>
   );
 }
 

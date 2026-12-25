@@ -74,6 +74,8 @@ import { normalizeAuthGate, type AuthGate, type UserAuthGateSource } from './aut
 import { isGrantActive, nextGrantValidityBoundary } from './grant-validity.js';
 import { openUserGrantsCache } from './resolve-user-grants-cache.js';
 import { openRequestGrantsMemo, withRequestGrantsMemo } from './request-grants-memo.js';
+import { openGrantRowsHold } from './request-grant-rows.js';
+import { isWeakKey, openTransactionOf } from './open-transaction.js';
 import { matchesConfiguredPlatformAdmin, resolvePlatformAdminEmails } from './platform-admin.js';
 import { findDefaultOrganization } from './default-organization.js';
 import { organizationAnchorsPlatformStanding } from './platform-standing-anchor.js';
@@ -542,6 +544,26 @@ async function tryFind(
     if (isMissingTableError(err, object)) return [];
     throw new AuthzStoreUnavailableError(object, err);
   }
+}
+
+/** What {@link tryFind} is asked, its engine aside: two equal shapes are one read. */
+type FindShape = Parameters<typeof tryFind> extends [any, ...infer Shape] ? Shape : never;
+
+const grantRowsKey = (shape: FindShape): string => JSON.stringify(shape.map((part) => part ?? null));
+
+/**
+ * {@link tryFind} for the rows a person's grants are resolved from: the same
+ * read, issued once per inbound request until a write to one of those objects
+ * (`request-grant-rows.ts`).
+ */
+async function findGrantRows(ql: any, ...shape: FindShape): Promise<any[]> {
+  const hold = openGrantRowsHold(ql, openTransactionOf(ql));
+  const key = hold && grantRowsKey(shape);
+  const held = key === undefined ? undefined : hold!.get(key);
+  if (held) return held;
+  const rows = await tryFind(ql, ...shape);
+  if (key !== undefined) hold!.put(key, rows);
+  return rows;
 }
 
 /**
@@ -1035,6 +1057,12 @@ export interface ResolveUserAuthzGrantsOptions {
    * Bypassing reads NOTHING from the cache and writes NOTHING into it — a
    * bypassed resolution must not repopulate an entry the next cached caller
    * would then trust.
+   *
+   * It says nothing about ROWS: inside one inbound request this resolution runs
+   * in full, on rows the request read already where no write moved them
+   * (`request-grant-rows.ts`). Neither ruled reason is about those: they come
+   * from no other request, they end with this one, and a run that outlives it
+   * reads its own.
    */
   bypassGrantsCache?: boolean;
   /**
@@ -1273,7 +1301,7 @@ async function readRowsByIdToCompletion(
   let after: unknown;
   let reads = 0;
   for (;;) {
-    const page = await tryFind(
+    const page = await findGrantRows(
       ql, object, after === undefined ? where : { ...where, id: { $gt: after } }, pageRows, undefined, columns, ORG_MEMBER_PAGE_ORDER,
     );
     reads += 1;
@@ -1324,6 +1352,69 @@ async function completePrincipalRows(
     ql, object, { user_id: userId }, PRINCIPAL_ROWS_PAGE_ROWS, ['id', ...columns], `principal's ${object} rows`,
   );
   return rows;
+}
+
+/** The first-wave reads of `userId`'s own rows, one per object, in the order {@link resolveUserAuthzGrants} issues them. */
+const principalReads = (userId: string) => ({
+  sys_user: ['sys_user', { id: userId }, 1],
+  sys_member: ['sys_member', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_member, undefined, MEMBER_ROW_COLUMNS],
+  sys_user_position: ['sys_user_position', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_position, undefined, POSITION_ROW_COLUMNS],
+  sys_user_permission_set: ['sys_user_permission_set', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_permission_set, undefined, GRANT_ROW_COLUMNS],
+} as const satisfies Record<string, FindShape>);
+
+/** How many people one read of {@link readPrincipalRowsTogether} names, and the most rows it takes back. */
+const PRINCIPALS_PER_READ = 100;
+const PRINCIPALS_READ_ROWS = 1000;
+
+/**
+ * Read the rows of many people in one read per object, for a caller about to
+ * ask {@link resolveUserAuthzGrants} about each of them in one inbound request:
+ * each resolution then finds its person's rows held (`request-grant-rows.ts`)
+ * and runs on them exactly as on its own reads.
+ *
+ * It answers nothing, and it is only ever a saving: outside a request, or where
+ * nothing may be held, it reads nothing, and a person whose rows it did not get
+ * to the end of (a read that came back full, a person at the bound of their own
+ * first read) is left to their own resolution, which reads to completion or
+ * refuses. A read that fails throws, as that resolution's would.
+ */
+export async function readPrincipalRowsTogether(ql: any, userIds: readonly string[]): Promise<void> {
+  const transaction = openTransactionOf(ql);
+  const asked = openGrantRowsHold(ql, transaction);
+  if (!asked) return;
+  const missing = [...new Set(userIds)].filter((userId) =>
+    Object.values(principalReads(userId)).some((shape) => !asked.get(grantRowsKey(shape))));
+  if (missing.length < 2) return;
+  for (let at = 0; at < missing.length; at += PRINCIPALS_PER_READ) {
+    const people = missing.slice(at, at + PRINCIPALS_PER_READ);
+    const hold = openGrantRowsHold(ql, transaction);
+    if (!hold) return;
+    const among = { $in: people };
+    await Promise.all((Object.keys(principalReads('')) as Array<keyof ReturnType<typeof principalReads>>).map(async (object) => {
+      const personColumn = object === 'sys_user' ? 'id' : 'user_id';
+      const columns = principalReads('')[object][4];
+      const rows = await tryFind(
+        ql, object, { [personColumn]: among }, PRINCIPALS_READ_ROWS, undefined, columns ? [...new Set([personColumn, ...columns])] : undefined,
+      );
+      if (rows.length >= PRINCIPALS_READ_ROWS) return;
+      const byPerson = new Map<string, any[]>(people.map((userId) => [userId, []]));
+      for (const row of rows) byPerson.get(String(row?.[personColumn]))?.push(row);
+      for (const [userId, own] of byPerson) {
+        const shape = principalReads(userId)[object];
+        if (object === 'sys_user' || own.length < shape[2]) hold.put(grantRowsKey(shape), own);
+      }
+    }));
+  }
+}
+
+/**
+ * The `sys_user` row of `userId`, or `undefined` when there is none: the read
+ * {@link resolveUserAuthzGrants} makes of the account, issued once per inbound
+ * request with it (`request-grant-rows.ts`). A read that fails throws
+ * {@link AuthzStoreUnavailableError}.
+ */
+export async function readAccountRow(ql: any, userId: string): Promise<any | undefined> {
+  return (await findGrantRows(ql, ...principalReads(userId).sys_user))[0];
 }
 
 /**
@@ -1800,10 +1891,10 @@ export async function readDisabledCatalogNames(
  * off would leave a set granting that its row switches off.
  */
 async function readLedgerRowsWidening(ql: any, where: Record<string, unknown>, limit: number): Promise<any[]> {
-  let rows = await tryFind(ql, METADATA_ACTIVATION_TABLE, where, limit);
+  let rows = await findGrantRows(ql, METADATA_ACTIVATION_TABLE, where, limit);
   while (rows.length >= limit) {
     limit *= 4;
-    rows = await tryFind(ql, METADATA_ACTIVATION_TABLE, where, limit);
+    rows = await findGrantRows(ql, METADATA_ACTIVATION_TABLE, where, limit);
   }
   return rows;
 }
@@ -2846,8 +2937,7 @@ export async function resolveUserAuthzGrants(
   const getUserRow = async (): Promise<any> => {
     if (!userRowLoaded) {
       userRowLoaded = true;
-      const rows = await tryFind(ql, 'sys_user', { id: userId }, 1);
-      userRow = rows[0];
+      userRow = await readAccountRow(ql, userId);
     }
     return userRow;
   };
@@ -2886,12 +2976,13 @@ export async function resolveUserAuthzGrants(
   // here and raised in §6a: a switched-off permission set grants nothing,
   // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
+  const own = principalReads(userId);
   const [, firstMembers, firstUserPositionRows, orgMembersLeg, firstUpsRows, ledgerLeg] = await Promise.all([
     getUserRow(),
-    tryFind(ql, 'sys_member', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_member, undefined, MEMBER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_position, undefined, POSITION_ROW_COLUMNS),
-    tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
-    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_permission_set, undefined, GRANT_ROW_COLUMNS),
+    findGrantRows(ql, ...own.sys_member),
+    findGrantRows(ql, ...own.sys_user_position),
+    tenantId ? findGrantRows(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
+    findGrantRows(ql, ...own.sys_user_permission_set),
     readCatalogLedgerRows(ql).then(
       (rows): { ok: true; rows: any[] } => ({ ok: true, rows }),
       (error: unknown): { ok: false; error: unknown } => ({ ok: false, error }),
@@ -4173,22 +4264,6 @@ async function resolveAndStoreLocalization(
   }
   return value;
 }
-
-/**
- * [#44419] The transaction open on `ql` that the caller runs inside (the
- * engine's ambient unit, `ObjectQL`'s `txStore`), `undefined` outside one or
- * for a `ql` without the store.
- *
- * Such a caller joins no read in flight and shares none of its own: a read
- * started outside may be waiting for the connection the transaction holds, a
- * pool of one in SQLite, and joining it would leave each waiting for the other.
- */
-function openTransactionOf(ql: any): unknown {
-  return typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
-}
-
-const isWeakKey = (value: unknown): value is object =>
-  (typeof value === 'object' && value !== null) || typeof value === 'function';
 
 /**
  * [#44419] What an answer is remembered under. A transaction that wrote a row

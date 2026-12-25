@@ -74,9 +74,8 @@ import { useObjectTranslation, createSafeTranslation, useDisplayLocale, pickLoca
 // objectui#7928 — a named view's `label` is the protocol's `I18nLabel` (a plain
 // string or an inline locale map) since `ObjectViewSchema.listViews` became its
 // record by reference. Resolved the way `ListView` resolves its own `label`.
-import { resolveI18nLabel as resolveInlineI18nLabel, objectPermissionGrants } from '@objectstack/spec/browser-safe';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import type { ListView as SpecListView } from '@objectstack/spec/ui';
-import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import {
   buildExpandFields,
   normalizeListViewSchema,
@@ -84,6 +83,7 @@ import {
   columnIdentity,
   convertSortToQueryParams,
   recordDelete,
+  recycleBinRestoreOf,
   resolveAffordance,
   resolveFilterPlaceholders,
   comparesDottedName,
@@ -602,25 +602,6 @@ function resolveFilterSegments(segments: AuthoredFilterSegments, scope: FilterTo
  * English when no I18nProvider is mounted (standalone usage) — via the
  * key-identity probe, not a caught throw.
  */
-/**
- * The delete toast's Undo (ADR-0148 D2): the data source's restore bound to
- * the object, offered only when the caller's effective map grants
- * `allowRestoreOwnDeleted` there (the spec's `objectPermissionGrants`, read
- * as `MePermissionsProvider` reads the map) — the restore door refuses
- * anyone else. `undefined` keeps today's toast.
- */
-function recycleBinRestoreFor(
-  dataSource: { restoreRecycleBinEntry?: (resource: string, entryId: string) => Promise<unknown> } | null | undefined,
-  objectName: string | undefined,
-  effectiveObjects: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
-): ((entryId: string) => Promise<unknown>) | undefined {
-  const restoreEntry = dataSource?.restoreRecycleBinEntry;
-  if (typeof restoreEntry !== 'function' || !objectName || !effectiveObjects) return undefined;
-  const perm = effectiveObjects[objectName.toLowerCase()] ?? effectiveObjects[objectName] ?? effectiveObjects['*'];
-  if (!objectPermissionGrants(perm as EffectiveObjectPermission | undefined, 'allowRestoreOwnDeleted')) return undefined;
-  return (entryId: string) => restoreEntry.call(dataSource, objectName, entryId);
-}
-
 function useCreateVerb(): string {
   // No try/catch: `useObjectTranslation` is provider-safe (optional context
   // read + react-i18next global-instance fallback) and never throws, so the
@@ -1474,8 +1455,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // objectstack#43597 — the filter and the sort for a node whose renderer
   // queries for itself (`gantt`, `tree`, `timesheet`; see
   // `VIEW_TYPES_DRAWING_FETCHED_ROWS`): the node is the only way either one
-  // reaches that query. Same precedence as the fetch below. The sort is held by
-  // structure because `ObjectGantt` keys its read on the array's identity.
+  // reaches that query. Same precedence as the fetch below. `timesheet` declares
+  // no sort. The sort is held by structure because `ObjectGantt` keys its read
+  // on the array's identity.
   const selfQueryFilter = authoredFilters.view || authoredFilters.table;
   const selfQuerySort = useStableIdentity(
     (currentNamedViewConfig?.sort as ObjectGridSchema['sort']) || activeViewQueryInputs?.sort
@@ -2647,8 +2629,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-tree',
           ...baseProps,
-          // No `sort`: `object-tree` declares none and `ObjectTree` reads none.
           filter: selfQueryFilter,
+          sort: selfQuerySort,
           // Single-parent pointer field; auto-detected from the object's
           // `tree`/self-reference field when not specified.
           parentField: viewOptions.tree?.parentField,
@@ -3568,7 +3550,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
                   onRefresh: announceOwnWrite,
                   // ADR-0148 — Undo only for a caller who may restore its own
                   // deletes on the object, through a data source that can.
-                  restore: recycleBinRestoreFor(dataSource, schema.objectName, perms.effectiveObjects),
+                  restore: recycleBinRestoreOf(dataSource, schema.objectName, perms.effectiveObjects),
                 },
                 bulk
                   ? { params: { records } }

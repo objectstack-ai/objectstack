@@ -346,6 +346,7 @@ export function createServerActionHandler(config: ServerActionHandlerConfig): Se
         return {
           success: false,
           error: outcome.error,
+          ...(outcome.errorKey !== undefined ? { errorKey: outcome.errorKey } : {}),
           ...(outcome.fieldErrors ? { fieldErrors: outcome.fieldErrors } : {}),
           ...(outcome.userMessage !== undefined ? { userMessage: outcome.userMessage } : {}),
           ...(outcome.refusals ? { refusals: outcome.refusals } : {}),

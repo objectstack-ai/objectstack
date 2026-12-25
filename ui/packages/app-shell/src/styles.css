@@ -261,4 +261,46 @@
     text-overflow: clip;
     white-space: normal !important;
   }
+
+  /* 9. An action's answer (objectstack#45170). `ActionResultPaper` draws it
+   *    as a direct child of <body>, hidden on screen; while it is there it is
+   *    the only thing printed, so neither the page nor the dialog in front of
+   *    it is. The rules for tables in rule 5 are scoped to `main`, which this
+   *    is not in: here too the header row repeats on every sheet and a row
+   *    stays whole, and a long value wraps instead of leaving the sheet. */
+  body:has(> [data-action-result-paper]) > :not([data-action-result-paper]) {
+    display: none !important;
+  }
+
+  [data-action-result-paper] {
+    display: block !important;
+    overflow-wrap: anywhere;
+  }
+
+  [data-action-result-paper] table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  [data-action-result-paper] thead {
+    display: table-header-group;
+  }
+
+  [data-action-result-paper] tr {
+    break-inside: avoid;
+  }
+
+  [data-action-result-paper] th,
+  [data-action-result-paper] td {
+    border: 1px solid #ccc;
+    padding: 1mm 2mm;
+    text-align: start;
+    vertical-align: top;
+    white-space: pre-line;
+  }
+
+  [data-action-result-paper] h2,
+  [data-action-result-paper] h3 {
+    break-after: avoid;
+  }
 }

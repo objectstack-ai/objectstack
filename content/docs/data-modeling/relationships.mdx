@@ -71,9 +71,18 @@ price_book: Field.lookup('price_book', {
   leaves out every record that `members`, a multi-valued field, already holds. `notIn` is the
   only operator that takes a list, and it takes nothing else: `os validate` refuses it on a
   path that holds one value. `in` takes no reference.
-- **Where it resolves.** In a record form, whatever its layout. Every other picker host leaves
-  every `{ $record }` entry out: inline edit on a record page, a record page's header or
-  related list, an action's parameter dialog, and a bulk action over selected rows.
+- **Where it resolves.** In a record form, whatever its layout, and in a lookup cell of a line
+  grid: the lines of a master-detail entry form, a record page's body table while the page is
+  edited, and `record:line_items`. There the record being edited is the line, including cells
+  that are not saved yet. Every other picker host leaves every `{ $record }` entry out: inline
+  edit on a record page, a record page's header or related list, an action's parameter dialog,
+  and a bulk action over selected rows.
+- **What a line knows.** A hop reads the stored row: change the order's customer without saving,
+  and a saved line's `{ $record: 'order.customer' }` still sends the stored customer. A line
+  started with Add holds its cells and, in the entry form and the record page's table, the child
+  object's static defaults. It does not hold its parent until it is saved, so a path through that
+  relationship is empty there. A copy of a line holds what its source held, the parent included,
+  except in a column the user may not edit.
 - **An empty value.** While the referenced value is empty (null, unset, an empty string, an
   empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
   out of the candidate query: a quote whose account has no market is offered every book the other

@@ -911,6 +911,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Максимальный размер",
         helpText: "Максимальный допустимый размер файла в БАЙТАХ (положительное целое). Проверяется на сервере при записи по сохранённому размеру файла — файл без записанного размера эту проверку не провалит."
       },
+      requiredParts: {
+        label: "Обязательные части адреса",
+        helpText: "Части адреса, которые нужно заполнить: улица, город, регион, почтовый индекс, страна. Полностью пустой адрес допустим, если само поле не обязательное; как только заполнена любая часть или если поле обязательное, нужно заполнить все выбранные здесь части. Не задано: достаточно любой одной части."
+      },
       accept: {
         label: "Допустимые типы",
         helpText: "Разрешённые типы загрузки: MIME-типы, подстановки type/* или суффиксы .ext (например, image/*, .pdf). Передаются в выбор файлов и повторно проверяются на сервере при записи по сохранённому файлу. Если не задано: любой тип."
@@ -3213,7 +3217,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Основное",
-        description: "Идентификация потока и способ его запуска."
+        description: "Как называется поток и для чего он нужен."
       },
       canvas: {
         label: "Холст",
@@ -3403,6 +3407,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Включено",
         helpText: "Выключите, чтобы сохранить задание, но не запускать его."
       },
+      organization: {
+        label: "Организация",
+        helpText: "ID организации, от имени которой выполняется задание. Обязателен для импорта, если развёртывание обслуживает несколько организаций; иначе оставьте пустым."
+      },
       schedule: {
         label: "Расписание",
         helpText: "Выберите, как повторяется задание, и заполните появившиеся поля."
@@ -3439,10 +3447,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Сопоставление импорта",
         helpText: "Имя сопоставления импорта в snake_case. Оно должно читать данные из коннектора или источника данных; оно определяет, в какой объект и как записываются строки."
-      },
-      organization: {
-        label: "Организация",
-        helpText: "ID организации, от имени которой выполняется задание. Обязателен для импорта, если развёртывание обслуживает несколько организаций; иначе оставьте пустым."
       },
       timeoutMs: {
         label: "Лимит времени (мс)",
@@ -3497,7 +3501,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Обработчик",
-        helpText: "Имя функции пакета, которую выполняет задание. Это прежний способ задать код; если указан и скрипт, используется скрипт."
+        helpText: "Имя функции пакета, которую выполняет задание. Это прежний способ задать код; если указан и скрипт, используется скрипт. Очистите поле, чтобы превратить задание в импорт; задание с кодом здесь сохранить нельзя."
       }
     }
   },
@@ -3621,42 +3625,136 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Документация",
     description: "Страница справки в Markdown, которую поставляет пакет или пишете вы сами",
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется страница и как читатели её находят."
+      },
+      page: {
+        label: "Страница",
+        description: "Текст страницы, её переводы и место в книге."
+      }
+    },
     fields: {
-      name: {
-        label: "Имя"
-      },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Заголовок, который видят читатели. Пусто: имя страницы."
       },
-      group: {
-        label: "Группа"
-      },
-      tags: {
-        label: "Теги"
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case, он же адрес страницы. После создания страницы его нельзя изменить."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Одна строка о содержании страницы; показывается в списках страниц."
+      },
+      order: {
+        label: "Порядок",
+        helpText: "Место страницы в группе: сначала меньшие числа, затем по заголовку."
+      },
+      tags: {
+        label: "Теги",
+        helpText: "Группа книги может собирать страницы по тегу: тогда в ней видны все страницы с этим тегом."
+      },
+      group: {
+        label: "Группа",
+        helpText: "Ключ группы книги, к которой относится страница. Оставьте пустым, если группа уже собирает эту страницу по имени или тегу."
+      },
+      content: {
+        label: "Содержимое",
+        helpText: "Текст страницы в формате Markdown."
+      },
+      translations: {
+        label: "Переводы",
+        helpText: "Страница на других языках, по одной записи на язык, например zh-CN. Если языка читателя нет, показывается текст выше."
+      },
+      "translations.label": {
+        label: "Метка",
+        helpText: "Заголовок на этом языке."
+      },
+      "translations.description": {
+        label: "Описание",
+        helpText: "Описание в одну строку на этом языке."
+      },
+      "translations.content": {
+        label: "Содержимое",
+        helpText: "Текст страницы на этом языке в формате Markdown."
       }
     }
   },
   book: {
     label: "Книга документации",
     description: "Оглавление, группирующее страницы справки в упорядоченные разделы",
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется книга и кто может её читать."
+      },
+      contents: {
+        label: "Оглавление",
+        description: "Группы, которые видят читатели. Каждая группа собирает страницы по имени или тегу либо берёт их из заданного вами списка."
+      }
+    },
     fields: {
-      name: {
-        label: "Имя"
-      },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Заголовок, который видят читатели. Пусто: имя книги."
       },
-      audience: {
-        label: "Аудитория"
-      },
-      groups: {
-        label: "Группы"
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case. После создания книги его нельзя изменить."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "О чём эта книга."
+      },
+      audience: {
+        label: "Аудитория",
+        helpText: "Кто может читать книгу. Пусто: все, кто вошёл в систему. Чтобы ограничить доступ одним набором разрешений или одной возможностью, укажите это в исходном коде книги.",
+        options: {
+          org: "Все, кто вошёл в систему",
+          public: "Любой, без входа в систему"
+        }
+      },
+      slug: {
+        label: "Адрес",
+        helpText: "Последняя часть веб-адреса книги. Пусто: создаётся из имени."
+      },
+      icon: {
+        label: "Значок",
+        helpText: "Показывается рядом с заголовком."
+      },
+      order: {
+        label: "Порядок",
+        helpText: "Место книги в списке книг: сначала меньшие числа."
+      },
+      groups: {
+        label: "Группы",
+        helpText: "По одной записи на группу, в порядке чтения."
+      },
+      "groups.label": {
+        label: "Метка",
+        helpText: "Заголовок группы."
+      },
+      "groups.key": {
+        label: "Ключ",
+        helpText: "Короткий идентификатор в snake_case, уникальный в этой книге. Страница может указать его, чтобы попасть в группу."
+      },
+      "groups.include": {
+        label: "Собираемые страницы",
+        helpText: "Имена собираемых страниц; * означает любой текст. Например, crm_guide_* собирает все страницы, имя которых начинается с crm_guide_. Чтобы собирать по тегу, задайте это в исходном коде книги."
+      },
+      "groups.pages": {
+        label: "Страницы в этом порядке",
+        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются."
+      },
+      "groups.order": {
+        label: "Порядок",
+        helpText: "Место группы в книге: сначала меньшие числа. Пусто: в порядке этого списка."
+      },
+      "groups.package": {
+        label: "Пакет",
+        helpText: "ID пакета, из которого собираются страницы. Пусто: пакет самой книги."
       }
     }
   },
@@ -3847,8 +3945,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Навыки и источники знаний, которые может использовать агент."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Обратная запись",
+        description: "Куда запуск записывает ответ в записи, для которой он выполнялся: один объект и до пяти его полей."
       },
       trigger: {
         label: "Фоновый триггер",
@@ -3910,16 +4008,16 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Имена навыков (архитектура Агент→Навык→Инструмент)"
       },
       webSearch: {
-        label: "Web Search",
-        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+        label: "Поиск в интернете",
+        helpText: "Разрешает запуску искать в интернете с помощью поискового инструмента поставщика модели. По умолчанию выключено. Поисковые запросы модель составляет из того, что читает запуск, то есть из записи и всего, что читают его навыки, а поставщик выполняет их как поиск в интернете, поэтому этот текст выходит за пределы вызова модели. Результаты поиска — текст из открытого интернета: они попадают в запуск и могут изменить ответ. Пока не действует: до выхода размещённой среды выполнения, которая читает эту настройку, запуск не ищет и не отклоняется. После её выхода запуск отклоняется, если настройки ИИ этой среды или поставщик модели не разрешают поиск в интернете."
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Цель обратной записи",
+        helpText: "Объект и его поля (от 1 до 5), в каждое из которых запуск записывает одно значение: текст, многострочный текст, markdown, число, логическое значение или выбор одного варианта. При публикации отклоняются несуществующий объект или поле, поле другого типа или указанное дважды, поле с выбором нескольких вариантов, поле выбора без собственных вариантов и число, для которого не заданы и минимум, и максимум."
       },
       "writeBack.object": {
-        label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        label: "Объект",
+        helpText: "Объект, в записи которого пишет запуск."
       },
       "writeBack.fields": {
         label: "Поля",
@@ -3934,8 +4032,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Только для полей выбора: значения вариантов, которые может записать запуск, по сохраняемому значению. Оставьте пустым, чтобы разрешить все варианты."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Поле (прежняя форма с одним полем)",
+        helpText: "У этого агента единственное поле обратной записи указано прежним способом, и он по-прежнему работает. Чтобы записывать больше полей, очистите это поле и перечислите все поля в разделе «Поля»: одна цель не может использовать оба способа."
       },
       trigger: {
         label: "Триггер",
@@ -3952,7 +4050,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Условие",
-        helpText: "Необязательно. Выражение CEL, которое должно быть истинным для запуска: record — сохранённая запись, previous — запись до изменения (например, record.status == 'open'). Оставьте пустым, чтобы запускать при каждом таком изменении."
+        helpText: "Необязательно. Выражение CEL, которое должно быть истинным для запуска: record — сохранённая запись, previous — запись до изменения (например, record.status == 'open'). У новой записи нет previous: условие, которое читает одно из его полей, не запускает агента для неё. Оставьте пустым, чтобы запускать при каждом таком изменении."
       },
       guardrails: {
         label: "Меры защиты",

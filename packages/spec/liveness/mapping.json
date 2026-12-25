@@ -44,6 +44,12 @@
       "evidence": "packages/rest/src/import-prepare.ts#prepareImportRequest (`if (matchFields.length === 0 && Array.isArray(mappingArtifact.upsertKey))` — adopted as the upsert match fields only when the request names none)",
       "note": "adopted as the upsert match fields when the request names none. 2026-08-28: RE-ANCHORED (commit 8f10a79f7) — `:325` sat on a comment line two lines above the read, inside the right function. The grammar migration, not a repair. Re-closed by hand against 8cb96ec41."
     },
+    "blankKeyFields": {
+      "status": "live",
+      "verifiedAt": "2026-12-24",
+      "evidence": "packages/rest/src/import-prepare.ts#prepareImportRequest (keeps the names the import's one key set carries and hands them to the runner) and packages/core/src/utils/match-key.ts#findExisting (a blank one is asked with `$empty`)",
+      "note": "#44912: a row that leaves a named key field blank is matched to a record where the field is empty, instead of having no key. Not read with ordered key sets in the request's `matchFields`. Refused at parse for a name outside `upsertKey` and beside a source block; refused by the import door for a file without the column, and on an upsert for a field the object fills itself on a create (a default, a marked option, an autonumber, a count or sum roll-up, a column the platform stamps)."
+    },
     "connectorSource": {
       "status": "live",
       "verifiedAt": "2026-10-01",

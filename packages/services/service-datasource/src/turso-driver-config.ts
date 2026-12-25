@@ -52,9 +52,9 @@ import { resolveDatasourceSchemaMode } from './datasource-schema-mode.js';
  *
  * Structural rather than imported from `@objectstack/driver-turso`: that package
  * is an OPTIONAL install and is not a dependency of this package. Keys and value
- * types mirror `TursoDriverConfig`, minus the two that only host code sets and
- * no datasource's config takes: `client` (a pre-built `@libsql/client` instance)
- * and `shortTransactions` (#44542).
+ * types mirror `TursoDriverConfig`, minus the three that only host code sets
+ * and no datasource's config takes: `client` (a pre-built `@libsql/client`
+ * instance), `shortTransactions` (#44542) and `onShortTransaction`.
  * The `packages/cli` pin fails to compile if that relationship stops holding.
  */
 export interface TursoDriverConfigInput {

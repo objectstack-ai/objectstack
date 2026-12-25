@@ -137,7 +137,7 @@ export const agentForm = defineMetadataForm({
             {
               field: 'condition',
               label: 'Condition',
-              helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change.",
+              helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change.",
             },
           ],
         },
