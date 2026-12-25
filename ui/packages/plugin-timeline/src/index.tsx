@@ -186,7 +186,7 @@ const TimelineGanttRowLabels = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("w-48 border-r bg-white", className)}
+    className={cn("w-48 border-e bg-white", className)}
     {...props}
   />
 ))
@@ -253,7 +253,8 @@ const TimelineGanttBar = React.forwardRef<
         className
       )}
       style={{
-        left: `${start}%`,
+        // From the side the page reads from, as the header's row of cells runs.
+        insetInlineStart: `${start}%`,
         width: `${width}%`,
       }}
       {...props}

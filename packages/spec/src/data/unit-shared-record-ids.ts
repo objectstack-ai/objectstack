@@ -87,9 +87,10 @@
  * An empty unit list is refused by the factory: a person with no unit has no
  * such arm in their scope at all, and the producer writes none.
  *
- * Nothing writes this leaf yet, and no driver in this repository lists it in
- * `DriverCapabilities.fixedReadLeaves`, so the engine refuses it for every
- * driver until one does.
+ * Nothing writes this leaf yet. `driver-sql` lists it in
+ * `DriverCapabilities.fixedReadLeaves`, and so do the drivers built on it
+ * (`driver-sqlite-wasm`, and `driver-turso` in every mode); the engine refuses
+ * it for every other driver.
  *
  * @see ./fixed-read-leaf.ts for the description type and the door's brand dispatch
  * @see ./fixed-read-leaf-conformance.ts for the per-driver case-set

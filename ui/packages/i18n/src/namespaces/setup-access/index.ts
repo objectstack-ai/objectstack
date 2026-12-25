@@ -19,11 +19,15 @@
  *     dialogs, and the banner and the row line that lead to it
  *     (`views/setup/upgradeNotices/`);
  *   - `setupAccess.directory.*` — what `views/setup/AccessDirectoryPage.tsx`
- *     says itself.
+ *     says itself;
+ *   - `setupAccess.accessOverview.*` — the access overview, its dialogs, and
+ *     the list of who a save really affects (`views/setup/accessOverview/`);
+ *   - `setupAccess.permissionSets.*` — the permission sets list and its
+ *     dialogs, and what one set's page says outside its editor
+ *     (`views/setup/permission-sets/`).
  *
- * The access overview and the permission-set pages still read two-language
- * tables of their own. Each moves in here as a sub-group beside these
- * (`overview`, `permissionSets`).
+ * The editor of one permission set and its adjustments still read a
+ * two-language table of their own; they move into `permissionSets` too.
  *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.

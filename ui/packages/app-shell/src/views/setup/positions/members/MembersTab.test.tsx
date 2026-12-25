@@ -32,6 +32,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
+import { SaveNotConfirmedError } from '@object-ui/core';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -746,6 +747,17 @@ describe('Add members', () => {
     await waitFor(() => expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 5'));
   });
 
+  // objectstack#44545 — the answer was lost: it is named with the person, and not called a refusal.
+  it('adding again somebody nobody can confirm says to check the list', async () => {
+    adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+    await mount();
+    await openAdd();
+    pick('u_5');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    expect(error).toHaveTextContent('Check the list before you try again');
+  });
+
   it('adds long-term, following each person, with nothing else written', async () => {
     await mount();
     await openAdd();
@@ -906,6 +918,103 @@ describe('objectstack#42593 — a delegated administrator adds only inside their
     expect(within(rowOf('u_1')).queryAllByRole('button')).toEqual([]);
     // Adding stays offered: they add inside their own departments.
     expect(screen.getByTestId('position-members-add')).toBeInTheDocument();
+  });
+});
+
+describe('a delegated administrator is offered Remove by what the report says may be taken away', () => {
+  /** u_1 in a listed unit, u_2 in one the scope reaches only as recorded (switched off), u_3 in none, u_5 beyond the scope. */
+  const seedUnits = () => {
+    rows = [
+      { id: 'd_1', user_id: 'u_1', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_east' },
+      { id: 'd_2', user_id: 'u_2', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_south' },
+      { id: 'd_3', user_id: 'u_3', position: 'sales_mgr', organization_id: 'org_1' },
+      { id: 'd_5', user_id: 'u_5', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_fin' },
+    ];
+  };
+  const report = (over: Partial<DelegableScope> = {}): DelegableScope => ({
+    isTenantAdmin: false,
+    scopes: [{ setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] }],
+    placeableBusinessUnitIds: ['bu_east'],
+    assignablePositions: ['sales_mgr'],
+    removableAssignments: [{ businessUnitIds: ['bu_east', 'bu_south'], positions: ['sales_mgr'] }],
+    ...over,
+  });
+  /** The row's actions once the report has arrived, without the rest of Move's words. */
+  const offered = async (user: string) => {
+    await waitFor(() => expect(within(rowOf('u_5')).queryAllByRole('button')).toEqual([]));
+    return actionsOf(user).map((label) => label?.split(' ')[0]);
+  };
+
+  it('a row in a switched-off unit offers Remove and nothing that gives; beyond the scope, or with no unit, nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report();
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(await offered('u_3')).toEqual([]);
+    expect(await offered('u_5')).toEqual([]);
+  });
+
+  it('a scope that gives nowhere: Remove, no Add, and no line saying the members cannot be removed', async () => {
+    seedUnits();
+    delegableRead = async () => report({ placeableBusinessUnitIds: [], assignablePositions: [] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Remove']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+    expect(screen.queryByTestId('position-members-add')).toBeNull();
+    expect(screen.queryByTestId('position-members-read-only')).toBeNull();
+  });
+
+  it('a listed unit whose rows of this position may not be taken away: no Remove and no Move', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }, { businessUnitIds: ['bu_east'], positions: ['auditor'] }] });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+    expect(await offered('u_2')).toEqual(['Remove']);
+  });
+
+  it('Add again takes the ended row away too: offered only where that row may be removed', async () => {
+    seedUnits();
+    rows = rows.map((r) => ({ ...r, valid_until: '2020-01-01T00:00:00Z' }));
+    const readd = async () => {
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      return offered('u_1');
+    };
+    delegableRead = async () => report();
+    await mount();
+    expect(await readd()).toEqual(['Add']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_south'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await readd()).toEqual([]);
+  });
+
+  it('no Add, and no listed row to remove: the line says so, though an entry names the position', async () => {
+    seedUnits();
+    delegableRead = async () =>
+      report({ placeableBusinessUnitIds: [], assignablePositions: [], removableAssignments: [{ businessUnitIds: ['bu_other'], positions: ['sales_mgr'] }] });
+    await mount();
+    expect(await screen.findByTestId('position-members-read-only')).toBeInTheDocument();
+    expect(await offered('u_1')).toEqual([]);
+  });
+
+  it('a list of another shape is no answer, and an entry of another shape admits nothing', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: 'all' as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    cleanup();
+    delegableRead = async () => report({ removableAssignments: [{ businessUnitIds: ['bu_east'] }, null, { positions: ['sales_mgr'] }] as never });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit']);
+  });
+
+  it('a server that does not serve the list: Remove stays where the other changes are', async () => {
+    seedUnits();
+    delegableRead = async () => report({ removableAssignments: undefined });
+    await mount();
+    expect(await offered('u_1')).toEqual(['Edit', 'Move', 'Remove']);
+    expect(await offered('u_2')).toEqual([]);
   });
 });
 
@@ -1201,6 +1310,19 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       expect(toasts).toEqual(['Wang Fang was moved to “Sales rep”']);
       await waitFor(() => expect(shownUsers()).toEqual(['u_3', 'u_2']));
       expect(rows.filter((r) => r.user_id === 'u_1').map((r) => r.position)).toEqual(['sales_rep']);
+    });
+
+    // objectstack#44545 — the answer was lost: the rows are read again, and nothing says "refused".
+    it('a move nobody can confirm reads the members again and says to check the list', async () => {
+      adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+      await mount();
+      const readsBefore = adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length;
+      await openMove('u_1');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent('Check the list before you try again');
+      expect(adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length).toBeGreaterThan(readsBefore);
     });
 
     it('a refused new assignment changes nothing and is named: the person still holds the position', async () => {

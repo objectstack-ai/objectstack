@@ -716,6 +716,67 @@ The bound is deliberately **not configurable and not retried**. Both wait for
 measured demand: a knob added now would have to be supported forever on the
 evidence of one stall, and `os migrate apply` is re-runnable anyway.
 
+## Transaction isolation
+
+A save that runs in a transaction locks its record and then reads other records.
+Those reads must answer current data. So the platform opens its transactions at
+**read committed**, whatever the server or the session has as its own default:
+
+| Database | Its own default | A transaction the platform opens |
+| :--- | :--- | :--- |
+| PostgreSQL | read committed | read committed |
+| MySQL | repeatable read | read committed |
+| SQL Server, Oracle | read committed | read committed |
+| SQLite, local Turso | serializable, the only one | unchanged |
+| MongoDB | the client's read concern | unchanged |
+| In-memory | none | unchanged |
+
+There is one exception, on every database: an `update` or `delete` with
+`multi: true` that the platform wraps in a transaction of its own keeps the
+server's default. Its first statement takes the lock, so it needs nothing else.
+
+On MySQL this costs one more round trip for each transaction. PostgreSQL gets the
+level in the statement that opens the transaction.
+
+<Callout type="info">
+**Two large deletes at the same moment on MySQL.** Two deletes can block each
+other, also when they delete different records. It can happen when each takes more
+than 500 child records with it. On MariaDB, and on MySQL before 8.0.20, it can
+happen as soon as a delete covers a large part of a table. MySQL ends one of the
+two, nothing of it is stored, and the caller gets `409 LOCK_CONFLICT`: send it
+again.
+</Callout>
+
+### MySQL: the binary log must not be `STATEMENT`
+
+With `binlog_format=STATEMENT` MySQL refuses every row write at read committed.
+On such a server a save that needs a transaction is refused with
+`NOT_IMPLEMENTED` (501) before anything is written, and the server log names the
+setting. Set `binlog_format` to `ROW`, the default since MySQL 5.7, or to `MIXED`,
+and restart the platform so that its connections pick it up. A server without a
+binary log is not affected, nor is a datasource that is only read.
+
+A server can also keep single databases out of its binary log, with
+`binlog-do-db` or `binlog-ignore-db`. A database left out takes the writes and is
+not refused, if the user the platform connects with has the `REPLICATION CLIENT`
+privilege. Without it the platform cannot see the setting, and refuses.
+
+### Asking for a level yourself
+
+`driver.beginTransaction({ isolationLevel })` runs the transaction at the level
+you name, or at a stricter one where the database has only that. A level the
+database cannot give is refused with `NOT_IMPLEMENTED` (501) before anything is
+opened. Without the option the database's own default applies.
+
+| Driver | Levels it gives |
+| :--- | :--- |
+| PostgreSQL, MySQL | `read_uncommitted`, `read_committed`, `repeatable_read`, `serializable` |
+| SQL Server | the same four and `snapshot` |
+| Oracle | `read_uncommitted` and `read_committed`, both as read committed |
+| SQLite, local Turso | every level, as serializable |
+| MongoDB | `read_uncommitted`, `read_committed`, `repeatable_read`, `snapshot` |
+| In-memory | takes every level and isolates nothing |
+
 ## MongoDB
 
 Configuration properties for the MongoDB driver.

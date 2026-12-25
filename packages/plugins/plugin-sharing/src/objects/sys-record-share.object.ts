@@ -26,7 +26,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *  - `object_name` is the short object name (e.g. `account`, `lead`).
  *  - `recipient_type` mirrors `RecordShareRecipientType` from
  *    `@objectstack/spec/contracts` (`user` is enforced today;
- *    `group`/`position` are persisted for forward-compatibility).
+ *    `group`/`position` and the two business-unit words are persisted
+ *    for forward-compatibility).
  *  - `source = 'manual'` rows are created by a user via the REST
  *    `POST /data/:object/:id/shares` endpoint. `source = 'rule'` rows
  *    are materialised by the sharing-rule evaluator (future); the
@@ -227,6 +228,8 @@ export const SysRecordShare = ObjectSchema.create({
           { value: 'group', label: 'Group' },
           { value: 'position', label: 'Position' },
           { value: 'unit_and_subordinates', label: 'Business unit and subordinates' },
+          // [ADR-0170 D1] That unit alone. Nothing writes such a row yet.
+          { value: 'business_unit', label: 'Business unit' },
         ],
         label: 'Recipient Type',
         required: true,

@@ -1391,6 +1391,10 @@ export function DataPillar({
         mode: 'draft',
         packageId: pair,
         surface: 'studio',
+        // The save door refuses a lost live field unless `force` says the author
+        // agreed (objectstack#45355). They did, above. ⛔ Never sent unasked: a
+        // loss this page did not see (its copy is stale) is the door's to refuse.
+        ...(changes.length > 0 ? { force: true } : {}),
       });
       if (outcome === 'reloaded') return { kind: 'declined' };
       setExtHasDraft(true);

@@ -92,6 +92,8 @@ export interface TemplateFieldDef {
   readonly?: unknown;
   system?: unknown;
   required?: unknown;
+  /** The parts a filled-in address must carry. */
+  requiredParts?: unknown;
   defaultValue?: unknown;
   /** Read for the option marked `default: true` — see {@link templateInsertDefault}. */
   options?: unknown;
@@ -510,6 +512,8 @@ export interface TemplateText {
   /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
   codeNeededBy: (labels: readonly string[]) => string;
   address: (field: string) => string;
+  /** Follows `address` when the field requires parts: on every row, or on a row that fills any part. */
+  addressPartsNeeded: (targets: readonly string[], everyRow: boolean) => string;
   file: string;
   multiFile: string;
   unknownField: string;
@@ -583,6 +587,8 @@ const EN: TemplateText = {
   address: (field) => 'One cell cannot hold an address, so leave this column blank. An address is imported in parts, one '
     + 'column for each part. Add the columns you need with these headings, and the import matches them: '
     + `${addressTargets(field, ' (for example ', ')', ', ')}.`,
+  addressPartsNeeded: (targets, everyRow) => ` Fill ${targets.join(', ')} on every row${everyRow ? '' : ' that fills any part of the address'}: `
+    + 'without it the row is refused.',
   file: 'A file id or URL.',
   multiFile: `One or more file ids or URLs, separated by ${SEPARATORS_EN}.`,
   unknownField: 'Not a field of this object.',
@@ -639,6 +645,8 @@ const ZH: TemplateText = {
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
   address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列。请添加需要的列,'
     + `列名写成下面的样子,导入时会自动对应:${addressTargets(field, '(例如 ', ')', '、')}。`,
+  addressPartsNeeded: (targets, everyRow) =>
+    `${everyRow ? '每一行' : '填写了地址任一部分的行'}都必须填写 ${targets.join('、')},否则该行会被拒绝。`,
   file: '文件 ID 或 URL。',
   multiFile: `一个或多个文件 ID 或 URL,用 ${SEPARATORS_ZH} 分隔。`,
   unknownField: '不是该对象的字段。',
@@ -765,7 +773,8 @@ export function describeTemplateColumns(
       column.example = C.currency.accepted[0];
       column.howToFill = text.currencyCode + neededBy(def, code);
     } else if (type === 'address') {
-      column.howToFill = text.address(field);
+      const needed = Array.isArray(def.requiredParts) ? def.requiredParts.map((part) => `${field}.${part}`) : [];
+      column.howToFill = text.address(field) + (needed.length > 0 ? text.addressPartsNeeded(needed, required) : '');
     } else if (NUMERIC_VALUE_TYPES.has(type)) {
       const hasRange = typeof def.min === 'number' || typeof def.max === 'number';
       column.howToFill = text.number + (hasRange
