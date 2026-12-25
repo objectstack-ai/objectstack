@@ -282,6 +282,20 @@ describe('[#44795] a save holds the records its links name', () => {
     });
   });
 
+  it.each([['is a string', () => 'tx'], ['is an object the driver hands out again', ((one) => () => one)({})]])(
+    'the next transaction holds the parent again, also where the handle %s', async (_label, handle) => {
+      const { engine, driver } = await rig();
+      driver.of('basket').set('b1', { id: 'b1', total: 1 });
+      for (const id of ['o1', 'o2']) driver.of('offer').set(id, { id, basket: 'b1', price: 1, double: 2 });
+      driver.beginTransaction = async () => handle();
+      const held = async () => {
+        await engine.transaction(async () => { for (const id of ['o1', 'o2']) await engine.update('offer', { id, price: 5 }, USER); });
+        return (driver.calls.splice(0) as string[]).filter((call) => call.startsWith('change basket'));
+      };
+      expect([await held(), await held()]).toEqual([['change basket ["b1"] in'], ['change basket ["b1"] in']]);
+    },
+  );
+
   it('a readonly link that a hook sets is not held, also where the caller sent a value for it', async () => {
     const { engine, driver } = await rig();
     engine.registerHook('beforeInsert', async (ctx: any) => { ctx.input.data.stamped = 'a2'; }, { object: 'order' } as any);

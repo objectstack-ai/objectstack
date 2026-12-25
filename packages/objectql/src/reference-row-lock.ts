@@ -31,7 +31,8 @@
  * that record goes on beside them. Inside an open transaction, the first update
  * of a row that moves a total of its parent sends one statement more, to hold
  * the parent first: the lock the roll-up takes on it anyway, taken earlier. The
- * next one under the same parent sends none ({@link parentsHeldIn}).
+ * next one under the same parent sends none where that transaction is the
+ * engine's ambient one ({@link parentsHeldIn}).
  *
  * ## Where it holds nothing, and everything stays as it was
  *
@@ -310,14 +311,18 @@ const parentsHeld = new WeakMap<object, Set<string>>();
  * the end, so it is asked for once. Not for `keep`: that read is also the check
  * that the record is still there.
  *
- * A savepoint has a handle of its own, so what it took is forgotten when it is
- * rolled back. A hook in one may still name the handle of the transaction around
- * it. What that takes goes with the savepoint too, so nothing is kept then.
+ * Kept by the engine's own entry for the open unit, not by the driver's handle:
+ * a handle may be a string, or one the driver hands out again. A savepoint
+ * (`runInSavepoint`) has an entry of its own, so what it took is forgotten when
+ * it is rolled back; one opened past it, in SQL, is not seen here. A hook in a
+ * savepoint may still name the handle of the transaction around it: what that
+ * takes goes with the savepoint too, so nothing is kept then.
  */
 function parentsHeldIn(engine: ObjectQL, transaction: unknown): Set<string> {
-  if (engine['txStore'].getStore()?.transaction !== transaction) return new Set();
-  const held = parentsHeld.get(transaction as object) ?? new Set();
-  parentsHeld.set(transaction as object, held);
+  const unit = engine['txStore'].getStore();
+  if (!unit || unit.transaction !== transaction) return new Set();
+  const held = parentsHeld.get(unit) ?? new Set();
+  parentsHeld.set(unit, held);
   return held;
 }
 
