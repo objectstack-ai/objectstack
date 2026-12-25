@@ -3626,6 +3626,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        */
       variables?: Record<string, unknown> | null;
       /**
+       * The run's time zone (`AutomationContext.timezone`): the calendar
+       * `today()` reads in an `expression` approver. Absent is UTC.
+       */
+      timezone?: string;
+      /**
        * The node object the engine is executing, as the approval executor
        * receives it. Read only when the step names the platform administrators:
        * such a step opens only when this node belongs to the body armed under
@@ -3761,7 +3766,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const subjectOrg = this.recordOrgResolver.organizationOf(input.object, liveRecord, input.record);
     const requestOrg = subjectOrg ?? ctxOrg;
     const resolvedFrom: Record<string, unknown> = {};
-    const exprCtx = { trigger: input.record ?? null, vars: input.variables ?? null };
+    const exprCtx = { trigger: input.record ?? null, vars: input.variables ?? null, timezone: input.timezone };
     // [ADR-0150 D3] The package this step is declared in — its flow's — which
     // every slate below reads a `queue` approver's name from. [#31696] Read
     // from the run's own slot, whose package the request records (D8 R7).
