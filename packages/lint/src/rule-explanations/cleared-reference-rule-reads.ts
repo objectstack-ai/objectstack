@@ -23,10 +23,15 @@ export const CLEARED_REFERENCE_RULE_READS_EXPLANATION: RuleExplanation = {
       'reference once the cleared one is empty. Rules and fields that another package\'s extension adds to the ' +
       'object count. There is one finding for each cleared reference, and it names the rules.',
     'Not reported: a rule guarded on the cleared reference being set, as the `then` of a `conditional` rule ' +
-      'whose `when` is `record.opportunity != null`, or by any other test that keeps it from the read once the ' +
-      'reference is empty; a rule guarded on the change of another field (`record.stage != previous.stage`) or on ' +
-      'an insert (`previous == null`), because the clear changes the one reference on a record that exists. A ' +
-      'guard on the change of the cleared reference itself holds nothing back, so that rule is reported. Not ' +
+      'whose `when` is `record.opportunity != null`, or by another test that an empty reference fails; ' +
+      'a rule guarded on the change of another field (`record.stage != previous.stage`), on a transition of one ' +
+      '(`record.stage == \'won\' && previous.stage != \'won\'`) or on an insert (`previous == null`), because ' +
+      'the clear changes the one reference on a record that exists. A guard on the change of the cleared ' +
+      'reference itself holds nothing back, so that rule is reported. Nor does the rule count on `updated_at`, ' +
+      '`updated_by` or a stored field with an `expression` to keep its value, because an update writes them. ' +
+      'A transition is followed through `==`, `!=` and `in` with written values of one type; a guard that spells ' +
+      'it another way (`isBlank(previous.stage) && !isBlank(record.stage)`) is reported, though the delete goes ' +
+      'through. Not ' +
       'reported either: a read behind `has()` of the same path, or an optional read of the ' +
       'column (`record.contract.?status`), because neither ' +
       'faults on that update, where the rule is judged as if the value were missing; a reference with ' +

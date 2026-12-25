@@ -30,8 +30,9 @@
  * as they do in the engine; a branch keeps its own `active`.
  *
  * Its predicates are followed as the engine follows them on that update
- * ({@link outcomesOf}): the cleared reference is `null`, every other declared
- * field equals its `previous` value, a plain read through a reference faults,
+ * ({@link outcomesOf}): the cleared reference is `null`, a field the clean-up
+ * keeps reads one value through `record` and `previous` ({@link casesOf}), a
+ * plain read through a reference faults,
  * `has()` of one is `false` (the id has no such key), and a `when` picks the
  * branches it can reach. A rule none of whose reachable
  * predicates can fault is not reported. That is what leaves alone the guard the
@@ -96,8 +97,12 @@ interface CleanUp {
   isReference: (field: string) => boolean;
   /** The one field the update writes. */
   cleared: string;
-  /** Does this field keep its stored value? The update writes no other one; the platform stamps two. */
+  /** Is this a column of the object, declared or injected? The engine binds every one, a `null` one too. */
+  isColumn: (field: string) => boolean;
+  /** Does this column keep its stored value? Not the two the platform stamps, nor a stored computed one. */
   isKept: (field: string) => boolean;
+  /** The values some kept fields are supposed to hold, in `record` and `previous` alike ({@link casesOf}). */
+  supposed: ReadonlyMap<string, unknown>;
   /** The cleared reference, when it is `null` afterwards. A multi-value one keeps its other members. */
   emptied: string | undefined;
 }
@@ -129,6 +134,28 @@ function columnOf(node: unknown, root: 'record' | 'previous'): string | undefine
   return read && !read.optional && isRoot(read.receiver, root) ? read.name : undefined;
 }
 
+/** A column's test against written values, whichever way round: `record.F == 'x'`, `previous.F in ['x', 'y']`. */
+function literalTestOf(node: Node): { column: unknown; values: unknown[] } | undefined {
+  if (!Array.isArray(node.args)) return undefined;
+  const [a, b] = node.args as [unknown, unknown];
+  const isLiteral = (n: unknown): n is Node => isNode(n) && n.op === 'value';
+  if (node.op === '==' || node.op === '!=') {
+    const [column, literal] = isLiteral(a) ? [b, a] : [a, b];
+    return isLiteral(literal) ? { column, values: [literal.args] } : undefined;
+  }
+  if (node.op !== 'in' || !isNode(b) || b.op !== 'list' || !Array.isArray(b.args) || !b.args.every(isLiteral)) return undefined;
+  return { column: a, values: b.args.map((n) => n.args) };
+}
+
+/** A stored value that is none of the values the rule tests the field for. */
+const OTHER = Symbol('other');
+
+/** Does a column that holds `held` equal the literal? Unknown between two types, where a retry may convert one. */
+function equalsLiteral(held: unknown, literal: unknown): boolean | undefined {
+  if (held === OTHER || held === null || literal === null) return held === literal;
+  return typeof held === typeof literal ? held === literal : undefined;
+}
+
 /**
  * Whether `a` and `b` are equal on the clean-up update, for the two tests of a
  * change that answer the same for every row: a field against its own previous
@@ -150,7 +177,12 @@ function outcomesOf(node: unknown, at: CleanUp): Outcomes {
   if (Array.isArray(node)) return { ...ANY, canFault: node.some((n) => outcomesOf(n, at).canFault) };
   if (!isNode(node)) return ANY;
   const args = Array.isArray(node.args) ? (node.args as unknown[]) : [];
-  const isEmptied = (n: unknown) => at.emptied !== undefined && columnOf(n, 'record') === at.emptied;
+  /** What the column `n` holds, or `undefined` when that is not known. */
+  const heldBy = (n: unknown): unknown => {
+    const field = columnOf(n, 'record');
+    if (field !== undefined && field === at.emptied) return null;
+    return at.supposed.get(field ?? columnOf(n, 'previous') ?? '');
+  };
   /** The read `n` is, when it is one hop through a reference. */
   const hopOf = (n: unknown) => {
     const outer = memberOf(n);
@@ -183,25 +215,28 @@ function outcomesOf(node: unknown, at: CleanUp): Outcomes {
       ]);
     }
     case '==':
-    case '!=': {
-      const other = isEmptied(args[0]) ? args[1] : isEmptied(args[1]) ? args[0] : undefined;
-      if (isNode(other) && other.op === 'value') return only((other.args === null) === (node.op === '=='));
-      const equal = equalOnCleanUp(args[0], args[1], at) ?? equalOnCleanUp(args[1], args[0], at);
-      if (equal !== undefined) return only(equal === (node.op === '=='));
-      break;
-    }
+    case '!=':
     case 'in': {
-      const list = isNode(args[1]) && args[1].op === 'list' && Array.isArray(args[1].args) ? (args[1].args as unknown[]) : [];
-      if (isEmptied(args[0]) && list.length > 0 && list.every((n) => isNode(n) && n.op === 'value')) {
-        return only(list.some((n) => (n as Node).args === null));
+      const test = literalTestOf(node);
+      const held = test && heldBy(test.column);
+      let equal: boolean | undefined;
+      if (test && held !== undefined) {
+        const each = test.values.map((value) => equalsLiteral(held, value));
+        equal = each.includes(true) ? true : each.includes(undefined) ? undefined : false;
+      } else if (node.op !== 'in') {
+        equal = equalOnCleanUp(args[0], args[1], at) ?? equalOnCleanUp(args[1], args[0], at);
       }
+      if (equal !== undefined) return only(equal === (node.op !== '!='));
       break;
     }
     case 'call': {
       const [fn, params] = args as [unknown, unknown];
       const param = Array.isArray(params) ? params[0] : undefined;
-      if (fn === 'has') return hopOf(param) ? only(false) : ANY;
-      if (fn === 'isBlank' && isEmptied(param)) return only(true);
+      if (fn === 'has') {
+        if (hopOf(param)) return only(false);
+        return at.isColumn(columnOf(param, 'record') ?? columnOf(param, 'previous') ?? '') ? only(true) : ANY;
+      }
+      if (fn === 'isBlank' && heldBy(param) === null) return only(true);
       break;
     }
     default: {
@@ -219,6 +254,47 @@ function celSourceOf(raw: unknown): string | undefined {
   return typeof raw.source === 'string' ? raw.source : undefined;
 }
 
+/** The cases one rule is judged in. A field past the limit is left unsupposed, so its tests can come to either. */
+const MAX_CASES = 256;
+
+/**
+ * The cases to judge `rule` in. A transition guard (`record.stage == 'won' &&
+ * previous.stage != 'won'`) reads one kept field through both roots, and the
+ * two reads are one value. So each such field is supposed to hold each value
+ * the rule tests it for, and one that is none of them.
+ */
+function casesOf(rule: AnyRec, isKept: CleanUp['isKept']): ReadonlyMap<string, unknown>[] {
+  const read = new Map<string, { roots: Set<string>; values: Set<unknown> }>();
+  const note = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(note);
+    if (!isNode(node)) return;
+    const test = literalTestOf(node);
+    for (const root of ['record', 'previous'] as const) {
+      const field = test && columnOf(test.column, root);
+      if (field === undefined || !isKept(field)) continue;
+      const entry = read.get(field) ?? { roots: new Set(), values: new Set() };
+      read.set(field, entry);
+      entry.roots.add(root);
+      for (const value of test!.values) entry.values.add(value);
+    }
+    note(node.args);
+  };
+  const visit = (r: unknown, depth: number): void => {
+    if (!isRec(r) || depth > MAX_RULE_NESTING_DEPTH) return;
+    for (const source of [celSourceOf(r.when), celSourceOf(r.condition)]) if (source?.trim()) note(parseCelToAst(source));
+    visit(r.then, depth + 1);
+    visit(r.otherwise, depth + 1);
+  };
+  visit(rule, 0);
+
+  let cases: ReadonlyMap<string, unknown>[] = [new Map()];
+  for (const [field, { roots, values }] of read) {
+    if (roots.size < 2 || cases.length * (values.size + 1) > MAX_CASES) continue;
+    cases = cases.flatMap((c) => [...values, OTHER].map((value) => new Map([...c, [field, value]])));
+  }
+  return cases;
+}
+
 /** A rule the clean-up update can leave without a verdict, under the name the engine's refusal gives it. */
 interface FaultingRule {
   name: string;
@@ -226,8 +302,8 @@ interface FaultingRule {
   reads: Map<string, string[]>;
 }
 
-/** `rule` and the branches the clean-up update can reach, each that can fault there added to `out`. */
-function collectFaulting(rule: AnyRec, at: CleanUp, out: FaultingRule[], depth = 0): void {
+/** `rule` and the branches the clean-up update can reach, each that can fault there added to `out` once. */
+function collectFaulting(rule: AnyRec, at: CleanUp, out: Map<AnyRec, FaultingRule>, depth = 0): void {
   if (rule.active === false || depth > MAX_RULE_NESTING_DEPTH) return;
   const conditional = rule.type === 'conditional';
   if (!conditional && rule.type !== 'script' && rule.type !== 'cross_field') return;
@@ -239,7 +315,7 @@ function collectFaulting(rule: AnyRec, at: CleanUp, out: FaultingRule[], depth =
   const outcomes = outcomesOf(ast, at);
   if (outcomes.canFault) {
     const reads = [...analysis.traversals].filter(([field]) => at.isReference(field));
-    out.push({ name: nameOf(rule), reads: new Map(reads.map(([field, names]) => [field, [...names].sort()])) });
+    out.set(rule, { name: nameOf(rule), reads: new Map(reads.map(([field, names]) => [field, [...names].sort()])) });
   }
   if (!conditional) return;
   if (outcomes.canBeTrue && isRec(rule.then)) collectFaulting(rule.then, at, out, depth + 1);
@@ -309,10 +385,14 @@ export function validateClearedReferenceRuleReads(stack: AnyRec): ClearedReferen
 
     const fields = recordsOf(obj.fields).filter((f) => typeof f.name === 'string');
     const references = new Set(fields.filter((f) => targetOf(f) !== undefined).map(nameOf));
-    const declared = new Set(fields.map(nameOf));
+    const columns = new Set(fields.map(nameOf));
     for (const [name, def] of injectedColumnDefsFor(obj)) {
-      if (!declared.has(name) && typeof def.type === 'string' && REFERENCE_VALUE_TYPES.has(def.type)) references.add(name);
+      if (!columns.has(name) && typeof def.type === 'string' && REFERENCE_VALUE_TYPES.has(def.type)) references.add(name);
+      columns.add(name);
     }
+    // Computed again on every update by id, before the rules run. A `formula` is `null` on both sides there.
+    const recomputed = new Set(fields.filter((f) => f.type !== 'formula' && f.expression).map(nameOf));
+    const isKept = (f: string): boolean => columns.has(f) && !STAMPED.has(f) && !recomputed.has(f);
 
     for (const field of fields) {
       const target = clearedWith(obj, field);
@@ -320,14 +400,18 @@ export function validateClearedReferenceRuleReads(stack: AnyRec): ClearedReferen
       // Two packages tie on the field: which definition is served is not in the stack.
       if (target === undefined || tied.get(objectName)?.has(name)) continue;
       const multi = isMulti(field);
-      const faulting: FaultingRule[] = [];
-      const at: CleanUp = {
+      const found = new Map<AnyRec, FaultingRule>();
+      const at: Omit<CleanUp, 'supposed'> = {
         isReference: (f) => references.has(f),
         cleared: name,
-        isKept: (f) => declared.has(f) && !STAMPED.has(f),
+        isColumn: (f) => columns.has(f),
+        isKept: (f) => f !== name && isKept(f),
         emptied: multi ? undefined : name,
       };
-      for (const rule of rules) collectFaulting(rule, at, faulting);
+      for (const rule of rules) {
+        for (const supposed of casesOf(rule, at.isKept)) collectFaulting(rule, { ...at, supposed }, found);
+      }
+      const faulting = [...found.values()];
       if (faulting.length === 0) continue;
 
       const site = [...added].reverse().find((e) => e.fields.some((f) => f.name === name))?.path ?? `objects.${objectName}`;

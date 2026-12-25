@@ -19,6 +19,9 @@ const script = (condition: unknown, over: AnyRec = {}): AnyRec =>
 const when = (test: string, then: AnyRec, over: AnyRec = {}): AnyRec =>
   ({ name: 'c', type: 'conditional', message: 'No.', when: test, then, ...over });
 
+/** A guard on a transition, which no clean-up makes: the two reads of `stage` are one stored value there. */
+const WON = "record.stage == 'won' && previous.stage != 'won'";
+
 /** `account` is judged; `region` is a `master_detail`, which no delete clears, so it adds no finding of its own. */
 const deal = (validations: AnyRec[], account: AnyRec = {}): AnyRec => ({
   name: 'crm_deal',
@@ -28,6 +31,8 @@ const deal = (validations: AnyRec[], account: AnyRec = {}): AnyRec => ({
   fields: {
     name: { type: 'text', label: 'Name' },
     amount: { type: 'number', label: 'Amount' },
+    stage: { type: 'text', label: 'Stage' },
+    link_state: { type: 'text', label: 'Link state', expression: "record.account == null ? 'free' : 'linked'" },
     account: { type: 'lookup', label: 'Account', reference: 'crm_account', ...account },
     region: { type: 'master_detail', label: 'Region', reference: 'crm_region' },
   },
@@ -95,6 +100,15 @@ describe('cleared-reference-rule-reads', () => {
     ['a guard on another field that did not change', script(`record.amount == previous.amount && ${R}`)],
     ['a guard on there being a previous row', script(`previous != null && ${R}`)],
     ['a change test of a column the platform stamps', script(`record.updated_at != previous.updated_at && ${R}`)],
+    ['a transition from any value but another', script(`record.stage == 'won' && previous.stage != 'lost' && ${R}`)],
+    ['a transition between lists that share a value', script(`record.stage in ['won', 'open'] && previous.stage in ['open', 'lost'] && ${R}`)],
+    ['a field that did not make the transition', script(`!(${WON}) && ${R}`)],
+    ['tests of two different fields', script(`record.stage == 'won' && previous.name != 'won' && ${R}`)],
+    ['a transition of the cleared reference', script(`previous.account == 'acc_1' && record.account != 'acc_1' && ${R}`)],
+    ['a guard that the previous row has the field', script(`has(previous.stage) && ${R}`)],
+    ['a platform column that did not change', script(`record.created_at == previous.created_at && ${R}`)],
+    ['a change test of a stored computed field', script(`record.link_state != previous.link_state && ${R}`)],
+    ['a transition of a stored computed field', script(`record.link_state == 'free' && previous.link_state != 'free' && ${R}`)],
     ['an insert branch of a rule that runs on update', when('record.amount > 1', script(R, { events: ['insert'] }))],
   ])('reports %s', (_label, rule) => {
     expect(judge([rule])).toHaveLength(1);
@@ -116,6 +130,16 @@ describe('cleared-reference-rule-reads', () => {
     ['a guard on the cleared reference being unchanged', script(`record.account == previous.account && ${R}`)],
     ['a guard on an insert', script(`previous == null && ${R}`)],
     ['an insert or the change of another field', script(`(null == previous || record.amount != previous.amount) && ${R}`)],
+    ['a guard on a transition', script(`${WON} && ${R}`)],
+    ['a transition in a `when`', when(WON, script(R))],
+    ['a transition split between a `when` and its branch', when("record.stage == 'won'", script(`previous.stage != 'won' && ${R}`))],
+    ['a transition out of a value', script(`previous.stage == 'closed' && record.stage != 'closed' && ${R}`)],
+    ['a transition, negated and the other way round', script(`'won' == record.stage && !(previous.stage == 'won') && ${R}`)],
+    ['a transition into a list', script(`record.stage in ['won', 'lost'] && !(previous.stage in ['won', 'lost']) && ${R}`)],
+    ['a first value', script(`previous.stage == null && record.stage != null && ${R}`)],
+    ['either of two transitions', script(`(${WON} || record.amount == 1 && previous.amount != 1) && ${R}`)],
+    ['a missing previous value or a change', script(`(!has(previous.stage) || record.stage != previous.stage) && ${R}`)],
+    ['the change of a platform column the clean-up does not write', script(`record.created_at != previous.created_at && ${R}`)],
     ['`has()` of the read', script(`has(record.region.kind) && ${R}`)],
     ['an optional read', script("record.region.?kind.orValue('') == 'secret'")],
     ['no read through a reference', script('record.amount > 1')],
@@ -164,6 +188,11 @@ describe('cleared-reference-rule-reads', () => {
       objects: [{ ...base, ...over, fields: { ...(base.fields as AnyRec), ...added } }],
     });
     expect(findings.map((f) => f.path)).toEqual(reported.map((name) => `objects.crm_deal.fields.${name}`));
+  });
+
+  it('leaves alone a guard on the change of an owner the object does not declare', () => {
+    const object = { ...deal([script(`record.owner_id != previous.owner_id && ${R}`)]), ownership: undefined };
+    expect(validateClearedReferenceRuleReads({ objects: [object] })).toEqual([]);
   });
 
   it('reads through a platform column the object does not declare, and does not report that column', () => {
