@@ -44,7 +44,6 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.doc.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.email_template.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.email_template.fields.variables.name.label": "5274417ff1ccaf01",
-  "metadataForms.email_template.fields.variables.type.options.string": "c73007118112bbd7",
   "metadataForms.email_template.sections.status.label": "64a420165247654b",
   "metadataForms.field.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.field.fields.widget.label": "0dd581c951a27892",

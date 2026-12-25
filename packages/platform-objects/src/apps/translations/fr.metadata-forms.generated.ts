@@ -3633,7 +3633,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           string: "Texte",
           number: "Nombre",
           boolean: "Oui ou non",
-          date: "Date",
+          date: "Date, avec ou sans heure",
           url: "Adresse web",
           user: "Utilisateur",
           record: "Enregistrement"

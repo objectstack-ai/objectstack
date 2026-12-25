@@ -101,7 +101,6 @@
   "Tags": {"locales":["de","pt-BR"],"reason":"the loanword German uses; the loanword Brazilian Portuguese uses"},
   "Team": {"locales":["de"],"reason":"the loanword German uses"},
   "Teams": {"locales":["de"],"reason":"the loanword German uses"},
-  "Text": {"locales":["de"],"reason":"German spells the word this way"},
   "Thread": {"locales":["de"],"reason":"the loanword German uses"},
   "Token": {"locales":["de","es-ES","pt-BR"],"reason":"the loanword German uses; the loanword Brazilian Portuguese uses; the loanword Spanish uses"},
   "Type": {"locales":["fr"],"reason":"French spells the word this way"},

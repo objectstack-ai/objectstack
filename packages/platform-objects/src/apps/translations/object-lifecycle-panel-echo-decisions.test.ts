@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // #19403 round 10 — the DECISION LEDGER for the object form's DATA LIFECYCLE
-// panel (ADR-0057) and for the `email_template` JSON-sample rows.
+// panel (ADR-0057) and for the `email_template` variables and sender rows.
 //
 // An en-echo is not automatically a defect: a leaf that reads its English
 // source may be an unauthored extractor fill, or it may be the right rendering
@@ -1218,7 +1218,7 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
     expect(asserted).toBe(54);
   });
 
-  it('neither help of the two email rows holds a JSON sample, in any locale', () => {
+  it('neither help of the two email rows holds a JSON sample, in English or the three locales read here', () => {
     // The rows take no pasted text, so a sample would show a shape no box accepts.
     for (const { path } of EMAIL_OBJECT_ROWS) {
       for (const locale of ['en', ...FORMS.map(([l]) => l)]) {

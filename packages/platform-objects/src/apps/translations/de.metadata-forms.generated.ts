@@ -3630,7 +3630,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Typ",
         helpText: "Art des Werts. Leer: Text.",
         options: {
-          string: "Text",
+          string: "Beliebiger Text",
           number: "Zahl",
           boolean: "Ja oder nein",
           date: "Datum",

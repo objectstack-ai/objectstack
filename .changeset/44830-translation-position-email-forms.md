@@ -9,7 +9,7 @@ feat(studio): the translation, position and email template pages say what to ent
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-- `translation` now has a declared form (`translationForm`, in `METADATA_FORM_REGISTRY`): its name, label and language, with plain help in all eleven languages. Its texts stay in the table and the JSON view below the form.
+- `translation` now has a declared form (`translationForm`, in `METADATA_FORM_REGISTRY`): its name, label and language, with plain help in all eleven languages. Its texts stay in the table and the JSON view below the form, or in the Source tab of the environment's own item page.
 - Every row of the position and email template forms has a help line that says what to enter. A row without one showed the English text of its schema.
 - The variables and the sender of an email template are drawn from declared rows, so their boxes and the kinds of value are named in the author's language too.
 - The help of a book group's page list says what emptying it does.

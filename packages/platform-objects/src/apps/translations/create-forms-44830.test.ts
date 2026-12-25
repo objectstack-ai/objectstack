@@ -58,9 +58,7 @@ const SAME_WORD: ReadonlySet<string> = new Set([
   'fr:email_template.section.variables.label',
   'fr:email_template.variables.label',
   'de:email_template.variables.name.label',
-  'de:email_template.variables.type.options.string',
   'fr:email_template.variables.type.label',
-  'fr:email_template.variables.type.options.date',
   'fr:email_template.variables.description.label',
 ]);
 
