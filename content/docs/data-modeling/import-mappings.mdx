@@ -519,6 +519,13 @@ its own row with the offending column named.
 | `POST /api/v1/data/:object/import` | 5,000 rows — the report comes back in the response |
 | `POST /api/v1/data/:object/import/jobs` | 50,000 rows — returns a `jobId`; poll progress and results, and the job can be cancelled or undone |
 
+Undoing a job runs in the background too. `POST /api/v1/data/import/jobs/:jobId/undo` answers a short
+undo with its outcome. A longer one answers after about three seconds with `running: true`; poll the
+job's progress until `undo.state` is no longer `running`. `revertedAt` is then set if every row was
+reverted, and `undo.failures` lists the rows that were not. An undo cut off by a server restart reads
+`interrupted` once you have polled it for about two minutes, or at the first read after 15 minutes.
+Undo the job again, and it goes on with the rows that remain.
+
 ---
 
 ## Related
