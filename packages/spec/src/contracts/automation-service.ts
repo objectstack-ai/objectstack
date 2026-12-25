@@ -690,8 +690,9 @@ export interface AutomationResult {
      *       before resuming it.
      *    2. The run waits at a `subflow` node for a run it called, which has no
      *       pause to read and is not known to have ended: it is being resumed,
-     *       or its history has no end for it. The caller sends the resume again
-     *       once the called run has paused again or ended. When the answer
+     *       or its history has no end for it. The caller reads the run again
+     *       before resuming it, once the called run has paused again or ended:
+     *       it can be at another step by then. When the answer
      *       stays (the process resuming the called run stopped, its result
      *       could not be handed over, or the store keeps no history), retrying
      *       does not help and an operator cancels this run.

@@ -241,7 +241,7 @@ describe('a calling flow waits for the flow it called', () => {
         expect(await b.engine.resume(runs.outer, note)).toMatchObject({
             success: false,
             code: 'RESUME_IN_PROGRESS',
-            error: expect.stringMatching(/another resume has just taken .* read run '.*' again before resuming it$/),
+            error: expect.stringMatching(/another resume has just taken .* Read the run again before resuming it$/),
         });
         release();
         expect((await first)?.status).toBe('paused');
@@ -262,6 +262,12 @@ describe('a calling flow waits for the flow it called', () => {
         for (const p of [a, b]) {
             const waiting = await p.engine.resume(runs.outer, note);
             expect(waiting).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+            // The process that resumes the calling run itself refuses at that run, before it reads the called one.
+            expect(waiting.error).toContain(
+                p === a && target === 'outer'
+                    ? `Run '${runs.outer}' is already being resumed`
+                    : `Once run '${runs.inner}' has parked again or ended, read the run again before resuming it`,
+            );
         }
         expect(await pausedAt(b, runs.outer)).toBe('call');
 
