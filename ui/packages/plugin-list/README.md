@@ -384,6 +384,14 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+When the related object no longer has such a field, a reader who holds
+`manage_metadata` sees the column with "(field no longer exists)" after its
+name, in its header and in the field lists, and can take it off. A reader the
+server says does not hold it is shown no such column: the server leaves a field
+they may not read out of the definition too, so the list cannot tell them which
+of the two it is. Where the server reports no capabilities, the column stays,
+empty and unmarked.
+
 A host with a field picker of its own draws those related fields with
 `useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
 it holds which lookups are open and what a search finds, and gives the button
@@ -406,6 +414,15 @@ The query sends the nested form the server reads,
 `['account', '=', { industry: { $in: ['technology'] } }]`; a dotted name on the
 wire is refused. A view's own filter is read in either spelling and shown in the
 same words.
+
+### A condition that compares two fields
+
+A condition's `value` can name another field of the record,
+`{ $field: 'on_order' }`. Its chip names both fields by their labels, "Left to
+deliver: Greater than On order", in the view's own filter and in the reader's.
+The panel shows the second field: the operator can change to another one that
+compares two fields, "Compare with a value" takes the second field out, and the
+condition can be removed. No control picks a second field.
 
 "Is not", "does not contain" and "is empty" leave out the records whose lookup
 is empty, so the panel says so and offers "Show only records with no Account" as

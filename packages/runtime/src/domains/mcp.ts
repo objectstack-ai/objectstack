@@ -1254,7 +1254,9 @@ export function buildMcpBridge(
      * is served it ({@link servedToCaller}), its authored label, and the same
      * object through {@link inCallerLocale}, whose label is the translation
      * bundle's for this request's locale (the locale `loadDatasets`
-     * translates for). A field the caller is not served has no label; an
+     * translates for). [#45539] With the field's select options from that same
+     * localized object, by which `query_dataset` names the values of a filter.
+     * A field the caller is not served has neither label nor options; an
      * object not served answers `undefined`. Each object is read once per
      * request.
      */
@@ -1273,9 +1275,11 @@ export function buildMcpBridge(
         }
         const read = await pair;
         if (!read) return undefined;
+        const localized = fieldOfObject(read.localized, field);
         return {
             authored: fieldOfObject(read.served, field)?.label,
-            translated: fieldOfObject(read.localized, field)?.label,
+            translated: localized?.label,
+            ...(Array.isArray(localized?.options) ? { options: localized.options } : {}),
         };
     };
 
@@ -2075,8 +2079,8 @@ export interface McpDatasetToolsService {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
-        /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale. */
-        readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown } | undefined>;
+        /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
+        readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
         maxQueryLimit?: number;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
@@ -2210,7 +2214,7 @@ function metaTranslationSources(
 }
 
 /** A field of an object definition by name: `fields` as a name-keyed record, or a list of named fields. */
-function fieldOfObject(def: any, field: string): { label?: unknown } | undefined {
+function fieldOfObject(def: any, field: string): { label?: unknown; options?: any } | undefined {
     const fields = def?.fields;
     if (Array.isArray(fields)) return fields.find((f: any) => f?.name === field);
     const found = fields && typeof fields === 'object' ? fields[field] : undefined;
@@ -2237,8 +2241,8 @@ function fieldOfObject(def: any, field: string): { label?: unknown } | undefined
  *   `selection.limit` to it.
  * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
  *   field-label read over the object `describe_object` serves and localizes
- *   (`datasetFieldLabelRead` in {@link buildMcpBridge}): the authored label
- *   and the bundle label for this request's locale.
+ *   (`datasetFieldLabelRead` in {@link buildMcpBridge}): the authored label,
+ *   the bundle label for this request's locale and the select options in it.
  */
 function datasetToolMembers(
     service: McpDatasetToolsService,

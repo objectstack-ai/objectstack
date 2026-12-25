@@ -177,7 +177,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
         ) : (
           <div className="relative">
             {/* Timeline line */}
-            <div className="absolute left-4 top-2 bottom-2 w-px bg-border" />
+            <div className="absolute start-4 top-2 bottom-2 w-px bg-border" />
 
             <div className="space-y-4">
               {filteredActivities.map((entry) => {

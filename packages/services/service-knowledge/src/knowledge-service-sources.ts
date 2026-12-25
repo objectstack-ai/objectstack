@@ -61,6 +61,7 @@ import {
   resolveRetrievalMode,
   retrievalRefusalText,
 } from './knowledge-retrieval-mode.js';
+import { syncStateLabelsOf } from './knowledge-sync-state-labels.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -91,7 +92,6 @@ export interface KnowledgeSourcesHost {
   readonly registry: KnowledgeService['registry'];
   readonly sourceListeners: KnowledgeService['sourceListeners'];
   readonly sourcesChanged: KnowledgeService['sourcesChanged'];
-  readonly syncStateRecorded: KnowledgeService['syncStateRecorded'];
   readonly syncStateWriteFailed: KnowledgeService['syncStateWriteFailed'];
   readonly whereUnenforceableReported: KnowledgeService['whereUnenforceableReported'];
 }
@@ -432,13 +432,13 @@ export function forget(
   this: Pick<
     KnowledgeSourcesHost,
     'builds' | 'cancelPendingReconcile' | 'reconcileUnlistedReported' | 'registry' | 'sourcesChanged' |
-    'syncStateRecorded' | 'whereUnenforceableReported'
+    'whereUnenforceableReported'
   >,
   entry: KnowledgeSourceEntry,
 ): void {
   this.registry.remove(entry.key);
   this.builds.delete(entry.key);
-  this.syncStateRecorded.delete(entry.key);
+  syncStateLabelsOf(this).forget(entry.key);
   this.whereUnenforceableReported.delete(entry.key);
   this.reconcileUnlistedReported.delete(entry.key);
   this.cancelPendingReconcile(entry.key);

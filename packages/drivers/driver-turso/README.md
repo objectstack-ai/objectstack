@@ -215,6 +215,10 @@ before its caller was done.
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in
   that time; without it there is no limit.
+- **The same read once.** A read that the same short transaction has already
+  made is answered from memory: it holds the write lock, so only its own writes
+  can change the rows, and a write forgets what it may have changed. A read that
+  depends on the clock or on a random number is always sent.
 - **One at a time.** The short transactions of one driver take turns before they
   reach the database. Ten may wait; one more is refused at once with `wait`.
 - **What runs in it.** Every read and write of rows, record numbers included.

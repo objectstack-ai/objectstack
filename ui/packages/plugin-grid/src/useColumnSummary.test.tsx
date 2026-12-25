@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import React from 'react';
 import { LocalizationProvider } from '@object-ui/i18n';
-import { useColumnSummary } from './useColumnSummary';
+import { useColumnSummary, useScopedColumnSummary } from './useColumnSummary';
 
 /**
  * Grid footer summaries (useColumnSummary) must agree with the cells above
@@ -127,6 +127,30 @@ describe('useColumnSummary formatting stays with the numeric family', () => {
     const label = result.current.summaries.get('amount')?.label ?? '';
     expect(label).toBe('Filled: 100%');
     expect(label).not.toMatch(/[¥$€£]/);
+  });
+
+  it('a share that ends on a half rounds up: 23 of 80 filled reads 28.8 % (objectstack#45678)', () => {
+    const rows = Array.from({ length: 80 }, (_, i) => ({ amount: i < 23 ? 1 : null }));
+    const labelOf = (summary: string) => {
+      const cols: any[] = [{ field: 'amount', summary, type: 'currency' }];
+      const { result } = renderHook(() => useColumnSummary(cols, rows, USD_FIELD), { wrapper: wrapper('USD') });
+      return result.current.summaries.get('amount')?.label;
+    };
+    expect(labelOf('percent_filled')).toBe('Filled: 28.8%');
+    expect(labelOf('percent_empty')).toBe('Empty: 71.3%');
+  });
+
+  it('…and so does the share the server answered for the whole set (objectstack#45678)', () => {
+    const labelOf = (summary: string, filled: number) => {
+      const cols: any[] = [{ field: 'amount', summary }];
+      const { result } = renderHook(
+        () => useScopedColumnSummary(cols, CURRENCY_DATA, USD_FIELD, 'whole', { count: 80, count_amount: filled }),
+        { wrapper: wrapper('USD') },
+      );
+      return result.current.summaries.get('amount')?.label;
+    };
+    expect(labelOf('percent_filled', 23)).toBe('Filled: 28.8%');
+    expect(labelOf('percent_empty', 77)).toBe('Empty: 3.8%');
   });
 
   it('does not route a count through the percent column formatter', () => {

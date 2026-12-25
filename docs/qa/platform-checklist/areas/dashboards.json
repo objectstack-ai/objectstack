@@ -1413,10 +1413,10 @@
     },
     {
       "id": "dashboards.report-measure-drill-scope",
-      "title": "A report drill lists exactly the records its measure counted: the dataset answer names each measure's drill scope, a derived measure gets none, and the drill dialog and its Open in list carry the scope with the bucket",
+      "title": "A report drill lists exactly the records its measure counted: the dataset answer names each measure's drill scope, a derived measure gets none, and the drill dialog carries the scope with the bucket",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -1433,8 +1433,7 @@
       "steps": [
         "POST /api/v1/analytics/dataset/query { datasetName: 'showcase_task_metrics', selection: { dimensions: ['status'], measures: ['task_count', 'est_hours', 'done_count', 'done_rate'] } }; read the answer's drillScopes",
         "open the report Hours by Status (Summary) in the console; click the row of a status S that holds a task with no estimate",
-        "read the drill dialog's record request and count; then GET /api/v1/data/showcase_task with filter status = S, and again with estimate_hours not null",
-        "click the drill dialog's Open in list; read the URL and the list's count"
+        "read the drill dialog's record request and count; then GET /api/v1/data/showcase_task with filter status = S, and again with estimate_hours not null"
       ],
       "acceptance": [
         {
@@ -1448,12 +1447,6 @@
           "oracle": "network",
           "verify": "the drill dialog's record request filters status = S and estimate_hours $null false; its count equals the second read (status S with an estimate set), which is lower than the status-only read (ui/packages/plugin-report/src/measureDrillScope.ts#scopeDrillFilter, ui/packages/plugin-report/src/DatasetReportRenderer.tsx#DatasetReportRenderer)",
           "evidence": "the dialog's request, its count and the two reads"
-        },
-        {
-          "clause": "Open in list carries the same scope, because the list route can write it exactly",
-          "oracle": "dom",
-          "verify": "the list URL is /apps/<app>/showcase_task/data with filter[status]=S and filter[estimate_hours][null]=false, and the list shows the dialog's count (ui/packages/app-shell/src/views/useOpenRecordList.ts#drillRecordListFilter)",
-          "evidence": "the URL and the list count"
         }
       ],
       "negative": [
@@ -1473,8 +1466,7 @@
         "packages/services/service-analytics/src/drill-scope.ts#measureDrillScopes",
         "ui/packages/plugin-report/src/measureDrillScope.ts#measureDrillScope, #sharedMeasureDrillScope and #scopeDrillFilter",
         "ui/packages/plugin-report/src/DatasetReportRenderer.tsx#DatasetReportRenderer",
-        "ui/packages/app-shell/src/views/useOpenRecordList.ts#drillRecordListFilter (Open in list only when the list can write the filter exactly)",
-        "#30651 (drills list the records a filtered measure counted), #30735 (Open in list only when the list matches the drawer)"
+        "#30651 (drills list the records a filtered measure counted)"
       ],
       "history": [
         {
@@ -1488,6 +1480,12 @@
           "date": "2026-11-24",
           "change": "the title, steps[2] and [3], the clauses acceptance[1] and acceptance[2] and negative[0] follow #36256 and #36461: the report drill opens a centred dialog over the standard list with labelled chips, not the drawer they read (milestone acceptance #37022 on main 305fe60e; ReportView.tsx passes target 'dialog'). What the dialog must list, the bucket AND the measure scope, is unchanged",
           "ref": "#37035"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-25",
+          "change": "the title, steps[3], acceptance[2] and two sources that read the dialog's Open in list are gone with the button: a maximize button takes its place (maintainer, 2026-12-25). What the dialog must list is unchanged",
+          "ref": "#45624"
         }
       ]
     },

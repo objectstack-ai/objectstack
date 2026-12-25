@@ -181,7 +181,10 @@ describe('os verify runs the author-time rules before the runtime stage (#21323)
     const verify = runCli(clean, ['verify']);
     const output = `${verify.stdout}${verify.stderr}`;
     expect(verify.status, `os verify failed on the clean control:\n${output}`).toBe(0);
+    expect(output).toContain('Running author-time rules...');
     expect(output).toContain('Author-time rules passed');
+    // The rule count moves with every new rule and no reader acts on it.
+    expect(output).not.toMatch(/author-time rules (?:passed )?\(\d/i);
     expect(output).toContain('=== objectstack verify');
     expect(output).toContain('verify passed');
   }, 180_000);

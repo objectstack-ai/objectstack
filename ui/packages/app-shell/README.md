@@ -510,14 +510,19 @@ param renders through the shared form field-widget renderer from
 field type — `select`, `lookup`, `date`, `file`, `image`, `richtext`, `color`,
 … — gets its real widget instead of a text-input fallback (ADR-0059). The pure
 `paramToField()` adapter owns the param → field translation, and a drift test
-pins param support ⊇ form support. `required` validation and `visible` CEL
+pins param support ⊇ form support. A param that borrows a field keeps the
+field's limits and formatting (`min`, `max`, `scale`, `currencyConfig`, …), and
+a value outside `min` / `max` / `minLength` / `maxLength` is marked on Confirm
+with the record form's message. `required` validation and `visible` CEL
 gating are applied by the dialog; file/image uploads use the ambient
 `UploadProvider`, lookup/user pickers the surrounding `SchemaRendererContext`.
 
 A param that declares the spec's `carryOver` (with the `defaultFromRow: true`
-the spec requires beside it) is **shown, never collected**: it renders as a
-collapsed read-only summary with no field widget at all, and its row value is
-submitted verbatim — `serializeParamValues` leaves it untouched even on an
+the spec requires beside it) is **shown, never collected**. It reads as a
+read-only field: the label, the value and a lock, with no control to edit it. A
+lookup shows the record's name; when the reader may not read the record, or its
+read fails, it says so without printing the id. JSON and text over 120
+characters are folded under the label. The row value is submitted verbatim — `serializeParamValues` leaves it untouched even on an
 upload field (objectui#6246). The permission-set Clone action declares it on
 its JSON permission facets, so a clone cannot be hand-edited into granting more
 than its base.

@@ -54,11 +54,11 @@ const cell = (row: number, col: number) => document.querySelector(`[data-cell="$
 const editor = () => document.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
 const edited = (name: string) => editor()?.querySelector(`[data-field="${name}"] input`) as HTMLInputElement | null;
 
-const permitted = (children: React.ReactElement, fields: Record<string, { readable: boolean; editable: boolean }>) => {
+const permitted = (children: React.ReactElement, fields: Record<string, { readable: boolean; editable: boolean }>, lineGrant: object = FULL) => {
   const answer: MePermissionsAuthenticatedResponse = {
     authenticated: true, userId: 'u1', tenantId: null, hasAnyQueue: false, objectsUsingQueues: [],
     positions: ['member'], permissionSets: ['member'],
-    objects: { quote: FULL as never, quote_line: FULL as never },
+    objects: { quote: FULL as never, quote_line: lineGrant as never },
     fields,
   };
   const fetcher = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }));
@@ -69,12 +69,13 @@ const permitted = (children: React.ReactElement, fields: Record<string, { readab
   );
 };
 
-const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE) => {
-  const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: 'l1' }] }));
+interface Mounted { lineGrant?: object; stored?: object[] }
+const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored }: Mounted = {}) => {
+  const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: stored ? 'l2' : 'l1' }] }));
   const ds: any = {
     getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? line : QUOTE)),
-    find: vi.fn(async () => ({ data: [] })),
-    findOne: vi.fn(async () => null),
+    find: vi.fn(async () => ({ data: (stored ?? []).map((row) => ({ ...row })) })),
+    findOne: vi.fn(async () => (stored ? { id: 'q1', title: 'First' } : null)),
     create: vi.fn(async () => ({ id: 'q1' })),
     update: vi.fn(),
     batchTransaction,
@@ -83,18 +84,18 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
   render(permitted(
     <MasterDetailForm
       schema={{
-        objectName: 'quote', mode: 'create', fields: ['title'],
+        objectName: 'quote', ...(stored ? { mode: 'edit', recordId: 'q1' } : { mode: 'create' }), fields: ['title'],
         details: [{ childObject: 'quote_line', relationshipField: 'quote', ...detail }],
         onSuccess: vi.fn(),
       } as any}
       dataSource={ds}
-    />, fields));
+    />, fields, lineGrant));
   const save = async () => {
     fireEvent.click(screen.getByTestId('md-form-submit'));
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
     return batchTransaction.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>;
   };
-  return { save };
+  return { save, batchTransaction };
 };
 const LOCKED = { 'quote_line.code': { readable: true, editable: false } };
 const addLine = async () => fireEvent.click(await screen.findByTestId('line-items-add'));
@@ -224,5 +225,128 @@ describe('a line that holds only what the form filled', () => {
     const ops = await save();
     expect(ops).toHaveLength(2);
     expect(ops[0].data).toMatchObject({ total: 84 });
+  });
+});
+
+describe('the full form of a line and the right it asks', () => {
+  const ADD_ONLY = { ...FULL, allowEdit: false };
+  const EDIT_ONLY = { ...FULL, allowCreate: false };
+  const DETAIL = { columns: [NAME, PRICE], formFields: ['name', 'days', 'price'] };
+  const STORED = [{ id: 'l1', name: 'Stored', days: 1, price: 5, quote: 'q1' }];
+  const open = async (at: number) => {
+    await waitFor(() => expect(screen.getByTestId(`line-items-expand-${at}`)).toBeTruthy());
+    fireEvent.click(screen.getByTestId(`line-items-expand-${at}`));
+    await waitFor(() => expect(edited('days')).toBeTruthy());
+  };
+
+  it.each([['grid', {}], ['form', { inlineMode: 'form' }]])('a new line asks the create right (%s)', async (kind, mode) => {
+    const { save } = mount({ ...DETAIL, ...mode }, {}, LINE, { lineGrant: ADD_ONLY });
+    await addLine();
+    if (kind === 'grid') await open(0);
+    await waitFor(() => expect(edited('days')).toBeTruthy());
+    expect([edited('name')!.disabled, edited('days')!.disabled]).toEqual([false, false]);
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.change(edited('days')!, { target: { value: '3' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect((await save())[1].data).toMatchObject({ name: 'Bolts', days: 3 });
+  });
+
+  it('a stored line asks the edit right, beside a new one that takes values', async () => {
+    mount(DETAIL, {}, LINE, { lineGrant: ADD_ONLY, stored: STORED });
+    await open(0);
+    expect(edited('days')!.disabled).toBe(true);
+    await addLine();
+    await open(1);
+    await waitFor(() => expect(edited('days')!.disabled).toBe(false));
+  });
+
+  it('CONTROL: a person who may edit and not add changes a stored line in it', async () => {
+    mount(DETAIL, {}, LINE, { lineGrant: EDIT_ONLY, stored: STORED });
+    await open(0);
+    expect(edited('days')!.disabled).toBe(false);
+  });
+});
+
+describe('a line added through its full form starts on the default of a field the person may not set', () => {
+  const FEE = { ...LINE, fields: { ...LINE.fields, price: { type: 'number', label: 'Price', defaultValue: 42 } } };
+  const DETAIL = { inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'price'], amountField: 'price', totalField: 'total' };
+  const PRICE_LOCKED = { 'quote_line.price': { readable: true, editable: false } };
+  const footer = () => screen.getByTestId('line-items-total').textContent;
+
+  it.each([['may not', PRICE_LOCKED], ['may', {}]])('the total counts it once the form is applied (a person who %s set it)', async (_who, fields) => {
+    const { save } = mount(DETAIL, fields, FEE);
+    await addLine();
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    // Not applied yet: no line, so nothing to add.
+    expect(footer()).toBe('0');
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(footer()).toBe('42');
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 42 });
+    expect('price' in line.data).toBe(Object.keys(fields).length === 0);
+  });
+
+  it('CONTROL: a line whose form was never applied is not written', async () => {
+    const { save } = mount(DETAIL, {}, FEE);
+    await addLine();
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    expect(await save()).toHaveLength(1);
+  });
+});
+
+describe('a document saved while the full form of a new line is open', () => {
+  const FIELDS = ['name', 'days', 'price'];
+  const STORED = [{ id: 'l1', name: 'Stored', days: 1, price: 5, quote: 'q1' }];
+  const type = (name: string, value: string) => fireEvent.change(edited(name)!, { target: { value } });
+  const open = async (at: number) => {
+    fireEvent.click(await screen.findByTestId(`line-items-expand-${at}`));
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+  };
+  const start = (detail: Record<string, unknown>) => {
+    const batch = mount({ columns: [NAME, PRICE], formFields: FIELDS, ...detail }, {}, LINE, { stored: STORED }).batchTransaction;
+    const save = async (nth: number) => {
+      const button = screen.getByTestId('md-form-submit') as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      // The header has a change of its own, so there is always something to save.
+      fireEvent.change(document.querySelector('input[name="title"]')!, { target: { value: `Title ${nth}` } });
+      fireEvent.click(button);
+      await waitFor(() => expect(batch).toHaveBeenCalledTimes(nth));
+      await waitFor(() => expect(button.disabled).toBe(false));
+      return (batch.mock.calls[nth - 1][0] as Array<{ object: string; data: Record<string, unknown> }>).filter((op) => op.object === 'quote_line');
+    };
+    const apply = async () => {
+      fireEvent.submit(editor()!.querySelector('form')!);
+      await waitFor(() => expect(editor()).toBeNull());
+    };
+    return { save, apply };
+  };
+
+  it('keeps the line, and Apply still puts what was typed on it', async () => {
+    const { save, apply } = start({ inlineMode: 'form' });
+    await screen.findByTestId('line-items-expand-0');
+    await addLine();
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+    type('name', 'Bolts');
+    expect(await save(1)).toEqual([]);
+    expect(edited('name')!.value).toBe('Bolts');
+    await apply();
+    expect((await save(2)).map((op) => op.data.name)).toEqual(['Bolts']);
+  });
+
+  it('applies to its own line, with an untouched one above it and one below', async () => {
+    const { save, apply } = start({});
+    await screen.findByTestId('line-items-expand-0');
+    await addLine();
+    await addLine();
+    await addLine();
+    await open(2);
+    type('name', 'Bolts');
+    expect(await save(1)).toEqual([]);
+    await apply();
+    expect([0, 1, 2, 3].map((row) => cell(row, 0)?.value)).toEqual(['Stored', '', 'Bolts', '']);
+    expect((await save(2)).map((op) => op.data.name)).toEqual(['Bolts']);
   });
 });

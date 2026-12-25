@@ -8,8 +8,9 @@
  * A `save_notice` node hands its message to the write that fired the run
  * (`SaveNoticeConfigSchema`), and only the record-change trigger dispatches a
  * run INSIDE a write: its hook handler awaits the run before the write
- * answers. The answer that carries a notice is the single-record create and
- * update one (`CreateDataResponseSchema.notice` / `UpdateDataResponseSchema.notice`),
+ * answers. The answer that carries a notice is that of a create or an update
+ * (`CreateDataResponseSchema.notice` / `UpdateDataResponseSchema.notice`, and
+ * `CrossObjectBatchResponseSchema.notices` for one inside a cross-object batch),
  * so the trigger must be a create or an update:
  * `record-(before|after)-(create|insert|update|write)`, the grammar
  * `trigger-record-change` binds.

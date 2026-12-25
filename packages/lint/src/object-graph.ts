@@ -118,6 +118,21 @@ export interface GraphField {
    * consumer that ignores the key keeps its verdicts byte-for-byte.
    */
   multiple?: boolean;
+  /**
+   * [#45477] What the field's number is counted in, when it declares one: the
+   * currency of an amount, the unit of a quantity. Absent on every other field,
+   * a plain number included. Read by `filter-field-comparison.ts`.
+   */
+  measure?: FieldMeasure;
+}
+
+/** [#45477] The currency or the unit a field's number is in. */
+export interface FieldMeasure {
+  kind: 'currency' | 'unit';
+  /** `dynamic` is the organization's own currency, the default of an amount; a unit has no such mode. */
+  mode: 'dynamic' | 'fixed' | 'record';
+  /** The fixed code, or the name of the field that holds each record's code. Absent on `dynamic`. */
+  by?: string;
 }
 
 /**
@@ -286,6 +301,21 @@ function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
+/** [#45477] The currency or unit a field definition declares its number in; see {@link FieldMeasure}. */
+function fieldMeasureOf(def: AnyRec): FieldMeasure | undefined {
+  const { currencyConfig: currency, unitConfig: unit } = def;
+  if (def.type === 'currency' || isRec(currency)) {
+    const mode = isRec(currency) ? currency.currencyMode : undefined;
+    if (mode === 'record') return { kind: 'currency', mode, by: strName((currency as AnyRec).currencyField) };
+    if (mode === 'fixed') return { kind: 'currency', mode, by: strName((currency as AnyRec).defaultCurrency) };
+    return { kind: 'currency', mode: 'dynamic' };
+  }
+  if (!isRec(unit)) return undefined;
+  if (unit.unitMode === 'record') return { kind: 'unit', mode: 'record', by: strName(unit.unitField) };
+  if (unit.unitMode === 'fixed') return { kind: 'unit', mode: 'fixed', by: strName(unit.unit) };
+  return undefined; // `code`: a text field that holds a unit, not a quantity in one.
+}
+
 /**
  * Read one field DEFINITION — authored or registry-injected — into the slice
  * this module exposes.
@@ -296,6 +326,7 @@ function strName(v: unknown): string | undefined {
  * `type` means.
  */
 function graphFieldOf(def: AnyRec): GraphField {
+  const measure = fieldMeasureOf(def);
   return {
     type: typeof def.type === 'string' ? def.type : undefined,
     // ⛔ NOT `strName` here. A carrier in a shape no reader can read is refused
@@ -322,6 +353,7 @@ function graphFieldOf(def: AnyRec): GraphField {
     // `type` away before the arbiter could see it.
     reference: referenceTargetOf(def),
     multiple: def.multiple === true ? true : undefined,
+    ...(measure ? { measure } : {}),
   };
 }
 

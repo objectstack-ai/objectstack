@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 import { absoluteUrl } from '@/lib/site';
+import { DOCS_VERSION } from '@/lib/version';
 
 /**
  * `/robots.txt`.
@@ -34,6 +35,12 @@ import { absoluteUrl } from '@/lib/site';
  * the available way to make them findable on purpose rather than by guessing at
  * a convention. It also records, at the point of the crawl rules, that the
  * `noindex` on those paths is about indexing and not about access.
+ *
+ * ## The next docs
+ *
+ * They allow the crawl too, for the same reason: `next.config.mjs` sends
+ * `noindex` on every one of their pages. They name no sitemap, because
+ * `app/sitemap.ts` lists nothing for them.
  */
 export const dynamic = 'force-static';
 export const revalidate = false;
@@ -46,6 +53,6 @@ export default function robots(): MetadataRoute.Robots {
         allow: ['/', '/llms.txt', '/llms-full.txt'],
       },
     ],
-    sitemap: absoluteUrl('/sitemap.xml'),
+    ...(DOCS_VERSION.channel === 'released' && { sitemap: absoluteUrl('/sitemap.xml') }),
   };
 }

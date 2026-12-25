@@ -268,7 +268,7 @@ describe('objectui#7903 — the gallery waits for the object definition instead 
 
     renderGallery(adapter);
 
-    await waitFor(() => expect(screen.getByText(/Loading Gallery/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Loading records…')).toBeTruthy());
     // By the shared component's test id, not its copy (objectui#12217): the
     // copy is translated and selected by the query, so a text match would
     // go vacuous the moment either changed.

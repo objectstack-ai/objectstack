@@ -13,5 +13,3 @@ The Upgrade Notices page in Setup, its confirmation dialogs and the banner on a 
 The dialog that deletes a position nobody holds now says that nobody in this organization holds it, in every language.
 
 The words are two new groups of the namespace `@object-ui/i18n/namespaces/setup-access`, `setupAccess.upgradeNotices` and `setupAccess.directory`, loaded when a page opens and not with the console's first download.
-
-Still in English outside Chinese: one permission set's page (with the same banner) and the datasource pages in Setup.
