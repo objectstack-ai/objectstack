@@ -54,7 +54,7 @@ Every business app meets this shape: a contract's legal terms after approval, an
 
 **In the permission-set editor** (Studio → **Access** → **Permission Set**, then open the set):
 
-1. On the object's row (`clm_contract`), open **Fields**.
+1. On the object's row (`clm_contract`), open the **Fields** column (**All visible**, or the count of restricted fields).
 2. For each field to lock (`governing_law`, `liability_cap`), choose **Restrict a field** and pick it. Its row starts with **Readable** on and **Editable** off.
 3. In the row's **When (edit)** column, choose **Add condition** and write the stage condition: `status in ["approved", "signing", "active"]`. The editor lints it like a row-level security clause, and a condition the publish gate would refuse holds the save.
 

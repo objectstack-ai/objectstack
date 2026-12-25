@@ -13,6 +13,8 @@ In Studio, a permission set or a position opened from the **Access** menu now ha
 - On a permission set: **Explain access**; **New similar** on a read-only package; the package's suggested audiences; shortcuts that set a whole object row or all of its fields; a filter over the objects; record rules written as expressions, with a test run; and a field's row condition (**When (edit)**).
 - On a position: **Delete**.
 
-What these tools edit is saved as a draft and takes effect when the package is published. Two do not wait for that, and their question now says so: rolling back in History, and deleting a position.
+What these tools edit is saved as a draft and takes effect when the package is published. Rolling back in History and deleting a position do not wait for that, and their question now says so. Deciding on a suggested audience also takes effect at once, and **New similar** stores its copy as before.
+
+Where the platform operator defines permission sets and positions for every organization, the pages are read-only for everyone else and say why.
 
 A record rule or a row condition that does not parse, or a rule with no name, holds the save and says why.

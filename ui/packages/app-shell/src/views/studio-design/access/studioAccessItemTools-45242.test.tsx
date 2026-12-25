@@ -14,7 +14,9 @@
  *     copy opening on this same page; the shortcuts and the object filter
  *     write into the draft; the rules as expressions and a field's row
  *     condition, which hold the save while unfinished.
- *  6. A position: Delete asks, saying it takes effect now.
+ *     A rule Source wrote is held the same way.
+ *  6. A position: Delete asks, saying it takes effect now, and takes the
+ *     pending draft with it.
  *  7. A caller who may not write: every tool that reads, nothing that writes.
  */
 
@@ -192,6 +194,7 @@ beforeEach(() => {
   );
   writes.saveSetDraft.mockResolvedValue({ kind: 'saved', pin: { ifMatch: 'v2' } });
   writes.deleteAccessItem.mockResolvedValue({ kind: 'saved', pin: null });
+  writes.discardSetDraft.mockResolvedValue({ kind: 'saved', pin: null });
 });
 afterEach(() => {
   cleanup();
@@ -396,6 +399,18 @@ describe('[objectstack#45242] the set page', () => {
     fireEvent.click(screen.getByTestId('studio-access-set-save'));
     expect((await savedBody()).rowLevelSecurity).toEqual([{ ...rule, name: 'own_or_filled' }]);
   });
+
+  it('holds the save of a rule Source wrote that does not parse', async () => {
+    const rule = { name: 'own', object: 'crm_account', operation: 'select', using: 'owner_id == ', enabled: true };
+    open('set', '&tab=source');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [rule] }));
+    expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-access-set-save')).toBeDisabled();
+    expect(screen.getByTestId('studio-access-rule-expressions')).not.toBeVisible();
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [{ ...rule, using: 'owner_id == current_user.id' }] }));
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+  });
 });
 
 it('[objectstack#45242] the object table Setup draws has none of the Studio tools', () => {
@@ -429,13 +444,45 @@ describe('[objectstack#45242] deleting a position', () => {
     expect(writes.deleteAccessItem).toHaveBeenCalledWith(client, 'crm_lead', PKG, 'position');
   });
 
-  it('stays, with the server’s reason, when the delete is refused', async () => {
+  it('promises nothing about who holds the position: the server keeps one that somebody holds', () => {
+    for (const locale of ['en', 'zh-CN']) {
+      const copy = studioAccessCopy(locale);
+      for (const key of ['pos.deleteBody', 'pos.deleteBodyDraft'] as const) {
+        expect(copy[key]).toMatch(/is not deleted|不会被删除/);
+      }
+    }
+  });
+
+  it('takes the pending draft with it, after the delete, and says so first', async () => {
+    writes.readSetForDraft.mockResolvedValue(read('position', { fromDraft: true }));
+    open('position');
+    await ask();
+    expect(await screen.findByText(ZH['pos.deleteBodyDraft'])).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(address()).toBe(`/studio/${PKG}/access-positions`));
+    expect(writes.discardSetDraft).toHaveBeenCalledWith(client, 'crm_lead', PKG, 'position');
+    expect(writes.deleteAccessItem.mock.invocationCallOrder[0]).toBeLessThan(writes.discardSetDraft.mock.invocationCallOrder[0]);
+  });
+
+  it('says so when the draft stayed behind', async () => {
+    writes.readSetForDraft.mockResolvedValue(read('position', { fromDraft: true }));
+    writes.discardSetDraft.mockResolvedValue({ kind: 'refused', error: new Error('草稿被锁定') });
+    open('position');
+    await ask();
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    await waitFor(() => expect(address()).toBe(`/studio/${PKG}/access-positions`));
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('草稿被锁定'));
+  });
+
+  it('stays, with the server’s reason and the draft kept, when the delete is refused', async () => {
+    writes.readSetForDraft.mockResolvedValue(read('position', { fromDraft: true }));
     writes.deleteAccessItem.mockResolvedValue({ kind: 'refused', error: new Error('岗位仍被引用') });
     open('position');
     await ask();
     fireEvent.click(await screen.findByTestId('position-confirm-ok'));
     expect(await screen.findByText(/岗位仍被引用/)).toBeInTheDocument();
     expect(address()).toBe(HOME.position);
+    expect(writes.discardSetDraft).not.toHaveBeenCalled();
   });
 
   it('is not offered where the server would not remove it', async () => {

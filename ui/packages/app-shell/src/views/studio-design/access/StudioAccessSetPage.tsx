@@ -438,7 +438,8 @@ export function StudioAccessSetPage({
 
   const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
   const hold = dirty ? ruleHoldOf(current, celErrors + standingConditionErrors(current, conditionErrors), locale) : null;
-  // The rules' editor reports its errors only while it is mounted: one that holds the save stays, hidden.
+  // The rules' editor judges the rules only while it is mounted, and Source writes them too: it stays,
+  // hidden, for as long as there is an edit to save.
   const onRules = tools.open === null && tab === 'rules';
 
   return (
@@ -553,7 +554,7 @@ export function StudioAccessSetPage({
           </>
         )}
         {!tools.open && tab === 'system' && <SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
-        {(onRules || celErrors > 0) && (
+        {(onRules || dirty || celErrors > 0) && (
           <div className="space-y-3" hidden={!onRules}>
             <RecordRulesTab definition={current} onChange={onChange} handWrittenHint={c('rules.handWritten')} />
             <AccessRuleExpressions

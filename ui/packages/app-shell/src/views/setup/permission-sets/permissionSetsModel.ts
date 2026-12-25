@@ -283,8 +283,9 @@ const BULK_CLEARS: readonly ObjectFlag[] = [
 
 /**
  * One object row set by a shortcut, box by box, so it holds what the boxes
- * would: the depths and every key the table does not draw stay. `none` leaves
- * an empty row, since nothing is granted that a depth or Export could narrow.
+ * would: a depth goes only where View All or Modify All is ticked, and every
+ * key the table does not draw stays. `none` leaves an empty row, since nothing
+ * is granted that a depth or Export could narrow.
  */
 export function withObjectBulk(def: SetDefinition, object: string, action: ObjectBulkAction): SetDefinition {
   if (action === 'none') return { ...def, objects: { ...(def.objects ?? {}), [object]: {} } };

@@ -24,7 +24,8 @@
  *    and one line saying why.
  *  - The tools every item page has (objectstack#45242), as on the set's page
  *    (`StudioAccessItemTools.tsx`). Delete, in the ⋯ menu, removes the
- *    published position: it takes effect at once, and its question says so.
+ *    published position and its pending draft: it takes effect at once, and its
+ *    question says so.
  *  - The assistant is told which position is open.
  */
 
@@ -255,9 +256,16 @@ export function StudioAccessPositionPage({
   }
 
   async function deletePosition(): Promise<string | null> {
+    if (loaded.kind !== 'read') return null;
     const outcome = await deleteAccessItem(client, name, packageId, 'position');
     if (outcome.kind === 'refused') return c('pos.deleteFailed', { reason: refusalSentence(outcome.error) });
     toast.success(c('pos.deleted', { label }));
+    // After the delete, never before: a refused delete keeps the draft. A draft that outlived its
+    // position would make it again at the next publish.
+    if (loaded.fromDraft) {
+      const dropped = await discardSetDraft(client, name, packageId, 'position');
+      if (dropped.kind === 'refused') toast.error(c('draft.discardFailed', { reason: refusalSentence(dropped.error) }));
+    }
     onDraftSaved?.();
     await data.refresh();
     navigate(listPath);
@@ -409,7 +417,7 @@ export function StudioAccessPositionPage({
             typeLabel: translateMetadataType('position', locale),
             item: label,
           })}
-          body={c('pos.deleteBody')}
+          body={c(loaded.fromDraft ? 'pos.deleteBodyDraft' : 'pos.deleteBody')}
           confirm={say('engine.edit.delete', locale)}
           onConfirm={deletePosition}
           onClose={() => setDialog(null)}
