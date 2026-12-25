@@ -1,5 +1,5 @@
 ---
-'@objectstack/rest': minor
+'@objectstack/rest': patch
 ---
 
 Clause-②: yes (widening)
