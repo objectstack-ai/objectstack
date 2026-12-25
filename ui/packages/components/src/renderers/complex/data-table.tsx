@@ -14,6 +14,7 @@ import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
 import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
+import { useKeptEditsOfGoneRecords, withoutKeys } from './keptCellEdits';
 import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
@@ -2249,15 +2250,28 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // objectstack#44855 — on a record page, its actions wait for a cell that is
   // saving, and for one a refusal kept. Leaving drops the kept ones, so the
   // page asks first and may drop them here.
+  const savingRow = (rowKey: PendingRowKey) => Object.values(cellSaveStates.get(rowKey) ?? {}).includes('saving');
+  const keptEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !savingRow(rowKey)));
+  /** Drop every kept edit of these rows, with what their refusals said. */
+  const dropKeptRows = (rowKeys: readonly PendingRowKey[]) => {
+    setPendingChanges((prev) => withoutKeys(prev, rowKeys));
+    setCellErrors((prev) => withoutKeys(prev, rowKeys));
+    setRowRefusals((prev) => withoutKeys(prev, rowKeys));
+    setFailureNotice((prev) => (prev && rowKeys.includes(prev.rowKey) ? null : prev));
+  };
+  // A kept edit holds the page also while another row is being saved.
   useReportRecordChanges({
-    unsaved: pendingChanges.size > 0,
-    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
-    discard: () => {
-      setPendingChanges(new Map());
-      setCellErrors(new Map());
-      setRowRefusals(new Map());
-      setFailureNotice(null);
-    },
+    unsaved: keptEdits.size > 0,
+    saving: keptEdits.size === 0 && Array.from(cellSaveStates.keys()).some(savingRow),
+    discard: () => dropKeptRows(Array.from(keptEdits.keys())),
+  });
+  // objectstack#45197 — a kept edit goes with its record.
+  useKeptEditsOfGoneRecords({
+    kept: keptEdits,
+    rows: data,
+    keyOf: pendingRowKeyOf,
+    isRecordGone: cellSelection?.isRecordGone,
+    drop: dropKeptRows,
   });
   // objectstack#44385 — the list around the table hears which records have an
   // edit under way: from the editor's opening until its save has settled, the

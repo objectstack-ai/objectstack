@@ -137,6 +137,14 @@ export interface GridCellSelection {
    */
   confirmCommit?: (row: any, columnKey: string, value: unknown, startedOn?: any) => Promise<boolean> | null | undefined;
   /**
+   * Whether a row's record no longer exists, asked when a finished read left
+   * out a row whose refused edit the table still keeps (objectstack#45197). The
+   * table cannot tell from its rows: a page, a filter or a search leaves a row
+   * out the same way a delete does. `true` drops the edit; `false`, a
+   * rejection or no such member keeps it.
+   */
+  isRecordGone?: (row: any) => Promise<boolean>;
+  /**
    * The grid's reference cells and how a chip in one opens its record
    * (objectstack#36015). Absent ⇒ a chip is like any link a cell draws: a
    * single click only selects the cell.

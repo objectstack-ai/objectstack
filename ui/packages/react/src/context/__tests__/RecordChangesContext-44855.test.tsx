@@ -22,6 +22,7 @@ import {
   type RecordChangesReport,
 } from '../RecordChangesContext';
 import { InlineEditProvider, useInlineEdit } from '../InlineEditContext';
+import { RecordContextProvider } from '../RecordContext';
 import { useRecordActionHold } from '../../hooks/useRecordActionHold';
 
 const SUBMIT = { name: 'submit', type: 'api', target: '/x' };
@@ -106,6 +107,28 @@ describe('RecordChangesProvider — what the page holds (objectstack#44855)', ()
     expect(result.current.hold).toBe('unsaved');
     act(() => result.current.inline.cancel());
     expect(result.current.hold).toBeNull();
+  });
+
+  it('a draft typed back to the stored value is no change (objectstack#45197)', () => {
+    const { result } = renderHook(() => ({ inline: useInlineEdit()!, hold: useRecordChangesHold() }), {
+      wrapper: ({ children }) => (
+        <RecordContextProvider objectName="order" recordId="1" data={{ name: 'A', note: null, tags: ['x'] }}>
+          <RecordChangesProvider><InlineEditProvider>{children}</InlineEditProvider></RecordChangesProvider>
+        </RecordContextProvider>
+      ),
+    });
+    act(() => result.current.inline.enter());
+    act(() => result.current.inline.setField('name', 'B'));
+    expect(result.current.hold).toBe('unsaved');
+    act(() => {
+      result.current.inline.setField('name', 'A');
+      result.current.inline.setField('note', '');
+      result.current.inline.setField('tags', ['x']);
+    });
+    expect(result.current.hold).toBeNull();
+    // Emptying a field that holds a value is a change.
+    act(() => result.current.inline.setField('name', ''));
+    expect(result.current.hold).toBe('unsaved');
   });
 });
 

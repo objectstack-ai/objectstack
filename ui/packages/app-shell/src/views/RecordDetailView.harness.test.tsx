@@ -62,7 +62,7 @@ import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { AdapterCtx, MetadataCtx, SchemaRendererProvider } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
@@ -5872,5 +5872,338 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
     expect(cells('Quantity')[0].value).toBe('1');
     await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+});
+
+// ── RecordDetailView.unsavedFourCases-45197 ─────────────────────────────────
+
+/**
+ * objectstack#45197 — the four places the unsaved-changes rule of
+ * objectstack#44855 missed: moving the stage, a refused cell whose line is
+ * then deleted, a link that asked twice, and a field edited in place.
+ *
+ * Pinned over a real authored page that carries all of them at once.
+ */
+describe('RecordDetailView.unsavedFourCases-45197', () => {
+  restoreAfterBlock();
+
+  const PARENT = 'order_45197';
+  const CHILD = 'order_line_45197';
+  const RECORD_ID = 'o-1';
+  const HELD = 'Unsaved changes';
+
+  const objects = [
+    {
+      name: PARENT,
+      label: 'Order',
+      pluralLabel: 'Orders',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        summary: { type: 'text', label: 'Summary' },
+        stage: {
+          type: 'select',
+          label: 'Stage',
+          options: [{ value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' }, { value: 'done', label: 'Done' }],
+        },
+      },
+      actions: [
+        { name: 'submit_order', label: 'Submit', type: 'api', target: '/api/v1/orders/submit', locations: ['record_page'] },
+        { name: 'open_help', label: 'Help page', type: 'url', target: '/apps/demo/help', locations: ['record_page'] },
+      ],
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        product: { type: 'text', label: 'Product' },
+        quantity: { type: 'number', label: 'Quantity' },
+        order: { type: 'master_detail', reference: PARENT, label: 'Order' },
+      },
+    },
+  ];
+
+  const HEADER = { type: 'page:header', properties: { title: '{name}', actions: ['submit_order', 'open_help'] } };
+  const DETAILS = { type: 'record:details', properties: { sections: [{ name: 'main', label: 'Main', fields: ['name', 'summary'] }] } };
+  const PATH = { type: 'record:path', properties: { statusField: 'stage', allowStageChange: true } };
+  const LINK = { type: 'a', href: '/apps/demo/help', children: [{ type: 'text', content: 'Read the help' }] };
+  const LINE_ITEMS = {
+    type: 'record:line_items',
+    properties: {
+      childObject: CHILD,
+      relationshipField: 'order',
+      columns: [{ name: 'product', label: 'Product', type: 'text' }, { name: 'quantity', label: 'Quantity', type: 'number' }],
+    },
+  };
+  const GRID = {
+    type: 'object-grid',
+    objectName: CHILD,
+    editable: true,
+    columns: [{ field: 'product', label: 'Product', editable: false }, { field: 'quantity', label: 'Quantity', type: 'number' }],
+    pagination: { pageSize: 50 },
+  };
+  const pageOf = (...components: unknown[]) => ({
+    name: 'order_page_45197',
+    label: 'Order',
+    type: 'record',
+    object: PARENT,
+    isDefault: true,
+    regions: [{ name: 'header', components: [HEADER] }, { name: 'main', components }],
+  });
+
+  const at = { current: '' };
+  function AddressProbe() {
+    at.current = useLocation().pathname;
+    return null;
+  }
+
+  let lines: Array<Record<string, unknown> & { id: string }> = [];
+  let hidden = new Set<string>();
+
+  /** The authored page with these blocks, or with none of them the default record page. */
+  async function openPage(...components: unknown[]) {
+    const pages = components.length > 0 ? [pageOf(...components)] : [];
+    const metadata = {
+      objects, pages, loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? pages : []),
+      getItem: async (type: string, name: string) => (type === 'object' ? objects.find((o) => o.name === name) ?? null : null),
+      getItemsByType: (type: string) => (type === 'page' ? pages : []),
+    } as never;
+    const stored: Record<string, unknown> = { id: RECORD_ID, name: 'Order o-1', summary: 'First', stage: 'draft' };
+    const dataSource = {
+      find: vi.fn(async (o: string) => {
+        const data = o === CHILD ? lines.filter((l) => !hidden.has(l.id)).map((l) => ({ ...l })) : [];
+        return { data, total: data.length, hasMore: false };
+      }),
+      findOne: vi.fn(async (o: string, id: string) => (o === CHILD ? lines.find((l) => l.id === id) ?? null : { ...stored })),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async (_o: string, _id: string, changes: Record<string, unknown>) => Object.assign(stored, changes)),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
+      batchTransaction: vi.fn(async (ops: unknown[]) => ({ results: ops.map(() => ({})) })),
+    };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/demo/${PARENT}/record/${RECORD_ID}`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <SchemaRendererProvider dataSource={dataSource as never}>
+              <NavigationProvider>
+                <Link to="/apps/demo/other">Other page</Link>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                  />
+                  <Route path="*" element={null} />
+                </Routes>
+              </NavigationProvider>
+            </SchemaRendererProvider>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return dataSource;
+  }
+
+  const button = (label: string) =>
+    (Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label) as HTMLButtonElement | undefined) ?? null;
+  const otherPage = () => fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+
+  beforeEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    RelatedCountStore._reset();
+    lines = [{ id: 'l1', product: 'Anvil', quantity: 1, order: RECORD_ID }, { id: 'l2', product: 'Bolt', quantity: 2, order: RECORD_ID }];
+    hidden = new Set();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    vi.stubGlobal('confirm', vi.fn(() => false));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Type in the first line of the `record:line_items`: an unsaved change of the page. */
+  async function typeLine(value: string) {
+    const quantity = () => document.querySelector<HTMLInputElement>('[data-testid="line-items"] input[aria-label="Quantity"]');
+    await waitFor(() => expect(quantity()?.value).toBe('1'), { timeout: 5000 });
+    fireEvent.change(quantity()!, { target: { value } });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+  }
+  const stage = (label: string) => screen.getAllByRole('button', { name: `Move to ${label}` })[0] as HTMLButtonElement;
+  const stageTag = () => document.querySelector('[data-record-stage-menu]') as HTMLButtonElement;
+  async function openStageMenu() {
+    await act(async () => { fireEvent.keyDown(stageTag(), { key: 'Enter' }); });
+    return screen.findByRole('menuitem', { name: /Sent/ });
+  }
+  const gridCell = (product: string) => {
+    const row = Array.from(document.querySelectorAll('[data-object-grid-root] tbody tr')).find((r) => r.textContent?.includes(product));
+    return row?.querySelector<HTMLElement>('td[data-cell-column="quantity"]') ?? null;
+  };
+  /** Commit a quantity in the grid's row of this product. */
+  async function typeCell(product: string, value: string) {
+    await waitFor(() => expect(gridCell(product)).not.toBeNull(), { timeout: 5000 });
+    fireEvent.click(gridCell(product)!);
+    fireEvent.doubleClick(gridCell(product)!);
+    const input = await waitFor(() => {
+      const found = gridCell(product)!.querySelector<HTMLInputElement>('[data-slot="cell-editor-overlay"] input');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => {});
+    fireEvent.change(input, { target: { value } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+  }
+  const readAgain = () => act(async () => { notifyDataChanged({ objectName: CHILD }); });
+  /**
+   * Open the Summary field: with `record:details` of an authored page it opens
+   * the page's session, saved by its bar; on the default page it is edited in
+   * place on its own, saved by Enter.
+   */
+  async function editSummary() {
+    const value = () => document.querySelector<HTMLElement>('[data-detail-field="summary"]');
+    await waitFor(() => expect(value()?.textContent).toContain('First'), { timeout: 5000 });
+    const target = value()!.querySelector('[title="Double-click to edit"]');
+    if (target) fireEvent.doubleClick(target);
+    else fireEvent.click(within(value()!).getByText('First'));
+    return waitFor(() => {
+      const found = Array.from(document.querySelectorAll('input')).find((i) => i.value === 'First');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+  }
+
+  it('a stage waits for the unsaved lines and says why; saved, it moves again', async () => {
+    const dataSource = await openPage(PATH, LINE_ITEMS);
+    await waitFor(() => expect(stage('Sent').disabled).toBe(false));
+    await typeLine('5');
+    // The path: off, still drawn, with the reason the header's action gives.
+    expect(stage('Sent').disabled).toBe(true);
+    expect(stage('Sent')).toHaveAccessibleDescription(HELD);
+    // Its compact form for a phone says it once, above the stages.
+    const compact = document.querySelector('[data-record-path-compact]') as HTMLElement;
+    fireEvent.click(compact.querySelector('[data-record-path-summary]')!);
+    expect(within(compact).getByText(HELD)).toBeInTheDocument();
+    expect(within(compact).getByRole('button', { name: 'Move to Sent' })).toHaveAccessibleDescription(HELD);
+    // The header's tag: it opens, says why, and offers no stage.
+    expect(stageTag()).toHaveAccessibleDescription(HELD);
+    const item = await openStageMenu();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(document.querySelector('[data-record-stage-menu-list] [data-stage-held-reason]')?.textContent).toBe(HELD);
+    await act(async () => { fireEvent.click(item); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(item, { key: 'Escape' });
+    expect(dataSource.update).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(stage('Sent').disabled).toBe(false), { timeout: 5000 });
+    expect(stage('Sent')).not.toHaveAccessibleDescription();
+    fireEvent.click(stage('Sent'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { stage: 'sent' }]);
+  });
+
+  it('a refused cell holds the page until its line is deleted, and goes on holding while the line is only filtered out', async () => {
+    const dataSource = await openPage(GRID);
+    dataSource.update.mockRejectedValueOnce(new Error('No stock'));
+    await typeCell('Bolt', '5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+
+    // CONTROL: a read that leaves the line out while it still exists.
+    hidden.add('l2');
+    await readAgain();
+    await waitFor(() => expect(gridCell('Bolt')).toBeNull());
+    await act(async () => {});
+    expect(button('Submit')!.disabled).toBe(true);
+
+    // The line is deleted, by whoever: the next read has it no longer.
+    lines = lines.filter((l) => l.id !== 'l2');
+    await readAgain();
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    otherPage();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('a link on the page asks once, and so does an action that opens an address', async () => {
+    await openPage(LINE_ITEMS, LINK);
+    await typeLine('5');
+    const here = at.current;
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Read the help' })); });
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(at.current).toBe(here);
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Read the help' })); });
+    await waitFor(() => expect(at.current).toBe('/apps/demo/help'));
+    expect(window.confirm).toHaveBeenCalledTimes(3);
+  });
+
+  it('an action that opens an address asks once when it is agreed to', async () => {
+    await openPage(LINE_ITEMS);
+    await typeLine('5');
+    vi.mocked(window.confirm).mockReturnValue(true);
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    await waitFor(() => expect(at.current).toBe('/apps/demo/help'));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ['on the default page', [] as unknown[], { key: 'Enter' }],
+    ['in the details of an authored page', [DETAILS], { key: 'Enter', ctrlKey: true }],
+  ])('a field edited in place, %s', (_where, components, saveKey) => {
+    it('counts: leaving asks and the actions wait, until Esc, the stored value or its save', async () => {
+      const dataSource = await openPage(...components);
+      const input = await editSummary();
+      // CONTROL: an open editor nobody typed in holds nothing.
+      expect(button('Submit')!.disabled).toBe(false);
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+      const here = at.current;
+      otherPage();
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+      expect(at.current).toBe(here);
+
+      // Typed back to what is stored: no change.
+      fireEvent.change(input, { target: { value: 'First' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+
+      const again = await editSummary();
+      fireEvent.change(again, { target: { value: 'Second' } });
+      await act(async () => { fireEvent.keyDown(again, saveKey); });
+      await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+      otherPage();
+      await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('still asks after a refused save', async () => {
+      const dataSource = await openPage(...components);
+      const input = await editSummary();
+      dataSource.update.mockRejectedValueOnce(new Error('No stock'));
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await act(async () => { fireEvent.keyDown(input, saveKey); });
+      await waitFor(() => expect(document.body.textContent).toContain('No stock'));
+      const here = at.current;
+      otherPage();
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(at.current).toBe(here);
+    });
   });
 });
