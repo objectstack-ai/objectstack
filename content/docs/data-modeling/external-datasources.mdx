@@ -122,8 +122,8 @@ after the point. A key with more of them is refused: `"1.4"` over a `decimal(20,
 `"1.504"` over a `decimal(10,2)`, where `"1.50"` is still found. An exponent
 (`"1e0"`), which these columns cannot read, is refused too. Over a `float` or `real` key on SQL Server, MySQL and
 PostgreSQL, a fraction or an exponent is refused when no JavaScript number holds it exactly, a
-whole number past 2^53 included, so send `"1e+21"` as its digits. Over a SQL
-Server `real` key, one with more than six digits is taken only as the record answers it. Over a SQL Server
+whole number past 2^53 included, so send `"1e+21"` as its digits. On SQL Server
+one too small for the type is refused as well. Over a SQL Server `real` key, one with more than six digits is taken only as the record answers it. Over a SQL Server
 `decimal`, `numeric`, `money`, `float` or `real` key, a text of digits and signs that is not a
 plain number is refused too. Over a SQL Server `bit` key `"true"` and `"false"` name 1 and 0,
 and every whole number but 0 names 1. Any other text that is no number answers the database's own

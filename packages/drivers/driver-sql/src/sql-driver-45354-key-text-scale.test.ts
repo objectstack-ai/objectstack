@@ -69,7 +69,7 @@ const TYPES: readonly KeyType[] = [
   },
   { type: 'money', digits: 4, keys: ['1', '1.5'], names: [['1.0000', '1.00000'], ['1.50']], refused: ['1.00004', '1.50001', '1e0'] },
   { type: 'smallmoney', digits: 4, keys: ['-1.5', '1'], names: [['-1.5', '-1.50000'], ['1.0']], refused: ['-1.50001', '1.00004', '-1.5e0'] },
-  { type: 'real', digits: null, keys: ['-1.5', '2'], names: [['-1.50', '-15e-1'], ['2.0', '2e0', '2.', '+2.', '2.e0', '.2e1']], refused: ['-1.50000000000000000001', '-1.50000001', '2.0000001', '20000001e-7'] },
+  { type: 'real', digits: null, keys: ['-1.1', '2'], names: [['-1.1', '-1.10', '-11e-1'], ['2.0', '2e0', '2.', '+2.', '2.e0', '.2e1']], refused: ['-1.10000000000000000001', '-1.1000001', '2.0000001', '20000001e-7'] },
   { type: 'bit', digits: 0, keys: ['0', '1'], names: [['0'], ['1']], refused: ['1.4', '0.5', '-0.5', '1.0', '1e0'] },
   {
     type: 'float', digits: null, keys: ['1.5', '9007199254740992'],
@@ -256,6 +256,26 @@ if (!MSSQL_FEDERATION_CELL.available) {
       }
       expect(await stored()).toEqual(keys);
     });
+
+    for (const [type, kept, refused, other] of [
+      ['float', '2.2250738585072014e-308', ['1e-320', '-1e-320', '5e-324', '2e-308', '1e-400'], []],
+      ['real', '1.17549435e-38', ['1e-60', '1e-45'], ['9.99995e-41', '-9.99995e-41']],
+    ] as const) {
+      it(`over a ${type} key: a number too small for the type is refused, and the smallest it keeps is found`, async () => {
+        await createTables(type, ['0', kept]);
+        const [{ id: key }] = await driver.find(NUMBERS, { where: { title: kept } } as never, BYPASS);
+        expect(await titles(NUMBERS, { id: String(key) }), String(key)).toEqual([kept]);
+        expect(await titles(NUMBERS, { id: '0.0' })).toEqual(['0']);
+        for (const id of refused) {
+          await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
+          await expect(titles(CHILDREN, { parent: id }), id).rejects.toMatchObject(refusedFilter);
+          await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toMatchObject(refusedWrite);
+        }
+        // The type keeps these, so they are taken, and name neither row.
+        for (const id of other) expect(await titles(NUMBERS, { id }), id).toEqual([]);
+        expect((await stored()).sort()).toEqual(['0', kept]);
+      });
+    }
 
     it('over a float key: digits name a whole number past 2^53, and an exponent does not', async () => {
       // JavaScript prints 10^21 as `1e+21`. The other databases refuse that text over a float too.

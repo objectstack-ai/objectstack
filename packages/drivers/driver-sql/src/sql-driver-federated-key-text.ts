@@ -82,10 +82,7 @@
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
  *
- * For that cost no whole number is judged on SQL Server. One the column cannot
- * hold is the server's own fault, but three types take it for another key: over a
- * `bit` every whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`), a
- * `float` or `real` rounds one of more digits than it keeps, as MySQL's does.
+ * For that cost a whole number is passed to SQL Server unjudged, over any type.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -194,6 +191,9 @@ function fitsScale(number: string, scale: number): boolean {
 const withDigits = (number: string): string =>
   number.replace(/^\+/, '').replace(/^(-?)\./, (_, sign: string) => `${sign}0.`).replace(/\.(?=e|$)/i, '');
 
+/** The smallest magnitude a `float` of SQL Server keeps. A smaller one is refused. */
+const SMALLEST_NORMAL = 2 ** -1022;
+
 /** Whether a 32-bit float names `number`: it is the value itself, or spells it in six digits. */
 function heldBySingle(number: number): boolean {
   const single = Math.fround(number);
@@ -223,7 +223,8 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   if (number !== undefined) {
     if (column.scale !== undefined) return fitsScale(number, column.scale) ? undefined : ROUNDED;
     const exact = column.whole ? undefined : exactNumberOf(column.loose ? withDigits(number) : number.replace(/^\+/, ''));
-    return exact === undefined || (column.single && !heldBySingle(exact)) ? ROUNDED : undefined;
+    if (exact === undefined || (column.single && !heldBySingle(exact))) return ROUNDED;
+    return column.loose && !column.single && exact !== 0 && Math.abs(exact) < SMALLEST_NORMAL ? ROUNDED : undefined;
   }
   const value = column.whole ? longInteger(text) : undefined;
   return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
