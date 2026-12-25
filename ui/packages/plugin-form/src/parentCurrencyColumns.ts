@@ -16,6 +16,7 @@
  */
 import { recordCurrencyPath, resolveFieldCurrency, withFollowedParent, type FieldCurrencyConfig } from '@object-ui/i18n';
 import type { ColumnCurrencies } from '@object-ui/fields';
+import { FILE_REFERENCE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/browser-safe';
 
 type CurrencyDef = { currencyConfig?: FieldCurrencyConfig };
 
@@ -39,10 +40,15 @@ export function parentCurrencyFieldsOf(
 }
 
 /**
- * The child fields that hold an amount of money (`currency`, or a `formula`
- * returning `currency`), by name, or `undefined` when none does. The line grid
- * reads a pick's target currency off these (`GridField`'s `columnFields`), as
- * the record form does (objectstack#36249).
+ * The child fields a line grid's column does not say enough about, by name, or
+ * `undefined` when there is none: `GridField`'s `columnFields`.
+ *
+ *  - One that holds an amount of money (`currency`, or a `formula` returning
+ *    `currency`): the grid reads a pick's target currency off it, as the record
+ *    form does (objectstack#36249).
+ *  - One that stores an object (an address, a location, a composite, …), or a
+ *    file with no cell of its own (a video): the grid draws it as a list does,
+ *    and does not open a text box over it (objectstack#45162).
  */
 export function currencyFieldDefsOf(
   childFields: Readonly<Record<string, unknown>> | null | undefined,
@@ -52,7 +58,9 @@ export function currencyFieldDefsOf(
   for (const [name, def] of Object.entries(childFields)) {
     const d = def as { type?: unknown; returnType?: unknown } | null;
     if (!d || typeof d !== 'object') continue;
-    if (d.type === 'currency' || (d.type === 'formula' && d.returnType === 'currency')) (out ??= {})[name] = def;
+    const money = d.type === 'currency' || (d.type === 'formula' && d.returnType === 'currency');
+    const object = STRUCTURED_JSON_TYPES.has(d.type as string) || FILE_REFERENCE_TYPES.has(d.type as string);
+    if (money || object) (out ??= {})[name] = def;
   }
   return out;
 }

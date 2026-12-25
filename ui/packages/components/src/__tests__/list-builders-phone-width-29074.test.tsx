@@ -77,7 +77,10 @@ describe('FilterBuilder below sm (objectstack#29074)', () => {
     expect(tokens(field.parentElement!)).toEqual(expect.arrayContaining(['col-span-4', 'max-sm:col-span-12']));
     expect(tokens(operator.parentElement!)).toEqual(expect.arrayContaining(['col-span-4', 'max-sm:col-span-6']));
     expect(tokens(field)).toEqual(expect.arrayContaining(['h-9', 'max-sm:h-11']));
-    expect(tokens(operator)).toEqual(expect.arrayContaining(['h-9', 'max-sm:h-11']));
+    // The operator is at least 44 px, not exactly: a long one wraps to a second
+    // line (objectstack#45035), so no fixed phone height may be left on it.
+    expect(tokens(operator)).toEqual(expect.arrayContaining(['h-9', 'max-sm:h-auto', 'max-sm:min-h-11']));
+    expect(tokens(operator).filter((t) => /^max-sm:(h|max-h)-/.test(t))).toEqual(['max-sm:h-auto']);
     const value = screen.getByPlaceholderText('Value');
     // 16 px text below sm keeps iOS Safari from zooming on focus.
     expect(tokens(value)).toEqual(expect.arrayContaining(['h-9', 'max-sm:h-11', 'max-sm:text-base']));

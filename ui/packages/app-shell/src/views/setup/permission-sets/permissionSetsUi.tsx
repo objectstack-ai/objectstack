@@ -97,17 +97,17 @@ export function HighPrivilegeTag({ className }: { className?: string }): React.R
   );
 }
 
-/** Object labels from the object registry, by name (`*` is every object). */
+/** Object labels from the object registry, by name (`*` is every object), with the served `isSystem` mark. */
 export function useObjectLabels(): {
   label: (name: string) => string;
-  objects: Array<{ name: string; label: string }>;
+  objects: Array<{ name: string; label: string; isSystem: boolean }>;
 } {
   const { c } = usePermissionSetsCopy();
   const { items } = useMetadataType('object');
   return React.useMemo(() => {
-    const objects: Array<{ name: string; label: string }> = [];
+    const objects: Array<{ name: string; label: string; isSystem: boolean }> = [];
     for (const o of Array.isArray(items) ? items : []) {
-      if (o && typeof o.name === 'string') objects.push({ name: o.name, label: typeof o.label === 'string' && o.label ? o.label : o.name });
+      if (o && typeof o.name === 'string') objects.push({ name: o.name, label: typeof o.label === 'string' && o.label ? o.label : o.name, isSystem: o.isSystem === true });
     }
     const byName = new Map(objects.map((o) => [o.name, o.label]));
     return {
