@@ -3006,6 +3006,20 @@ const fr = {
       gridOnly: 'Pour changer le propriétaire de plusieurs enregistrements à la fois, passez à une vue en grille.',
     },
     objectView: {
+      installedItems: {
+        queue: '{{count}} files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        queue_one: '{{count}} file de travail des applications installées est en vigueur et ne figure pas dans cette liste.',
+        queue_many: '{{count}} de files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        queue_other: '{{count}} files de travail des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule: '{{count}} règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule_one: '{{count}} règle d’attribution des applications installées est en vigueur et ne figure pas dans cette liste.',
+        assignmentRule_many: '{{count}} de règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        assignmentRule_other: '{{count}} règles d’attribution des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule: '{{count}} règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule_one: '{{count}} règle de partage des applications installées est en vigueur et ne figure pas dans cette liste.',
+        sharingRule_many: '{{count}} de règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+        sharingRule_other: '{{count}} règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Géré depuis le cloud : ajoutez les personnes ici, sur cette page. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
