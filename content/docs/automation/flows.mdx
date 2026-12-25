@@ -2136,8 +2136,8 @@ child has ended. While the child is being resumed, a resume of the parent answer
 **409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
 again once the child has paused again or ended. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
-the parent, the answer stays the same; the message and the server log name the
-parent run, and an operator ends it by cancelling that run
+the parent, or its failure could not, the answer stays the same; the message and
+the server log name the parent run, and an operator ends it by cancelling that run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`).
 
 **A calling run shows the form of the flow it called.** Reading the parent's
@@ -2148,8 +2148,8 @@ When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
 **A child that ended with no result gives none.** A child that was cancelled is the
-usual case; one that failed while the parent still waits is another. A resume of
-the parent then moves it on along the way the flow has for no result.
+usual case; one that failed while the parent could not be read is another. A resume
+of the parent then moves it on along the way the flow has for no result.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
