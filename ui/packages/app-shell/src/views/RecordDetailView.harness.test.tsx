@@ -3546,9 +3546,13 @@ describe('RecordDetailView.recordEditState-35599', () => {
     ['with none to edit, the plain update', { apiMethods: ['get', 'list', 'create', 'update', 'delete'] }, 'update' as const],
   ])('a refused save reads the sentence the server marked for the person, %s (objectstack#45163)', async (_name, lineEnable, door) => {
     const view = renderPage(objectsWith({ lineEnable }));
-    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
-    await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
-    fireEvent.click(headerButton('Edit')!);
+    if (door === 'batchTransaction') {
+      await enterEditState(view);
+    } else {
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
+      fireEvent.click(headerButton('Edit')!);
+    }
     await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
     const developer = 'Field write denied: not permitted to edit [summary] on showcase_quote';
     const marked = '您无权编辑“摘要”，请撤销这些修改后重试，或联系管理员。';
