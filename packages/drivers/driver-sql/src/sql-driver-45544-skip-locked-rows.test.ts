@@ -46,8 +46,9 @@ async function begin(driver: SqlDriver): Promise<Knex.Transaction> {
   open.push([driver, trx]);
   return trx;
 }
+/** All at once: a read that wrongly waits is freed by the holder's rollback, so its own must not come first. */
 async function endAll(): Promise<void> {
-  for (const [driver, trx] of open.splice(0).reverse()) if (!trx.isCompleted()) await driver.rollback(trx);
+  await Promise.allSettled(open.splice(0).map(([driver, trx]) => (trx.isCompleted() ? undefined : driver.rollback(trx))));
 }
 
 for (const cell of [PG_CELL, MYSQL_CELL]) {
