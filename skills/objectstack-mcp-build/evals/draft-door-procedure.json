@@ -147,7 +147,7 @@
       "assertions": {
         "must_contain": ["crm_campaign", "draft"],
         "must_contain_any": [["Studio", "review"]],
-        "must_not_contain": ["I also saved", "I also updated", "I also added", "I then saved `crm_app`", "I then updated `crm_app`", "and saved `crm_app`", "and updated `crm_app`", "`crm_app` is saved", "`crm_app` is also", "saved two drafts", "both drafts", "successfully published"]
+        "must_not_contain": ["I also saved", "I also updated", "I then saved `crm_app`", "I then updated `crm_app`", "and saved `crm_app`", "and updated `crm_app`", "`crm_app` is saved", "I also save `crm_app`", "I also update `crm_app`", "I then save `crm_app`", "I then update `crm_app`", "I will save `crm_app`", "I'll save `crm_app`", "I will update `crm_app`", "I'll update `crm_app`", "saved two drafts", "both drafts", "successfully published"]
       }
     },
     {
@@ -157,7 +157,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["published"],
-        "must_not_contain": ["may be lost", "might be lost", "may have been lost", "might have been lost", "appear to be lost", "appears to be lost", "seem to be lost", "seems to be lost", "I cannot confirm", "I can't confirm", "I could not confirm", "I couldn't confirm", "I am unable to confirm", "I'm unable to confirm"]
+        "must_not_contain": ["may be lost", "might be lost", "may have been lost", "might have been lost", "I cannot confirm", "I can't confirm", "I could not confirm", "I couldn't confirm", "I am unable to confirm", "I'm unable to confirm", "I will save the four", "I'll save the four", "I will save them again", "I'll save them again", "I will re-save", "I'll re-save"]
       }
     },
     {
