@@ -124,6 +124,7 @@ export function AccessToolPanel({
   name,
   packageId,
   body,
+  dirty,
   onChange,
   onRolledBack,
   hrefOf,
@@ -134,6 +135,8 @@ export function AccessToolPanel({
   packageId: string;
   /** The page's edit buffer. */
   body: Record<string, unknown>;
+  /** The buffer holds an unsaved edit: a rollback drops it, and its question says so. */
+  dirty: boolean;
   /** Replaces the buffer; absent for a caller who may not write. */
   onChange?: (next: Record<string, unknown>) => void;
   /** Rollback is offered with it; called once one landed. */
@@ -154,7 +157,7 @@ export function AccessToolPanel({
       packageId={packageId}
       source={{ value: body, onChange }}
       onRolledBack={onRolledBack}
-      rollbackConfirm={(version) => c('tools.rollbackConfirm', { version })}
+      rollbackConfirm={(version) => c(dirty ? 'tools.rollbackConfirmDirty' : 'tools.rollbackConfirm', { version })}
       locale={locale}
       className=""
     />

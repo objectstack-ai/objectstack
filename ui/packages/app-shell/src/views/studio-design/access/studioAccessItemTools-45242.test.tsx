@@ -6,7 +6,8 @@
  * the pages, their address and their buffer are real.
  *  1. References, History and Source are tabs of both pages, by address.
  *     Source edits the page's one buffer, so it is saved as a draft.
- *  2. A rollback's question says it takes effect now.
+ *  2. A rollback's question says it takes effect now, and that it drops an
+ *     unsaved edit, which it does.
  *  3. ‹ › walks the list in the list's order.
  *  4. The draft line opens the review, and so does a `?review=1` link, under
  *     StrictMode too; a draft the assistant left is said to be one.
@@ -244,6 +245,24 @@ describe.each(PAGES)('[objectstack#45242] the item tools on the %s page', (page)
     await waitFor(() => expect(writes.readSetForDraft.mock.calls.length).toBeGreaterThan(reads));
   });
 
+  it('drops an unsaved edit with the rollback, so the next save writes nothing it removed', async () => {
+    open(page, '&tab=history');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.({ ...bodyOf[page], description: '回滚前' }));
+    await screen.findByTestId(`studio-access-${page}-save`);
+    expect(toolPanel().rollbackConfirm?.(3)).toBe(
+      '恢复后立即生效，不等发布：版本 3 会替换已发布的版本。这个页面上未保存的改动会丢弃。',
+    );
+    const rolledBack = { ...bodyOf[page], label: '恢复后的名称' };
+    writes.readSetForDraft.mockResolvedValue(read(page, { body: rolledBack }));
+    await React.act(async () => toolPanel().onRolledBack?.());
+    await waitFor(() => expect(toolPanel().source?.value).toEqual(rolledBack));
+    expect(screen.queryByTestId(`studio-access-${page}-save`)).toBeNull();
+    React.act(() => toolPanel().source?.onChange?.({ ...toolPanel().source?.value, icon: 'key' }));
+    fireEvent.click(await screen.findByTestId(`studio-access-${page}-save`));
+    expect(await savedBody()).toEqual({ ...rolledBack, icon: 'key' });
+  });
+
   it('walks the list in its order', async () => {
     open(page);
     const pager = await screen.findByTestId('studio-access-pager');
@@ -448,16 +467,23 @@ describe('[objectstack#45242] the set page', () => {
       rowLevelSecurity: [rule],
       fields: { 'crm_account.phone': { readable: true, editable: false, when: "name = 'a'" } },
     };
-    const editBeside = async (over: Record<string, unknown>) => {
+    const editBeside = async (over: Record<string, unknown>, edit: Record<string, unknown> = {}) => {
       writes.readSetForDraft.mockResolvedValue(read('set', { body: stored, ...over }));
       open('set', '&tab=source');
       await screen.findByTestId('tool-panel');
-      React.act(() => toolPanel().source?.onChange?.({ ...stored, description: '改过' } as never));
+      React.act(() => toolPanel().source?.onChange?.({ ...stored, description: '改过', ...edit } as never));
     };
 
     it('hold no other edit', async () => {
       await editBeside({});
-      expect(await screen.findByTestId('studio-access-set-save')).toBeEnabled();
+      await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+      expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
+    });
+
+    it('hold none that moves the rule in the list', async () => {
+      const added = { ...rule, name: 'first', using: 'record.id == current_user.id' };
+      await editBeside({}, { rowLevelSecurity: [added, rule] });
+      await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
       expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
     });
 

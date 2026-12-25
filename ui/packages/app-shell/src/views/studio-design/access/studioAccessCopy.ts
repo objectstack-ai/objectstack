@@ -112,6 +112,7 @@ const EN = {
   'draft.aiLine': 'The AI assistant left unpublished changes here. They take effect when the package is published.',
 
   'tools.rollbackConfirm': 'This takes effect now, without publishing: version {version} replaces the published version.',
+  'tools.rollbackConfirmDirty': 'This takes effect now, without publishing: version {version} replaces the published version. Your unsaved changes on this page are discarded.',
   'rules.expressions': 'Rules as expressions',
   'rules.handWritten': 'Written by hand. Change it under “Rules as expressions” below.',
 
@@ -288,6 +289,7 @@ const ZH: Record<StudioAccessCopyKey, string> = {
   'draft.aiLine': 'AI 助手在这里留下了未发布的改动，发布软件包后生效。',
 
   'tools.rollbackConfirm': '恢复后立即生效，不等发布：版本 {version} 会替换已发布的版本。',
+  'tools.rollbackConfirmDirty': '恢复后立即生效，不等发布：版本 {version} 会替换已发布的版本。这个页面上未保存的改动会丢弃。',
   'rules.expressions': '用表达式编写规则',
   'rules.handWritten': '手写的规则。请在下方「用表达式编写规则」中修改。',
 

@@ -426,11 +426,15 @@ export function StudioAccessSetPage({
     return null;
   }
 
-  /** The published set changed under the page: it is read again, unless that would drop an unsaved edit. */
+  /**
+   * The published set changed under the page. An unsaved edit goes, as the question said: the buffer
+   * is the whole body from before the rollback, and saving it would write back what was rolled back.
+   */
   async function rolledBack() {
+    setEdit(null);
+    readAgain();
     onDraftSaved?.();
     await data.refresh();
-    if (!dirty) readAgain();
   }
 
   const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
@@ -512,6 +516,7 @@ export function StudioAccessSetPage({
             name={name}
             packageId={packageId}
             body={current}
+            dirty={dirty}
             onChange={onChange as ((next: Record<string, unknown>) => void) | undefined}
             onRolledBack={canWrite ? () => void rolledBack() : undefined}
             hrefOf={tabHref}
