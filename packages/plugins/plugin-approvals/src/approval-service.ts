@@ -6313,6 +6313,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
       throw err;
     }
+    const bySystem = context.isSystem === true;
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pending);
     // The caller, resolved once: the slot test below and the own-slot test in
     // the hand-off branch read the same answer.
@@ -6329,13 +6330,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // pending, so the slots handed over are theirs. The administrator's own id
     // is not one of them. A system caller is not a person moving a request: its
     // `from` stays the actor it names.
-    const replaced = viaOverride && !context.isSystem && input.from == null ? [...new Set(pending)] : undefined;
+    const replaced = viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined;
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     let next: string[];
     if (pending.includes(from)) {
       // Normal hand-off: the actor holds the slot being moved (or is a
       // system/admin caller acting on a real holder's slot).
-      if (!context.isSystem && !isOverride && slot === undefined) {
+      if (!bySystem && !isOverride && slot === undefined) {
         throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
       }
       // The platform's place on a request stays the platform's: it moves for
