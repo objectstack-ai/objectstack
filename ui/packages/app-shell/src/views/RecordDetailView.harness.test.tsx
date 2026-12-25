@@ -6572,3 +6572,218 @@ describe('RecordDetailView.unsavedFourCases-45197', () => {
     });
   });
 });
+
+// ── RecordDetailView.moreActionsWhileLoading-45476 ──────────────────────────
+
+/**
+ * The record header's `⋯` pressed before the page has all its answers
+ * (objectstack#45476). The header draws before the record, the check of what
+ * the reader may do with it, the pending approval and the object's own page
+ * arrive, and each of them changes what the `⋯` holds. A menu opened in that window is the one the reader keeps:
+ * the same menu stays open, gains the entries as they come, keeps the
+ * keyboard, and Escape closes it and returns to the `⋯`.
+ */
+describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'os_45476_order';
+  const REC = 'SO-1';
+  const REQUEST = 'req-45476';
+
+  const entry = (name: string, label: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target: `/apps/a/${name}`, locations: ['record_page'], component: 'action:menu', ...extra,
+  });
+  const objectDef = {
+    name: OBJECT,
+    label: 'Order',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+    actions: [entry('check_in', 'Check in', { visible: 'record.status == "open"' })],
+  };
+  const lever = (name: string, label: string, verb: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'api', method: 'POST', target: `/api/v1/approvals/requests/{id}/${verb}`,
+    visible: 'record.viewer.can_act', locations: ['record_section'], ...extra,
+  });
+  const REQUEST_DEF = {
+    name: 'sys_approval_request',
+    label: 'Approval Request',
+    fields: { id: { type: 'text', label: 'Id' }, status: { type: 'text', label: 'Status' } },
+    actions: [
+      lever('approval_approve', 'Approve', 'approve', { variant: 'primary' }),
+      lever('approval_reject', 'Reject', 'reject', { variant: 'danger' }),
+      lever('approval_send_back', 'Send back', 'revise'),
+    ],
+  };
+  const requestRow = (viewer: Record<string, unknown>) => ({
+    id: REQUEST, process_name: 'flow:order_review', object_name: OBJECT, record_id: REC, status: 'pending',
+    submitter_id: 'u2', current_step: 'review', pending_approvers: ['u1'], lock_record: false, viewer,
+  });
+  const ME: MePermissionsAuthenticatedResponse = {
+    authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: false, objectsUsingQueues: [], permissionSets: [],
+    objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } }, fields: {},
+  };
+
+  /** An answer held back until the test lets it go. */
+  function held<T>(value: T) {
+    let release = () => {};
+    const answer = new Promise<T>((resolve) => { release = () => resolve(value); });
+    return { answer, release: () => act(async () => { release(); await answer; }) };
+  }
+
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null } = {}) {
+    const record = held({ id: REC, name: 'Order one', status: 'open' });
+    const verdict = held({ allowed: true, record: { visible: true } });
+    const approvals = held(request);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/security/explain')) return json(await verdict.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
+      if (url.includes(`/approvals/requests/${REQUEST}`)) return json(await approvals.answer);
+      if (url.includes('/approvals/requests')) {
+        const row = await approvals.answer;
+        return json({ data: row ? [row] : [] });
+      }
+      return json({ allowed: true, data: [] });
+    }));
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(() => record.answer),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = [objectDef];
+    const metadata = {
+      apps: [], objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'object' && name === REQUEST_DEF.name ? requestDef : null),
+    };
+    // The object's own page is read apart from the record when the app bundle does not hold the object.
+    const pages = ownPage ? held([ownPage]) : null;
+    function Metadata({ children }: { children: React.ReactNode }) {
+      const [read, setRead] = React.useState<unknown[] | null>(pages ? null : []);
+      React.useEffect(() => { void pages?.answer.then(setRead); }, []);
+      const value = React.useMemo(() => ({ ...metadata, readRecordPages: () => ({ pages: read ?? [], settled: !!read }) }) as never, [read]);
+      return <MetadataCtx.Provider value={value}>{children}</MetadataCtx.Provider>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <AdapterCtx.Provider value={dataSource as never}>
+          <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <Metadata>
+              <MePermissionsProvider initialPermissions={ME}>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                </Routes>
+              </MePermissionsProvider>
+            </Metadata>
+          </MemoryRouter>
+        </AdapterCtx.Provider>
+      </I18nProvider>,
+    );
+    return { record, verdict, approvals, pages: pages! };
+  }
+
+  const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  const more = () => screen.findByRole('button', { name: 'More actions' });
+  const items = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((el) => el.textContent?.trim());
+
+  /** Opens the `⋯` from the keyboard, so the menu holds the focus on its first entry. */
+  async function openMenu(): Promise<HTMLElement> {
+    const trigger = await more();
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    return menu;
+  }
+  async function escapeReturnsToMore() {
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // A menu open on a modal layer hides the page from roles; closed, the `⋯` is back.
+    const trigger = await more();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    RelatedCountStore._reset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and gains the entries of the record', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.verdict.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    expect(items()).not.toContain('Check in');
+    await page.record.release();
+    await waitFor(() => expect(items()).toContain('Check in'));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and keeps its entries when the permission check answers', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.record.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    await page.verdict.release();
+    await waitFor(() => expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete'])));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([
+    ['an approver', { can_act: true }, true],
+    ['a reader', { can_act: false }, false],
+  ])('for %s the menu stays open when the pending approval arrives', async (_who, viewer, acts) => {
+    width(1280);
+    const requestDef = held(REQUEST_DEF);
+    const page = mount({ request: requestRow(viewer), requestDef: requestDef.answer });
+    await page.record.release();
+    await page.verdict.release();
+    await openMenu();
+    await page.approvals.release();
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    await requestDef.release();
+    if (acts) await waitFor(() => expect(items()).toContain('Send back'));
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it('the menu stays open when the page of the object replaces the default one', async () => {
+    width(1280);
+    const page = mount({
+      ownPage: {
+        name: 'order_page', label: 'Order page', type: 'record', object: OBJECT, isDefault: true, aria: { ariaLabel: 'order_page' },
+        regions: [{ name: 'main', components: [{ type: 'page:header', properties: {} }, { type: 'text', properties: { content: 'Own page' } }] }],
+      },
+    });
+    await page.record.release();
+    await page.verdict.release();
+    await page.approvals.release();
+    await openMenu();
+    expect(screen.queryByText('Own page')).toBeNull();
+    await page.pages.release();
+    await waitFor(() => expect(screen.getByText('Own page')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+});
