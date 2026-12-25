@@ -95,7 +95,7 @@ async function renderMap(schema: any) {
   cleanup();
   capturedProps = null;
   render(<ObjectMap schema={schema} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   await waitFor(() => expect(capturedProps).not.toBeNull());
 }
 

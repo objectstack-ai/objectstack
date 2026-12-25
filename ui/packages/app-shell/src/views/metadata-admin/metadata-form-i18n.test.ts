@@ -66,8 +66,8 @@ describe('localizeMetadataForm — the spec form, in the author’s language', (
 
   it('leaves a type the overlay does not carry untouched', () => {
     const form = dashboardForm as unknown as Record<string, unknown>;
-    // `job` is no `METADATA_FORM_REGISTRY` type, so the overlay names no row for it.
-    expect(localizeMetadataForm(form, 'job', 'zh-CN')).toBe(form);
+    // `seed` is no `METADATA_FORM_REGISTRY` type, so the overlay names no row for it.
+    expect(localizeMetadataForm(form, 'seed', 'zh-CN')).toBe(form);
   });
 
   it('translates section headings — addressed by the SLUGGED label, not the label text', () => {
