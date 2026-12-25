@@ -740,10 +740,16 @@ export function useChatWithStop(
   gives `resumedAnswerIn(messages)`: whether the conversation as read from the
   store holds the answer this Continue gave. Until it does, a host leaves the
   streamed text on screen. `onError(error, turn)` names the turn the same way
-  for a stream that broke off. Both leave `resumedAnswerIn` out on a request
-  that was no Continue.
+  for a stream that broke off, so a host can look for the answer even when its
+  first read of the conversation fails with the connection. Both leave
+  `resumedAnswerIn` out on a request that was no Continue.
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
+- `reload` (Retry and Regenerate) names the turn its question belongs to, in a
+  restored conversation as in a live one: the `turnId` on the restored message
+  (`initialMessages`, or `setMessages` with the stored rows), and the message's
+  own id only when it carries none. The server then knows the turn, and does
+  not run and store the question a second time.
 
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 

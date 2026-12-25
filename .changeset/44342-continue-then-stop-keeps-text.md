@@ -10,8 +10,10 @@ Metadata-protocol: none
 
 After Continue, pressing Stop, or losing the connection, put the answer from before the Continue back on the screen, and the text that had streamed since was gone until a reload.
 
-- The streamed text stays, and the answer the Continue gave replaces it once the server has stored it, without a reload.
+- The streamed text stays, and the answer the Continue gave replaces it once the server has stored it, without a reload. This holds after a second Continue too.
+- When the connection is lost, the console now keeps looking for the stored answer after its first read fails. This holds for a first answer as well as for a continued one.
 - A continued answer whose stream breaks off, and whose stored answer does not arrive, shows Retry as any other answer does.
 - An answer the person stopped offers no Continue.
+- Retry and Regenerate in a conversation opened from history name the turn the question was stored under, not the id of its stored row. The server recognises the turn, as it does in a live conversation, so the question is not run and stored a second time.
 
 For a host of `useObjectChat`: after a Continue, the turn that `onStopped` names carries `resumedAnswerIn(messages)`, which says whether the stored conversation holds the answer that Continue gave. `onError` gets the same turn as an optional second argument. Nothing to migrate.
