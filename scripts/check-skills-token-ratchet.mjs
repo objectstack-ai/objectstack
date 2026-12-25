@@ -1780,7 +1780,22 @@ export const CEILINGS = new Map([
   // (§ Declared refusals, the table's `onError` row, the `ctx.session` row). 40121 -> 42368
   // bytes: the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42368 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10592],
+  // 10592 -> 10579 (#44628, the rest of this file's lines): LOWERED. The body shape says what a
+  // write that waits for a locked record throws (`LOCK_CONFLICT`, not carried out later); the
+  // `logic/` section names `os lint`'s `repeated-code` suggestion; the troubleshooting list
+  // teaches `os run`. PAID IN FULL inside the file, no raise, each cut keeping its other home:
+  // the "Why so few?" sentences on `findOne` and bulk writes (the events table), field masking
+  // there (§ Common Patterns), "best-effort" and the call form on the `ctx.log` row (the
+  // troubleshooting entry, the `log` capability row), "the engine's normal write path" in
+  // gotcha 2 (its heading), the three causes of a thrown body spelled out (capabilities,
+  // gotcha 2, sandbox restrictions), "open core since ADR-0132", the `tenancy` knob and
+  // `single` in the two-axes note (`rules/security.md` § Multi-tenancy, which it points to),
+  // the working-time clock of an approval (objectstack-automation, the platform catalog), the
+  // copy-paste example's second `export` statement, the Error Handling lead-in on abort and
+  // `onError` (the Before-vs-After table) and "go through `ctx.api`" in Best Practices (the
+  // `ctx.api` section). 42368 -> 42316 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42316 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10579],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
@@ -2890,7 +2905,14 @@ export const CEILINGS = new Map([
   // sentence restates another of this file. 18066 -> 18273 bytes; the measured remainder, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18273 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4569],
+  // 4569 -> 4568 (#44628, the rest of the stock work's lines): LOWERED. § Filtering teaches a
+  // rule that compares two stored fields of the record (`value: { $field: … }`). PAID IN FULL
+  // inside the file, no raise: the table of the object's allowed search set and the sentence
+  // on `searchable: false` (objectstack-data § Search Fields says both, and the file points
+  // there), and the mirror for a related record's title (the same section, and trap 2 of the
+  // data SKILL.md). 18273 -> 18271 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18271 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4568],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling

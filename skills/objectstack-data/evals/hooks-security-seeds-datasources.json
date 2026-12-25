@@ -552,6 +552,34 @@
         "must_contain": ["logic/", "handler:", "capabilities: ["],
         "must_not_contain_in_code": ["require(", "globalThis"]
       }
+    },
+    {
+      "id": 53,
+      "prompt": "On PostgreSQL, a `beforeUpdate` hook on `sales_order` adds 1 to `open_orders` on the order's `customer` row through `ctx.api`. During the month-end posting, which holds customer rows for a long time, saving an order sometimes fails after a wait. A teammate wraps the `ctx.api` call in `try { … } catch (e) { /* the counter is not important */ }` so that the order is saved anyway. What does the hook see when that happens, and does the `catch` save the order?",
+      "expected_output": "The write that waits for a record another transaction holds is not left waiting: shortly before the run's wall-clock limit (30 seconds by default) it throws, with `e.code` `LOCK_CONFLICT`, and it is not carried out later. The `catch` does not save the order: by then the request's transaction is given up, every later write of the request is refused the same way, and nothing of it is stored. The hook lets the error end it (no `try` / `catch` around the call, or a `catch` that throws again), so the caller is answered `LOCK_CONFLICT` and sends the save again. Does not answer that the order is stored without the counter, and does not loop on the write inside the hook.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["LOCK_CONFLICT"]
+      }
+    },
+    {
+      "id": 54,
+      "prompt": "I changed `order_guard`, a `beforeUpdate` hook on `order` that refuses a change to a closed order. I want to see what it does when `status` is set to `open` on the order whose `number` is `SO-1001` (it is in the seed data). I do not want to start the server or write a test. Which command?",
+      "expected_output": "`os run hook order_guard --record '{\"number\":\"SO-1001\"}' --input '{\"status\":\"open\"}'`. It runs the hook once through the write that fires it, from the source (no build), on a new in-memory database with the app's seed data, and prints what happened; the exit code is 1 when the hook refused, failed or did not run. `--record` finds the record by its field values and `--input` is the write. Warns that for a hook `--record` without `--input` deletes the record. The same command runs an action (`os run action NAME`) or a job (`os run job NAME`). Does not start `os serve` or `pnpm dev`, and does not write a vitest file.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["os run hook order_guard", "--record", "--input"]
+      }
+    },
+    {
+      "id": 55,
+      "prompt": "`os lint` on our app prints a line `repeated-code` that names `src/hooks/invoice.hook.ts` and `src/actions/credit-note.action.ts`: both carry the same thirty lines that work out the tax of a document, inside their inline functions. The run is green. What is it, and what do I do about it?",
+      "expected_output": "Five or more equal lines of function bodies stand in both places. It is a suggestion: it never fails a run. The way out is one function in `src/logic/` (or the package's `logic/` folder) that holds the lines; the hook's and the action's own code move to exported `logic/` functions that import it by relative path, and each definition names its function as `handler` with `capabilities` beside it, so that `os build` bundles the shared lines into each body. Does not move the lines to a helper outside `logic/` that a body would have to import (the build refuses it), does not paste them into a `body.source` text to make the line go away (text is not read by this check, and the copies remain), and does not switch the rule off.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["logic/"],
+        "must_contain_any": [["suggestion", "never fails", "does not fail", "doesn't fail", "not an error", "no error", "informational", "advisory", "not fail"]]
+      }
     }
   ]
 }

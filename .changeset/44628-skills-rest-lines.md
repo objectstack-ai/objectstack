@@ -1,0 +1,16 @@
+---
+'@objectstack/skills': patch
+---
+
+docs(skills): the skills teach `os run`, the `repeated-code` suggestion, a write that meets a locked record, and a list filter that compares two fields
+
+Clause-②: no
+Metadata-protocol: none
+
+An agent that builds an app from the skills alone did not know these, because each was documented only on the docs site:
+
+- **`objectstack-data`, record hooks.** `os run hook NAME --record … --input …` (an action or a job too) runs one of them once from the source, on a new in-memory database with the seed data, and the reference warns that `--record` alone deletes the record. `os lint` names equal lines of function bodies that stand in two places (`repeated-code`, a suggestion), and the way out is a function in `logic/`. A write that waits for a record another transaction holds throws `LOCK_CONFLICT` shortly before the run's wall-clock limit and is not carried out later; a hook lets that error end it.
+- **`objectstack-ui`, list views.** A filter rule compares two stored fields of the record, `value: { $field: 'on_order' }`: which operators, which fields, and that nothing is converted between currencies or units.
+- **`objectstack-ui`, actions.** An action `body` reads the organization's time zone as `ctx.timezone`; `${ctx.timezone}` in a `target` is still refused.
+
+Each file pays for its new text by deleting text that another place of the skills says; no file grows. Five eval cases cover the new text, and one existing case accepts three more wordings of a right answer.
