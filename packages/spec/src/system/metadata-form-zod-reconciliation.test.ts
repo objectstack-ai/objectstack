@@ -374,13 +374,16 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     ['surface', "the agent form no longer offers the product-surface pick (cloud#5023 slice 1, the card's item 3): an administrator's agent takes the schema default 'ask'. The key stays declared and authorable in source or through the metadata API"],
   ] as const).map(([key, why]): OmitEntry => ({ kind: 'omit', type: 'agent', path: ROOT_PATH, key, why })),
 
-  // [#13718] The three keys of a bundled `handler`: they exist in source only.
+  // [#13718, #45611] The keys of a bundled `handler`: they exist in source only.
   ...([
     ['hook', 'capabilities'],
     ['action', 'handler'],
     ['action', 'capabilities'],
     ['action', 'timeoutMs'],
+    ['hook', 'memoryMb'],
+    ['action', 'memoryMb'],
     ['job', 'capabilities'],
+    ['job', 'memoryMb'],
   ] as const).map(([type, key]): OmitEntry => ({
     kind: 'omit',
     type,
@@ -895,6 +898,13 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
   })),
+  {
+    kind: 'omit',
+    type: 'connector',
+    path: ROOT_PATH,
+    key: 'authentication',
+    why: "refused on an authored connector unless it is `none`, which is its default: this is the runtime shape that carries secrets inline, supplied by the plugin that registers the connector, and a saved connector is stored whole. The form offers `auth`, which names each secret by its reference",
+  },
   {
     kind: 'omit',
     type: 'job',
@@ -1951,7 +1961,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['book', 'doc', 'job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

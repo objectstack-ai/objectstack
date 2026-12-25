@@ -42,6 +42,7 @@
  * there stays exactly ONE copy of "translate a select option label".
  */
 
+import type { NotAnOption } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   isMultiValueField,
@@ -50,7 +51,8 @@ import {
   STANDARD_UNIT_NAMES,
   type DisplayNameObjectMeta,
 } from '@objectstack/spec/data';
-import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
+import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
+import type { MayTellOfField } from './field-read-admission.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -305,6 +307,47 @@ export function answerFilterOptionLabels(
     request.multiValue = multiValue;
   } catch (e) {
     logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
+ * [#45413] The caller's filter as sent, and the slot for the values in it that
+ * are none of their field's options (`filterValuesNotAnOption`,
+ * `@objectstack/core`), the options in `locale`. The slot stays unset where no
+ * query ran against the live source, or the options could not be read.
+ */
+export interface NotAnOptionRequest {
+  readonly filter: unknown;
+  readonly locale: string | undefined;
+  entries?: readonly NotAnOption[];
+}
+
+/**
+ * Answer `request`, once the query ran. A field is read off the registry's own
+ * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
+ * to `mayTell` before it is named: the slot holds only fields this caller may
+ * read and query on. No record is read, and a fault is logged and leaves the
+ * answer as it was.
+ */
+export async function answerNotAnOption(
+  request: NotAnOptionRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
+  logger?: { warn?(message: string): void },
+): Promise<void> {
+  try {
+    const found = filterValuesNotAnOption([request.filter], (field) => {
+      const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      if (!Array.isArray(meta?.options)) return undefined;
+      return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
+    });
+    const told: NotAnOption[] = [];
+    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    request.entries = told;
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
   }
 }
 

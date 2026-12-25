@@ -251,7 +251,7 @@ export function RecordEditUploadNotice({ face, reason }: { face: 'row' | 'bar'; 
     <div
       // `bar`: the header portals its buttons into the same bar, so the DOM
       // order is not the drawn order. `row`: a narrow header wraps the sentence.
-      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
+      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-end leading-tight'}
       data-record-edit-upload-notice={face}
     >
       <UploadInFlightNotice gate={reason ? { ...gate, reason } : gate} />

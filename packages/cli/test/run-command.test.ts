@@ -53,11 +53,17 @@ const FILES: Record<string, string> = {
     '}',
     '',
     'export const double = async (_input: unknown, ctx: any) => ({ twice: ctx.record.qty * 2 });',
+    '',
+    '// One block of 40 MB: more than the default limit of 32 MB.',
+    'export async function large(): Promise<void> {',
+    '  const block = new Uint8Array(40 * 1024 * 1024);',
+    "  if (block.length === 0) throw new Error('empty');",
+    '}',
   ].join('\n'),
   'objectstack.config.ts': `import { defineStack } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
 import { defineAction } from '@objectstack/spec/ui';
-import { double, keep } from './src/logic/note.js';
+import { double, keep, large } from './src/logic/note.js';
 
 export default defineStack({
   manifest: { id: 'com.example.run-one', name: 'Run one', namespace: 'ro', version: '1.0.0', type: 'app' },
@@ -68,7 +74,11 @@ export default defineStack({
   data: [{ object: 'ro_note', externalId: 'qty', records: [{ qty: 0 }, { qty: 21 }] }],
   hooks: [defineHook({ name: 'ro_keep', object: 'ro_note', events: ['beforeDelete'], handler: keep, capabilities: ['log'] })],
   actions: [defineAction({ name: 'ro_double', label: 'Double', objectName: 'ro_note', type: 'script', handler: double, capabilities: [], locations: ['record_page'] })],
-  jobs: [{ name: 'ro_quiet', label: 'Quiet', schedule: { type: 'cron', expression: '0 1 * * *' }, body: { language: 'js', source: 'return;', capabilities: [] } }],
+  jobs: [
+    { name: 'ro_quiet', label: 'Quiet', schedule: { type: 'cron', expression: '0 1 * * *' }, body: { language: 'js', source: 'return;', capabilities: [] } },
+    { name: 'ro_large', label: 'Large', schedule: { type: 'cron', expression: '0 2 * * *' }, handler: large, capabilities: [], memoryMb: 64 },
+    { name: 'ro_large_default', label: 'Large, default limit', schedule: { type: 'cron', expression: '0 3 * * *' }, handler: large, capabilities: [] },
+  ],
 });
 `,
 };
@@ -131,6 +141,14 @@ describe('os run', () => {
     const { code, report } = await run('job', 'ro_quiet');
     expect(code).toBe(0);
     expect(report).toMatch(/^job ro_quiet, as system\n(  writes to platform objects: .*\n)?✓ completed in \d+ ms\n/);
+  }, TIMEOUT);
+
+  it('runs a job within the memory limit that stands beside its function', async () => {
+    const allowed = await run('job', 'ro_large', '--json');
+    expect(JSON.parse(allowed.report)).toMatchObject({ verdict: 'completed' });
+    const short = await run('job', 'ro_large_default', '--json');
+    expect(short.code).toBe(1);
+    expect(short.report).toMatch(/out of memory/i);
   }, TIMEOUT);
 
   it('refuses a name that the app does not have, and names one that is near', async () => {

@@ -35,6 +35,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { ObjectDataTable } from './ObjectDataTable';
 import { OpenInListButton } from './OpenInListButton';
 import { DrillRecordList, drillListAvailable } from './DrillRecordList';
+import { withoutRecordIdLeg } from './drillConditions';
 
 export interface DrillDownDrawerProps {
   open: boolean;
@@ -58,8 +59,12 @@ export interface DrillDownDrawerProps {
   columns?: string[];
   /**
    * The fields the drilled number stands for — its grouped and measured
-   * fields — shown after the record's name when no `columns` whitelist is
-   * given (objectstack-ai/objectstack#36256 item 4). The reader adds the rest.
+   * fields. With no `columns` whitelist the list opens with the record's name
+   * and the object's `highlightFields` (else its first business fields),
+   * these fields always among them (objectstack-ai/objectstack#44995). The reader adds the rest.
+   * The record id and a hidden field draw no column. A 「is not null」 on one of
+   * these fields still filters the list, but is no chip: it is what counting
+   * the field means (objectstack-ai/objectstack#44995).
    */
   defaultColumns?: string[];
   /** Optional max rows. */
@@ -155,7 +160,7 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   title,
   target = 'drawer',
   objectName,
-  filter,
+  filter: givenFilter,
   dataSource,
   columns,
   defaultColumns,
@@ -164,6 +169,8 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   report,
   notice: givenNotice,
 }) => {
+  // Dropped here, once for the list and for 「Open in list」 (objectstack#44995).
+  const filter = React.useMemo(() => withoutRecordIdLeg(givenFilter), [givenFilter]);
   // A filter that is neither an object nor an array (a string, a number)
   // names no condition any read can carry: every list below would read it as
   // no filter and list every record (objectstack-ai/objectstack#36256). So no

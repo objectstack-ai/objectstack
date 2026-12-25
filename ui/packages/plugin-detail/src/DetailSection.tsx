@@ -1081,7 +1081,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           data-detail-field={field.name}
         >
           <span className="text-[15px] text-muted-foreground shrink-0">{fieldLabelText}</span>
-          <span className="text-[15px] text-foreground text-right break-words min-w-0 leading-snug">{displayValue}</span>
+          <span className="text-[15px] text-foreground text-end break-words min-w-0 leading-snug">{displayValue}</span>
         </div>
       );
     }
@@ -1456,7 +1456,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // (objectstack#36269). Forms, the designer preview and every other face
   // keep reading `collapsible`. An untitled section is the grid alone.
   if (frameless) {
-    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-left text-sm font-medium text-foreground';
+    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-start text-sm font-medium text-foreground';
     return (
       <ReferenceChipContext.Provider value>
       <section
@@ -1564,7 +1564,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
+                className="flex w-full items-center justify-between text-start rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
               >
                 <span className="flex items-center gap-2">
                   {section.icon && <SectionIcon name={section.icon} />}

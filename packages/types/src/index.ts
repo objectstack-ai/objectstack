@@ -14,6 +14,7 @@ export * from './env.js';
 // this package, so adopting the rule adds no edge.
 export * from './in-process-session-read.js';
 export * from './error-leak.js';
+export * from './flow-run-fault.js';
 // [#17681] The SIBLING question, kept deliberately separate: `error-leak.js`
 // asks "is this message a driver dump?", this asks "did the JS RUNTIME raise
 // it?" — the crash-vs-refusal half of what a door does with a sandboxed body's

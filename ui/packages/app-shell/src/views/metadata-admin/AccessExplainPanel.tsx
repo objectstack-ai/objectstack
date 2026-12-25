@@ -888,7 +888,7 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
                               <p className="text-[10px] font-medium text-muted-foreground/70">
                                 {t('engine.studio.access.explain.effectiveRowFilter', locale)}
                               </p>
-                              <pre className="mt-0.5 overflow-x-auto rounded border bg-background/60 p-1.5 font-mono text-[10px] leading-snug">
+                              <pre dir="ltr" className="mt-0.5 overflow-x-auto rounded border bg-background/60 p-1.5 font-mono text-[10px] leading-snug">
                                 {JSON.stringify(l.record.rowFilter, null, 2)}
                               </pre>
                             </div>
@@ -906,7 +906,7 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
                   <p className="mb-1 text-[11px] font-medium text-muted-foreground">
                     {t('engine.studio.access.explain.readFilter', locale)}
                   </p>
-                  <pre className="overflow-x-auto rounded-md border bg-muted/30 p-2 font-mono text-[11px] leading-snug">
+                  <pre dir="ltr" className="overflow-x-auto rounded-md border bg-muted/30 p-2 font-mono text-[11px] leading-snug">
                     {JSON.stringify(decision.readFilter, null, 2)}
                   </pre>
                 </div>

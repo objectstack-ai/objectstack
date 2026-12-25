@@ -1299,7 +1299,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the drawer over the still-intact list; a heavy one is the detail route.
   // `replace: true` swaps out the transient `?form=…` entry so Back returns
   // to the pre-create origin.
-  const handleRecordFormSuccess = useCallback(async (saved: any, outcome?: { createMore?: boolean }) => {
+  const handleRecordFormSuccess = useCallback(async (saved: any, outcome?: { createMore?: boolean; openSaved?: boolean }) => {
     // Child task (objectstack-ai/objectstack#2604 D3): the parent detail must stay EXACTLY as it was —
     // active tab, scroll, everything. So do NOT go through crud_success;
     // the child's open related lists refetch on their own via the
@@ -1320,10 +1320,12 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     // the form still shows the source, and is not a list to draw a drawer
     // over. Back returns to it; the back link names the object's list. One made
     // over the object's own list lands as any create from that list, below.
+    // So does 「Open saved version」 (objectstack#44545), wherever the form was:
+    // its record is what the person asked to see.
     const savedId = saved?.id ?? saved?._id;
     const baseUrl = appSegment ? `/apps/${appSegment}` : '';
     const copiedOffList = isChildFormTask || location.pathname.startsWith(`${baseUrl}/${formObjectDef?.name}/record/`);
-    if (overlayDuplicate && formObjectDef && savedId != null && savedId !== '' && copiedOffList) {
+    if (((overlayDuplicate && copiedOffList) || outcome?.openSaved) && formObjectDef && savedId != null && savedId !== '') {
       if (isChildFormTask) toastRecordSave(toast, recordSaveMessage(saved), feedback);
       else handleCrudSuccess(saved, feedback);
       navigate(`${baseUrl}/${formObjectDef.name}/record/${encodeURIComponent(String(savedId))}`, {

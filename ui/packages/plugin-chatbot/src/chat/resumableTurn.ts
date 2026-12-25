@@ -22,11 +22,13 @@ export interface ResumableTurn {
  * Only the conversation's last message qualifies, and only when it is an
  * answer that has finished streaming and whose turn end says the server would
  * accept a resume with resumes left. A message sent after the answer makes it
- * no longer the last one, so the control goes away with it.
+ * no longer the last one, so the control goes away with it. Nor does an answer
+ * the person stopped: a stopped turn never runs again, and after Continue and
+ * Stop the turn end on it is still the one from before the Continue.
  */
 export function resumableTurnOf(messages: readonly ChatbotEnhancedMessage[]): ResumableTurn | undefined {
   const last = messages[messages.length - 1];
-  if (!last || last.role !== 'assistant' || last.streaming) return undefined;
+  if (!last || last.role !== 'assistant' || last.streaming || last.stopped) return undefined;
   const end = last.turnEnd;
   if (!end || !end.resumable || end.resumesLeft < 1) return undefined;
   return { messageId: last.id, turnId: end.turnId, resumesLeft: end.resumesLeft };

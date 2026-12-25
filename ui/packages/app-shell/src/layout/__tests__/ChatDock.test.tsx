@@ -237,6 +237,37 @@ describe('ChatDockMobileSheet', () => {
   });
 });
 
+describe.each([
+  { dir: 'ltr', widen: -1 },
+  { dir: 'rtl', widen: 1 },
+])('the rail\'s resize edge in a $dir page (objectstack#44676)', ({ dir, widen }) => {
+  function Rail() {
+    return (
+      <ChatDockPanel dock={{ ...useChatDockState(), expanded: true }}>
+        <div />
+      </ChatDockPanel>
+    );
+  }
+
+  it('widens the rail when dragged toward the page', () => {
+    window.localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
+    document.documentElement.setAttribute('dir', dir);
+    try {
+      render(<Rail />);
+      const width = () => parseFloat(screen.getByTestId('chat-dock-panel').style.width);
+      const before = width();
+      fireEvent.pointerDown(screen.getByRole('separator'), { clientX: 800 });
+      fireEvent.pointerMove(window, { clientX: 800 + widen * 40 });
+      fireEvent.pointerUp(window, { clientX: 800 + widen * 40 });
+      expect(width()).toBe(before + 40);
+    } finally {
+      document.documentElement.removeAttribute('dir');
+      window.localStorage.clear();
+    }
+  });
+});
+
 describe('useChatDockState — full window (objectstack#34608)', () => {
   function Probe({ onState }: { onState: (s: ChatDockState) => void }) {
     onState(useChatDockState({ persistFullWindow: true }));

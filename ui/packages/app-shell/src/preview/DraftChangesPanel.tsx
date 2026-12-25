@@ -1940,7 +1940,7 @@ export function DraftChangesPanel({
                         onClick={() => toggleExpanded(key)}
                         aria-expanded={isExpanded}
                         title={isUnchanged ? noChangeText : undefined}
-                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-muted/50"
+                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start hover:bg-muted/50"
                         data-testid="draft-entry-toggle"
                       >
                         {isExpanded ? (
@@ -2055,7 +2055,7 @@ export function DraftChangesPanel({
                   ) : (
                     <span className="text-[11px] font-medium text-amber-900 dark:text-amber-200">{heading}</span>
                   )}
-                  <ul className="mt-0.5 flex list-disc flex-col gap-1 pl-4">
+                  <ul className="mt-0.5 flex list-disc flex-col gap-1 ps-4">
                     {items.map((c, i) => (
                       <li
                         key={i}
