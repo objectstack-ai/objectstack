@@ -10,15 +10,16 @@ Skills-docs: none — no published skill says which ids an external table takes;
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a number key of an external SQL Server table with a fraction or an exponent the column does not hold, and the caller sends the key's digits instead -->
 
-**BREAKING** for a caller that names a number key of an external SQL Server table with a number the column does not hold.
+**BREAKING** for a caller that names a number key of an external SQL Server table with a number the column does not hold, or does not write its digits plainly.
 
 SQL Server turns such a text into the column's own type, and a `decimal`, `numeric` or `money` column rounds it. On an external object that declares `id` as text over a `decimal(20,0)` key, a find, an update or a delete by `"1.4"` answered, changed or removed the row whose key is `1`, and reported success.
 
-- FROM an id with more digits after the point than the key column keeps reaching the row of the rounded number, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as the record answers it.
+- An id with more digits after the point than the key column keeps no longer reaches the row of the rounded number. It answers `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as the record answers it.
 - The same `400` replaces the `500` SQL Server answered for a fraction or an exponent over a whole-number or `bit` key, and for an exponent over a `decimal`, `numeric` or `money` key. Over a `float` or `real` key, a fraction or an exponent that no JavaScript number holds is refused.
+- Over a `decimal`, `numeric`, `money`, `float` or `real` key, a number that is not plainly written gets the same `400`, whether or not SQL Server reads it: a sign apart from its digits, a currency sign, a comma, a `d` for the exponent. Over `money`, `"$1"` and `"1,000"` named the keys 1 and 1000 before, and are now refused. The fix is to send the digits alone.
 - A filter on a lookup whose remote column is a number follows the same rule.
 - A number the column holds is still found in any spelling: `"1.50"` and `"1.500"` over a `decimal(10,2)`, `"1.0"` over a `decimal(20,0)`. A table whose key is text is unchanged. So is a whole number: over a `bit` key every one but `0` still names `1`.
 
 On PostgreSQL, a table may hold a text column and a number column whose names differ in case only, such as `"ID"` and `id`. An object whose `id` maps to the text one answered `400` for a key such as `"1.0"`, though a row has it. Each column is now judged by its own type.
 
-The driver asks SQL Server for the table's column types the first time a request carries a fraction or an exponent, once per table. A whole id costs no extra statement.
+The driver asks SQL Server for the table's column types the first time a request carries a fraction, an exponent or digits written with other signs (`"2024-01"`), once per table. A whole id costs no extra statement.

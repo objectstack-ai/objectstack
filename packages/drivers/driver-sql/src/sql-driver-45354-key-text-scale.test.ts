@@ -43,19 +43,28 @@ interface KeyType {
   refused: readonly string[];
 }
 
+/** Numbers that are not plainly written: a sign apart, a currency sign, commas, another exponent letter, a NUL. */
+const LOOSE = [
+  '- 1.4', '+ 1.4', '- 1', '$1.00004', '-$1.4', '$ 1', '$1', '\u20ac1.00004', '\\1.4', '1.00004$', '1,000.00004', '1,4', '1,',
+  '1.0,0004', '1.00000000000000001d0', '1d0', '1\u0000', '1\u0000abc', '1.4\u0085', '1.4-', '1 000',
+];
+
 const TYPES: readonly KeyType[] = [
   {
     type: 'decimal(20,0)', digits: 0, keys: ['1', '2'],
     names: [['1', '1.', '1.0', '1.000', ' +1.0 '], ['2', '2.0']],
     refused: ['1.4', '0.5', '.5', '1.50', '1.0001', ' 1.4 ', '+1.4', '1e0', '10e-1'],
   },
-  { type: 'numeric(5,0)', digits: 0, keys: ['1', '2'], names: [['1.0'], ['2.0']], refused: ['1.4', '1.50', '2.49'] },
+  { type: 'numeric(5,0)', digits: 0, keys: ['-1', '2'], names: [['-1', '-1.0'], ['2.0']], refused: ['-1.4', '-0.5', '2.49', '1.50'] },
   {
     type: 'decimal(10,2)', digits: 2, keys: ['1', '1.50'],
     names: [['1', '1.00', '1.000'], ['1.5', '1.50', '1.5000', '+1.5']],
     refused: ['1.504', '1.499', '1.001', '1.5e0'],
   },
   { type: 'money', digits: 4, keys: ['1', '1.5'], names: [['1.0000', '1.00000'], ['1.50']], refused: ['1.00004', '1.50001', '1e0'] },
+  { type: 'smallmoney', digits: 4, keys: ['-1.5', '1'], names: [['-1.5', '-1.50000'], ['1.0']], refused: ['-1.50001', '1.00004', '-1.5e0'] },
+  { type: 'real', digits: null, keys: ['-1.5', '2'], names: [['-1.50', '-15e-1'], ['2.0', '2e0']], refused: ['-1.50000000000000000001'] },
+  { type: 'bit', digits: 0, keys: ['0', '1'], names: [['0'], ['1']], refused: ['1.4', '0.5', '-0.5', '1.0', '1e0'] },
   {
     type: 'float', digits: null, keys: ['1.5', '9007199254740992'],
     names: [['1.50', '1.5e0', '15e-1'], ['9007199254740992']],
@@ -128,6 +137,7 @@ if (!MSSQL_FEDERATION_CELL.available) {
             ['delete', () => driver.delete(NUMBERS, id, BYPASS)],
             ['bulkDelete', () => driver.bulkDelete(NUMBERS, [keys[0], id], BYPASS)],
             ['create', () => driver.create(NUMBERS, { id, title: 'x' }, BYPASS)],
+            ['upsert', () => driver.upsert(NUMBERS, { id, title: 'x' }, ['id'], BYPASS)],
             ['bulkCreate', () => driver.bulkCreate(NUMBERS, [{ id: '7', title: 'x' }, { id, title: 'x' }], BYPASS)],
           ] as const) {
             await expect(call(), `${door} ${id}`).rejects.toMatchObject(refusedWrite);
@@ -165,9 +175,38 @@ if (!MSSQL_FEDERATION_CELL.available) {
       });
     }
 
+    for (const type of ['decimal(20,0)', 'decimal(10,2)', 'money', 'smallmoney', 'float', 'real']) {
+      it(`non-plain numeric text over a ${type} key is refused, and no row changes`, async () => {
+        const keys = ['-1', '1', '14', '1000'];
+        await createTables(type, keys);
+        for (const id of LOOSE) {
+          const label = JSON.stringify(id);
+          await expect(titles(NUMBERS, { id }), label).rejects.toMatchObject(refusedFilter);
+          await expect(titles(CHILDREN, { parent: { $in: ['1', id] } }), `parent ${label}`).rejects.toMatchObject(refusedFilter);
+          await expect(driver.updateMany(NUMBERS, { where: { id } } as never, { title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedFilter);
+          await expect(driver.deleteMany(NUMBERS, { where: { id } } as never, BYPASS), label).rejects.toMatchObject(refusedFilter);
+          await expect(driver.update(NUMBERS, id, { title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedWrite);
+          await expect(driver.delete(NUMBERS, id, BYPASS), label).rejects.toMatchObject(refusedWrite);
+          await expect(driver.create(NUMBERS, { id, title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedWrite);
+        }
+        expect(await stored()).toEqual(keys);
+      });
+    }
+
+    it('over a float key: digits name a whole number past 2^53, and an exponent does not', async () => {
+      // JavaScript prints 10^21 as `1e+21`. The other databases refuse that text over a float too.
+      await createTables('float', ['1000000000000000000000']);
+      expect(await titles(NUMBERS, { id: '1000000000000000000000' })).toEqual(['1000000000000000000000']);
+      for (const id of ['1e+21', '1e21']) {
+        await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
+        await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toMatchObject(refusedWrite);
+      }
+      expect(await stored()).toHaveLength(1);
+    });
+
     it('a text key keeps such a text as an ordinary key', async () => {
       await createTables('int', []);
-      for (const id of ['1.4', '1.0', '7e22']) {
+      for (const id of ['1.4', '1.0', '7e22', '$1.4', '1,000', '- 1.4', '2024-01']) {
         await run(`insert into ${TEXTS} values ('${id}', 'kept')`);
         expect(await titles(TEXTS, { id }), id).toEqual(['kept']);
         expect(await driver.delete(TEXTS, id, BYPASS), id).toBe(true);
@@ -239,10 +278,29 @@ describe('the SQL Server rule for a fraction, with no server', () => {
     });
   }
 
+  it('refuses non-plain numeric text over a key that rounds, and leaves it to the server over a whole one', async () => {
+    for (const [type, digits, rounds] of [
+      ['decimal', 0, true], ['numeric', 2, true], ['money', 4, true], ['smallmoney', 4, true], ['float', null, true], ['real', null, true],
+      ['bigint', 0, false], ['int', 0, false], ['bit', 0, false],
+    ] as const) {
+      const { keys, filter } = column(type, digits);
+      for (const id of LOOSE) {
+        const label = `${type} ${JSON.stringify(id)}`;
+        if (rounds) {
+          await expect(keys(id), label).rejects.toMatchObject(refusedWrite);
+          await expect(filter(id), label).rejects.toMatchObject(refusedFilter);
+        } else {
+          await expect(keys(id), label).resolves.toBeUndefined();
+          await expect(filter(id), label).resolves.toBeUndefined();
+        }
+      }
+    }
+  });
+
   it('takes such a text over a key that is no number', async () => {
     for (const type of ['nvarchar', 'uniqueidentifier']) {
       const { keys, filter } = column(type, 0);
-      for (const id of ['1.4', '1e0']) {
+      for (const id of ['1.4', '1e0', ...LOOSE]) {
         await expect(keys(id), `${type} ${id}`).resolves.toBeUndefined();
         await expect(filter(id), `${type} ${id}`).resolves.toBeUndefined();
       }

@@ -216,8 +216,8 @@ if (!MSSQL_FEDERATION_CELL.available) {
         await call().catch(() => undefined);
         return statements.slice(before);
       };
-      // `abc` and `$1` the server judges itself.
-      for (const id of ['1', '7', 'abc', '$1']) {
+      // `abc` the server judges itself.
+      for (const id of ['1', '7', 'abc']) {
         expect(await sent(() => driver.find(NUMBERS, { where: { id } } as never, BYPASS)), `find ${id}`).toHaveLength(1);
         expect(await sent(() => driver.find(CHILDREN, { where: { parent: { $in: [id] } } } as never, BYPASS)), `lookup ${id}`).toHaveLength(1);
         expect(await sent(() => driver.updateMany(NUMBERS, { where: { id } } as never, { title: '1' }, BYPASS)), `updateMany ${id}`).toHaveLength(1);

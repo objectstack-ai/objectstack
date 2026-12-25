@@ -20,11 +20,11 @@
  * | The key's column | Refused |
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
- * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit |
+ * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit, and a number that is not plainly written |
  * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
  * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
- * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit |
+ * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, a number that is not plainly written |
  * | anything else (text, a uuid) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
@@ -45,6 +45,13 @@
  * nothing, so they are not counted. These types read no exponent, and the
  * integers and `bit` neither that nor a fraction: such a text was a fault that
  * left as a 500, and is refused with the others.
+ *
+ * It also reads numbers that are not plainly written, and rounds them the same
+ * way: a sign apart from its digits over `decimal` and `money`, a currency sign,
+ * commas and a backslash over `money`, a `d` for the exponent and whatever
+ * follows a NUL over `float`. Which it takes differs by type, so over a type that
+ * rounds every such text is refused ({@link isLooseNumber}), whole ones too
+ * (`'$1'`). An integer or a `bit` rounds none, and answers it as before.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -69,15 +76,18 @@
  * A walk of the filter. The catalog is read only for an external object's table
  * that is sent a text of the suspect form, once per table and knex client; on
  * MySQL that is any text that is no number, so an external table keyed by text
- * costs that one read too. On SQL Server it is a fraction, an exponent, or a
- * text with no letter and no digit, so an ordinary whole id costs no read there.
+ * costs that one read too. On SQL Server it is a fraction, an exponent, a text
+ * with no letter and no digit, or digits written with other signs (`'2024-01'`),
+ * so an ordinary whole id, and most ids with a letter, cost no read there.
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
  *
  * For that cost no whole number is judged on SQL Server. One the column cannot
- * hold is the server's own fault, but two types take it for another key: over a
- * `bit` every whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`), and a
- * `float` rounds one past 2^53, as MySQL's does.
+ * hold is the server's own fault, but three types take it for another key: over a
+ * `bit` every whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`), a
+ * `float` rounds one past 2^53, as MySQL's does, and a `real` one past 2^24. A
+ * `real` also rounds a fraction that a double holds: `'16777216.5'` reaches the
+ * row keyed 16777216.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -116,6 +126,8 @@ interface KeyColumn {
   readonly misreads?: (text: string) => boolean;
   /** No spelling of a number is refused: it is compared exactly. */
   readonly exact: boolean;
+  /** Rounds, and reads numbers that are not plainly written: {@link isLooseNumber}. */
+  readonly loose?: boolean;
   /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
   readonly scale?: number;
 }
@@ -134,6 +146,16 @@ const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?
 const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
 const INTEGER = /^\s*[+-]?\d+\s*$/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** No letter but an exponent's, up to the end or a NUL, where SQL Server's `float` stops reading. */
+const NO_WORD = /^(?:[dDeE]|\P{L})*(?:\0|$)/u;
+
+/**
+ * Whether `text` has a digit and could be a number SQL Server reads though it is
+ * not plainly written (`'$1.4'`, `'1,000'`, `'- 1.4'`). Wider than what it reads:
+ * the rest it answers with a fault.
+ */
+const isLooseNumber = (text: string): boolean =>
+  /\d/.test(text) && !INTEGER.test(text) && !FRACTION_OR_EXPONENT.test(text) && NO_WORD.test(text);
 
 /** By the dialect knex compiles for: the texts a number column reads as a number though they are none. */
 const MISREADS: Readonly<Record<string, (text: string) => boolean>> = {
@@ -151,7 +173,7 @@ const MYSQL_INTEGER: KeyColumn = { ...SQLITE_INTEGER, misreads: MISREADS.mysql }
 const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
 const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
 const MSSQL_INTEGER: KeyColumn = { ...PG_INTEGER, misreads: MISREADS.mssql };
-const MSSQL_FLOAT: KeyColumn = { ...MSSQL_INTEGER, whole: false };
+const MSSQL_FLOAT: KeyColumn = { ...MSSQL_INTEGER, whole: false, loose: true };
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
 function longInteger(text: string): bigint | undefined {
@@ -176,7 +198,7 @@ function isSuspect(text: unknown, dialect: string): text is string {
   if (MISREADS[dialect]?.(text)) return true;
   if (FRACTION_OR_EXPONENT.test(text)) return true;
   // A whole number is not judged on SQL Server: see the module docblock.
-  if (dialect === 'mssql') return false;
+  if (dialect === 'mssql') return isLooseNumber(text);
   const value = longInteger(text);
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
@@ -186,6 +208,7 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   if (typeof text !== 'string') return undefined;
   if (column.misreads?.(text)) return NOT_A_NUMBER;
   if (column.exact) return undefined;
+  if (column.loose && isLooseNumber(text)) return NOT_PLAIN;
   const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
   if (number !== undefined) {
     const held = column.scale !== undefined
@@ -474,6 +497,9 @@ const ROUNDED =
 const NOT_A_NUMBER =
   'is empty, or is not a number, and the key is a number in the database. ' +
   'The database would read it as the number it starts with, or as 0, so it could reach another record.';
+const NOT_PLAIN =
+  'is not written as a plain number, and the key is a number in the database. ' +
+  'The database could read it as a number and round it, so it could reach another record.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 
 /** What {@link assertExactKeyText} reads from the driver. */
