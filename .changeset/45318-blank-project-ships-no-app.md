@@ -15,5 +15,5 @@ The Starter template is unchanged, and so is every project already created: its 
 
 1. Delete `src/apps/main.app.ts` and its export line in `src/apps/index.ts`.
 2. Delete the `apps` entry in each file of `src/translations/`.
-3. `app.test.ts` reads that app's menu: point it at an app of your own, or delete the case.
+3. Replace `app.test.ts`: its one case reads that app's menu. Create a new Blank project in another directory (`npm create objectstack@latest scratch -- --template blank --skip-install`) and copy its `app.test.ts` over yours. The file names no project, so it needs no edit.
 4. Run `pnpm validate` and `pnpm test`.
