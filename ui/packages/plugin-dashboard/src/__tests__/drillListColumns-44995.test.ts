@@ -1,43 +1,27 @@
 /**
- * objectstack-ai/objectstack#44995 — the columns the list behind a number
- * opens with when nobody names any: the object's default list view's.
+ * objectstack-ai/objectstack#44995 — the columns of the list behind a number.
  */
 import { describe, it, expect } from 'vitest';
-import { defaultListColumns, uniformColumns, withDrilledFields } from '../drillListColumns';
+import { drillListFields, uniformColumns } from '../drillListColumns';
 
-const view = (over: Record<string, unknown>) => ({ name: 'line.default', isDefault: true, columns: ['order', 'customer'], ...over });
+describe('drillListFields', () => {
+  const highlights = ['customer', 'item', 'open', 'reserved', 'promised', 'warehouse'];
 
-describe('defaultListColumns', () => {
-  it('reads the view marked default, in its order, and no other view', () => {
-    expect(defaultListColumns([{ name: 'line.late', isDefault: false, columns: ['due'] }, view({})])).toEqual(['order', 'customer']);
-    expect(defaultListColumns([view({}), view({ name: 'mine', columns: ['item'] })])).toEqual(['item']);
+  it("shows the name and the object's highlight fields, six columns at most", () => {
+    expect(drillListFields('name', highlights, [])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'promised']);
+    expect(drillListFields('name', ['item', 'name'], [])).toEqual(['name', 'item']);
+    expect(drillListFields(null, ['item'], [])).toEqual(['item']);
   });
 
-  it('keeps how a column is drawn, without its button and its total', () => {
-    expect(defaultListColumns([view({
-      columns: [{ field: 'order', link: true, width: 200 }, { field: 'total', label: 'Total', summary: 'sum', action: 'recount' }],
-    })])).toEqual([{ field: 'order', link: true, width: 200 }, { field: 'total', label: 'Total' }]);
+  it('always shows the fields the number stands for: a highlight in its place, another one after the name', () => {
+    expect(drillListFields('name', highlights, ['item'])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'promised']);
+    expect(drillListFields('name', highlights, ['warehouse'])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'warehouse']);
+    expect(drillListFields('name', highlights, ['amount', 'amount'])).toEqual(['name', 'amount', 'customer', 'item', 'open', 'reserved']);
+    expect(drillListFields('name', highlights, ['a', 'b', 'c', 'd', 'e', 'f'])).toEqual(['name', 'a', 'b', 'c', 'd', 'e', 'f']);
   });
 
-  it("applies the view's hidden fields and field order, and skips a column that is hidden or names no field", () => {
-    expect(defaultListColumns([view({
-      columns: ['order', { field: 'note', hidden: true }, 'cost', 'customer', {}, 'due'],
-      hiddenFields: ['cost'],
-      fieldOrder: ['due', 'order'],
-    })])).toEqual(['due', 'order', 'customer']);
-  });
-
-  it('answers none when there is no default view, or it names no column', () => {
-    for (const views of [undefined, null, [], {}, [null], [view({ isDefault: false })], [view({ columns: undefined })], [view({ columns: [] })]]) {
-      expect(defaultListColumns(views)).toEqual([]);
-    }
-  });
-});
-
-describe('withDrilledFields', () => {
-  it('leaves a field the list shows in its place, and adds one it lacks after the first column', () => {
-    expect(withDrilledFields([{ field: 'order' }, 'customer', 'due'], ['due', 'amount', 'amount'])).toEqual([{ field: 'order' }, 'amount', 'customer', 'due']);
-    expect(withDrilledFields(['order'], [])).toEqual(['order']);
+  it('shows the name and the drilled fields of an object without highlight fields', () => {
+    expect(drillListFields('name', [], ['stage', 'amount'])).toEqual(['name', 'stage', 'amount']);
   });
 });
 

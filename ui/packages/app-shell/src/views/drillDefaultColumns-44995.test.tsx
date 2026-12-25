@@ -1,7 +1,7 @@
 /**
  * objectstack-ai/objectstack#44995 — the REAL standard list behind a number
- * opens with the columns of the object's default list view. A column the
- * reader may not read is left out, and the counted field's 「is not null」
+ * opens with the record's name and the object's `highlightFields`. A column
+ * the reader may not read is left out, and the counted field's 「is not null」
  * filters the list without a chip.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -16,7 +16,8 @@ const OBJECT = 'order_line_44995';
 const DEFINITION = {
   name: OBJECT,
   label: 'Order Line',
-  nameField: 'name',
+  nameField: 'number',
+  highlightFields: ['customer', 'cost', 'quantity'],
   fields: {
     name: { type: 'text', label: 'Name' },
     number: { type: 'text', label: 'Order Number' },
@@ -26,21 +27,10 @@ const DEFINITION = {
     cost: { type: 'number', label: 'Cost' },
   },
 };
-const VIEWS = [
-  { name: `${OBJECT}.late`, isDefault: false, columns: ['name'] },
-  {
-    name: `${OBJECT}.default`,
-    isDefault: true,
-    columns: [{ field: 'number', link: true }, { field: 'customer' }, { field: 'cost' }, { field: 'quantity' }],
-    filter: [{ field: 'quantity', operator: 'greater_than', value: 5 }],
-  },
-];
-
 async function headers(denied: string[]) {
   const ds = {
     find: vi.fn().mockResolvedValue({ data: [{ id: 'l1', name: 'L-1', number: 'SO-1', customer: 'Acme', item: 'Bolt', quantity: 3 }], total: 1 }),
     getObjectSchema: vi.fn(async () => structuredClone(DEFINITION)),
-    listViews: vi.fn(async () => structuredClone(VIEWS)),
   };
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
   const permissions = [{
@@ -77,16 +67,15 @@ afterEach(() => {
 });
 
 describe('the list behind a number (#44995)', () => {
-  it("opens with the default view's columns and the counted field, under the number's own conditions only", async () => {
+  it("opens with the highlight fields and the counted field, which is no condition the reader sees", async () => {
     const { dialog, drawn, query } = await headers([]);
     expect(drawn.slice(0, 5)).toEqual(['Order Number', 'Item', 'Customer', 'Cost', 'Quantity']);
     expect(within(dialog).getByTestId('filter-chip-customer')).toBeInTheDocument();
     // Neither as the reader's chip nor as a locked one of the list's own filter.
     expect(within(dialog).queryByTestId('filter-chip-item')).toBeNull();
     expect(within(dialog).queryByTestId('view-condition-chip')).toBeNull();
-    // Counting's own condition still filters; the view's filter does not.
+    // It still filters.
     expect(query).toMatch(/\["item","is_?not_?null"|"item":\{"\$null":false\}/i);
-    expect(query).not.toContain('"quantity",">"');
   });
 
   it('leaves out a column the reader may not read, the drilled field too', async () => {

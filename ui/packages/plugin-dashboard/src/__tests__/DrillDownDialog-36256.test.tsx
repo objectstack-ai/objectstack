@@ -177,7 +177,7 @@ describe('a count over the record id (#44995)', () => {
   });
 });
 
-describe("the columns of the object's default list view (#44995)", () => {
+describe("the object's highlight fields as columns (#44995)", () => {
   beforeEach(() => {
     seenProps.mockClear();
     ComponentRegistry.register('list-view', StubList as any);
@@ -185,40 +185,25 @@ describe("the columns of the object's default list view (#44995)", () => {
   afterEach(() => {
     ComponentRegistry.unregister('list-view');
   });
-  const views = [
-    { name: 'opportunity.default', isDefault: true, columns: [{ field: 'number', link: true }, { field: 'industry' }, 'owner'], filter: [{ field: 'stage', operator: 'equals', value: 'open' }], sort: [{ field: 'number', order: 'desc' }] },
-  ];
+  const definition = {
+    name: 'opportunity',
+    nameField: 'name',
+    highlightFields: ['owner', 'gone', 'secret', 'industry'],
+    fields: { name: { type: 'text' }, owner: { type: 'text' }, industry: { type: 'text' }, amount: { type: 'number' }, secret: { type: 'text', hidden: true } },
+  };
 
-  it('opens with them, adds the drilled field they lack, and takes no filter or sort of the view', async () => {
-    const listViews = vi.fn(async () => views);
-    renderDialog({ dataSource: { ...dataSource, listViews } });
+  it('opens with the name, the highlights the object has and shows, and the drilled fields', async () => {
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => definition) } });
     await waitFor(() => expect(lastProps()).not.toBeNull());
-    const { schema } = lastProps()!;
-    expect(listViews).toHaveBeenCalledWith('opportunity');
-    expect(schema.columns).toEqual([{ field: 'number', link: true }, { field: 'amount' }, { field: 'industry' }, { field: 'owner' }]);
-    expect(schema.filter).toEqual({ amount: { $null: false } });
-    expect(schema.sort).toBeUndefined();
+    expect(lastProps()!.schema.columns).toEqual(['name', 'amount', 'owner', 'industry']);
     // The first draw already has them: the list is not drawn twice.
-    expect(seenProps.mock.calls[0][0].schema.columns).toEqual(schema.columns);
-    React.act(() => { lastProps()!.onColumnSummaryPick('industry', 'count'); });
-    expect(lastProps()!.schema.columns[2]).toEqual({ field: 'industry', summary: 'count' });
+    expect(seenProps.mock.calls[0][0].schema.columns).toEqual(['name', 'amount', 'owner', 'industry']);
   });
 
-  it('reads no view when the columns are named', async () => {
-    const listViews = vi.fn(async () => views);
-    renderDialog({ dataSource: { ...dataSource, listViews }, columns: ['stage', 'name'] });
+  it('leaves named columns as written', async () => {
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => definition) }, columns: ['stage', 'name'] });
     await waitFor(() => expect(lastProps()).not.toBeNull());
     expect(lastProps()!.schema.columns).toEqual(['stage', 'name']);
-    expect(listViews).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['no default view', async () => [{ name: 'opportunity.mine', columns: ['owner'] }]],
-    ['a failed read', async () => { throw new Error('offline'); }],
-  ])('falls back to the name and the drilled fields: %s', async (_case, listViews) => {
-    renderDialog({ dataSource: { ...dataSource, listViews } });
-    await waitFor(() => expect(lastProps()).not.toBeNull());
-    expect(lastProps()!.schema.columns).toEqual(['name', 'industry', 'amount']);
   });
 });
 
