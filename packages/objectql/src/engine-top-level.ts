@@ -4599,12 +4599,14 @@ export type FieldOwnedFileReadAuthorizer = (
  * write), or refused with the write's own `code` and `message`. A refused
  * `field` is `organization_id` when the wall refused a value the row carries,
  * and `_record` when it refused the caller's state (no active organization).
+ * [#44848] It is a field the caller may not write when the field-write check
+ * refused the row.
  */
 export type WriteWallRowVerdict =
   | { readonly admitted: true; readonly judgesOrganization: boolean }
   | {
       readonly admitted: false;
-      readonly field: 'organization_id' | '_record';
+      readonly field: string;
       readonly code: string;
       readonly message: string;
     };
@@ -4620,12 +4622,18 @@ export type WriteWallRowVerdict =
  * step 3.7), and the verdict travels here as a value: a copy of the wall in
  * the engine would be the mirror the `judgesOrganization` member forbids. See
  * `ObjectQL.registerWriteWallVerdict`.
+ *
+ * [#44848] `submitted` is the same rows as the caller sent them, before the
+ * defaults. With it, a row that names a field its caller may not write is
+ * refused too, as the write's field check refuses it. Without it, only the
+ * wall is asked: the engine's second ask, on rows its strips changed.
  */
 export type WriteWallVerdict = (
   object: string,
   operation: 'insert' | 'update',
   context: unknown,
   rows: readonly Record<string, unknown>[],
+  submitted?: readonly Record<string, unknown>[],
 ) => Promise<readonly WriteWallRowVerdict[] | null>;
 
 /**

@@ -340,6 +340,23 @@ describe('confirmAudienceBindingSuggestion — the acceptance takes effect', () 
     expect(everyoneSets(ql)).toEqual(BASELINE);
   });
 
+  it.each(['allowDelete', 'manageRecycleBin'])('refuses a set that carries %s, a delete, purge or transfer class grant (ADR-0090 D5)', async (grant) => {
+    const ql = makeQl([{
+      enabled: true,
+      manifest: {
+        id: 'com.example.crm',
+        permissions: [{ name: 'crm_member_default', isDefault: true, objects: { crm_account: { allowRead: true, [grant]: true } } }],
+      },
+    }]);
+    const deps = makeDeps(ql);
+    const { suggestions } = await listAudienceBindingSuggestions(deps, ADMIN_CTX, {});
+    await expect(confirmAudienceBindingSuggestion(deps, ADMIN_CTX, suggestions[0].id)).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED', statusCode: 403, message: expect.stringContaining("delete/purge/transfer on 'crm_account'"),
+    });
+    expect(rows(ql)[0]).toMatchObject({ status: 'pending', deployment_decision: false });
+    expect(everyoneSets(ql)).toEqual(BASELINE);
+  });
+
   // ── [#18535] ADR-0090 D5: 「平台系统权限;带 package provenance 的应用声明
   // capability 令牌不计」 — the definition-side gate passes the stack's
   // declared capabilities, as the derivation does. Three cases, because "the

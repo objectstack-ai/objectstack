@@ -49,13 +49,14 @@ export type ReceiptReading =
   | { kind: 'other'; sameContent: boolean; records: StoredSaveRecord[] };
 
 /**
- * A save with this key and this content is stored already, so it did not run
- * again. ⛔ Not a failure to report: whoever passed the receipt answers with
+ * A save with this key and this content is stored already, so this one was not
+ * stored. It did not run, except when its own COMMIT was lost and another save
+ * took the key meanwhile: then it ran and was rolled back. ⛔ Not a failure to report: whoever passed the receipt answers with
  * {@link storedSaveRecords}.
  */
 export class SaveAlreadyStoredError extends Error {
   constructor(readonly storedSaveRecords: readonly StoredSaveRecord[]) {
-    super('This save is stored already, so it did not run again.');
+    super('This save is stored already, so it was not stored again.');
     this.name = 'SaveAlreadyStoredError';
   }
 }
@@ -90,10 +91,12 @@ export class WriteReceipt {
     return [this.insert(VOID_SQL), this.readRow()];
   }
 
-  /** Read the answer to {@link claim} or {@link ask}. */
+  /** Read the answer to {@link claim} or {@link ask}. ⛔ "Not stored" is only ever read from a `void` row. */
   read(answers: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>): ReceiptReading {
     const row = answers[1]?.[0] as { state?: unknown; fingerprint?: unknown; result?: unknown } | undefined;
-    if (row?.state !== 'done') return { kind: 'not-stored' };
+    // Both questions write the row before they read it. Without one, nothing is known.
+    if (row === undefined) throw new Error(`\`${WRITE_RECEIPT_TABLE}\` has no row for this save.`);
+    if (row.state === 'void') return { kind: 'not-stored' };
     const { unit, records } = JSON.parse(String(row.result)) as { unit: string; records: StoredSaveRecord[] };
     if (unit === this.unit) return { kind: 'stored' };
     return { kind: 'other', sameContent: row.fingerprint === this.fingerprint, records };

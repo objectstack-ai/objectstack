@@ -188,7 +188,7 @@ export const RecordDetailDrawer: React.FC<DashboardRecordDetailDrawerProps> = ({
     <Sheet open onOpenChange={(v) => !v && onClose()}>
       <SheetContent side="right" className="w-full sm:max-w-md md:max-w-lg flex flex-col">
         <SheetHeader><SheetTitle>{heading}</SheetTitle></SheetHeader>
-        <div className="flex-1 overflow-auto mt-2 pr-1">{body}</div>
+        <div className="flex-1 overflow-auto mt-2 pe-1">{body}</div>
       </SheetContent>
     </Sheet>
   );
