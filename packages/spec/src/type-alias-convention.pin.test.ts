@@ -315,7 +315,7 @@ import type * as M211 from './api/ai-agent-batch.zod.js';
 import type * as M212 from './ai/conversation-window.zod.js';
 
 // ---------------------------------------------------------------------------
-// 934 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 935 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -1924,7 +1924,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 934 isomorphic pins', () => {
+  it('still declares all 935 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3139,7 +3139,9 @@ describe('ADR-0122 type-alias convention', () => {
     // a bare alias, so `HookContextSchema` needs no pin
     // (Iso_data_hook__HookContextSchema). `app-objects.test.ts` holds the type
     // with no parameter equal to the schema's input. -1 removed.
-    expect(pins).toHaveLength(934);
+    // 934 -> 935 is #45421: one operation's save notice in the batch answer
+    // (`CrossObjectBatchNoticeSchema`), a number and a string with no default.
+    expect(pins).toHaveLength(935);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either
