@@ -163,6 +163,12 @@ const es = {
     ungroupedSection: "Otros",
   },
   actions: {
+    nav: {
+      notConfigured: "Este elemento de menú no está configurado para ejecutar una acción.",
+      loadFailed: "No se pudo cargar la acción «{{name}}».",
+      notDefined: "La acción «{{name}}» no está definida.",
+      runFailed: "No se pudo ejecutar la acción «{{name}}».",
+    },
     decisionOutput: {
       help: 'Se transfiere al flujo como salida de la decisión.',
     },
@@ -1127,6 +1133,10 @@ const es = {
       attachments: "Adjuntos: {{count}}",
     },
     uncategorized: "Sin categoría",
+    laneFull: "Llena",
+    boardLabel: "Tablero Kanban",
+    swimlaneBoardLabel: "Tablero Kanban con carriles",
+    loadError: "Error al cargar los datos del tablero Kanban: {{message}}",
     loadMore: "Cargar más",
     columns: "columnas",
     addCard: "Añadir tarjeta",
@@ -1186,6 +1196,9 @@ const es = {
     unconfigured: {
       noDateAxis: "Se requiere el eje de fechas de la línea de tiempo: esta vista no declara ningún campo de fecha y una línea de tiempo vinculada a un objeto no inventa ninguno. Declare uno de: {{fields}}. El primero es la grafía de la especificación; los demás son alias heredados.",
     },
+    loadError: "Error al cargar la línea de tiempo: {{message}}",
+    loading: "Cargando línea de tiempo…",
+    itemTitle: "Elemento de la línea de tiempo",
   },
   gantt: {
     viewMode: {
@@ -2006,6 +2019,13 @@ const es = {
     drillTooMany: 'Hay demasiados registros relacionados con este valor para mostrarlos aquí. Acota los filtros del panel e inténtalo de nuevo.',
     drillUnavailable: 'Los registros de este valor no se pueden mostrar desde aquí.',
     drillFailed: 'No se pudieron cargar los registros de este valor. Inténtalo de nuevo más tarde.',
+    dataLoadFailed: "No se pudieron cargar los datos",
+    metricLoadFailed: "No se pudo cargar la métrica",
+    pivot: {
+      unsupportedAggregation: "Agregación «{{aggregation}}» no compatible: esta tabla dinámica admite {{supported}}.",
+      drillHeader: "Ver detalles de {{field}}: {{value}}",
+      drillCell: "Ver detalles de {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Panel de control",
@@ -4438,6 +4458,8 @@ const es = {
     noAppsConfiguredDescription: "No hay aplicaciones registradas. Cree su primera aplicación o visite la configuración del sistema para ajustarlo.",
     appNotAvailable: "Aplicación no disponible",
     appNotAvailableDescription: "Esta aplicación no está disponible — vuelva a intentarlo en un momento.",
+    componentNotRegistered: "Componente no registrado",
+    componentNotRegisteredDescription: "No hay ningún componente registrado para {{ref}}. Asegúrate de que el complemento que ofrece esta pantalla esté instalado y haya llamado a {{call}}.",
     appNotFound: "No se puede abrir esta aplicación",
     appNotFoundDescription: "El servidor no devolvió esta aplicación para su cuenta.",
     appUnreachable: "No se pudo conectar con el servidor",
@@ -6419,6 +6441,24 @@ const es = {
       retry: "Reintentar el mapa",
       listLabel: "Ubicaciones",
       listEmpty: "No hay ubicaciones para mostrar.",
+      loading: "Cargando mapa…",
+      searchPlaceholder: "Buscar ubicaciones…",
+      showMyLocation: "Mostrar mi ubicación",
+      yourLocation: "Tu ubicación",
+      geolocationUnavailable: "La geolocalización no está disponible en este navegador.",
+      locationFailed: "No se pudo obtener la ubicación.",
+      detailsTitle: "Detalles de la ubicación",
+      detailsLabel: "Detalles de la ubicación",
+      closeDetails: "Cerrar detalles",
+      untitledMarker: "Marcador",
+      clusterCount: "{{count}} marcadores",
+      clusterCount_one: "{{count}} marcador",
+      clusterCount_many: "{{count}} de marcadores",
+      clusterCount_other: "{{count}} marcadores",
+      canvasLabel: "Mapa",
+      closePopup: "Cerrar ventana emergente",
+      resetBearing: "Arrastra para girar el mapa; haz clic para volver a orientarlo al norte",
+      toggleAttribution: "Mostrar u ocultar la atribución",
     },
     timeline: {
       sourceUnresolved: "No se pudo resolver el origen de datos de esta línea de tiempo",
@@ -6429,6 +6469,9 @@ const es = {
       apiRefused: "Se rechazó el origen de datos de API de este componente",
       apiUnreadable: "No se pudo leer el origen de datos de API de este componente",
       unavailable: "Esta parte de la página no se puede mostrar.",
+      unknownType: "Tipo de componente desconocido: {{type}}",
+      unknownTypeSuggestion: "Tipo de componente desconocido: {{type}}. ¿Querías decir «{{suggestion}}»?",
+      pluginLoadFailed: "No se pudo cargar el complemento: {{message}}",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} en esta vista.",
