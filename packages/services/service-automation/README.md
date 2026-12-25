@@ -508,8 +508,8 @@ import {
 
 Types: `AutomationEngineOptions`, `AutomationServicePluginOptions`, `RunSummaryLogLevel`,
 `NodeExecutor`, `NodeExecutionResult`, `SuspensionRelease`, `SuspensionReleaseReason`,
-`FlowTrigger`, `FlowTriggerBinding`, `RegisteredConnector`, `SuspendedRun`,
-`SuspendedRunStore`, `SuspendedRunStoreEngine`, `ObjectStoreSuspendedRunStoreOptions`,
+`FlowTrigger`, `FlowTriggerBinding`, `FlowTriggerRunFailure`, `RegisteredConnector`,
+`SuspendedRun`, `SuspendedRunStore`, `SuspendedRunStoreEngine`, `ObjectStoreSuspendedRunStoreOptions`,
 `RunRecord`, `StepLogEntry`, `UnknownNodeTypeAuditEntry`, `RunDataContext`,
 `RunIdentityContext`, `ConnectorProviderFactory`,
 `ConnectorProviderContext`, `ConnectorMaterialization`, `ConnectorMaterializationHandler`,
