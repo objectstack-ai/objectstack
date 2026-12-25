@@ -767,10 +767,11 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  * {@link deleteRestrictedError} names its dependent object.
  *
  * The child object is named only to a caller who can SEE the related records:
- * `callerReadsThem` asks the read door for the records the walk had `left` to
- * delete (one batch of them), the refused one among them. When it does not return them all, or
- * refuses, or fails, the sentence names nothing, as the gate's own did, and so
- * it does for an object with no label. The refusal does not depend on it.
+ * `callerReads` asks the read door for the records the walk had `left` to
+ * delete, one batch of them, the refused one first. When it does not return
+ * them all, or refuses, or fails, the sentence names nothing, as the gate's own
+ * did, and so it does for an object with no label. The refusal does not depend
+ * on it.
  *
  * The language is the one the replaced sentence had: the first of the request's
  * locale and the workspace default that the sentence has text in, else `en`
@@ -782,12 +783,11 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  * did not reach before.
  *
  * Left exactly as raised:
- *  - a refusal of anything but a delete of `childName` (a write a child's hook
- *    made to another object, or a grandchild's refusal, which the walk that
- *    deleted the grandchild has already worded);
+ *  - a refusal of anything but a delete of `childName`: a write a child's hook
+ *    made to another object, or the refusal of a grandchild of another object;
  *  - a refusal that names a record the walk was not deleting: a child's hook
- *    deleted another record of the same object, or, in a hierarchy, a walk
- *    below this one worded it;
+ *    deleted another record of the same object, or a walk below this one, in a
+ *    hierarchy, was refused;
  *  - one whose `message` is not the end user's half. A gate that localized its
  *    `message` carries `developerMessage` beside it; one that did not is
  *    speaking to a developer, or is an app's own words.
@@ -798,7 +798,7 @@ export async function nameRefusedCascadeChild(
   left: ReadonlyArray<string | number>,
   error: unknown,
   context: ExecutionContext | undefined,
-  callerReadsThem: () => Promise<boolean>,
+  callerReads: (ids: ReadonlyArray<string | number>) => Promise<boolean>,
 ): Promise<void> {
   const refusal = error as {
     code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown; recordId?: unknown };
@@ -806,10 +806,12 @@ export async function nameRefusedCascadeChild(
   if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
   if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
   const refusedId = refusal.details.recordId;
-  if (refusedId != null && !left.some((id) => String(id) === String(refusedId))) return;
+  const isRefused = (id: string | number) => refusedId != null && String(id) === String(refusedId);
+  if (refusedId != null && !left.some(isRefused)) return;
   let disclosable = false;
   try {
-    disclosable = await callerReadsThem();
+    // The refused record first: the read covers one batch.
+    disclosable = await callerReads([...left.filter(isRefused), ...left.filter((id) => !isRefused(id))]);
   } catch (readError) {
     host.logger.warn(
       `[cascade-delete] the '${childName}' records of a refused cascade could not be read under the caller's own ` +

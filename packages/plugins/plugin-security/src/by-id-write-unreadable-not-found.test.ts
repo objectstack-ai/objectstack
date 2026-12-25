@@ -376,6 +376,28 @@ describe('a by-id write the platform issues under the caller\'s context answers 
     expect(await r.stored(PARENT, 'p_hooked_child')).toBeTruthy();
   });
 
+  it('the refused row is read even when it is past the first batch the refusal asks about: nothing is named', async () => {
+    const r = await boot();
+    await r.engine.insert(PARENT, { id: 'p_many', name: 'has more dependents than one batch' }, SYS);
+    // The batch is 500: the hidden row is the 502nd.
+    await r.engine.insert(CHILD, Array.from({ length: 501 }, (_, i) => (
+      { id: `m_${String(i).padStart(3, '0')}`, name: 'mine', owner: ME, shared: false, parent: 'p_many' }
+    )), SYS);
+    await r.engine.insert(CHILD, { id: 'm_hidden', name: 'theirs, private', owner: OTHER, shared: false, parent: 'p_many' }, SYS);
+    r.engine.registerHook(
+      'beforeDelete',
+      async (hookCtx: any) => {
+        if (hookCtx.input?.id !== 'm_hidden') await hookCtx.api.object(CHILD).delete({ where: { id: 'm_hidden' } });
+      },
+      { object: CHILD, packageId: 'com.objectstack.qa.by-id-write-unreadable-not-found' },
+    );
+
+    const got = await r.remove(PARENT, 'p_many');
+
+    expect(got).toMatchObject({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403, message: CASCADE_OPAQUE });
+    expect(await r.stored(CHILD, 'm_000')).toBeTruthy();
+  });
+
   it('a hook\'s by-id write to a row the caller cannot read refuses with the record-level 403, not the not-found', async () => {
     const r = await boot();
     r.engine.registerHook(
