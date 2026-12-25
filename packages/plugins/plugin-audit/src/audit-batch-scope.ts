@@ -17,6 +17,13 @@
  * run one row at a time: a stop has always lost the audit rows of the records
  * whose turn had not come. A held row adds to that loss, so little is held and
  * not for long: {@link MAX_BATCH_ENTRIES} writes, {@link MAX_BATCH_HOLD_MS}.
+ * Those two bound what waits. A stop also loses the rows of an insert that is
+ * on its way, as it did when each row went alone, and a slow one can carry as
+ * many again, while the next rows go on collecting.
+ *
+ * A batch belongs to one engine. One process can run several (an environment
+ * each), and a hook of one can write to another: that write is not held here,
+ * and an insert of several rows there is a batch of its own.
  *
  * A write made in a transaction is never held here, nor does a read made in
  * one write what is held here: it would wait for a second connection while it
@@ -48,47 +55,58 @@ export interface AuditBatch extends OpenUnit {
 }
 
 interface BatchScope {
+  engine: unknown;
   batch: AuditBatch;
+  /** What this insert runs inside: a batch of this engine is found through one of another. */
+  outer: BatchScope | undefined;
   /** The insert is over: a write that outlived it is written at once. */
   closed: boolean;
 }
 
 const scopes = new AsyncLocalStorage<BatchScope>();
 
-/** The open batch the running write may leave its audit rows to: none inside a transaction, whichever connection it is on. */
+/** The innermost open batch of `engine` around the running code. */
+function openScopeOf(engine: unknown): BatchScope | undefined {
+  let scope = scopes.getStore();
+  while (scope && (scope.closed || scope.engine !== engine)) scope = scope.outer;
+  return scope;
+}
+
+/** The open batch the running write on `engine` may leave its audit rows to: none inside a transaction, whichever connection it is on. */
 export function auditBatchOf(engine: unknown, transaction: unknown): AuditBatch | undefined {
-  const scope = scopes.getStore();
-  if (!scope || scope.closed || openTransactionKind(engine, transaction) !== 'none') return undefined;
-  return scope.batch;
+  const scope = openScopeOf(engine);
+  return scope && openTransactionKind(engine, transaction) === 'none' ? scope.batch : undefined;
 }
 
 /**
- * Run an insert of several rows, `insert`, as an {@link AuditBatch}. Inside
- * another one, or in a transaction, it runs as it is: what holds the rows there
+ * Run an insert of several rows into `engine`, `insert`, as an {@link AuditBatch}.
+ * Inside another one of that engine, or in a transaction, it runs as it is: what holds the rows there
  * goes on holding them.
  */
 export async function runAsAuditBatch(engine: unknown, transaction: unknown, insert: () => Promise<void>): Promise<void> {
-  const outer = scopes.getStore();
-  if ((outer && !outer.closed) || openTransactionKind(engine, transaction) !== 'none') return insert();
+  if (openScopeOf(engine) || openTransactionKind(engine, transaction) !== 'none') return insert();
 
-  let due: (() => Promise<void>) | undefined;
+  const due: Array<() => Promise<void>> = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const running = new Set<Promise<void>>();
   const start = (): void => {
     clearTimeout(timer);
-    const run = due;
-    due = undefined;
-    if (!run) return;
-    const written = run().finally(() => running.delete(written));
-    running.add(written);
+    timer = undefined;
+    for (const run of due.splice(0)) {
+      const written = run().finally(() => running.delete(written));
+      running.add(written);
+    }
   };
   const scope: BatchScope = {
+    engine,
+    outer: scopes.getStore(),
     closed: false,
     batch: {
       maxEntries: MAX_BATCH_ENTRIES,
       beforeCommit(run) {
-        due = run;
+        due.push(run);
         if (scope.closed) return start();
+        if (timer) return;
         timer = setTimeout(start, MAX_BATCH_HOLD_MS);
         timer.unref?.();
       },

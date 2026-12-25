@@ -529,6 +529,45 @@ describe('#44313 — the audit rows of an insert of several rows outside any uni
     for (const table of LEDGERS) expect(ids(await stored(table)).at(-1)).toBe('late');
   });
 
+  it('a hook that writes to another engine: the audit rows of both are stored, each in its own', async () => {
+    const here = await boot();
+    const there = await boot();
+    here.engine.registerHook('afterInsert', async (ctx: any) => {
+      await there.create(ORDER, `o_${ctx.result.id}`, 'made by the hook');
+      if (ctx.result.id !== 'l1') return;
+      await there.engine.insert(ORDER, [{ id: 'p0', name: 'one' }, { id: 'p1', name: 'two' }], { context: SYS } as any);
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    here.inserts();
+    there.inserts();
+    await here.engine.insert(LINE, lines(3), { context: SYS } as any);
+    expect(here.inserts()).toEqual({ ledger: 1, activity: 1 });
+    // The three single saves are written at once, the two rows together.
+    expect(there.inserts()).toEqual({ ledger: 4, activity: 4 });
+    for (const table of LEDGERS) {
+      expect(ids(await here.stored(table))).toEqual(['l0', 'l1', 'l2']);
+      expect(ids(await there.stored(table)).sort()).toEqual(['o_l0', 'o_l1', 'o_l2', 'p0', 'p1']);
+    }
+  });
+
+  it('a write that comes back from another engine is held with the insert it belongs to', async () => {
+    const here = await boot();
+    const there = await boot();
+    there.engine.registerHook('afterInsert', async (ctx: any) => {
+      await here.create(ORDER, `back_${ctx.result.id}`, 'made by the other hook');
+    }, { object: ORDER, priority: 1_000, packageId: 'com.acme.app' });
+    here.engine.registerHook('afterInsert', async (ctx: any) => {
+      if (ctx.result.id !== 'l0') return;
+      await there.engine.insert(ORDER, [{ id: 'p0', name: 'one' }, { id: 'p1', name: 'two' }], { context: SYS } as any);
+    }, { object: LINE, priority: 1_000, packageId: 'com.acme.app' });
+    here.inserts();
+    await here.engine.insert(LINE, lines(2), { context: SYS } as any);
+    expect(here.inserts()).toEqual({ ledger: 1, activity: 1 });
+    for (const table of LEDGERS) {
+      expect(ids(await here.stored(table)).sort()).toEqual(['back_p0', 'back_p1', 'l0', 'l1']);
+      expect(ids(await there.stored(table))).toEqual(['p0', 'p1']);
+    }
+  });
+
   it('an insert that fails after its rows are stored keeps the audit rows already due', async () => {
     const { engine, driver, stored } = await boot();
     // Without transactions nothing takes the stored rows back.
