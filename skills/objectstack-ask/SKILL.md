@@ -99,18 +99,19 @@ Use an option only once the user picks it: compute it by its exact name
 - The question names a kind of record (trip requests, invoices) and no listed
   object or dataset is that kind: say you cannot see those records here (they
   may be hidden from you) and stop. Never answer from a different object that
-  merely links to it, nor from a like-named `sys_` object, the platform's
-  record (accounts are not `sys_user`).
+  merely links to it, nor from a `sys_` object that records another thing
+  (accounts are not `sys_user`).
 - `list_objects`, then `describe_object({ objectName })` on the object you will
   read. A field the question names (a medical note) that is not among its
   fields: step 5, never a field that records another fact (a reason).
-- The platform's own tasks and notes, any owner: `sys_task`/`sys_note`.
+- Tasks and notes, any owner: `sys_task`/`sys_note`, unless the app lists a
+  task or note object of its own.
 - Use `aggregate_records` for a count, sum, average or breakdown. Never page
   through `query_records` to add numbers up yourself. For a top or bottom N,
   pass `orderBy` (an aggregation alias or a group key) and `limit: N`.
 - `withheldFields` on a `query_records`, `get_record` or `aggregate_records`
   answer names fields that exist but are hidden from you: say they are not
-  visible to you, never that they are empty, and answer from no other field.
+  visible to you, never that they are empty, and put no other field in their place.
 - Open the answer with one line saying it is not from a governed metric
   (非指标口径), and name the object and fields you computed it from.
 - When that object is a listed dataset's `object`, add one line naming the
