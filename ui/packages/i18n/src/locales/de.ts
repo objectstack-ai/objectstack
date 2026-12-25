@@ -111,6 +111,7 @@ const de = {
     reset: "Zurücksetzen",
     confirm: "Bestätigen",
     close: "Schließen",
+    dismissNamed: '{{title}} ausblenden',
     back: "Zurück",
     next: "Weiter",
     previous: "Zurück",
@@ -319,6 +320,23 @@ const de = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Pflichtfelder ausfüllen',
     requiredPromptDescription: 'Durch diese Änderung werden die folgenden Felder zu Pflichtfeldern. Füllen Sie sie aus, um die Änderung zu speichern.',
+    capabilitiesLoading: 'Fähigkeiten werden geladen…',
+    storedValue: { vector: '[Vektor]', grid: '[Tabelle]' },
+    geolocation: {
+      locating: 'Standort wird ermittelt…',
+      useCurrent: 'Aktuellen Standort verwenden',
+      viewOnMap: 'Auf der Karte anzeigen',
+      latitude: 'Breitengrad',
+      longitude: 'Längengrad',
+      accuracy: 'Genauigkeit: ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Löschen',
+      none: 'Keine Unterschrift',
+      hint: 'Oben unterschreiben',
+      alt: 'Unterschrift',
+      captured: 'Unterschrift erfasst',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} öffnen',
@@ -335,6 +353,10 @@ const de = {
       alt: 'QR-Code',
       tooLong: 'Dieser Wert ist zu lang für einen QR-Code.',
       failed: 'Der QR-Code konnte nicht gezeichnet werden. Blenden Sie ihn aus und wieder ein, um es erneut zu versuchen.',
+      placeholder: 'Text für den QR-Code eingeben',
+      length: 'Der QR-Code enthält {{count}} Zeichen',
+      length_one: 'Der QR-Code enthält {{count}} Zeichen',
+      length_other: 'Der QR-Code enthält {{count}} Zeichen',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -806,6 +828,14 @@ const de = {
     yes: "Ja",
     no: "Nein",
     systemFields: "System",
+    rowHeight: {
+      current: 'Zeilenhöhe: {{mode}}',
+      compact: 'Kompakt',
+      short: 'Niedrig',
+      medium: 'Mittel',
+      tall: 'Hoch',
+      extraTall: 'Sehr hoch',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Kein Zugriff",
@@ -955,6 +985,7 @@ const de = {
     },
     refresh: "Aktualisieren",
     loading: "Datensätze werden geladen…",
+    notPermitted: 'Keine ausreichenden Berechtigungen zum Anzeigen der Liste.',
     recordCount: "{{count}} Datensätze",
     recordCount_one: "{{count}} Datensatz",
     recordCount_other: "{{count}} Datensätze",
@@ -975,6 +1006,13 @@ const de = {
     sittingInQueueHint: "Nur Datensätze anzeigen, die in einer Warteschlange auf Übernahme warten",
     userFilters: {
       allRecords: "Alle Datensätze",
+      noFields: 'Keine Filterfelder',
+      removeTab: 'Tab entfernen',
+      removeNamedTab: 'Tab {{label}} entfernen',
+      addFilterTab: 'Filter-Tab hinzufügen',
+      addTabHint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und besteht nur in dieser Sitzung.',
+      tabName: 'Name des Tabs',
+      addTab: 'Tab hinzufügen',
     },
     search: "Suche",
     filter: "Filtern",
@@ -1308,6 +1346,7 @@ const de = {
   },
   view: {
     editViewConfig: "Ansichtskonfiguration bearbeiten",
+    selectView: 'Ansicht auswählen',
     showViewConfig: "Ansichtskonfiguration anzeigen",
     rename: "Umbenennen",
     duplicateView: "Ansicht duplizieren",
@@ -1565,6 +1604,7 @@ const de = {
     preview: "Vorschau",
     submitComment: "Senden (Strg+Enter)",
     sendComment: "Senden",
+    sendReply: "Antwort senden",
     writeComment: "Kommentar schreiben…",
     subscribedTooltip: "Abonniert — Klicken zum Abbestellen",
     unsubscribedTooltip: "Benachrichtigungen abonnieren",
@@ -1789,6 +1829,15 @@ const de = {
     panelToggles: "Bereiche",
     history: "Verlauf",
     historyEmpty: "Noch kein Verlauf",
+    historyPopulated: '{{count}} Felder ausgefüllt',
+    historyPopulated_one: '{{count}} Feld ausgefüllt',
+    historyPopulated_other: '{{count}} Felder ausgefüllt',
+    notPermitted: {
+      details: 'Keine ausreichenden Berechtigungen zum Anzeigen der Details.',
+      highlights: 'Keine ausreichenden Berechtigungen zum Anzeigen der wichtigsten Felder.',
+      quickActions: 'Keine ausreichenden Berechtigungen zum Anzeigen der Schnellaktionen.',
+      relatedList: 'Keine ausreichenden Berechtigungen zum Anzeigen der zugehörigen Liste.',
+    },
     editRow: "Bearbeiten",
     deleteRow: "Löschen",
     deleteRowConfirmation: "Möchten Sie „{{name}}“ wirklich löschen?",
@@ -2101,6 +2150,17 @@ const de = {
     appDescription: "Beschreibung",
     appIcon: "Symbol",
     template: "Vorlage",
+    titlePlaceholder: 'Meine Anwendung',
+    logoAlt: 'App-Logo',
+    created: 'Anwendung „{{title}}“ wurde erstellt',
+    createFailed: 'Anwendung konnte nicht erstellt werden',
+    nameTaken: 'Eine Anwendung mit der Kennung „{{name}}“ ist bereits vorhanden. Öffnen Sie sie, oder wählen Sie eine andere Kennung.',
+    updated: 'Anwendung „{{title}}“ wurde aktualisiert',
+    updateFailed: 'Anwendung konnte nicht aktualisiert werden',
+    draftSaved: 'Entwurf gespeichert',
+    notFound: 'Anwendung „{{name}}“ wurde nicht gefunden.',
+    unreadable: 'Anwendung „{{name}}“ konnte nicht zum Bearbeiten gelesen werden.',
+    unreadableReason: 'Anwendung „{{name}}“ konnte nicht zum Bearbeiten gelesen werden: {{reason}}',
     searchObjects: "Objekte suchen…",
     selectAll: "Alle auswählen",
     deselectAll: "Alle abwählen",
@@ -3360,6 +3420,7 @@ const de = {
       socialButton: "Weiter mit {provider}",
       orText: "oder mit E-Mail fortfahren",
       ssoButton: "Mit SSO anmelden",
+      ssoNoProviderText: 'Für diese E-Mail-Domain ist kein SSO-Anbieter eingerichtet.',
       ssoEmailRequiredText: "Geben Sie Ihre geschäftliche E-Mail-Adresse ein, um sich mit SSO anzumelden.",
       ssoOnlyDescription: "Melden Sie sich über das Single Sign-on Ihrer Organisation an",
       noSignInMethodText: "Es ist keine Anmeldemethode verfügbar. Wenden Sie sich an Ihren Administrator.",
@@ -3768,6 +3829,8 @@ const de = {
     unauthorized: "Sie sind nicht berechtigt, diese Aktion auszuführen.",
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
+    blockFailed: 'Komponente konnte nicht angezeigt werden',
+    namedBlockFailed: 'Komponente „{{type}}“ konnte nicht angezeigt werden',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4555,6 +4618,7 @@ const de = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Kontomenü',
+    unnamed: 'Benutzer',
     profile: "Profil",
     connectAiAssistant: "KI-Assistenten verbinden",
     setup: "Systemeinstellungen",
@@ -4796,6 +4860,7 @@ const de = {
   shareDialog: {
     title: '{{label}} teilen',
     thisRecord: 'diesen Datensatz',
+    thisConversation: 'diese Unterhaltung',
     description: 'Erzeugen Sie einen Link, mit dem jeder (oder ausgewählte Personen) diesen Datensatz öffnen kann. Links lassen sich jederzeit widerrufen.',
     whoCanAccess: 'Wer hat Zugriff',
     audienceLinkOnly: 'Jeder mit dem Link',
@@ -4847,6 +4912,7 @@ const de = {
     noMessages: 'Diese Unterhaltung enthält noch keine Nachrichten.',
     sharedObject: 'Geteilt: {{object}}',
     redactedFields: 'Einige Felder hat der Eigentümer ausgeblendet: {{fields}}',
+    readOnlyShared: 'Schreibgeschützt · Geteilt über ObjectStack',
     linkedRecord: 'Verknüpfter Datensatz',
     linkedUser: 'Verknüpfter Benutzer',
   },
@@ -5018,6 +5084,20 @@ const de = {
     },
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Nachricht senden',
+    liveness: {
+      responding: 'Der Assistent antwortet',
+      receiving: 'Empfang vom Server',
+      elapsed: '{{state}} · {{elapsed}} vergangen',
+      quiet: '{{state}} ({{seconds}} s ohne Antwort) · {{elapsed}} vergangen',
+    },
+    decision: {
+      submitting: 'Entscheidung wird gesendet…',
+      executed: 'Aktion genehmigt und ausgeführt.',
+      failed: 'Entscheidung fehlgeschlagen.',
+    },
+    sourcesUsed: '{{count}} Quellen verwendet',
+    sourcesUsed_one: '{{count}} Quelle verwendet',
+    sourcesUsed_other: '{{count}} Quellen verwendet',
     scrollToBottom: 'Zur neuesten Nachricht scrollen',
     // objectstack#40182 — a live result table's read time, as its accessible name.
     tableReadAt: 'Zeilen gelesen um {{time}}',
@@ -5251,6 +5331,7 @@ const de = {
       error: "Fehler",
       denied: "Abgelehnt",
       failed: "Fehlgeschlagen",
+      parameters: 'Parameter',
     },
     phase: {
       stepCount: "{{count}} Schritte",
@@ -6084,6 +6165,7 @@ const de = {
   flowRunner: {
     title: 'Eingabe',
     submitting: 'Wird gesendet…',
+    noDataSource: 'Dieser Schritt zeigt ein Objektformular, aber es ist keine Datenquelle verfügbar.',
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',

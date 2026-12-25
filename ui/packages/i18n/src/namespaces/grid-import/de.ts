@@ -189,6 +189,7 @@ const de = {
       rowsCorrected_one: "{{count}} Zeile korrigiert",
       rowsCorrected_other: "{{count}} Zeilen korrigiert",
       clickToFix: "— klicken Sie auf eine hervorgehobene Zelle, um sie zu bearbeiten.",
+      cellForRow: '{{field}} in Zeile {{row}}',
       showingRows: "{{shown}} von {{total}} Zeilen angezeigt",
       importing: "Importiere… {{progress}}%",
       importComplete: "Import abgeschlossen",

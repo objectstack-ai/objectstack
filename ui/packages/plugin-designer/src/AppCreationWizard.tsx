@@ -399,7 +399,7 @@ function BasicInfoStep({ draft, templates, readOnly, onChange, t }: BasicInfoSte
           type="text"
           value={draft.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          placeholder="My Application"
+          placeholder={t('appDesigner.titlePlaceholder')}
           disabled={readOnly}
           className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
         />
@@ -689,7 +689,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'up')}
                   disabled={readOnly || idx === 0}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move up"
+                  aria-label={t('appDesigner.navMoveUp')}
                 >
                   <ChevronUp className="h-3.5 w-3.5" />
                 </button>
@@ -698,7 +698,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'down')}
                   disabled={readOnly || idx === items.length - 1}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move down"
+                  aria-label={t('appDesigner.navMoveDown')}
                 >
                   <ChevronDown className="h-3.5 w-3.5" />
                 </button>
@@ -707,7 +707,7 @@ function NavigationBuilderStep({
                   onClick={() => onRemove(item.id)}
                   disabled={readOnly}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-red-500 disabled:opacity-30"
-                  aria-label="Remove"
+                  aria-label={t('appDesigner.navRemove')}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -803,7 +803,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             {branding.logo ? (
               <img
                 src={branding.logo}
-                alt="App logo"
+                alt={t('appDesigner.logoAlt')}
                 className="h-8 w-8 rounded object-contain"
               />
             ) : (

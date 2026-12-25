@@ -111,6 +111,7 @@ const ko = {
     reset: "초기화",
     confirm: "확인",
     close: "닫기",
+    dismissNamed: '{{title}} 닫기',
     back: "뒤로",
     next: "다음",
     previous: "이전",
@@ -319,6 +320,23 @@ const ko = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: '필수 필드 입력',
     requiredPromptDescription: '이 변경으로 아래 필드가 필수가 됩니다. 입력하면 변경 내용과 함께 저장됩니다.',
+    capabilitiesLoading: '권한 항목 불러오는 중…',
+    storedValue: { vector: '[벡터]', grid: '[표]' },
+    geolocation: {
+      locating: '위치 확인 중…',
+      useCurrent: '현재 위치 사용',
+      viewOnMap: '지도에서 보기',
+      latitude: '위도',
+      longitude: '경도',
+      accuracy: '정확도: ±{{meters}}m',
+    },
+    signature: {
+      clear: '지우기',
+      none: '서명 없음',
+      hint: '위에 서명하세요',
+      alt: '서명',
+      captured: '서명됨',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} 열기',
@@ -335,6 +353,10 @@ const ko = {
       alt: 'QR 코드',
       tooLong: '값이 너무 길어 QR 코드로 만들 수 없습니다.',
       failed: 'QR 코드를 그리지 못했습니다. 숨겼다가 다시 표시하면 다시 시도합니다.',
+      placeholder: 'QR 코드로 만들 텍스트 입력',
+      length: 'QR 코드 글자 수: {{count}}',
+      length_one: 'QR 코드 글자 수: {{count}}',
+      length_other: 'QR 코드 글자 수: {{count}}',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -806,6 +828,14 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    rowHeight: {
+      current: '행 높이: {{mode}}',
+      compact: '좁게',
+      short: '낮게',
+      medium: '보통',
+      tall: '높게',
+      extraTall: '아주 높게',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "조회 권한 없음",
@@ -955,6 +985,7 @@ const ko = {
     },
     refresh: "새로고침",
     loading: "레코드 로딩 중…",
+    notPermitted: '목록을 볼 권한이 없습니다.',
     recordCount: "{{count}}개 레코드",
     recordCount_one: "{{count}}개 레코드",
     recordCount_other: "{{count}}개 레코드",
@@ -975,6 +1006,13 @@ const ko = {
     sittingInQueueHint: "대기열에서 담당자를 기다리는 레코드만 표시",
     userFilters: {
       allRecords: "전체 레코드",
+      noFields: '필터 필드 없음',
+      removeTab: '탭 제거',
+      removeNamedTab: '{{label}} 탭 제거',
+      addFilterTab: '필터 탭 추가',
+      addTabHint: '이 탭의 이름을 지정하세요. 지금 적용된 필터를 유지하며 이 세션에서만 사용할 수 있습니다.',
+      tabName: '탭 이름',
+      addTab: '탭 추가',
     },
     search: "검색",
     filter: "필터",
@@ -1308,6 +1346,7 @@ const ko = {
   },
   view: {
     editViewConfig: "보기 구성 편집",
+    selectView: '보기 선택',
     showViewConfig: "보기 구성 보기",
     rename: "이름 변경",
     duplicateView: "뷰 복제",
@@ -1565,6 +1604,7 @@ const ko = {
     preview: "미리보기",
     submitComment: "제출 (Ctrl+Enter)",
     sendComment: "보내기",
+    sendReply: "답글 보내기",
     writeComment: "댓글 작성…",
     subscribedTooltip: "구독 중 — 클릭하여 구독 취소",
     unsubscribedTooltip: "알림 구독",
@@ -1789,6 +1829,15 @@ const ko = {
     panelToggles: "패널",
     history: "기록",
     historyEmpty: "아직 기록이 없습니다",
+    historyPopulated: '필드 {{count}}개 입력됨',
+    historyPopulated_one: '필드 {{count}}개 입력됨',
+    historyPopulated_other: '필드 {{count}}개 입력됨',
+    notPermitted: {
+      details: '세부 정보를 볼 권한이 없습니다.',
+      highlights: '주요 필드를 볼 권한이 없습니다.',
+      quickActions: '빠른 작업을 볼 권한이 없습니다.',
+      relatedList: '관련 목록을 볼 권한이 없습니다.',
+    },
     editRow: "편집",
     deleteRow: "삭제",
     deleteRowConfirmation: "“{{name}}”을(를) 삭제하시겠습니까?",
@@ -2101,6 +2150,17 @@ const ko = {
     appDescription: "설명",
     appIcon: "아이콘",
     template: "템플릿",
+    titlePlaceholder: '내 애플리케이션',
+    logoAlt: '앱 로고',
+    created: '"{{title}}" 애플리케이션을 만들었습니다',
+    createFailed: '애플리케이션을 만들지 못했습니다',
+    nameTaken: '식별자가 “{{name}}”인 애플리케이션이 이미 있습니다. 해당 애플리케이션을 열거나 다른 식별자를 선택하세요.',
+    updated: '"{{title}}" 애플리케이션을 업데이트했습니다',
+    updateFailed: '애플리케이션을 업데이트하지 못했습니다',
+    draftSaved: '초안이 저장되었습니다',
+    notFound: '"{{name}}" 애플리케이션을 찾을 수 없습니다.',
+    unreadable: '편집할 "{{name}}" 애플리케이션을 읽지 못했습니다.',
+    unreadableReason: '편집할 "{{name}}" 애플리케이션을 읽지 못했습니다: {{reason}}',
     searchObjects: "오브젝트 검색…",
     selectAll: "모두 선택",
     deselectAll: "모두 해제",
@@ -3360,6 +3420,7 @@ const ko = {
       socialButton: "{provider} 계정으로 계속",
       orText: "또는 이메일로 계속",
       ssoButton: "SSO로 로그인",
+      ssoNoProviderText: '이 이메일 도메인에 구성된 SSO 공급자가 없습니다.',
       ssoEmailRequiredText: "SSO로 로그인하려면 회사 이메일을 입력하세요.",
       ssoOnlyDescription: "소속 조직의 싱글 사인온으로 로그인하세요",
       noSignInMethodText: "사용할 수 있는 로그인 방법이 없습니다. 관리자에게 문의하세요.",
@@ -3768,6 +3829,8 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    blockFailed: '구성 요소를 표시하지 못했습니다',
+    namedBlockFailed: '"{{type}}" 구성 요소를 표시하지 못했습니다',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4554,6 +4617,7 @@ const ko = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: '계정 메뉴',
+    unnamed: '사용자',
     profile: "프로필",
     connectAiAssistant: "AI 어시스턴트 연결",
     setup: "시스템 설정",
@@ -4795,6 +4859,7 @@ const ko = {
   shareDialog: {
     title: '{{label}} 공유',
     thisRecord: '이 레코드',
+    thisConversation: '이 대화',
     description: '누구나(또는 지정한 사람이) 이 레코드를 열 수 있는 링크를 만듭니다. 링크는 언제든지 해지할 수 있습니다.',
     whoCanAccess: '액세스 가능 대상',
     audienceLinkOnly: '링크가 있는 모든 사용자',
@@ -4846,6 +4911,7 @@ const ko = {
     noMessages: '이 대화에는 아직 메시지가 없습니다.',
     sharedObject: '공유된 {{object}}',
     redactedFields: '일부 필드는 소유자가 숨겼습니다: {{fields}}',
+    readOnlyShared: '읽기 전용 · ObjectStack으로 공유됨',
     linkedRecord: '연결된 레코드',
     linkedUser: '연결된 사용자',
   },
@@ -5017,6 +5083,20 @@ const ko = {
     },
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '메시지 보내기',
+    liveness: {
+      responding: '어시스턴트가 응답하는 중',
+      receiving: '서버에서 수신 중',
+      elapsed: '{{state}} · {{elapsed}} 경과',
+      quiet: '{{state}} ({{seconds}}초간 응답 없음) · {{elapsed}} 경과',
+    },
+    decision: {
+      submitting: '결정 제출 중…',
+      executed: '작업이 승인되어 실행되었습니다.',
+      failed: '결정을 제출하지 못했습니다.',
+    },
+    sourcesUsed: '출처 {{count}}개 사용',
+    sourcesUsed_one: '출처 {{count}}개 사용',
+    sourcesUsed_other: '출처 {{count}}개 사용',
     scrollToBottom: '최신 메시지로 스크롤',
     // objectstack#40182 — a live result table's read time, as its accessible name.
     tableReadAt: '{{time}}에 읽은 행',
@@ -5250,6 +5330,7 @@ const ko = {
       error: "오류",
       denied: "거부됨",
       failed: "실패",
+      parameters: '매개변수',
     },
     phase: {
       stepCount: "{{count}}단계",
@@ -6083,6 +6164,7 @@ const ko = {
   flowRunner: {
     title: '입력',
     submitting: '제출 중…',
+    noDataSource: '이 단계는 개체 양식을 표시하지만 사용할 수 있는 데이터 소스가 없습니다.',
     saveAndContinue: '저장 후 계속',
     nextStep: '저장됨 — 다음 단계',
     completed: '플로우 「{{flow}}」이(가) 완료되었습니다',

@@ -62,6 +62,18 @@ export const DESIGNER_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'appDesigner.primaryColor': 'Primary Color',
   'appDesigner.faviconUrl': 'Favicon URL',
   'appDesigner.preview': 'Preview',
+  // The create and edit app pages around the wizard
+  'appDesigner.titlePlaceholder': 'My Application',
+  'appDesigner.logoAlt': 'App logo',
+  'appDesigner.created': 'Application "{{title}}" created successfully',
+  'appDesigner.createFailed': 'Failed to create application',
+  'appDesigner.nameTaken': 'An application with the identifier “{{name}}” already exists. Open it, or choose another identifier.',
+  'appDesigner.updated': 'Application "{{title}}" updated successfully',
+  'appDesigner.updateFailed': 'Failed to update application',
+  'appDesigner.draftSaved': 'Draft saved',
+  'appDesigner.notFound': 'Application "{{name}}" not found.',
+  'appDesigner.unreadable': 'Application "{{name}}" could not be read for editing.',
+  'appDesigner.unreadableReason': 'Application "{{name}}" could not be read for editing: {{reason}}',
   // Buttons
   'common.cancel': 'Cancel',
   'common.back': 'Back',

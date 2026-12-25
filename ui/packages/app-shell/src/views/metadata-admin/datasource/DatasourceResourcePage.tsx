@@ -914,7 +914,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           <Input
             type="password"
             value={form?.secret ?? ''}
-            placeholder={editing && hasSecret ? '•••••••• (leave blank to keep)' : ''}
+            placeholder={editing && hasSecret ? t('engine.form.secretSetLeaveBlank', locale) : ''}
             onChange={(e) => setForm((f) => (f ? { ...f, secret: e.target.value } : f))}
           />
           {prop.description && <p className="text-[11px] text-muted-foreground">{prop.description}</p>}

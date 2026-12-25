@@ -445,6 +445,7 @@ export interface ScreenViewProps {
 }
 
 export function ScreenView({ screen, values, onValueChange, dataSource, objects, objectForm, errors, onRecordLinkFollow, className }: ScreenViewProps) {
+  const { t } = useObjectTranslation();
   if (isObjectFormScreen(screen)) {
     const objectDef = Array.isArray(objects) ? objects.find((o: any) => o?.name === screen.objectName) : undefined;
     // objectstack-ai/objectstack#36425 — the child collections the object's
@@ -484,7 +485,10 @@ export function ScreenView({ screen, values, onValueChange, dataSource, objects,
           />
         ) : (
           <div className="text-sm text-destructive py-4">
-            {objectForm?.noDataSourceMessage ?? 'This step renders an object form but no data source is available.'}
+            {objectForm?.noDataSourceMessage ??
+              t('flowRunner.noDataSource', {
+                defaultValue: 'This step renders an object form but no data source is available.',
+              })}
           </div>
         )}
       </div>

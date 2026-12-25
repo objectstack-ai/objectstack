@@ -291,7 +291,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
       />
       <ToolContent>
         {showPayload && tool.args !== undefined ? (
-          <ToolInput input={tool.args} />
+          <ToolInput input={tool.args} heading={tt('chatbot.toolState.parameters', 'Parameters')} />
         ) : null}
         {hidePendingPayload ? null : showPayload || state === 'output-error' ? (
           <SmartToolOutput
@@ -334,10 +334,10 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                   ? `${expiredLabel} · ${expiredDetailLabel}`
                   : decisionErrorText(decision, sessionRequiredLabel) ??
                     (decision.state === 'pending'
-                      ? 'Submitting decision...'
+                      ? tt('chatbot.decision.submitting', 'Submitting decision…')
                       : decision.state === 'success'
-                        ? 'Action approved and executed.'
-                        : 'Decision failed.')}
+                        ? tt('chatbot.decision.executed', 'Action approved and executed.')
+                        : tt('chatbot.decision.failed', 'Decision failed.'))}
             </span>
           </div>
         ) : null}

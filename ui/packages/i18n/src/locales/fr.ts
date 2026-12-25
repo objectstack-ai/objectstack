@@ -112,6 +112,7 @@ const fr = {
     reset: "Réinitialiser",
     confirm: "Confirmer",
     close: "Fermer",
+    dismissNamed: 'Ignorer {{title}}',
     back: "Retour",
     next: "Suivant",
     previous: "Précédent",
@@ -322,6 +323,23 @@ const fr = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Compléter les champs obligatoires',
     requiredPromptDescription: 'Cette modification rend les champs ci-dessous obligatoires. Remplissez-les pour l’enregistrer.',
+    capabilitiesLoading: 'Chargement des capacités…',
+    storedValue: { vector: '[Vecteur]', grid: '[Tableau]' },
+    geolocation: {
+      locating: 'Localisation en cours…',
+      useCurrent: 'Utiliser la position actuelle',
+      viewOnMap: 'Voir sur la carte',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Précision : ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Effacer',
+      none: 'Aucune signature',
+      hint: 'Signez ci-dessus',
+      alt: 'Signature',
+      captured: 'Signature enregistrée',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Ouvrir {{name}}',
@@ -338,6 +356,11 @@ const fr = {
       alt: 'Code QR',
       tooLong: 'Cette valeur est trop longue pour un code QR.',
       failed: 'Le code QR n’a pas pu être dessiné. Masquez-le puis affichez-le à nouveau pour réessayer.',
+      placeholder: 'Saisissez le texte du code QR',
+      length: 'Le code QR contient {{count}} caractères',
+      length_one: 'Le code QR contient {{count}} caractère',
+      length_many: 'Le code QR contient {{count}} de caractères',
+      length_other: 'Le code QR contient {{count}} caractères',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -819,6 +842,14 @@ const fr = {
     yes: "Oui",
     no: "Non",
     systemFields: "Système",
+    rowHeight: {
+      current: 'Hauteur de ligne : {{mode}}',
+      compact: 'Compacte',
+      short: 'Basse',
+      medium: 'Moyenne',
+      tall: 'Haute',
+      extraTall: 'Très haute',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Accès refusé",
@@ -969,6 +1000,7 @@ const fr = {
     },
     refresh: "Actualiser",
     loading: "Chargement des enregistrements…",
+    notPermitted: 'Autorisations insuffisantes pour afficher la liste.',
     recordCount: "{{count}} enregistrements",
     recordCount_one: "{{count}} enregistrement",
     recordCount_many: "{{count}} d'enregistrements",
@@ -992,6 +1024,13 @@ const fr = {
     sittingInQueueHint: "Afficher uniquement les enregistrements en attente de prise en charge dans une file",
     userFilters: {
       allRecords: "Tous les enregistrements",
+      noFields: 'Aucun champ de filtre',
+      removeTab: 'Retirer l’onglet',
+      removeNamedTab: 'Retirer l’onglet {{label}}',
+      addFilterTab: 'Ajouter un onglet de filtre',
+      addTabHint: 'Nommez cet onglet. Il conserve les filtres appliqués en ce moment et ne dure que cette session.',
+      tabName: 'Nom de l’onglet',
+      addTab: 'Ajouter un onglet',
     },
     search: "Rechercher",
     filter: "Filtrer",
@@ -1330,6 +1369,7 @@ const fr = {
   },
   view: {
     editViewConfig: "Modifier la configuration de la vue",
+    selectView: 'Sélectionner une vue',
     showViewConfig: "Voir la configuration de la vue",
     rename: "Renommer",
     duplicateView: "Dupliquer la vue",
@@ -1604,6 +1644,7 @@ const fr = {
     preview: "Aperçu",
     submitComment: "Envoyer (Ctrl+Entrée)",
     sendComment: "Envoyer",
+    sendReply: "Envoyer la réponse",
     writeComment: "Écrire un commentaire…",
     subscribedTooltip: "Abonné — cliquez pour vous désabonner",
     unsubscribedTooltip: "S'abonner aux notifications",
@@ -1838,6 +1879,16 @@ const fr = {
     panelToggles: "Panneaux",
     history: "Historique",
     historyEmpty: "Aucun historique pour le moment",
+    historyPopulated: '{{count}} champs renseignés',
+    historyPopulated_one: '{{count}} champ renseigné',
+    historyPopulated_many: '{{count}} de champs renseignés',
+    historyPopulated_other: '{{count}} champs renseignés',
+    notPermitted: {
+      details: 'Autorisations insuffisantes pour afficher les détails.',
+      highlights: 'Autorisations insuffisantes pour afficher les points clés.',
+      quickActions: 'Autorisations insuffisantes pour afficher les actions rapides.',
+      relatedList: 'Autorisations insuffisantes pour afficher la liste associée.',
+    },
     editRow: "Modifier",
     deleteRow: "Supprimer",
     deleteRowConfirmation: "Supprimer « {{name}} » ?",
@@ -2149,6 +2200,17 @@ const fr = {
     appDescription: "Description",
     appIcon: "Icône",
     template: "Modèle",
+    titlePlaceholder: 'Mon application',
+    logoAlt: 'Logo de l’application',
+    created: 'Application « {{title}} » créée',
+    createFailed: 'Échec de la création de l’application',
+    nameTaken: 'Une application portant l’identifiant « {{name}} » existe déjà. Ouvrez-la ou choisissez un autre identifiant.',
+    updated: 'Application « {{title}} » mise à jour',
+    updateFailed: 'Échec de la mise à jour de l’application',
+    draftSaved: 'Brouillon enregistré',
+    notFound: 'Application « {{name}} » introuvable.',
+    unreadable: 'L’application « {{name}} » n’a pas pu être lue pour être modifiée.',
+    unreadableReason: 'L’application « {{name}} » n’a pas pu être lue pour être modifiée : {{reason}}',
     searchObjects: "Rechercher des objets…",
     selectAll: "Tout sélectionner",
     deselectAll: "Tout désélectionner",
@@ -3429,6 +3491,7 @@ const fr = {
       socialButton: "Continuer avec {provider}",
       orText: "ou continuer avec l'e-mail",
       ssoButton: "Se connecter avec le SSO",
+      ssoNoProviderText: 'Aucun fournisseur SSO n’est configuré pour ce domaine de messagerie.',
       ssoEmailRequiredText: "Saisissez votre adresse e-mail professionnelle pour vous connecter avec le SSO.",
       ssoOnlyDescription: "Connectez-vous avec l'authentification unique de votre organisation",
       noSignInMethodText: "Aucune méthode de connexion n'est disponible. Contactez votre administrateur.",
@@ -3837,6 +3900,8 @@ const fr = {
     unauthorized: "Vous n'êtes pas autorisé à effectuer cette action.",
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
+    blockFailed: 'Échec de l’affichage du composant',
+    namedBlockFailed: 'Échec de l’affichage du composant « {{type}} »',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4641,6 +4706,7 @@ const fr = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Menu du compte',
+    unnamed: 'Utilisateur',
     profile: "Profil",
     connectAiAssistant: "Connecter un assistant IA",
     setup: "Paramètres système",
@@ -4888,6 +4954,7 @@ const fr = {
   shareDialog: {
     title: 'Partager {{label}}',
     thisRecord: 'cet enregistrement',
+    thisConversation: 'cette conversation',
     description: 'Générez un lien que n’importe qui (ou certaines personnes) peut utiliser pour ouvrir cet enregistrement. Les liens peuvent être révoqués à tout moment.',
     whoCanAccess: 'Qui peut accéder',
     audienceLinkOnly: 'Toute personne disposant du lien',
@@ -4939,6 +5006,7 @@ const fr = {
     noMessages: 'Cette conversation ne contient encore aucun message.',
     sharedObject: '{{object}} partagé',
     redactedFields: 'Certains champs sont masqués par le propriétaire : {{fields}}',
+    readOnlyShared: 'Lecture seule · Partagé via ObjectStack',
     linkedRecord: 'Enregistrement lié',
     linkedUser: 'Utilisateur lié',
   },
@@ -5110,6 +5178,21 @@ const fr = {
     },
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Envoyer le message',
+    liveness: {
+      responding: 'L’assistant est en train de répondre',
+      receiving: 'Réception depuis le serveur',
+      elapsed: '{{state}} · {{elapsed}} écoulé',
+      quiet: '{{state}} ({{seconds}} s sans réponse) · {{elapsed}} écoulé',
+    },
+    decision: {
+      submitting: 'Envoi de la décision…',
+      executed: 'Action approuvée et exécutée.',
+      failed: 'Échec de la décision.',
+    },
+    sourcesUsed: '{{count}} sources utilisées',
+    sourcesUsed_one: '{{count}} source utilisée',
+    sourcesUsed_many: '{{count}} de sources utilisées',
+    sourcesUsed_other: '{{count}} sources utilisées',
     scrollToBottom: 'Aller au dernier message',
     // objectstack#40182 — a live result table's read time, as its accessible name.
     tableReadAt: 'Lignes lues à {{time}}',
@@ -5346,6 +5429,7 @@ const fr = {
       error: "Erreur",
       denied: "Refusé",
       failed: "Échec",
+      parameters: 'Paramètres',
     },
     phase: {
       stepCount: "{{count}} étapes",
@@ -6241,6 +6325,7 @@ const fr = {
   flowRunner: {
     title: 'Saisie',
     submitting: 'Envoi…',
+    noDataSource: 'Cette étape affiche un formulaire d’objet, mais aucune source de données n’est disponible.',
     saveAndContinue: 'Enregistrer et continuer',
     nextStep: 'Enregistré — étape suivante',
     completed: 'Flux « {{flow}} » terminé',

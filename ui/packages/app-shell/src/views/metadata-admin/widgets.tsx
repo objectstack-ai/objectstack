@@ -3170,7 +3170,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
                       disabled={readOnly}
                       onCheckedChange={(c) => patchFields(fields.map((x, j) => (j === i ? { ...x, showCount: c } : x)))}
                     />
-                    count
+                    {t('engine.form.showCount', locale)}
                   </label>
                   {!readOnly && (
                     <button
@@ -3262,7 +3262,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
           {!readOnly && (
             <button type="button" data-testid="filter-mode-add-tab" onClick={addTab}
               className="inline-flex items-center text-xs font-medium text-primary hover:underline">
-              <Plus className="h-3.5 w-3.5 me-1" /> Add tab
+              <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addTab', locale)}
             </button>
           )}
 
@@ -3273,7 +3273,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
               data-testid="filter-mode-show-all"
               onCheckedChange={setShowAllRecords}
             />
-            Show “All records” tab
+            {t('engine.form.showAllRecordsTab', locale)}
           </label>
 
           {loadError ? (

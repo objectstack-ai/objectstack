@@ -41,7 +41,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { formatDateTime, toDisplayDate } from '@object-ui/core';
-import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { getPersonInitials } from '@object-ui/fields';
 import { Bot, Cog } from 'lucide-react';
@@ -220,6 +220,7 @@ export function HistoryTimeline({
   const displayLocale = useDisplayLocale();
   const resolvedLocale = locale ?? displayLocale;
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   const systemActorText = tt('detail.systemActor', 'System');
   const detailsNotShownText = tt('common.detailsNotShown', 'Details not shown for now');
   const { fieldOptionLabel } = useSafeFieldLabel();
@@ -247,7 +248,7 @@ export function HistoryTimeline({
           className,
         )}
       >
-        {emptyText ?? 'No history yet'}
+        {emptyText ?? tt('detail.historyEmpty', 'No history yet')}
       </div>
     );
   }
@@ -337,9 +338,11 @@ export function HistoryTimeline({
                       <summary className="cursor-pointer list-none text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
                         <span className="transition-transform group-open:rotate-90">▸</span>
                         <span>
-                          {entry.changes.length === 1
-                            ? '1 field populated'
-                            : `${entry.changes.length} fields populated`}
+                          {t('detail.historyPopulated', {
+                            count: entry.changes.length,
+                            defaultValue:
+                              entry.changes.length === 1 ? '{{count}} field populated' : '{{count}} fields populated',
+                          })}
                         </span>
                       </summary>
                       <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground pl-4">

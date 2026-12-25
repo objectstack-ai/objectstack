@@ -806,7 +806,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
           width={recordPaneWidth(viewDef?.navigation, objectDef)}
           storageKey={recordPreviewWidthKey(cfg.source, viewDef?.navigation)}
           setIsOpen={(o: boolean) => { if (!o) closeRecordDrawer(); }}
-          title={pageLabel ?? (cfg.source || 'Record')}
+          title={pageLabel ?? (cfg.source || t('common.record', { defaultValue: 'Record' }))}
         >
           {(record: any) => (
             <RecordDetailView

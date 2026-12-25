@@ -19,8 +19,8 @@
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { useSafeTranslate } from '@object-ui/i18n';
-import { Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { ChevronDown, Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
 import type { ChatStatus } from 'ai';
 import {
   isUnsentSendError,
@@ -352,6 +352,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // standalone hosts) each call returns the English fallback passed beside
     // it, so nothing below can render a raw key.
     const tt = useSafeTranslate();
+    const { t } = useObjectTranslation();
     // A confirmed write a host policy holds for an approver outside the
     // conversation (decision state `held`): both approval cards read this,
     // never success wording. Borrowed from the inbox's status label so the
@@ -1181,7 +1182,15 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {!isUser && sources.length > 0 ? (
                         <Sources>
-                          <SourcesTrigger count={sources.length} />
+                          <SourcesTrigger count={sources.length}>
+                            <p className="font-medium">
+                              {t('chatbot.sourcesUsed', {
+                                count: sources.length,
+                                defaultValue: 'Used {{count}} sources',
+                              })}
+                            </p>
+                            <ChevronDown className="h-4 w-4" />
+                          </SourcesTrigger>
                           <SourcesContent>
                             {sources.map((s, i) => (
                               <Source

@@ -189,6 +189,7 @@ const ja = {
       rowsCorrected_one: "{{count}} 行が修正されました",
       rowsCorrected_other: "{{count}} 行が修正されました",
       clickToFix: "— ハイライトされたセルをクリックしてインラインで修正。",
+      cellForRow: '{{row}} 行目の{{field}}',
       showingRows: "{{total}} 行中 {{shown}} 行を表示",
       importing: "インポート中… {{progress}}%",
       importComplete: "インポート完了",

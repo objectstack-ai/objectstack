@@ -179,7 +179,9 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
     // Only `type:'api'` is wired today. Default (`undefined`) is treated as
     // `script` by the spec, which the engine cannot execute — fail loud.
     if (action.type !== 'api') {
-      toast.error(`Action “${title}”: type "${action.type ?? 'script'}" is not supported here yet.`);
+      toast.error(
+        tFormat('engine.typeAction.unsupported', locale, { action: title, type: action.type ?? 'script' }),
+      );
       return;
     }
 
@@ -199,7 +201,7 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
     const ctx = { recordId, origin: window.location.origin };
     const resolved = interpolateTarget(action.target ?? '', ctx, params);
     if (!resolved) {
-      toast.error(`Action “${title}” has no target.`);
+      toast.error(tFormat('engine.typeAction.noTarget', locale, { action: title }));
       return;
     }
 

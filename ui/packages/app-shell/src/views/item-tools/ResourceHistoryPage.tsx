@@ -129,7 +129,7 @@ export function MetadataResourceHistoryPage({
             onClick={goBackToItem}
           >
             <ArrowLeft className="h-4 w-4 me-1" />
-            Back to item
+            {t('engine.edit.backToItem', locale)}
           </Button>
           <Button
             variant="ghost"
@@ -299,7 +299,7 @@ export function HistoryPanel({
     <>
       {loading && (
         <div className="text-sm text-muted-foreground flex items-center gap-2">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading history…
+          <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.edit.loadingHistory', locale)}
         </div>
       )}
       {error && (
@@ -380,7 +380,7 @@ export function HistoryPanel({
                         size="sm"
                         variant="ghost"
                         className="h-6 w-6 p-0"
-                        title={rollbackLabel ?? 'Rollback to this version'}
+                        title={rollbackLabel ?? t('engine.edit.rollback', locale)}
                         disabled={rollingBack !== null}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -446,7 +446,7 @@ export function HistoryPanel({
                 if (version !== null) void doRollback(version);
               }}
             >
-              {rollbackLabel ?? 'Rollback to this version'}
+              {rollbackLabel ?? t('engine.edit.rollback', locale)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

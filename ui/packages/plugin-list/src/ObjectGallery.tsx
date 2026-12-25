@@ -834,7 +834,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // `segments` holds one value per level, in this order.
     const groupCaptions = (groupingFields ?? []).map((level) => groupingLevelLabel(level, displayLocale));
 
-    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">Loading Gallery...</div>;
+    if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">{t('list.loading')}</div>;
     // objectui#12217 — the empty state `ListView` draws for a grid, through the
     // one shared component. Under `ListView` this branch is not reached: the
     // view draws it itself, with the view's authored `emptyState` and the
@@ -1131,7 +1131,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 renderGrid(items)
             )}
             {navigation.isOverlay && (
-                <NavigationOverlay {...navigation} title="Gallery Item">
+                <NavigationOverlay {...navigation} title={t('detail.recordDetail')}>
                     {(record) => {
                         // objectui#13458 — the same payload the grid, tree, kanban,
                         // calendar and gantt overlays mount, in place of a raw

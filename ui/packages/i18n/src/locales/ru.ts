@@ -113,6 +113,7 @@ const ru = {
     reset: "Сбросить",
     confirm: "Подтвердить",
     close: "Закрыть",
+    dismissNamed: 'Закрыть: {{title}}',
     back: "Назад",
     next: "Далее",
     previous: "Назад",
@@ -328,6 +329,23 @@ const ru = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Заполните обязательные поля',
     requiredPromptDescription: 'Это изменение делает поля ниже обязательными. Заполните их, чтобы сохранить его.',
+    capabilitiesLoading: 'Загрузка полномочий…',
+    storedValue: { vector: '[Вектор]', grid: '[Таблица]' },
+    geolocation: {
+      locating: 'Определение местоположения…',
+      useCurrent: 'Использовать текущее местоположение',
+      viewOnMap: 'Показать на карте',
+      latitude: 'Широта',
+      longitude: 'Долгота',
+      accuracy: 'Точность: ±{{meters}} м',
+    },
+    signature: {
+      clear: 'Очистить',
+      none: 'Нет подписи',
+      hint: 'Распишитесь выше',
+      alt: 'Подпись',
+      captured: 'Подпись получена',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Открыть {{name}}',
@@ -344,6 +362,12 @@ const ru = {
       alt: 'QR-код',
       tooLong: 'Это значение слишком длинное для QR-кода.',
       failed: 'Не удалось нарисовать QR-код. Скройте его и покажите снова, чтобы повторить попытку.',
+      placeholder: 'Введите текст для QR-кода',
+      length: 'QR-код содержит {{count}} символа',
+      length_one: 'QR-код содержит {{count}} символ',
+      length_few: 'QR-код содержит {{count}} символа',
+      length_many: 'QR-код содержит {{count}} символов',
+      length_other: 'QR-код содержит {{count}} символа',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -835,6 +859,14 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    rowHeight: {
+      current: 'Высота строк: {{mode}}',
+      compact: 'Компактная',
+      short: 'Низкая',
+      medium: 'Средняя',
+      tall: 'Высокая',
+      extraTall: 'Очень высокая',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Нет доступа",
@@ -986,6 +1018,7 @@ const ru = {
     },
     refresh: "Обновить",
     loading: "Загрузка записей…",
+    notPermitted: 'Недостаточно прав для просмотра списка.',
     // objectui#11445 — a count family: each slot agrees the noun with the
     // number (one 1/21, few 2-4, many 5-20, other a fraction). The base key, a
     // count-invariant form, answers a call made without a count.
@@ -1015,6 +1048,13 @@ const ru = {
     sittingInQueueHint: "Показать только записи, ожидающие в очереди, пока их кто-нибудь возьмёт",
     userFilters: {
       allRecords: "Все записи",
+      noFields: 'Нет полей для фильтра',
+      removeTab: 'Убрать вкладку',
+      removeNamedTab: 'Убрать вкладку {{label}}',
+      addFilterTab: 'Добавить вкладку фильтра',
+      addTabHint: 'Назовите вкладку. Она сохраняет применённые сейчас фильтры и действует только в этом сеансе.',
+      tabName: 'Название вкладки',
+      addTab: 'Добавить вкладку',
     },
     search: "Поиск",
     filter: "Фильтр",
@@ -1358,6 +1398,7 @@ const ru = {
   },
   view: {
     editViewConfig: "Изменить настройки представления",
+    selectView: 'Выбрать представление',
     showViewConfig: "Просмотреть настройки представления",
     rename: "Переименовать",
     duplicateView: "Дублировать представление",
@@ -1741,6 +1782,7 @@ const ru = {
     preview: "Предпросмотр",
     submitComment: "Отправить (Ctrl+Enter)",
     sendComment: "Отправить",
+    sendReply: "Отправить ответ",
     writeComment: "Написать комментарий…",
     subscribedTooltip: "Подписаны — нажмите для отписки",
     unsubscribedTooltip: "Подписаться на уведомления",
@@ -1898,6 +1940,17 @@ const ru = {
     openInNewTab: "Открыть в новой вкладке",
     history: "История",
     historyEmpty: "Истории пока нет",
+    historyPopulated: 'Заполнено {{count}} поля',
+    historyPopulated_one: 'Заполнено {{count}} поле',
+    historyPopulated_few: 'Заполнено {{count}} поля',
+    historyPopulated_many: 'Заполнено {{count}} полей',
+    historyPopulated_other: 'Заполнено {{count}} поля',
+    notPermitted: {
+      details: 'Недостаточно прав для просмотра сведений.',
+      highlights: 'Недостаточно прав для просмотра ключевых полей.',
+      quickActions: 'Недостаточно прав для просмотра быстрых действий.',
+      relatedList: 'Недостаточно прав для просмотра связанного списка.',
+    },
     deleteRowTitle: "Удалить запись",
     // objectstack#35892 — the related tab: a filter that matches nothing, and its bulk delete.
     relatedNoMatches: "Нет записей, соответствующих фильтру",
@@ -2205,6 +2258,17 @@ const ru = {
     appDescription: "Описание",
     appIcon: "Значок",
     template: "Шаблон",
+    titlePlaceholder: 'Моё приложение',
+    logoAlt: 'Логотип приложения',
+    created: 'Приложение «{{title}}» создано',
+    createFailed: 'Не удалось создать приложение',
+    nameTaken: 'Приложение с идентификатором «{{name}}» уже существует. Откройте его или выберите другой идентификатор.',
+    updated: 'Приложение «{{title}}» обновлено',
+    updateFailed: 'Не удалось обновить приложение',
+    draftSaved: 'Черновик сохранён',
+    notFound: 'Приложение «{{name}}» не найдено.',
+    unreadable: 'Не удалось прочитать приложение «{{name}}» для изменения.',
+    unreadableReason: 'Не удалось прочитать приложение «{{name}}» для изменения: {{reason}}',
     searchObjects: "Поиск объектов…",
     selectAll: "Выбрать все",
     deselectAll: "Снять все",
@@ -3511,6 +3575,7 @@ const ru = {
       socialButton: "Продолжить через {provider}",
       orText: "или продолжите с электронной почтой",
       ssoButton: "Войти через SSO",
+      ssoNoProviderText: 'Для этого почтового домена не настроен провайдер SSO.',
       ssoEmailRequiredText: "Введите рабочий адрес электронной почты, чтобы войти через SSO.",
       ssoOnlyDescription: "Войдите через единый вход вашей организации",
       noSignInMethodText: "Нет доступного способа входа. Обратитесь к администратору.",
@@ -3919,6 +3984,8 @@ const ru = {
     unauthorized: "У вас нет прав для выполнения этого действия.",
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
+    blockFailed: 'Не удалось отобразить компонент',
+    namedBlockFailed: 'Не удалось отобразить компонент «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4744,6 +4811,7 @@ const ru = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Меню аккаунта',
+    unnamed: 'Пользователь',
     profile: "Профиль",
     connectAiAssistant: "Подключить ИИ-ассистента",
     setup: "Системные настройки",
@@ -4997,6 +5065,7 @@ const ru = {
   shareDialog: {
     title: 'Поделиться: {{label}}',
     thisRecord: 'эта запись',
+    thisConversation: 'этот разговор',
     description: 'Создайте ссылку, по которой любой (или выбранные люди) сможет открыть эту запись. Ссылки можно отозвать в любой момент.',
     whoCanAccess: 'Кто может открыть',
     audienceLinkOnly: 'Все, у кого есть ссылка',
@@ -5048,6 +5117,7 @@ const ru = {
     noMessages: 'В этом диалоге пока нет сообщений.',
     sharedObject: 'Общий доступ: {{object}}',
     redactedFields: 'Некоторые поля скрыты владельцем: {{fields}}',
+    readOnlyShared: 'Только чтение · Опубликовано через ObjectStack',
     linkedRecord: 'Связанная запись',
     linkedUser: 'Связанный пользователь',
   },
@@ -5219,6 +5289,22 @@ const ru = {
     },
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Отправить сообщение',
+    liveness: {
+      responding: 'Помощник отвечает',
+      receiving: 'Получение данных с сервера',
+      elapsed: '{{state}} · прошло {{elapsed}}',
+      quiet: '{{state}} ({{seconds}} с без ответа) · прошло {{elapsed}}',
+    },
+    decision: {
+      submitting: 'Отправка решения…',
+      executed: 'Действие одобрено и выполнено.',
+      failed: 'Не удалось отправить решение.',
+    },
+    sourcesUsed: 'Использовано {{count}} источника',
+    sourcesUsed_one: 'Использован {{count}} источник',
+    sourcesUsed_few: 'Использовано {{count}} источника',
+    sourcesUsed_many: 'Использовано {{count}} источников',
+    sourcesUsed_other: 'Использовано {{count}} источника',
     scrollToBottom: 'Перейти к последнему сообщению',
     // objectstack#40182 — a live result table's read time, as its accessible name.
     tableReadAt: 'Строки прочитаны в {{time}}',
@@ -5458,6 +5544,7 @@ const ru = {
       error: "Ошибка",
       denied: "Отклонено",
       failed: "Ошибка выполнения",
+      parameters: 'Параметры',
     },
     phase: {
       stepCount: "шагов: {{count}}",
@@ -6415,6 +6502,7 @@ const ru = {
   flowRunner: {
     title: 'Ввод',
     submitting: 'Отправка…',
+    noDataSource: 'На этом шаге должна быть форма объекта, но источник данных недоступен.',
     saveAndContinue: 'Сохранить и продолжить',
     nextStep: 'Сохранено — следующий шаг',
     completed: 'Поток «{{flow}}» завершён',
