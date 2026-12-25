@@ -1601,7 +1601,8 @@ out.
 A caller that continues a run supplies what the waiting step asks for, in data
 and in route, and nothing else. This binds every caller of the resume route and
 of `resume_run`: the person who started the run, and a reader of run state who
-did not.
+did not. It binds host code that calls `resume` on the automation service in
+process as well.
 
 | The step | takes in `inputs` |
 | :--- | :--- |

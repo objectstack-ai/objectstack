@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 import { AutomationEngine, AutomationServicePlugin, ObjectStoreSuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -404,7 +405,8 @@ describe('the flow after an approval, where a newer approval opened on the recor
     await newer(older.id);
     const second = anotherProcess();
 
-    expect((await second.automation.resume(older.run)).code).toBe('RUN_NOT_FOUND');
+    // An operator's resume: the timer has not run out, and nobody else ends it early.
+    expect((await second.automation.resume(older.run, { [RESUME_OPERATOR_ADMISSION]: async () => true })).code).toBe('RUN_NOT_FOUND');
 
     expect(await statusOf(older.run, second.automation)).toBe('cancelled');
     expect(passed).toEqual([]);
