@@ -459,7 +459,9 @@ export function stateViewContainerObjects<T extends Bag>(stack: T): T {
   const views = (list: unknown) => mapKeeping(list, (entry) => once(entry, statedContainer));
   const body = (holder: unknown) => withKey(holder, 'views', once(asBag(holder)?.views, views));
   const manifest = (holder: unknown) => withKey(holder, 'manifest', once(asBag(holder)?.manifest, body));
-  return withKey(manifest(body(stack)), 'packages', mapKeeping(stack.packages, manifest)) as T;
+  // The stack's own `views` is read by name, where `normalized-call-sites.test.ts` can see and classify it.
+  const own = withKey(stack, 'views', once(stack.views, views));
+  return withKey(manifest(own), 'packages', mapKeeping(stack.packages, manifest)) as T;
 }
 
 /** `list` with `each` applied to its items: the list itself when it is no array, or when no item changed. */

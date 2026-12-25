@@ -447,7 +447,7 @@ const READS: Readonly<Record<string, ReadRow>> = {
   // ── a view container's binding ─────────────────────────────────────────
   'utils/stack-collections.ts :: stack.views': {
     reads: 'top-level',
-    why: '`stateViewContainerObjects` runs inside `authoringRuleUnionStack`, on the stack it has just folded: this top level IS the union.',
+    why: '`stateViewContainerObjects` states the containers of `stack.manifest` and of every `packages[i].manifest` body in the same pass, so the top level is one of the places it reads. That top level is the union when `authoringRuleUnionStack` calls it (the folded stack, or a stack with no bodies to fold), and one package body when `runPerPackageAuthoringRules` calls it on `packageBodyAsStack`. Pinned on package bodies in `artifact-packages.test.ts` and `view-container-names.test.ts`.',
   },
   'utils/view-container-names.ts :: stack.views': {
     reads: 'top-level',
