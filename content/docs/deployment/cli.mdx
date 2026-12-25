@@ -3351,7 +3351,8 @@ object on another datasource is refused. A function of the host that the app
 calls by name (`functions`) runs as it is, and can reach the network.
 
 The other hooks and flows of the app run as well, as they do on a server: the
-output lists what they wrote. The command exits 0 when the item ran and was
+output lists what they wrote. Its other jobs do not. A job that is a `pull` from
+another system has no function, and is refused. The command exits 0 when the item ran and was
 accepted, and 1 when it was refused, failed, or did not run (for example, the
 hook's condition did not hold).
 

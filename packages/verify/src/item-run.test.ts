@@ -103,6 +103,19 @@ const app = () =>
         body: js(`await ctx.api.object('${LEDGER}').insert({ line: 'swept' }); return { outcome: 'degraded', reason: 'one left' };`, 'api.write') },
       { name: 'ir_broken', label: 'Broken', schedule: { type: 'cron', expression: '0 1 * * *' }, body: js("throw new Error('no rate for today');") },
       { name: 'ir_off', label: 'Off', schedule: { type: 'cron', expression: '0 1 * * *' }, enabled: false, body: js('return;') },
+      { name: 'ir_count', label: 'Count', schedule: { type: 'cron', expression: '0 1 * * *' },
+        body: js(`ctx.log.info('often', { rows: await ctx.api.object('${TASK}').count({ where: { title: 'often' } }) });`, 'api.read', 'log') },
+      // Due while the app boots, were it a part of the boot.
+      { name: 'ir_often', label: 'Often', schedule: { type: 'interval', intervalMs: 20 }, body: js(`await ctx.api.object('${TASK}').insert({ title: 'often' });`, 'api.write') },
+    ] as never,
+    flows: [
+      { name: 'ir_due', label: 'Due', type: 'schedule', status: 'active', runAs: 'system',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start', config: { schedule: { type: 'interval', intervalMs: 20 } } },
+          { id: 'call', type: 'http', label: 'Call out', config: { url: `http://127.0.0.1:${port}/due`, method: 'GET' } },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'end' }] },
     ] as never,
     webhooks: [{ name: 'ir_hook', object: LEDGER, triggers: ['create'], url: `http://127.0.0.1:${port}/ledger`, method: 'POST', isActive: true }] as never,
   });
@@ -207,6 +220,13 @@ describe('runItem — a job', () => {
     expect(process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED).toBe('false');
   }, TIMEOUT);
 
+  it('runs beside no other job, and a flow that comes due during the boot makes no call', async () => {
+    const report = await run({ kind: 'job', name: 'ir_count' });
+    expect(report.result).toEqual({ outcome: 'success' });
+    expect(report.log).toEqual([expect.objectContaining({ message: 'often', data: { rows: 0 } })]);
+    expect(connections).toBe(0);
+  }, TIMEOUT);
+
   it('reports a job that throws as failed', async () => {
     const report = await run({ kind: 'job', name: 'ir_broken' });
     expect(report).toMatchObject({ verdict: 'failed', error: { message: expect.stringContaining('no rate for today') } });
@@ -224,4 +244,9 @@ describe('runItem — a request it does not run', () => {
   ])('refuses %s', async (_case, request, sentence) => {
     await expect(run(request)).rejects.toThrow(sentence);
   }, TIMEOUT);
+
+  it('refuses a job that is a pull from another system', async () => {
+    const jobs = [{ name: 'ir_pull', schedule: { type: 'cron', expression: '0 1 * * *' }, pull: { mapping: 'ir_map' } }];
+    await expect(runItem({ jobs }, { kind: 'job', name: 'ir_pull' })).rejects.toThrow('has no function');
+  });
 });

@@ -17,15 +17,17 @@
 // still leave the process is stopped before the run:
 //   - a mail or an SMS goes to the log transport, whatever `OS_EMAIL_*`,
 //     `OS_MAIL_*` or `OS_SMS_*` says;
-//   - the app's declared webhooks are not part of the boot;
-//   - a flow the run starts stops at an outbound node, and a write to a
-//     datasource outside the boot is refused: `./flow-run.ts`'s own rules.
+//   - the app's declared webhooks and its other jobs are not part of the boot;
+//   - a flow stops at an outbound node, also one that a schedule starts while
+//     the app is booting, and a write of the run to a datasource outside the
+//     boot is refused: `./flow-run.ts`'s own rules;
+//   - a job that is a `pull` from another system is not run.
 // A function the app registers under `functions` is host code and not one of
 // these: it can reach whatever this process can.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { isServiceNotRegisteredError, type Plugin, type PluginContext } from '@objectstack/core';
+import type { Plugin, PluginContext } from '@objectstack/core';
 import { GLOBAL_ACTION_OBJECT_KEY, type HookMetricsRecorder, type ObjectQL, type OperationContext } from '@objectstack/objectql';
 import { LogTransport } from '@objectstack/plugin-email';
 import type { AutomationEngine } from '@objectstack/service-automation';
@@ -225,7 +227,7 @@ interface Watch {
  * kernel's logger, through which every body logs. The lines the report shows
  * are taken off the log; every other line goes where it went.
  */
-function createWatch(): Watch {
+function createWatch(stopped: OutboundStop[]): Watch {
   let isOpen = false;
   const log: Watch['log'] = [];
   const failures: Watch['failures'] = [];
@@ -301,6 +303,9 @@ function createWatch(): Watch {
       async start(ctx: PluginContext) {
         keepInLog(ctx, 'email', new LogTransport(ctx.logger));
         keepInLog(ctx, 'sms', new LogSmsTransport(ctx.logger));
+        // Every trigger is bound at `kernel:ready`, so no flow has run yet.
+        const automation = ctx.getServices().get('automation') as AutomationEngine | undefined;
+        if (automation) standInOutbound(automation, stopped, COMMAND);
       },
     },
     open() {
@@ -344,9 +349,16 @@ function keepInLog(ctx: PluginContext, name: 'email' | 'sms', transport: unknown
 
 // ── The run ─────────────────────────────────────────────────────────────────
 
-/** The configuration without the app's declared webhooks, which would call out for the writes of the run. */
-function withoutWebhooks(config: any): any {
-  const strip = (stack: any): any => (stack?.webhooks === undefined ? stack : { ...stack, webhooks: [] });
+/**
+ * The configuration without what would call out or run beside the item: the
+ * app's declared webhooks, and every job but the one that is run.
+ */
+function onlyThe(item: FoundItem | undefined, config: any): any {
+  const strip = (stack: any): any => ({
+    ...stack,
+    ...(stack?.webhooks === undefined ? {} : { webhooks: [] }),
+    ...(stack?.jobs === undefined ? {} : { jobs: listOf(stack.jobs).filter((job) => job.name === item?.name) }),
+  });
   const own = strip(config);
   if (!Array.isArray(own?.packages)) return own;
   return { ...own, packages: own.packages.map((entry: any) => (entry?.manifest ? { ...entry, manifest: strip(entry.manifest) } : entry)) };
@@ -417,11 +429,16 @@ export async function runItem(config: any, request: ItemRunRequest): Promise<Ite
     throw badRequest(`the action '${item.name}' belongs to no object, so it runs on no record`);
   }
 
-  const watch = createWatch();
-  const boot = () => bootStack(withoutWebhooks(config), { hostRoot: request.hostRoot, extraPlugins: [watch.plugin] });
+  if (kind === 'job' && item.definition.pull !== undefined) {
+    throw badRequest(`the job '${item.name}' has no function: it is a \`pull\` from another system, which this command does not call`);
+  }
+
+  const stopped: OutboundStop[] = [];
+  const watch = createWatch(stopped);
+  const boot = () => bootStack(onlyThe(kind === 'job' ? item : undefined, config), { hostRoot: request.hostRoot, extraPlugins: [watch.plugin] });
   const stack = await (kind === 'job' ? withScheduledWork(boot) : boot());
   try {
-    return await runOnce(stack, request, item, operation, watch);
+    return await runOnce(stack, request, item, operation, watch, stopped);
   } finally {
     await stack.stop();
   }
@@ -433,6 +450,7 @@ async function runOnce(
   item: FoundItem,
   operation: 'insert' | 'update' | 'delete' | undefined,
   watch: Watch,
+  stopped: OutboundStop[],
 ): Promise<ItemRunReport> {
   const { kind } = request;
   const report: ItemRunReport = {
@@ -477,16 +495,12 @@ async function runOnce(
   }
 
   const refused: ConfinedRefusal[] = [];
-  const stopped: OutboundStop[] = [];
   const ql = stack.kernel.getService<ObjectQL>('objectql');
   if (!confineToEphemeral(ql, refused, COMMAND)) {
     throw new Error('the booted engine names no default driver, so the run cannot be kept to its own database and was not started');
   }
-  try {
-    standInOutbound(await stack.kernel.getServiceAsync<AutomationEngine>('automation'), stopped, COMMAND);
-  } catch (e) {
-    if (!isServiceNotRegisteredError(e)) throw e;
-  }
+  // What a flow stopped at while the app was booting is not the run's.
+  stopped.length = 0;
 
   let thrown: unknown;
   let failed = false;
