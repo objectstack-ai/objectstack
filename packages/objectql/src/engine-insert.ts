@@ -62,6 +62,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from '
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
+import { answerStoredRecord, warnInsertLeftWithoutRecord } from './verb-hook-result-shape.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import type { EvalPermissions } from '@objectstack/formula';
@@ -1777,8 +1778,12 @@ export class InsertFacet {
           rowCtx.result = coerceBooleanFields(schemaForValidation as any, resultRows[k] as any);
         });
         linkBatchRows(afterContexts); // [#44439] every row is kept before the first one's handlers
+        let leftWithoutRecord = 0;
         for (const rowCtx of afterContexts) {
+          const stored = rowCtx.result;
           await this.triggerHooks('afterInsert', rowCtx);
+          // After the last hook, so a later one still reads what an earlier one left.
+          if (answerStoredRecord(rowCtx, stored)) leftWithoutRecord++;
           // [#7642] The 201 create body is the surface most likely to be missed
           // on this card, and the one no read-path fix reaches: `createData`
           // returns `engine.insert`'s value verbatim as `record`, so the
@@ -1806,6 +1811,8 @@ export class InsertFacet {
           // caller that just wrote it. The generic READ path is unchanged:
           // {@link omitInternalFields} still runs on every find/findOne.
         }
+
+        if (leftWithoutRecord > 0) warnInsertLeftWithoutRecord(this.logger, object, leftWithoutRecord);
 
         // [#44539] The rows as stored: a hook above may have edited the ones the driver answered.
         const storedRows = this.realtimeService || this.getSummaryDescriptors(object).length > 0

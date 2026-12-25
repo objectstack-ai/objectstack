@@ -87,6 +87,9 @@
  * there", "no rows matched"). The predicates below are `typeof` tests for that
  * reason.
  *
+ * `insert` declares `Promise<any>` and has no refusal: `null` and `undefined`
+ * are answered with the stored record instead ({@link answerStoredRecord}).
+ *
  * ## Why `500`, and why REGISTERED ADR-0112 codes
  *
  * Both answers are `find-hook-result-shape.ts`'s, unchanged: the request was
@@ -108,6 +111,7 @@
  * @see find-hook-result-shape.ts — the #15823 original this mirrors.
  */
 
+import type { Logger } from '@objectstack/spec/contracts';
 import { describeFindHookResult } from './find-hook-result-shape.js';
 
 /**
@@ -316,6 +320,42 @@ export class DeleteHookResultNotWriteShapeError extends Error {
       `replacing 'ctx.result' with a record or an envelope is refused. Branch on ` +
       `\`code === '${DELETE_HOOK_RESULT_NOT_WRITE_SHAPE_CODE}'\` (ADR-0112) to detect this.`;
   }
+}
+
+// ---------------------------------------------------------------------------
+// insert
+// ---------------------------------------------------------------------------
+
+/**
+ * Answer the record the insert stored where its `afterInsert` hooks left none.
+ *
+ * An insert is not refused for its shape: callers succeed today with whatever a
+ * hook leaves, so a text, a number, a list or a record without an `id` is
+ * answered as it is. Only `null` and `undefined` are replaced, because nobody
+ * can use them: a create fails on them, and a batch answers rows with nothing
+ * in them.
+ *
+ * `stored` is what the engine had put on `context.result` for this row, the very
+ * object the hooks were handed. So a key that a hook took out of it stays out,
+ * and whatever shapes or masks an answer after this point meets the same object
+ * it meets on any insert. Call it once the last hook has run: until then a later
+ * hook reads what an earlier one left.
+ *
+ * Says whether it replaced anything.
+ */
+export function answerStoredRecord(context: { result?: unknown }, stored: unknown): boolean {
+  if (context.result != null || stored == null) return false;
+  context.result = stored;
+  return true;
+}
+
+/** Tell the hook's author, once for one insert however many rows it had. */
+export function warnInsertLeftWithoutRecord(logger: Pick<Logger, 'warn'>, object: string, rows: number): void {
+  logger.warn(
+    `[hook] an 'afterInsert' hook on '${object}' left no record on ctx.result, so the insert answers the record it stored. ` +
+      'To take a field out of the answer, remove it from the record the hook is given.',
+    { object, rows },
+  );
 }
 
 // ---------------------------------------------------------------------------

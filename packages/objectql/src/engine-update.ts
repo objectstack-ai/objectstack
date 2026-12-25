@@ -2826,7 +2826,7 @@ export class UpdateFacet {
                object,
                event: 'afterUpdate',
                result: hookContext.result,
-             }), hookContext, { engine: engineAnswer, stored: isUpdateResultShape(engineAnswer) && engineAnswer !== 0 }, opCtx.context);
+             }), hookContext, { engine: engineAnswer, stored: isUpdateResultShape(engineAnswer) && Boolean(engineAnswer) }, opCtx.context);
            }
 
            // [#44539] The record as stored: a hook above may have edited the row the driver answered.
