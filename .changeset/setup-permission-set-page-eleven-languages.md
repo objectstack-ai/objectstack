@@ -14,4 +14,4 @@ In English, the dialog that restores everything to the app default quotes the se
 
 The words join the group `setupAccess.permissionSets` of the namespace `@object-ui/i18n/namespaces/setup-access`, loaded when a page opens and not with the console's first download. The permission set pages in Studio keep their two languages.
 
-Still in English outside Chinese: the datasource pages in Setup, and the dialog that creates a package, which Studio shares.
+Still in English outside Chinese: the dialog that creates a package, which Studio shares.

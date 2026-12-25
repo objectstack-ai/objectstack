@@ -180,7 +180,7 @@ describe('ObjectGrid rowHeight — off-spec resolves at the state boundary (#444
     // defined, so the toolbar looks the off-spec value up in its icon map.
     const { container } = await renderAndSettle({ rowHeight: 'garbage' });
     expectDensity(container, 'compact');
-    expect(screen.getByTitle('Row height: compact')).toBeInTheDocument();
+    expect(screen.getByTitle('Row height: Compact')).toBeInTheDocument();
   });
 
   it('a prototype-member spelling resolves to compact, not through the prototype chain', async () => {
@@ -188,7 +188,7 @@ describe('ObjectGrid rowHeight — off-spec resolves at the state boundary (#444
     expectDensity(container, 'compact');
     // Pins the resolved STATE, not just the styling: before the fix this read
     // "Row height: toString".
-    expect(screen.getByTitle('Row height: compact')).toBeInTheDocument();
+    expect(screen.getByTitle('Row height: Compact')).toBeInTheDocument();
   });
 
   it('a non-string rowHeight resolves to compact', async () => {

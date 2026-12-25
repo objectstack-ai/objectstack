@@ -22,4 +22,6 @@ Some English changes with it: one source is counted in the singular ("Used 1 sou
 
 On a narrow screen the wizard's buttons wrap onto a second row instead of leaving the card, and the embeddable form's footer no longer squeezes its link and its icons.
 
+Three translations from the change before this one read more naturally: two German sentences (the hint of a new filter tab, a related list the reader may not see) and the Chinese words for an empty signature.
+
 Nothing to migrate.

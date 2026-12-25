@@ -237,8 +237,6 @@ const BACKLOG_REASON =
  */
 const BACKLOG: Declared[] = (
   [
-    ['packages/app-shell/src/views/item-tools/JsonSourceEditor.tsx', ['JSON source']],
-    ['packages/app-shell/src/views/metadata-admin/QuickFind.tsx', ['locked']],
     ['packages/auth/src/UserMenu.tsx', ['Profile', 'Settings', 'Sign out']],
     ['packages/components/src/custom/config-panel-renderer.tsx', ['breadcrumb']],
     ['packages/components/src/ui/breadcrumb.tsx', ['breadcrumb']],
@@ -272,12 +270,10 @@ const BACKLOG: Declared[] = (
         'Property panel',
       ],
     ],
-    ['packages/plugin-detail/src/ThreadedReplies.tsx', ['Send reply']],
     ['packages/plugin-grid/src/FormulaBar.tsx', ['Confirm', 'Cancel']],
     ['packages/plugin-grid/src/InlineEditing.tsx', ['Save', 'Cancel']],
     ['packages/plugin-kanban/src/CardTemplates.tsx', ['Card templates']],
     ['packages/plugin-kanban/src/InlineQuickAdd.tsx', ['Quick add card']],
-    ['packages/plugin-list/src/ListView.tsx', ['Bulk actions']],
   ] as Array<[string, string[]]>
 ).map(([file, names]) => ({ file, names, verdict: 'backlog' as const, reason: BACKLOG_REASON }));
 

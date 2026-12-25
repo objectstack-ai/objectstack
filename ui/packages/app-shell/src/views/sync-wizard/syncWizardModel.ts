@@ -3,7 +3,8 @@
 /**
  * What the sync wizard proposes from a remote table, and the four items it
  * saves (objectstack#32064, ADR-0153): the source object, the `synced` object,
- * the mapping between them and the pull job. Pure, so every rule is testable
+ * the mapping between them and the pull job. A web service's side of it is
+ * `connectorSource.ts`. Pure, so every rule is testable
  * without a server; the server stays the judge of each item.
  */
 
@@ -22,6 +23,8 @@ export interface SourceColumn {
   scale?: number;
   /** The lowest number the column can hold, where that is short of the digits a sync can copy. */
   lowest?: number;
+  /** No record read holds a value in it, so its type is not known. */
+  empty?: boolean;
 }
 
 /** One row of the field step: a source column and the field it fills. */
@@ -64,13 +67,16 @@ export interface RemoteBinding {
 
 const isWhole = (c: SourceColumn) => c.type === 'number' && c.scale === 0;
 /** The longest whole number a sync copies exactly (`SYNC_EXACT_INTEGER_PRECISION` of the spec's build rule). */
-const EXACT_DIGITS = 15;
+export const EXACT_DIGITS = 15;
 /** A whole number a sync can compare by; one that declares more digits is refused at its first run. */
 const isExact = (c: SourceColumn) => isWhole(c) && (c.precision ?? EXACT_DIGITS) <= EXACT_DIGITS;
 export const canBeKey = (c: SourceColumn) => c.type === 'text' || isExact(c);
 export const canBeChange = (c: SourceColumn) => c.type === 'datetime' || c.type === 'date';
-/** A value in the flag means deleted, and a text `'0'` is a value: only a type with an empty or false state can tell. */
-const canBeDeleted = (c: SourceColumn) => c.type === 'boolean' || c.type === 'number' || canBeChange(c);
+/**
+ * A value in the flag means deleted, and a text `'0'` is a value: only a type with an empty or false state can tell. A
+ * flag empty in every record read is one that no live record fills.
+ */
+const canBeDeleted = (c: SourceColumn) => c.empty || c.type === 'boolean' || c.type === 'number' || canBeChange(c);
 export const canBeSteady = (c: SourceColumn) => isExact(c) || canBeChange(c);
 
 /** The columns of an object draft (`POST /datasources/:name/object-draft`), with what it says of them beside its fields. */
@@ -119,6 +125,31 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
   };
 }
 
+/** What a reader sees on the platform's own visible columns of an object, in every language it has words for. */
+export const PLATFORM_LABELS: ReadonlySet<string> = new Set([
+  'Owner', '负责人', '所有者', 'Propietario',
+  'Created At', '创建时间', '作成日時', 'Creado el',
+  'Created By', '创建人', '作成者', 'Creado por',
+  'Last Modified At', '更新时间', '更新日時', 'Actualizado el',
+  'Last Modified By', '更新人', '更新者', 'Actualizado por',
+]);
+
+/**
+ * The proposal under labels a reader can tell apart, as a publish requires: a
+ * source's own "Created At" stands beside the platform's, and two of its names
+ * may read as one label.
+ */
+export function tellApart<P extends SourceProposal>(proposal: P, ofSource: (label: string) => string): P {
+  const taken = new Set(PLATFORM_LABELS);
+  const fields = proposal.fields.map((f) => {
+    const wanted = [f.label, ...(PLATFORM_LABELS.has(f.label.trim()) ? [ofSource(f.label)] : []), `${f.label} (${f.remote})`];
+    const label = wanted.find((l) => !taken.has(l.trim())) ?? f.field;
+    taken.add(label.trim());
+    return { ...f, label };
+  });
+  return { ...proposal, fields };
+}
+
 /** The column the reads are cut on, as chosen; `null` while the person has not chosen it. */
 export const watermarkColumnOf = (p: SourceProposal): string | null => (p.full ? p.steadyColumn : p.changeColumn);
 
@@ -128,7 +159,17 @@ export const canSync = (p: SourceProposal): boolean => p.fields.some(canBeKey) &
 export type Cadence = 'quarter' | 'hour' | 'day';
 const CRON: Record<Cadence, string> = { quarter: '*/15 * * * *', hour: '0 * * * *', day: '0 2 * * *' };
 
-export interface SyncChoices {
+/** Where a sync writes and when it runs, whatever it reads from. */
+export interface SyncTarget {
+  label: string;
+  /** The synced object's stored name, package prefix included. */
+  name: string;
+  cadence: Cadence;
+  timezone: string;
+  sharingModel: string;
+}
+
+export interface SyncChoices extends SyncTarget {
   datasource: string;
   /** The table, as the draft binds it. */
   external: RemoteBinding;
@@ -138,15 +179,9 @@ export interface SyncChoices {
   watermarkColumn: string;
   full: boolean;
   deletedColumn: string | null;
-  label: string;
-  /** The synced object's stored name, package prefix included. */
-  name: string;
   sourceLabel: string;
-  cadence: Cadence;
-  timezone: string;
   /** What a record deleted at the source becomes here. */
   deleted: 'keep' | 'mark';
-  sharingModel: string;
 }
 
 /** A field as it is declared, with its digits; `exact` for one the sync compares by, which must declare them. */
@@ -171,6 +206,29 @@ export const syncNames = (name: string) => ({ source: `${name}_source`, mapping:
 
 export interface SyncItem { type: string; item: Record<string, unknown> & { name: string } }
 
+/** The object the records are copied into; `compared` are the columns the sync compares by. */
+export const syncedObject = (c: SyncTarget, used: readonly FieldChoice[], ...compared: string[]): SyncItem => ({
+  type: 'object',
+  item: {
+    name: c.name,
+    label: c.label,
+    managedBy: 'synced',
+    sharingModel: c.sharingModel,
+    fields: Object.fromEntries(used.map((f) => [f.field, typed(f, compared.includes(f.column))])),
+  },
+});
+
+/** The job that pulls `mapping` on the chosen schedule. */
+export const jobItem = (c: SyncTarget, mapping: string): SyncItem => ({
+  type: 'job',
+  item: {
+    name: syncNames(c.name).job,
+    label: c.label,
+    schedule: { type: 'cron', expression: CRON[c.cadence], timezone: c.timezone },
+    pull: { mapping },
+  },
+});
+
 /** The four items, in the order they are saved. */
 export function syncItems(c: SyncChoices): SyncItem[] {
   const compared = (f: FieldChoice) => f.column === c.keyColumn || f.column === c.watermarkColumn;
@@ -178,7 +236,7 @@ export function syncItems(c: SyncChoices): SyncItem[] {
   const byColumn = new Map(c.fields.map((f) => [f.column, f]));
   // The source object's `id` is the chosen key, so another column of that name takes its synced field's name.
   const sourceField = (column: string) => (column === c.keyColumn ? 'id' : column === 'id' ? byColumn.get(column)!.field : column);
-  const { source, mapping, job } = syncNames(c.name);
+  const { source, mapping } = syncNames(c.name);
   // A deletion flag lets a read of the changes see a delete; without one only a read of the whole table can.
   const marksByFlag = c.deleted === 'mark' && c.deletedColumn !== null;
   const sourceColumns = c.fields.filter((f) => used.includes(f) || (marksByFlag && f.column === c.deletedColumn));
@@ -201,16 +259,7 @@ export function syncItems(c: SyncChoices): SyncItem[] {
         fields: Object.fromEntries(sourceColumns.map((f) => [sourceField(f.column), typed(f, compared(f))])),
       },
     },
-    {
-      type: 'object',
-      item: {
-        name: c.name,
-        label: c.label,
-        managedBy: 'synced',
-        sharingModel: c.sharingModel,
-        fields: Object.fromEntries(used.map((f) => [f.field, typed(f, compared(f))])),
-      },
-    },
+    syncedObject(c, used, c.keyColumn, c.watermarkColumn),
     {
       type: 'mapping',
       item: {
@@ -229,21 +278,14 @@ export function syncItems(c: SyncChoices): SyncItem[] {
         },
       },
     },
-    {
-      type: 'job',
-      item: {
-        name: job,
-        label: c.label,
-        schedule: { type: 'cron', expression: CRON[c.cadence], timezone: c.timezone },
-        pull: { mapping },
-      },
-    },
+    jobItem(c, mapping),
   ];
 }
 
 /** Which step a refused item belongs to, so the wizard can go back there. */
 export function stepOfRefusal(type: string, path: string): 0 | 1 | 2 {
   if (type === 'job') return 2;
+  if (type === 'mapping' && /^connectorSource(\.(connector|action|input|recordsPath|paging)|$)/.test(path)) return 0;
   if (type === 'mapping') return /deletePolicy|deletedField|full/.test(path) ? 2 : 1;
   return 1;
 }

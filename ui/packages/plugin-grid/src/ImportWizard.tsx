@@ -155,6 +155,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.rowsCorrected_one': '{{count}} row corrected',
   'grid.import.rowsCorrected_other': '{{count}} rows corrected',
   'grid.import.clickToFix': '— click a highlighted cell to fix it inline.',
+  'grid.import.cellForRow': '{{field}} for row {{row}}',
   'grid.import.showingRows': 'Showing {{shown}} of {{total}} rows',
   'grid.import.importing': 'Importing… {{progress}}%',
   // Async (large-file) import — job queued + processed server-side.
@@ -170,6 +171,10 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importComplete': 'Import Complete',
   'grid.import.importPartial': 'Import finished with errors',
   'grid.import.importFailed': 'Import failed',
+  // A background job whose worker went away in mid-run (`IMPORT_JOB_INTERRUPTED`),
+  // and the way to its Undo, shown only while the History list offers one.
+  'grid.import.importInterrupted': 'The import was interrupted before it finished. At least {{processed}} of {{total}} rows were processed. The rows written so far stay; the rows after them may not have been imported.',
+  'grid.import.importInterruptedUndo': 'You can undo this import: open this dialog again, choose History, then Undo import.',
   'grid.import.imported': '{{count}} imported',
   'grid.import.createdCount': '{{count}} created',
   'grid.import.createdCount_one': '{{count}} created',
@@ -1326,6 +1331,9 @@ function isImportJobUndoable(job: Pick<ImportJobSummaryInfo, 'status' | 'undoabl
   return canUndo && !!job.undoable && !job.revertedAt && !isImportJobActive(job.status);
 }
 
+/** The `code` of a failed job whose worker went away in mid-run, for example at a server restart. */
+const IMPORT_JOB_INTERRUPTED = 'IMPORT_JOB_INTERRUPTED';
+
 /** The statuses an import job never leaves. */
 const IMPORT_JOB_TERMINAL_STATUSES: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -2247,7 +2255,7 @@ const StepPreview: React.FC<{
                         )}
                         data-testid={`import-preview-cell-${rIdx}-${col.csvIdx}`}
                         aria-invalid={cellErr ? 'true' : 'false'}
-                        aria-label={`${col.field.label} for row ${rIdx + 1}`}
+                        aria-label={t('grid.import.cellForRow', { field: col.field.label, row: rIdx + 1 })}
                       />
                     </TableCell>
                   );
@@ -3435,7 +3443,10 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       if (typeof ds?.getImportJobResults !== 'function') return false;
       const report = await ds.getImportJobResults(id);
       importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
-      if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
+      if (prog.status === 'failed' && prog.code === IMPORT_JOB_INTERRUPTED) {
+        // First, and beside any failed row: the rows do not say that the import stopped.
+        importResult.errors.unshift({ row: 0, field: '', message: prog.error ?? 'Import failed', code: prog.code });
+      } else if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
         importResult.errors.push({ row: 0, field: '', message: prog.error ?? 'Import failed' });
       }
     }
@@ -3741,6 +3752,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   const finishedJobs = useMemo(() => (finishedJob ? [finishedJob] : NO_IMPORT_JOBS), [finishedJob]);
   const { undoingId, undo: undoFinishedJob } = useImportJobUndo(dataSource, objectName, t, setUndoOutcome, finishedJobs, rereadFinishedJob);
   const canUndoJob = typeof (dataSource as Partial<DataSource> | undefined)?.undoImportJob === 'function';
+  // Whether the History list will offer Undo for the finished job.
+  const historyOffersUndo = !!finishedJob && isImportJobUndoable(finishedJob, canUndoJob)
+    && typeof (dataSource as Partial<DataSource> | undefined)?.listImportJobs === 'function';
 
   const reset = useCallback(() => {
     cancelPollRef.current = false;
@@ -4091,6 +4105,18 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               <>
                 <div className="max-h-32 w-full overflow-auto rounded border p-2 text-xs">
                   {result.errors.slice(0, 10).map((err, i) => {
+                    if (err.row < 1 && err.code === IMPORT_JOB_INTERRUPTED && finishedJob) {
+                      return (
+                        <React.Fragment key={i}>
+                          <p className="text-destructive" data-testid="import-interrupted">
+                            {t('grid.import.importInterrupted', { processed: finishedJob.processed, total: finishedJob.total })}
+                          </p>
+                          {historyOffersUndo && (
+                            <p className="text-muted-foreground" data-testid="import-interrupted-undo">{t('grid.import.importInterruptedUndo')}</p>
+                          )}
+                        </React.Fragment>
+                      );
+                    }
                     // Localize the same way the dry-run panel does (drive off
                     // `code`, resolve the api-name to its label, drop the raw
                     // server text for known codes) so the completion screen and
@@ -4119,7 +4145,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
             )}
             {result.resultsTruncated && (
               <p className="text-center text-xs text-muted-foreground">
-                {t('grid.import.resultsTruncated', { count: result.errors.length, total: result.skippedRows })}
+                {t('grid.import.resultsTruncated', { count: result.errors.filter((e) => e.row >= 1).length, total: result.skippedRows })}
               </p>
             )}
           </div>

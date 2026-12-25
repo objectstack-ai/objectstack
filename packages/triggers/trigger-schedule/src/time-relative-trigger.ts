@@ -29,7 +29,7 @@ import {
     createRecordWallOrganizationResolver,
     type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import type { FlowTrigger, FlowTriggerBinding, JobServiceSurface, TriggerLogger } from './schedule-trigger.js';
+import type { FlowTrigger, FlowTriggerBinding, FlowTriggerRunFailure, JobServiceSurface, TriggerLogger } from './schedule-trigger.js';
 
 /**
  * The slice of the ObjectQL data engine this trigger needs: run a filtered
@@ -361,7 +361,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void {
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
         // [#17396] The DEPLOYMENT gate first, for the reason
         // `ScheduleTrigger.start` states: every other verdict in this method
         // describes the flow, and none of them is reached on a deployment that
@@ -507,8 +507,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const maxRecords = desc.maxRecords ?? TIME_RELATIVE_DEFAULT_MAX_RECORDS;
 
         const handler: JobHandler = async () => {
+            let failure: Error | undefined;
             try {
-                await this.sweep(
+                const failed = await this.sweep(
                     binding.flowName,
                     desc,
                     maxRecords,
@@ -516,10 +517,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     policy.runOwnership,
                     callback,
                 );
+                // Each failed record has its own log line already.
+                if (failed !== undefined) failure = new Error(failed);
             } catch (err) {
-                // Error isolation: a sweep failure must not crash the job
-                // runner / ticker. Log and swallow.
-                //
+                failure = err instanceof Error ? err : new Error(String(err));
                 // [commit ecdfc9411] At `error` when the logger has one, for the reason
                 // {@link TriggerLogger.error} already states: the CLI's
                 // boot-quiet window swallows stdout, so a `warn` here can be
@@ -534,6 +535,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     `[time-relative] flow '${binding.flowName}' sweep failed: ${errMessage(err)}`,
                 );
             }
+            // A failed sweep is a failed job run, said the one way the
+            // `JobHandler` contract has: by rejecting. As `ScheduleTrigger`
+            // does, and for its reasons.
+            if (failure) throw failure;
         };
 
         this.bound.set(binding.flowName, jobName);
@@ -578,6 +583,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
      * Run one sweep: query each date window, union the matched records (deduped
      * by id, capped at `maxRecords`), and launch the flow once per record. A
      * per-record failure is isolated so one bad row never aborts the batch.
+     *
+     * Answers a sentence saying how many records failed and why the first one
+     * did, or `undefined` when none failed.
      */
     private async sweep(
         flowName: string,
@@ -621,14 +629,14 @@ export class TimeRelativeTrigger implements FlowTrigger {
          * widening a flow the author scoped would be the defect commit ecdfc9411 fixed, again.
          */
         ownership: ScheduledRunOwnership,
-        callback: (ctx: AutomationContext) => Promise<void>,
-    ): Promise<void> {
+        callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>,
+    ): Promise<string | undefined> {
         const engine = this.getDataEngine();
         if (!engine || typeof engine.find !== 'function') {
             this.logger.warn(
                 `[time-relative] data engine unavailable — flow '${flowName}' sweep skipped this tick`,
             );
-            return;
+            return undefined;
         }
 
         // The zone goes on every query too, so the engine reads the window's
@@ -727,6 +735,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
 
         let launched = 0;
         let failed = 0;
+        let firstFailure = '';
         let deduped = 0;
         for (const { record, claimKey, legacyKey } of matched) {
             // #10220 — idempotency gate: launch only if this (flow, record,
@@ -769,6 +778,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 (ownership === 'per-record'
                     ? this.organizationOfRecord(engine, desc.object, record)
                     : null);
+            const recordName = String((record as { id?: unknown }).id ?? '?');
+            const noteFailure = (error: string) => {
+                if (failed++ === 0) firstFailure = `record '${recordName}': ${error}`;
+            };
             try {
                 const ctx: AutomationContext = {
                     record,
@@ -813,16 +826,18 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the record-change trigger).
                     params: record,
                 };
-                await callback(ctx);
-                launched++;
+                const ran = await callback(ctx);
+                // The engine has logged this failure already.
+                if (ran && ran.outcome === 'failed') noteFailure(ran.error);
+                else launched++;
             } catch (err) {
-                failed++;
+                noteFailure(errMessage(err));
                 // Error isolation per record: one failing flow run must not stop
                 // the sweep. ERROR when available (stderr survives the CLI's
                 // boot-quiet stdout window), else warn.
                 const log = this.logger.error?.bind(this.logger) ?? this.logger.warn.bind(this.logger);
                 log(
-                    `[time-relative] flow '${flowName}' failed for record '${String((record as { id?: unknown }).id ?? '?')}': ${errMessage(err)}`,
+                    `[time-relative] flow '${flowName}' failed for record '${recordName}': ${errMessage(err)}`,
                 );
             }
         }
@@ -836,6 +851,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
                       : 'with no acting organization') +
                 `: ${matched.length} matched, ${launched} launched, ${deduped} already dispatched, ${failed} failed`,
         );
+        return failed > 0
+            ? `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`
+            : undefined;
     }
 
     /**

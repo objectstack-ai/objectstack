@@ -38,6 +38,13 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.yes': 'Yes',
   'grid.no': 'No',
   'grid.systemFields': 'System',
+  // The toolbar button that steps through the row heights.
+  'grid.rowHeight.current': 'Row height: {{mode}}',
+  'grid.rowHeight.compact': 'Compact',
+  'grid.rowHeight.short': 'Short',
+  'grid.rowHeight.medium': 'Medium',
+  'grid.rowHeight.tall': 'Tall',
+  'grid.rowHeight.extraTall': 'Extra tall',
   // A column showing a field of the related record (`relatedColumns`).
   'grid.relatedColumn.noAccess': 'No access',
   'grid.relatedColumn.fieldGone': '{{column}} (field no longer exists)',
