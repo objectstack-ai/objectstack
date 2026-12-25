@@ -71,7 +71,7 @@ const permitted = (children: React.ReactElement, fields: Record<string, { readab
 
 interface Mounted { lineGrant?: object; stored?: object[] }
 const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored }: Mounted = {}) => {
-  const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: 'l1' }] }));
+  const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: stored ? 'l2' : 'l1' }] }));
   const ds: any = {
     getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? line : QUOTE)),
     find: vi.fn(async () => ({ data: (stored ?? []).map((row) => ({ ...row })) })),
@@ -95,7 +95,7 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
     return batchTransaction.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>;
   };
-  return { save };
+  return { save, batchTransaction };
 };
 const LOCKED = { 'quote_line.code': { readable: true, editable: false } };
 const addLine = async () => fireEvent.click(await screen.findByTestId('line-items-add'));
@@ -294,5 +294,59 @@ describe('a line added through its full form starts on the default of a field th
     await addLine();
     await waitFor(() => expect(edited('price')?.value).toBe('42'));
     expect(await save()).toHaveLength(1);
+  });
+});
+
+describe('a document saved while the full form of a new line is open', () => {
+  const FIELDS = ['name', 'days', 'price'];
+  const STORED = [{ id: 'l1', name: 'Stored', days: 1, price: 5, quote: 'q1' }];
+  const type = (name: string, value: string) => fireEvent.change(edited(name)!, { target: { value } });
+  const open = async (at: number) => {
+    fireEvent.click(await screen.findByTestId(`line-items-expand-${at}`));
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+  };
+  const start = (detail: Record<string, unknown>) => {
+    const batch = mount({ columns: [NAME, PRICE], formFields: FIELDS, ...detail }, {}, LINE, { stored: STORED }).batchTransaction;
+    const save = async (nth: number) => {
+      const button = screen.getByTestId('md-form-submit') as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      // The header has a change of its own, so there is always something to save.
+      fireEvent.change(document.querySelector('input[name="title"]')!, { target: { value: `Title ${nth}` } });
+      fireEvent.click(button);
+      await waitFor(() => expect(batch).toHaveBeenCalledTimes(nth));
+      await waitFor(() => expect(button.disabled).toBe(false));
+      return (batch.mock.calls[nth - 1][0] as Array<{ object: string; data: Record<string, unknown> }>).filter((op) => op.object === 'quote_line');
+    };
+    const apply = async () => {
+      fireEvent.submit(editor()!.querySelector('form')!);
+      await waitFor(() => expect(editor()).toBeNull());
+    };
+    return { save, apply };
+  };
+
+  it('keeps the line, and Apply still puts what was typed on it', async () => {
+    const { save, apply } = start({ inlineMode: 'form' });
+    await screen.findByTestId('line-items-expand-0');
+    await addLine();
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+    type('name', 'Bolts');
+    expect(await save(1)).toEqual([]);
+    expect(edited('name')!.value).toBe('Bolts');
+    await apply();
+    expect((await save(2)).map((op) => op.data.name)).toEqual(['Bolts']);
+  });
+
+  it('applies to its own line, with an untouched one above it and one below', async () => {
+    const { save, apply } = start({});
+    await screen.findByTestId('line-items-expand-0');
+    await addLine();
+    await addLine();
+    await addLine();
+    await open(2);
+    type('name', 'Bolts');
+    expect(await save(1)).toEqual([]);
+    await apply();
+    expect([0, 1, 2, 3].map((row) => cell(row, 0)?.value)).toEqual(['Stored', '', 'Bolts', '']);
+    expect((await save(2)).map((op) => op.data.name)).toEqual(['Bolts']);
   });
 });

@@ -2748,13 +2748,16 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
             // deletes the created record and creates the row as it now stands.
             // A line the save skipped untouched (objectstack#35940) leaves
             // with the save, as it does on the record page: it was never
-            // written, and the notice above says so.
+            // written, and the notice above says so. Not while a row editor is
+            // open on the collection: it holds its line by position, and that
+            // line is untouched until Apply.
+            const editing = rowEditorEntryRef.current === s.entryId;
             const rows = (s.createdIds.size === 0
               ? cur.rows
               : cur.rows.map((r) => {
                   const id = s.createdIds.get(r);
                   return id === undefined ? r : { ...r, id };
-                })).filter((r) => !isUntouchedNewRow(r));
+                })).filter((r) => editing || !isUntouchedNewRow(r));
             next = { ...next, [s.entryId]: { ...cur, rows, original: s.original } };
           }
           return next;
