@@ -112,9 +112,14 @@
 >   新列只加在 `ownership: 'user'` 的对象上；应用自己声明同名字段被拒绝、写入的值不是公司返回 400，这两条只管新列。
 > - **裁定 2，平台不再加旧列。** 维护者 16:14Z：「平台不再自动创建这个字段。」此前 16:07Z：「记录留在老部门好像没必要」（裁决记录
 >   [`8070841443`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8070841443)；后一句引在决策卡的正文里）。任何对象都不再加，`ownership: 'business_unit'` 的也一样。记录属于哪个部门，
->   看负责人现在在哪个部门，平台不另存一份。应用要在记录上记一个单元，就自己声明字段，可以沿用旧列的名字，平台不往里写值。
+>   看负责人现在在哪个部门，平台不另存一份。应用要在记录上记一个单元，就自己声明字段，可以沿用旧列的名字（读法，记录
+>   [`8071071746`](https://github.com/objectstack-ai/objectstack/issues/44081#issuecomment-8071071746)），平台不往里写值。
 > - 生效：旧列从 17.0.0 起就有，平台里没有代码写过或读过它。19.0.0 已发布，摘掉它随以后的版本，是 #45641 下排在 #45633 之后的
 >   单独工作，此前照旧；库里已有的列和值不删。之后上面的表只剩 `user` 一行有 `owner_id` 和 `owning_company_id`，另外三行都没有。
+>   摘掉旧列不解除规则 `security-private-no-readable-owner`（[#44129](https://github.com/objectstack-ai/objectstack/pull/44129)：对象同时写了 `sharingModel: 'private'` 和
+>   `ownership: 'business_unit'`，保存和发布被拒绝，已存的在启动时被点名），
+>   平台答「给不给这个对象 `owner_id`」（`resolveInjectedSystemColumns(...).owner`）时，对 `'business_unit'` 仍答「不给」；
+>   这个值以后留不留都如此（由负责安全的席位提出，记录 [`8071501816`](https://github.com/objectstack-ai/objectstack/pull/41231#issuecomment-8071501816)）。
 >
 > **提议，不是裁定：退役 `ownership: 'business_unit'` 这个值（以后不能再写）。** 维护者批准带这条注记的 PR 即批准，否则删去本段。
 > 理由：没有旧列，它和 `'org'` 是一回事（记录没有负责人，平台不加列）；objectstack、cloud、hotcrm 和文档站里只有平台的测试用它。
@@ -125,8 +130,9 @@
 > - 做法：升级时逐个对象问规则的判断（`packages/spec/src/data/private-object-owner.ts#isPrivateObjectWithoutReadableOwner`）。
 >   - 答「否」的改写成 `'org'`（[ADR-0087](./0087-metadata-protocol-upgrade-contract.md) 的「转换」：加载旧写法时自动改成新写法，并给出提示）；应用的对象里，就是共享模型
 >     写明为 `private` 以外三种之一的。改写前后谁能读写记录不变：除了旧列，代码里这两个值只差这条规则和两处提示文字。
->   - 答「是」的不改写，只提示要人来改，照旧被拒绝、被点名：写明 `private` 的，和应用的对象没写或写错共享模型的。一律改写的话，
->     其中自己声明了 `owner_id` 字段的对象就不再被这条规则拒绝，没有人选过这个结果。
+>   - 答「是」的不改写，只提示要人来改，照旧被拒绝、被点名：写明 `private` 的，和应用的对象没写或写错共享模型的；
+>     平台的对象写错的也答「是」，逐个问规则时一并算上。一律改写的话，其中自己声明了 `owner_id` 字段的对象就不再被这条规则拒绝，
+>     没有人选过这个结果。
 >   - 规则靠两样：平台答「给不给这个对象 `owner_id`」（`resolveInjectedSystemColumns(...).owner`），和它自己认这个值的一句判断。
 >     退役以后，前者对 `'business_unit'` 仍答「不给」，后者和 #44129 的测试都保留，已存的这类对象照常加载。
 
