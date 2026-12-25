@@ -154,9 +154,10 @@ function Address() {
   return <output data-testid="address">{`${pathname}${search}`}</output>;
 }
 const address = () => screen.getByTestId('address').textContent ?? '';
-function open(page: Page, query = '', props: Partial<React.ComponentProps<typeof StudioAccessSetPage>> = {}, strict = false) {
+type SetPageProps = React.ComponentProps<typeof StudioAccessSetPage>;
+function treeOf(page: Page, query: string, props: Partial<SetPageProps>) {
   const shared = { packageId: PKG, data: data(), readOnlyReason: null, customized: false, ...props };
-  const tree = (
+  return (
     <MemoryRouter initialEntries={[`${HOME[page]}${query}`]}>
       <Address />
       <Routes>
@@ -169,6 +170,9 @@ function open(page: Page, query = '', props: Partial<React.ComponentProps<typeof
       </Routes>
     </MemoryRouter>
   );
+}
+function open(page: Page, query = '', props: Partial<SetPageProps> = {}, strict = false) {
+  const tree = treeOf(page, query, props);
   return render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree);
 }
 const bodyOf: Record<Page, Record<string, unknown>> = { set: REP, position: LEAD };
@@ -432,6 +436,15 @@ describe('[objectstack#45242] the set page', () => {
     const body = await savedBody();
     expect(body.objects).toHaveProperty('crm_quote');
     expect(Object.keys(body.fields ?? {})).toContain('crm_quote.total');
+  });
+
+  it('reads the object drafts again after a publish that adds no object', async () => {
+    const { rerender } = open('set');
+    const reads = () => (client.list.mock.calls as unknown[][]).filter(([type]) => type === 'object').length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    rerender(treeOf('set', '', { publishNonce: 1 }));
+    await waitFor(() => expect(reads()).toBe(before * 2));
   });
 
   it('filters the objects by label or name', async () => {

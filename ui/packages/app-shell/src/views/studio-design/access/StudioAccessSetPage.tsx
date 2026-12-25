@@ -229,14 +229,16 @@ export interface StudioAccessSetPageProps {
   /** This deployment customized the set (an override in the base's pair). */
   customized: boolean;
   onDraftSaved?: () => void;
+  /** Changes when the package is published. */
+  publishNonce?: number;
 }
 
 /**
  * The pending object drafts a set of `packageId` may grant, the page's own reads laid over the object
  * registry: a new package is secured before its first publish, and a field added in a draft is listed.
- * Read again when the registry changes, which a publish does. A read that fails lays nothing over.
+ * Read again on a publish and when the registry's objects change. A read that fails lays nothing over.
  */
-function usePackageObjectDrafts(packageId: string): readonly Record<string, any>[] {
+function usePackageObjectDrafts(packageId: string, publishNonce: number): readonly Record<string, any>[] {
   const client = useMetadataClient();
   const { items } = useMetadataType('object');
   const served = (Array.isArray(items) ? items : []).map((o) => o?.name).join();
@@ -258,13 +260,13 @@ function usePackageObjectDrafts(packageId: string): readonly Record<string, any>
     return () => {
       cancelled = true;
     };
-  }, [client, packageId, served]);
+  }, [client, packageId, served, publishNonce]);
   return drafts;
 }
 
 export function StudioAccessSetPage(props: StudioAccessSetPageProps): React.ReactElement {
   return (
-    <ObjectDraftsContext.Provider value={usePackageObjectDrafts(props.packageId)}>
+    <ObjectDraftsContext.Provider value={usePackageObjectDrafts(props.packageId, props.publishNonce ?? 0)}>
       <AccessSetPage {...props} />
     </ObjectDraftsContext.Provider>
   );

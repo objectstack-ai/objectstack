@@ -226,6 +226,7 @@ export function StudioAccessSetsSection({
         readOnlyReason={reason}
         customized={customizedIn(open)}
         onDraftSaved={onDraftSaved}
+        publishNonce={publishNonce}
       />
     );
   }
