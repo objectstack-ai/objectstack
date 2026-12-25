@@ -78,7 +78,7 @@ type AnyRecord = Record<string, unknown>;
  * the body of `deleteMetaItem`), so it records its refusal audit as that door does.
  */
 export type ObjectDefaultVisibilityWriteHost = Pick<ProtocolHost,
-    'findEnvironmentRows' | 'getMetaItem' | 'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'findEnvironmentRows' | 'getMetaItem' | 'readMetaItem' | 'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
 
 /** A stored row of one lifecycle: its body as stored and the version token the save pins. */
 interface StoredRow {
@@ -142,7 +142,12 @@ export async function writeObjectDefaultVisibility(
         const raw = storedPairRowDocument(OBJECT_EXTENSION_TYPE, row) as AnyRecord;
         const unreadable = unreadableStoredBodyReason(raw) !== undefined;
         // The version the save pins, as the item read serves it for this lifecycle.
-        const read = await this.getMetaItem({ ...address, ...(state === 'draft' ? { state: 'draft' as const } : {}) });
+        // [#44842] The published row's is asked of the store (the authoring read),
+        // as `rows` were: the served read names the row it holds, which can be
+        // older than the body changed here, and the save would be refused.
+        const read = state === 'draft'
+            ? await this.getMetaItem({ ...address, state: 'draft' as const })
+            : await this.readMetaItem(address);
         const version = (read as { version?: unknown } | undefined)?.version;
         stored[state] = {
             body: unreadable ? { extend: object } : raw,
