@@ -200,6 +200,7 @@ const zh = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失败',
     parallelFailed: '一个或多个并行操作失败',
+    serverFault: '服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。',
     recordStillLoading: '此记录仍在加载，请稍后重试。',
     serviceUnavailable: '此操作所需的服务在本系统未启用，请联系管理员。',
     printInBrowser: '此处未配置打印为文件，已为你打开打印页，请用浏览器打印此页面。',
@@ -213,6 +214,7 @@ const zh = {
   },
   validation: {
     required: '{{field}}不能为空',
+    requiredParts: '{{field}}必须填写{{parts}}',
     minLength: '{{field}}至少需要{{min}}个字符',
     maxLength: '{{field}}最多{{max}}个字符',
     min: '{{field}}不能小于{{min}}',
@@ -950,6 +952,9 @@ const zh = {
     groupBy: '分组依据',
     export: '导出',
     exportAs: '导出为 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '导出需要单独授权，可在权限集里开启。',
+    openPermissionSets: '打开权限集',
     color: '颜色',
     rowColor: '行颜色',
     colorByField: '按字段着色',
@@ -6114,6 +6119,7 @@ const zh = {
     saveAndContinue: '保存并继续',
     nextStep: '已保存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',

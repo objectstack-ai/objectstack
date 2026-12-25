@@ -759,7 +759,8 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // twice, `'interval'` and `'once'`). They reach the literal-comparison
     // census below. Its `pull`, `body` and `handler` rows are shown by whether
     // the job runs code; each compares with `null` only.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(102);
+    // It is 103 today: `requiredParts` added the field form row gated on `data.type == 'address'`.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(103);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -904,7 +905,9 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // gated on `data.type == 'master_detail'` (the `relatedListTitle` row's
     // `in` gate was never counted here).
     // It is 75 today: the job form's four schedule rows (#44830).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(75);
+    // It is 76 today: the field form's `requiredParts` row is gated on
+    // `data.type == 'address'`, a single-quoted literal comparison.
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(76);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

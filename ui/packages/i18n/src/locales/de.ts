@@ -191,6 +191,7 @@ const de = {
     completedNamed: 'Aktion abgeschlossen: {{action}}',
     failed: 'Aktion fehlgeschlagen',
     parallelFailed: 'Eine oder mehrere parallele Aktionen sind fehlgeschlagen',
+    serverFault: 'Die Aktion wurde wegen eines Fehlers auf dem Server nicht abgeschlossen. Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.',
     recordStillLoading: 'Dieser Datensatz wird noch geladen. Versuchen Sie es in einem Moment erneut.',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in diesem System nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
     printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',
@@ -204,6 +205,7 @@ const de = {
   },
   validation: {
     required: "{{field}} ist erforderlich",
+    requiredParts: "{{field}} muss {{parts}} enthalten",
     minLength: "{{field}} muss mindestens {{min}} Zeichen lang sein",
     maxLength: "{{field}} darf höchstens {{max}} Zeichen lang sein",
     min: "{{field}} muss mindestens {{min}} sein",
@@ -991,6 +993,9 @@ const de = {
     groupBy: "Gruppieren nach",
     export: "Exportieren",
     exportAs: "Exportieren als {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "Der Export braucht eine eigene Berechtigung. Sie können sie in einem Berechtigungssatz aktivieren.",
+    openPermissionSets: "Berechtigungssätze öffnen",
     color: "Farbe",
     rowColor: "Zeilenfarbe",
     colorByField: "Nach Feld einfärben",
@@ -6076,6 +6081,7 @@ const de = {
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',
+    waiting: 'Flow „{{flow}}“ ist noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit weiter.',
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',

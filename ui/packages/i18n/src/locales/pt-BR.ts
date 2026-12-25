@@ -193,6 +193,7 @@ const pt = {
     completedNamed: 'Ação concluída: {{action}}',
     failed: 'A ação falhou',
     parallelFailed: 'Uma ou mais ações paralelas falharam',
+    serverFault: 'A ação não foi concluída por causa de um erro no servidor. Tente novamente. Se continuar falhando, fale com o administrador.',
     recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste sistema. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
@@ -206,6 +207,7 @@ const pt = {
   },
   validation: {
     required: "{{field}} é obrigatório",
+    requiredParts: "{{field}} deve incluir {{parts}}",
     minLength: "{{field}} deve ter pelo menos {{min}} caracteres",
     maxLength: "{{field}} deve ter no máximo {{max}} caracteres",
     min: "{{field}} deve ser pelo menos {{min}}",
@@ -1009,6 +1011,9 @@ const pt = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "A exportação precisa de uma permissão própria. Você pode ativá-la em um conjunto de permissões.",
+    openPermissionSets: "Abrir conjuntos de permissões",
     color: "Cor",
     rowColor: "Cor da linha",
     colorByField: "Colorir por campo",
@@ -6232,6 +6237,7 @@ const pt = {
     saveAndContinue: 'Salvar e continuar',
     nextStep: 'Salvo — próxima etapa',
     completed: 'Fluxo "{{flow}}" concluído',
+    waiting: 'O fluxo "{{flow}}" ainda não terminou. Ele está em espera e continuará quando a espera terminar.',
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',

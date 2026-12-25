@@ -191,6 +191,7 @@ const ja = {
     completedNamed: '「{{action}}」が完了しました',
     failed: '操作に失敗しました',
     parallelFailed: '1 つ以上の並列操作が失敗しました',
+    serverFault: 'サーバーでエラーが発生したため、操作は完了しませんでした。もう一度お試しください。解決しない場合は、管理者にお問い合わせください。',
     recordStillLoading: 'このレコードはまだ読み込み中です。しばらくしてからもう一度お試しください。',
     serviceUnavailable: 'この操作に必要なサービスは、このシステムでは有効になっていません。管理者にお問い合わせください。',
     printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
@@ -204,6 +205,7 @@ const ja = {
   },
   validation: {
     required: "{{field}}は必須です",
+    requiredParts: "{{field}}には{{parts}}の入力が必要です",
     minLength: "{{field}}は{{min}}文字以上で入力してください",
     maxLength: "{{field}}は{{max}}文字以下で入力してください",
     min: "{{field}}は{{min}}以上にしてください",
@@ -991,6 +993,9 @@ const ja = {
     groupBy: "グループ化",
     export: "エクスポート",
     exportAs: "{{format}}としてエクスポート",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "エクスポートには専用の権限が必要です。権限セットでオンにできます。",
+    openPermissionSets: "権限セットを開く",
     color: "色",
     rowColor: "行の色",
     colorByField: "フィールドで色分け",
@@ -6078,6 +6083,7 @@ const ja = {
     saveAndContinue: '保存して続行',
     nextStep: '保存しました — 次のステップ',
     completed: 'フロー「{{flow}}」が完了しました',
+    waiting: 'フロー「{{flow}}」はまだ完了していません。現在待機中で、待機が終わると続行します。',
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',

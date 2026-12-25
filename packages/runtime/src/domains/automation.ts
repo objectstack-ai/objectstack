@@ -82,7 +82,7 @@ import {
 import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
-import { pausedRunMembership, runAddressReads } from '../paused-run-organization-admission.js';
+import { PAUSED_RUN_STORE_DOWN_MESSAGE, pausedRunMembership, pausedRunStoreIsDown, runAddressReads } from '../paused-run-organization-admission.js';
 import { grantReachesPausedRun, runReadsFor } from '../run-read-organization-scope.js';
 import { withSuppliedRecordAdmission } from '../resume-record-admission.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
@@ -1895,6 +1895,14 @@ function restoreRefusalStatus(refusal: unknown): number {
  * run it does not reach is `unserved` too, the run read's own answer for it.
  * The starter needs the membership and nothing else.
  *
+ * ## An outage is no refusal
+ *
+ * While the paused-run store cannot be read, every caller's answer is `down`,
+ * the system's too, and both doors serve it as `503 STORE_UNAVAILABLE`. The
+ * membership question finds it first; it is asked again where a refusal would
+ * be given ({@link pausedRunStoreIsDown}), because the reads below answer
+ * nothing in an outage instead of throwing.
+ *
  * ## The non-denials
  *
  * Everything {@link mayReadRunState} decides: a system context passes, a
@@ -1914,12 +1922,13 @@ async function pausedRunStanding(
     context: HttpProtocolContext,
     automationService: Partial<IAutomationService>,
     runId: string,
-): Promise<'admitted' | 'refused' | 'unserved'> {
+): Promise<'admitted' | 'refused' | 'unserved' | 'down'> {
     const ec = context?.executionContext;
-    if (ec?.isSystem === true) return 'admitted';
 
     // ── First, for both halves: a member of the run's organization ───────────
     const membership = await pausedRunMembership(automationService, runId, ec, deps.logger);
+    if (membership === 'down') return 'down';
+    if (ec?.isSystem === true) return 'admitted';
     if (membership !== 'member') return membership === 'outside' ? 'unserved' : 'refused';
 
     // ── Half 1: the run's own trigger identity ───────────────────────────────
@@ -1936,9 +1945,11 @@ async function pausedRunStanding(
 
     // ── Half 2: the operator override, asked as ONE question with #7900 ──────
     // The grant and the run speak of one organization (ADR-0093 D8.1).
-    if (!(await mayReadRunState(deps, context))) return 'refused';
-    const reaches = await grantReachesPausedRun(deps, context, automationService, runId);
-    return reaches === undefined ? 'refused' : reaches ? 'admitted' : 'unserved';
+    const reaches = await mayReadRunState(deps, context)
+        ? await grantReachesPausedRun(deps, context, automationService, runId)
+        : undefined;
+    if (reaches === undefined) return await pausedRunStoreIsDown(automationService, runId, deps.logger) ? 'down' : 'refused';
+    return reaches ? 'admitted' : 'unserved';
 }
 
 /**
@@ -1995,6 +2006,7 @@ async function refuseUnrelatedScreenRead(
 ): Promise<HttpDispatcherResult | undefined> {
     const standing = await pausedRunStanding(deps, context, automationService, runId);
     if (standing === 'admitted') return undefined;
+    if (standing === 'down') return pausedRunStoreDown(deps);
     if (standing === 'unserved') return noPendingScreen(deps);
     return {
         handled: true,
@@ -2074,6 +2086,8 @@ async function refuseUnrelatedResume(
     // on the run's stored context, never on the caller's.
     const delegatedRefusal = await delegatedResumeRefusal(automationService, runId, context?.executionContext);
     if (delegatedRefusal) {
+        // The delegation is read from the same store: unread, it refuses nobody.
+        if (await pausedRunStoreIsDown(automationService, runId, deps.logger)) return pausedRunStoreDown(deps);
         return {
             handled: true,
             response: deps.error(delegatedRefusal, DELEGATED_RESUME_DENY_STATUS, { code: DELEGATED_RESUME_DENY_CODE }),
@@ -2081,6 +2095,7 @@ async function refuseUnrelatedResume(
     }
     const standing = await pausedRunStanding(deps, context, automationService, runId);
     if (standing === 'admitted') return undefined;
+    if (standing === 'down') return pausedRunStoreDown(deps);
     if (standing === 'unserved' && await mayReadRunState(deps, context)) {
         return resumeOfUnknownRun(deps, automationService, runId);
     }
@@ -2173,6 +2188,33 @@ async function resumeOfUnknownRun(
 ): Promise<HttpDispatcherResult> {
     const notFound = await classifyResumeResult(deps, automationService as IAutomationService, runId, unknownSuspendedRun(runId));
     return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
+}
+
+/** The refusal the resume table's row for `code` serves, under `message`. */
+function resumeRowRefusal(code: NonNullable<AutomationResult['code']>, message: string): ResumeRefusal {
+    return { message, status: RESUME_REFUSAL_ROWS.get(code)!.status, details: { code } };
+}
+
+/**
+ * What every door onto a paused run answers while the store cannot be read, to
+ * every caller and for every id: the resume table's own row for an outage, the
+ * one the engine's refusal of the same resume is served through, under a
+ * message that names nothing of the run.
+ */
+export function pausedRunStoreDownRefusal(): ResumeRefusal {
+    return resumeRowRefusal('STORE_UNAVAILABLE', PAUSED_RUN_STORE_DOWN_MESSAGE);
+}
+
+/** Whether the path is one of the two doors onto a paused run: its resume, or the screen it waits on. */
+function isPausedRunDoor(parts: string[], method: string): boolean {
+    return parts[1] === 'runs' && Boolean(parts[2])
+        && ((parts[3] === 'resume' && method === 'POST') || (parts[3] === 'screen' && method === 'GET'));
+}
+
+/** {@link pausedRunStoreDownRefusal} as the REST doors serve it. */
+function pausedRunStoreDown(deps: DomainHandlerDeps): HttpDispatcherResult {
+    const refusal = pausedRunStoreDownRefusal();
+    return { handled: true, response: deps.error(refusal.message, refusal.status, refusal.details) };
 }
 
 /** The screen door's answer for a run nobody holds, or one that shows no screen. */
@@ -4453,6 +4495,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                     ? (await runReadsFor(deps, context, automationService)) ?? {}
                     : await runAddressReads(automationService, parts[2], context?.executionContext, deps.logger))
                 : undefined;
+            // An unread run settles no slot either; the paused-run doors say so.
+            if (!byRun && !address.qualifier && admission.status === 409 && isPausedRunDoor(parts, m)
+                && await pausedRunStoreIsDown(automationService, parts[2], deps.logger)) return pausedRunStoreDown(deps);
             if (!byRun) return { handled: true, response: automationAddressRefusalResponse(deps, admission) };
             automationService = byRun;
         }
@@ -5285,8 +5330,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
                 // stays parked. A service that serves no screen declares none;
                 // a store that cannot answer which screen it is refuses `503`,
-                // to a caller the gate's membership question does not bound, or
-                // admitted before the store failed; anyone else has its `403`.
+                // as the gate above does when the store is down already.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
                     try {
                         await refuseUnreadableScreenInput(
@@ -5508,7 +5552,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // for every caller. See the gate's "order of operations".
                 // [#25820] Another flow's run has nothing to disclose here
                 // either: the same 404, for every caller, ahead of the gate.
+                // An outage answers `null` too, and is no "no pending screen".
                 if (!screen || await runIsOutsideFlow(automationService, name, parts[2])) {
+                    if (await pausedRunStoreIsDown(automationService, parts[2], deps.logger)) return pausedRunStoreDown(deps);
                     return noPendingScreen(deps);
                 }
                 const refusal = await refuseUnrelatedScreenRead(deps, context, automationService, parts[2]);

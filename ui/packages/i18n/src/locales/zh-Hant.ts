@@ -200,6 +200,7 @@ const zhHant = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失敗',
     parallelFailed: '一個或多個並行操作失敗',
+    serverFault: '伺服器出錯，操作沒有完成。請重試；如果仍然失敗，請聯絡管理員。',
     recordStillLoading: '此記錄仍在載入，請稍後重試。',
     serviceUnavailable: '此操作所需的服務在本系統未啟用，請聯絡管理員。',
     printInBrowser: '此處未配置列印為檔案，已為你開啟列印頁，請用瀏覽器列印此頁面。',
@@ -213,6 +214,7 @@ const zhHant = {
   },
   validation: {
     required: '{{field}}不能為空',
+    requiredParts: '{{field}}必須填寫{{parts}}',
     minLength: '{{field}}至少需要{{min}}個字元',
     maxLength: '{{field}}最多{{max}}個字元',
     min: '{{field}}不能小於{{min}}',
@@ -950,6 +952,9 @@ const zhHant = {
     groupBy: '分組依據',
     export: '匯出',
     exportAs: '匯出為 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '匯出需要單獨授權，可在權限集裡開啟。',
+    openPermissionSets: '開啟權限集',
     color: '顏色',
     rowColor: '行顏色',
     colorByField: '按欄位著色',
@@ -6114,6 +6119,7 @@ const zhHant = {
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
+    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',

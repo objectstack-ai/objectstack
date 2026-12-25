@@ -107,6 +107,8 @@ const pt = {
       errorCount_other: "{{count}} erros",
       undoImport: "Desfazer a importação",
       undoing: "Desfazendo…",
+      undoingProgress: "Desfazendo {{processed}} de {{total}}…",
+      undoInterrupted: "A operação de desfazer foi interrompida em {{processed}} de {{total}} linhas. Ao desfazer novamente, ela continua com as linhas restantes.",
       undoConfirm: "Desfazer esta importação? Os registros criados serão excluídos e os registros atualizados voltarão aos valores anteriores.",
       reverted: "Desfeita",
       undoPartial: "{{count}} linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",

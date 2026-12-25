@@ -98,6 +98,7 @@
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { ActionResult } from './ActionRunner.js';
 import { getRecordDisplayName } from '../utils/record-title.js';
+import { declaredUserMessage } from '../utils/declared-user-message.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';
 import { recycleBinRestoreRefusalText, type RecycleBinRefusalLabels } from './recycleBinRestore.js';
 
@@ -225,11 +226,14 @@ function recycledText(
 }
 
 /**
- * The text a refused delete gives the user: the external-datasource refusal
- * reads as the read-only sentence (as the one-record toast reads it), any
- * other error as its message.
+ * The text a refused delete in a batch gives the user: the words the server
+ * marked for them ({@link declaredUserMessage}) when the refusal carries some;
+ * else the external-datasource refusal reads as the read-only sentence (as the
+ * one-record toast reads it), any other error as its message.
  */
 function refusalText(deps: Pick<RecordDeleteDeps, 't'>, err: unknown): string {
+  const marked = declaredUserMessage(err);
+  if (marked !== null) return marked.trim();
   if (isExternalWriteRefusal(err)) {
     return deps.t('form.readOnlyExternalSource', { defaultValue: READ_ONLY_EXTERNAL_SOURCE_EN });
   }
