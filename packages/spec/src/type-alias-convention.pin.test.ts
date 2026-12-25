@@ -556,6 +556,7 @@ export type Iso_api_automationApi__TriggerFlowRequestSchema = Assert<Eq< z.input
 export type Iso_api_batch__BatchOperationType = Assert<Eq< z.input< typeof M15.BatchOperationType >, z.infer< typeof M15.BatchOperationType > >>;
 export type Iso_api_batch__BatchRecordSchema = Assert<Eq< z.input< typeof M15.BatchRecordSchema >, z.infer< typeof M15.BatchRecordSchema > >>;
 export type Iso_api_batch__CrossObjectBatchDroppedFieldsSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchDroppedFieldsSchema >, z.infer< typeof M15.CrossObjectBatchDroppedFieldsSchema > >>;
+export type Iso_api_batch__CrossObjectBatchNoticeSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchNoticeSchema >, z.infer< typeof M15.CrossObjectBatchNoticeSchema > >>;
 export type Iso_api_batch__CrossObjectBatchResponseSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchResponseSchema >, z.infer< typeof M15.CrossObjectBatchResponseSchema > >>;
 export type Iso_api_batch__MatchFieldsSchema = Assert<Eq< z.input< typeof M15.MatchFieldsSchema >, z.infer< typeof M15.MatchFieldsSchema > >>;
 export type Iso_api_batch__UpdateManyRecordSchema = Assert<Eq< z.input< typeof M15.UpdateManyRecordSchema >, z.infer< typeof M15.UpdateManyRecordSchema > >>;
