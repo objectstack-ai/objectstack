@@ -123,15 +123,29 @@ export function trialRequest(packageId: string, s: Service, read: ServiceRead): 
   };
 }
 
+/** The way to a second page as a report names it. */
+const wayOf = ({ style, param, nextPath }: ConnectorSourceTrialReport['paging']): Paging | null =>
+  (style && style !== 'none' && param ? { style, param, ...(nextPath ? { nextPath } : {}) } : null);
+
+/**
+ * The way to a second page that a report names and nobody tried: the first
+ * answer said that it is everything, and names no place that says so. A pull
+ * asks for page 2 there every time, so the way is tested before it is saved.
+ */
+export function untriedWay({ paging, calls }: ConnectorSourceTrialReport): Paging | null {
+  return paging.state === 'complete' && calls < 2 && !paging.nextPath ? wayOf(paging) : null;
+}
+
 /**
  * The `paging` block a report stands for, or `null` where it does not show that
- * every page can be read. A source whose first answer is everything still names
- * the way to a second page where it has one: it grows.
+ * every page can be read. An answer that is everything today shows it only with
+ * the way to a second page, because its source grows: that a source never pages
+ * is the person's to say.
  */
-export function provenPaging({ state, style, param, nextPath }: ConnectorSourceTrialReport['paging']): Paging | null {
+export function provenPaging(report: ConnectorSourceTrialReport): Paging | null {
+  const { state, style } = report.paging;
   if (state === 'not_tried') return style === 'none' ? { style } : null;
-  if (state !== 'proven' && state !== 'complete') return null;
-  return style && style !== 'none' && param ? { style, param, ...(nextPath ? { nextPath } : {}) } : { style: 'none' };
+  return (state === 'proven' || state === 'complete') && !untriedWay(report) ? wayOf(report.paging) : null;
 }
 
 export type Problem = NonNullable<ConnectorSourceTrialReport['fields'][number]['problem']>;

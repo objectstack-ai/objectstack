@@ -407,6 +407,74 @@ describe('the sync wizard on a web service', () => {
     ]);
   });
 
+  const SHORT = { ...REPORT, calls: 1, records: 3 };
+  const UNTRIED = { ...SHORT, paging: { state: 'complete', style: 'page', param: 'page' } };
+
+  it('a short list that names a way to page 2 is asked for page 2 in the same test, before that way is saved', async () => {
+    const onCreated = await openService({ body: UNTRIED }, { body: { ...UNTRIED, calls: 2 } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.complete', L, { n: 3 }))).toBeInTheDocument();
+    expect(tests()).toEqual([
+      { package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/orders' },
+      { package: 'com.acme.crm', connector: 'orders_api', action: 'request', path: '/orders', recordsPath: 'body.results', paging: { style: 'page', param: 'page' } },
+    ]);
+    expect(screen.getByText(tFormat('engine.studio.sync.readCount', L, { n: 3, calls: 3 }))).toBeInTheDocument();
+    click('next'); click('next');
+    // Three records are the length of a short list, not of a page.
+    expect(screen.queryByText(tFormat('engine.studio.sync.callsHint', L, { n: 3 }))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ paging: { style: 'page', param: 'page' } });
+  });
+
+  it('a short list that comes again as page 2 goes on only once the person says that the service does not page', async () => {
+    await openService(
+      { body: UNTRIED }, { body: { ...UNTRIED, calls: 2, paging: { state: 'repeated', style: 'page', param: 'page' } } },
+      { body: { ...SHORT, paging: { state: 'not_tried', style: 'none' } } },
+    );
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.repeated', L, { param: 'page' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('paging')));
+    fireEvent.click(await screen.findByRole('option', { name: s('byNone') }));
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()).toHaveLength(3);
+  });
+
+  it('where page 2 is an error, the place that says whether there is more can be named', async () => {
+    await openService(
+      { body: UNTRIED }, { body: { ...UNTRIED, calls: 2, paging: { state: 'second_page_failed', style: 'page', param: 'page', sourceStatus: 404 } } },
+      { body: { ...SHORT, paging: { state: 'complete', style: 'page', param: 'page', nextPath: 'body.next' } } },
+    );
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.second_page_failed', L, { status: ' (404)' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(s('morePath')), { target: { value: 'body.next' } });
+    click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()[2].paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.next' });
+  });
+
+  it('a short list that does not say how the service pages is asked about, not taken for everything', async () => {
+    await openService({ body: { ...SHORT, paging: { state: 'complete' } } });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.unknown', L, { n: 3 }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    expect(tests()).toHaveLength(1);
+  });
+
+  it('a name that the base and its library both hold is not offered where the customization package is still to be made', async () => {
+    doors.packages = [
+      { manifest: { id: 'com.acme.crm', name: 'CRM', version: '1.0.0', dependencies: { 'com.acme.lib': '*' } } }, { manifest: { id: 'com.acme.lib', name: 'Lib', version: '1.0.0' } },
+    ];
+    doors.connectors = [SERVICE, { ...SERVICE, packageId: 'com.acme.lib' }, { ...SERVICE, name: 'stock_api', label: 'Stock service', packageId: 'com.acme.lib' }];
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Stock service']));
+  });
+
   it('another address is tried afresh, without the paging of the one before', async () => {
     await openService({ body: { ...REPORT, paging: { state: 'repeated', style: 'page', param: 'page' } } }, { body: REPORT });
     click('test');
@@ -428,7 +496,7 @@ describe('the sync wizard on a web service', () => {
   });
 
   it('a test that reads nothing takes back what the one before it proposed', async () => {
-    await openService({ body: { ...REPORT, paging: { state: 'complete' } } }, { body: { ...REPORT, outcome: 'no_records', records: 0, paging: { state: 'not_tried', style: 'none' } } });
+    await openService({ body: { ...REPORT, paging: { state: 'complete', style: 'page', param: 'page' } } }, { body: { ...REPORT, outcome: 'no_records', records: 0, paging: { state: 'not_tried', style: 'none' } } });
     click('test');
     await waitFor(() => expect(next()).toBeEnabled());
     click('testAgain');

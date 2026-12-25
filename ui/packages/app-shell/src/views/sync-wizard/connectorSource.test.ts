@@ -10,7 +10,7 @@ import { MappingSchema, ObjectSchema } from '@objectstack/spec/data';
 import { JobSchema } from '@objectstack/spec/system';
 
 import {
-  addressOf, canTest, changeParamOf, connectorItems, keyChoices, offeredServices, proposeService, provenPaging, readActions, readOf, serviceName, subjectOf, trialRequest,
+  addressOf, canTest, changeParamOf, connectorItems, keyChoices, offeredServices, proposeService, provenPaging, readActions, readOf, serviceName, subjectOf, trialRequest, untriedWay,
   type ConnectorChoices, type Service,
 } from './connectorSource';
 import { stepOfRefusal } from './syncWizardModel';
@@ -114,18 +114,31 @@ describe('the test read', () => {
 });
 
 describe('the paging that is saved', () => {
+  const way = { style: 'page', param: 'page' } as const;
+  const marked = { ...way, nextPath: 'body.more' } as const;
   it.each([
-    [{ state: 'proven', style: 'page', param: 'page', nextPath: 'body.more' }, { style: 'page', param: 'page', nextPath: 'body.more' }],
-    // The source grows, so the way to its second page is kept.
-    [{ state: 'complete', style: 'cursor', param: 'cursor', nextPath: 'body.next' }, { style: 'cursor', param: 'cursor', nextPath: 'body.next' }],
-    [{ state: 'complete' }, { style: 'none' }],
-    [{ state: 'not_tried', style: 'none' }, { style: 'none' }],
-    [{ state: 'not_tried' }, null],
-  ] as const)('%o', (paging, saved) => expect(provenPaging(paging)).toEqual(saved));
+    [{ state: 'proven', ...marked }, 2, marked],
+    // The answer says that it is everything, and where: a pull reads the same place before it asks for more.
+    [{ state: 'complete', ...marked }, 1, marked],
+    // It names no such place, so a pull asks for page 2 every time: that was tried, or it was not.
+    [{ state: 'complete', ...way }, 2, way],
+    [{ state: 'complete', ...way }, 1, null],
+    // Everything today, and no word of how it pages once there is more.
+    [{ state: 'complete' }, 1, null],
+    [{ state: 'not_tried', style: 'none' }, 1, { style: 'none' }],
+    [{ state: 'not_tried' }, 1, null],
+  ] as const)('%o in %i call(s)', (paging, calls, saved) => expect(provenPaging(report({ paging, calls }))).toEqual(saved));
 
   it.each(['repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_empty', 'second_page_failed'] as const)(
-    '%s shows no way to every page', (state) => expect(provenPaging({ state, style: 'page', param: 'page' })).toBeNull(),
+    '%s shows no way to every page', (state) => expect(provenPaging(report({ paging: { state, ...way } }))).toBeNull(),
   );
+
+  it('a way nobody tried is the one to test next', () => {
+    expect(untriedWay(report({ paging: { state: 'complete', ...way }, calls: 1 }))).toEqual(way);
+    for (const over of [{ paging: { state: 'complete', ...way }, calls: 2 }, { paging: { state: 'complete', ...marked }, calls: 1 }, { paging: { state: 'complete' }, calls: 1 }, { paging: { state: 'repeated', ...way }, calls: 1 }] as const) {
+      expect(untriedWay(report(over))).toBeNull();
+    }
+  });
 });
 
 describe('what is proposed from a report', () => {

@@ -27,6 +27,7 @@ import {
   readOf,
   requiredParams,
   trialRequest,
+  untriedWay,
   type PagingChoice,
   type Problem,
   type Service,
@@ -56,7 +57,9 @@ export function useServices(api: SyncApi, packageId: string, open: boolean): { s
     const scoped = async () => {
       const [listed, lint] = await Promise.all([fetchListedPackageManifests(), import('@objectstack/lint')]);
       const askedFor = listed.has(packageId) ? packageId : customizationBasePackageId(packageId) ?? packageId;
-      return { askedFor, scope: lint.resolvePackageClosure(askedFor, (id) => listed.get(id)) };
+      const closure = lint.resolvePackageClosure(askedFor, (id) => listed.get(id));
+      // The mapping's own reach: a customization package still to be made depends on its base, and holds no connector.
+      return { askedFor, scope: closure && askedFor !== packageId ? { packageId, dependencies: [closure.packageId, ...closure.dependencies] } : closure };
     };
     // Neither read stops the wizard: databases are offered without them, and the server judges a test.
     Promise.all([readServices(api).catch(() => []), scoped().catch(() => ({ askedFor: packageId, scope: undefined }))])
@@ -109,20 +112,19 @@ interface ServiceTestOptions {
 export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused }: ServiceTestOptions) {
   const [service, setService] = React.useState<Service | null>(null);
   const [read, setRead] = React.useState<ServiceRead | null>(null);
-  const [test, setTest] = React.useState<{ asked: string; report: ConnectorSourceTrialReport } | null>(null);
+  const [test, setTest] = React.useState<{ asked: string; report: ConnectorSourceTrialReport; calls: number } | null>(null);
   const [changed, setChanged] = React.useState<ChangedRead | null>(null);
   const [testing, setTesting] = React.useState(false);
   /** The test asked for last: the answer of an earlier one is dropped. */
   const turn = React.useRef(0);
 
   const spelled = service && read ? JSON.stringify(trialRequest(askedFor, service, read)) : '';
-  const ask = async (step: 0 | 1, body: Parameters<typeof testSource>[1], done: (report: ConnectorSourceTrialReport) => void) => {
+  const ask = async <T,>(step: 0 | 1, send: () => Promise<T>, done: (answer: T) => void) => {
     const mine = (turn.current += 1);
     setTesting(true); onAsk();
     try {
-      const report = await testSource(api, body);
-      if (romanizerPending(`${typeof body.path === 'string' ? body.path : ''} ${report.fields.map((f) => f.name).join(' ')}`)) await loadHanRomanizer();
-      if (turn.current === mine) done(report);
+      const answer = await send();
+      if (turn.current === mine) done(answer);
     } catch (e) {
       if (turn.current === mine) onRefused(step, e);
     } finally { if (turn.current === mine) setTesting(false); }
@@ -130,6 +132,8 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
   return {
     service, read, setRead, testing, changed, setChanged,
     report: test?.report ?? null,
+    /** The calls that answer took. */
+    calls: test?.calls ?? 0,
     /** What is written now is not what was tested. */
     stale: !!test && test.asked !== spelled,
     pick: (next: Service | null) => {
@@ -148,17 +152,27 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
       const next = { ...read, ...over };
       const body = trialRequest(askedFor, service, next);
       setRead(next);
-      await ask(0, body, (report) => { setChanged(null); setTest({ asked: JSON.stringify(body), report }); if (report.outcome === 'records') onRead(report, service, next); });
+      await ask(0, async () => {
+        let report = await testSource(api, body);
+        let { calls } = report;
+        const way = body.paging ? null : untriedWay(report);
+        if (way) {
+          report = await testSource(api, { ...body, recordsPath: report.recordsPath, paging: way });
+          calls += report.calls;
+        }
+        if (romanizerPending(`${next.path} ${report.fields.map((f) => f.name).join(' ')}`)) await loadHanRomanizer();
+        return { report, calls };
+      }, ({ report, calls }) => { setChanged(null); setTest({ asked: JSON.stringify(body), report, calls }); if (report.outcome === 'records') onRead(report, service, next); });
     },
     runChanged: async (proposal: ServiceProposal) => {
       const by = changed && proposal.changes.find((c) => c.field === changed.column);
-      const paging = test && provenPaging(test.report.paging);
+      const paging = test && provenPaging(test.report);
       if (!service || !read || !changed || !by || !paging) return;
       const field = proposal.fields.find((f) => f.column === by.field)!.remote;
-      await ask(1, {
+      await ask(1, () => testSource(api, {
         ...trialRequest(askedFor, service, read), recordsPath: test.report.recordsPath, paging,
         watermark: { field, param: changed.param.trim(), from: by.testFrom },
-      }, (report) => setChanged((now) => {
+      }), (report) => setChanged((now) => {
         // Edited while it was tested: the answer is about what it said before.
         if (now?.column !== changed.column || now.param !== changed.param) return now;
         return { ...now, ...(report.watermark ? { state: report.watermark.state } : { problem: outcomeText(report, locale) }) };
@@ -176,9 +190,10 @@ export function outcomeText({ outcome, sourceStatus }: ConnectorSourceTrialRepor
 }
 
 /** Why the test does not show that every page can be read. */
-function pagingText({ paging, records }: ConnectorSourceTrialReport, locale: SupportedLocale): string {
-  // Without the name of what was tried there is only this to say.
-  const state = (paging.state === 'marker_missing' && !paging.nextPath) || (paging.state === 'repeated' && !paging.param) ? 'unknown' : paging.state;
+function pagingText(report: ConnectorSourceTrialReport, locale: SupportedLocale): string {
+  const { paging, records } = report;
+  // Without the name of what was tried there is only this to say, and an answer that is everything today is no way to a next page.
+  const state = (paging.state === 'complete' && !provenPaging(report)) || (paging.state === 'marker_missing' && !paging.nextPath) || (paging.state === 'repeated' && !paging.param) ? 'unknown' : paging.state;
   return tFormat(`engine.studio.sync.paging.${state}`, locale, { n: records, param: paging.param ?? '', path: paging.nextPath ?? '', status: status(paging.sourceStatus) });
 }
 
@@ -196,7 +211,7 @@ const STYLES: ReadonlyArray<{ value: PagingChoice; label: string }> = [
 ];
 
 export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayTest: boolean; locale: SupportedLocale }) {
-  const { service, read, setRead, report, stale, testing } = test;
+  const { service, read, setRead, report, calls, stale, testing } = test;
   const [paging, setPaging] = React.useState(false);
   React.useEffect(() => setPaging(false), [service]);
   if (!service || !read) return null;
@@ -206,7 +221,7 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
   const action = actions.find((a) => a.key === read.action);
   const fixed = requiredParams(action);
   const readRecords = report?.outcome === 'records';
-  const proven = report ? provenPaging(report.paging) : null;
+  const proven = report ? provenPaging(report) : null;
   const pages = read.paging ?? { style: (report?.paging.style && report.paging.style !== 'none' ? report.paging.style : 'page') as PagingChoice, param: report?.paging.param ?? 'page', nextPath: report?.paging.nextPath ?? '' };
   // Shown unasked, it stands for the answer on screen only: another address or parameter is tried afresh.
   const unproven = readRecords && !proven && !stale;
@@ -293,7 +308,7 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
       {readRecords && (
         <div className={cn('space-y-2', stale && 'opacity-60')}>
           <div className="flex items-baseline justify-between gap-2 text-sm font-medium">
-            {tFormat('engine.studio.sync.readCount', locale, { n: report.records, calls: report.calls })}
+            {tFormat('engine.studio.sync.readCount', locale, { n: report.records, calls })}
             <span className={cn(HINT, 'font-normal')}>{tFormat('engine.studio.sync.first', locale, { n: sample.length })}</span>
           </div>
           {report.lists.length > 1 && (

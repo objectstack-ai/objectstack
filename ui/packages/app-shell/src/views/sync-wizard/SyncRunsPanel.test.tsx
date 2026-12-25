@@ -95,7 +95,9 @@ it.each([
 
 it('says nothing of further records where some were refused, now or in an earlier run', async () => {
   const kept = { status: 'degraded', source: 'orders_api', datasource: null, deletes: 'ignored' };
-  state.runs = [run({ id: 'a', ...kept, refused_count: 2 }), run({ id: 'b', ...kept, refused_count: 0, open_refused_count: 1 })];
+  state.runs = [run({ id: 'a', ...kept, refused_count: 2 }), run({ id: 'b', ...kept, refused_count: 0, open_refused_count: 1 }),
+    // More were refused than the list keeps: it is empty now, and the run read on from a time.
+    run({ id: 'c', ...kept, refused_count: 0, open_refused_count: 0, watermark_from: '2026-12-01T00:00:00.000Z' })];
   render(<SyncRunsPanel objectName="orders" locale={L} />);
   await screen.findByTestId('sync-runs');
   expect(screen.queryByText(t('engine.studio.sync.moreUnknown', L))).toBeNull();

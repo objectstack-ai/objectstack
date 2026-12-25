@@ -17,7 +17,7 @@ import { serviceReadOf, syncJobsOf, syncReasonText, type SyncJobAddress } from '
 interface Run {
   id: string; status: 'running' | 'completed' | 'degraded' | 'failed'; started_at: string; ended_at: string | null;
   source: string | null; datasource: string | null; read_count: number; created_count: number; updated_count: number;
-  refused_count: number; open_refused_count?: number | null; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
+  refused_count: number; open_refused_count?: number | null; watermark_from?: string | null; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
 }
 
 /** How often the list is read again while a sync runs. */
@@ -31,10 +31,11 @@ const MARK = {
 } as const;
 /**
  * A run whose service did not say whether there is a next page. `deletes` says so only where the sync marks deleted
- * records; otherwise it is what is left when a run of a service is degraded and no record was refused.
+ * records; otherwise it is what is left when a run of a service is degraded and no record was refused. Only a read from the
+ * source's start is judged so: one that went on from a time is degraded by refused records past the list the run keeps.
  */
 const moreUnknown = (r: Run) => r.deletes === 'unjudged, next page marker not found'
-  || (r.status === 'degraded' && !r.datasource && !r.refused_count && !r.open_refused_count);
+  || (r.status === 'degraded' && !r.datasource && !r.refused_count && !r.open_refused_count && !r.watermark_from);
 const COUNTS = [
   ['engine.studio.sync.read', 'read_count'],
   ['engine.studio.sync.added', 'created_count'],

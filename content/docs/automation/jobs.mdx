@@ -790,7 +790,10 @@ not asked, and `error.details.reason` says why.
 | `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
 | `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
 
-**Trust `paging` only at `proven` or `complete`.** At any other `state` a pull would
+**Trust `paging` only at `proven` or `complete`.** A `complete` with no `nextPath` after
+one call names a parameter that nobody tried, and a pull always asks for page 2 there:
+send the test again with that `paging`. One with no `style` does not say how the source
+pages once it holds more. At any other `state` a pull would
 miss records, or that cannot be ruled out: `repeated` means that the source does not
 page by this parameter, `marker_missing` that no next page is named at `nextPath`,
 `second_page_empty` that the source says there is more and sent none, and
@@ -814,7 +817,8 @@ another. The source is one table of a connected database, for which the external
 object is made too, or one address or operation of a web service that a `rest` or
 `openapi` [connector](/docs/automation/connectors) describes. For a web service the
 wizard sends the [test](#testing-a-source-before-you-save-the-mapping) above and
-goes on only when every page can be read. Over HTTP:
+goes on only when it shows a way to every page, or when the person says that the
+service does not page. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \

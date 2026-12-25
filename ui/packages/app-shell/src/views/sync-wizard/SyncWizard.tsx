@@ -207,7 +207,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const sourceLabel = service ? service.label || service.name : sources?.find((r) => r.name === datasource)?.label ?? datasource;
   const shown = (tables ?? []).filter((r) => tableId(r).toLowerCase().includes(query.trim().toLowerCase()));
   const watermark = proposal && (service ? proposal.changeColumn : watermarkColumnOf(proposal));
-  const paging = test.report?.outcome === 'records' && !test.stale ? provenPaging(test.report.paging) : null;
+  const paging = test.report?.outcome === 'records' && !test.stale ? provenPaging(test.report) : null;
   const possible = !!proposal && (service ? !!paging && !!proposal.keyColumn : canSync(proposal));
   // What a service's test says is not known until it is over, and nothing is saved from one that shows no way to every page.
   const tested = !service || (!test.testing && !!paging);
@@ -410,7 +410,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   ? tFormat(readsAll ? 'engine.studio.sync.summaryServiceAll' : 'engine.studio.sync.summaryServiceChanged', locale, { cadence: t(CADENCES[cadence], locale), address: addressOf(service, test.read), source: sourceLabel, name: label })
                   : tFormat(readsAll ? 'engine.studio.sync.summaryFull' : 'engine.studio.sync.summary', locale, { cadence: t(CADENCES[cadence], locale), table, source: sourceLabel, name: label })}
               </p>
-              {paging && paging.style !== 'none' && test.report && <p className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.callsHint', locale, { n: test.report.records })}</p>}
+              {paging && test.report?.paging.state === 'proven' && <p className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.callsHint', locale, { n: test.report.records })}</p>}
               {schedule.on === false && <Warn>{schedule.hostOff ?? t('engine.studio.sync.schedulesOff', locale)}</Warn>}
               {!mayStart && !schedule.hostOff && <Warn>{tFormat('engine.studio.sync.noStart', locale, { capability: SYNC_START_CAPABILITY })}</Warn>}
             </>
