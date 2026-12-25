@@ -535,7 +535,8 @@ export default class MigrateApply extends Command {
       // it applies then (a relaxed NOT NULL, a dropped default) deletes nothing,
       // and is planned the other way once the package is read.
       const destructiveRefused = allowDestructive && grouped.destructive.length > 0
-        ? refusalWhileUnread(stack.composition, 'a column one of them uses may be among the destructive changes.')
+        ? refusalWhileUnread(stack.composition, 'a column one of them uses may be among the destructive changes.',
+          'Nothing was written; without --allow-destructive the other changes are applied.')
         : null;
       if (destructiveRefused !== null) {
         if (flags.json) {

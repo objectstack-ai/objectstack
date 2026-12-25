@@ -15,7 +15,8 @@
  * While the app is unread, only a write that would lose its data or place
  * something for good is refused: destructive `apply`, `packageless-overlays
  * --apply`, `stored-references bind`, and the protocol switch for the forms the
- * app itself ships.
+ * app itself ships, is bound to or may open. A refused run leaves the schema
+ * alone too, and `security-catalog-overlays --apply` keeps what may be the app's.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -161,6 +162,19 @@ function install({ loads, manifest = instManifest }: { loads: boolean; manifest?
   }));
 }
 
+/** Compile the host app with more in it; `afterEach` puts the plain one back. */
+const compileHost = (more: Record<string, unknown>): void =>
+  writeFileSync(process.env.OS_ARTIFACT_PATH!, JSON.stringify(artifact({ ...hostManifest, ...more })));
+/** A package written on this environment, as Studio stores one. */
+async function storePackage(id: string): Promise<void> {
+  await sql(db, `CREATE TABLE IF NOT EXISTS sys_packages (id TEXT, version TEXT, manifest TEXT, metadata TEXT, hash TEXT, created_at TEXT, updated_at TEXT,
+    PRIMARY KEY (id, version))`);
+  await sql(db, `INSERT INTO sys_packages (id, version, manifest, metadata, hash, created_at, updated_at)
+    VALUES ('${id}', '1.0.0', '{"id":"${id}","name":"studio","version":"1.0.0","type":"app","scope":"environment"}', '{}', 'h', '2026-01-01', '2026-01-01')`);
+}
+/** Every table and column, and every index. */
+const schema = async (): Promise<unknown[]> => sql(db, 'SELECT type, name, sql FROM sqlite_master ORDER BY type, name');
+
 const READ = () => ({ ledger, read: [{ id: INST, version: '1.4.0' }], notRead: [] });
 const NOT_READ = () => ({
   ledger, read: [],
@@ -242,6 +256,7 @@ beforeEach(() => {
 afterEach(() => {
   process.chdir(savedCwd);
   rmSync(ledger, { recursive: true, force: true });
+  compileHost({});
 });
 
 describe('an installed app the release loads (#44990)', () => {
@@ -421,8 +436,45 @@ describe('an installed app the release does not load (#44990)', () => {
     expect((await run(MigrateSecurityCatalogOverlays, '--apply', '--yes', '--json')).exitCode).toBe(1);
   }, CASE_TIMEOUT_MS);
 
+  it('security-catalog-overlays --apply keeps a permission set that may be the unread app\'s own, and deletes the rest', async () => {
+    // The host app ships both names; the row of the app's own set is listed only while its namespace is not known.
+    compileHost({
+      permissions: [{ name: 'shared_rep', label: 'Rep', objects: { hst_deal: crud } }],
+      positions: [{ name: 'shared_lead', label: 'Lead', permissionSets: ['shared_rep'] }],
+    });
+    await storePackage('com.example.studio');
+    const row = (id: string, type: string, name: string, pkg: string | null) => sql(db, `INSERT INTO sys_metadata (id, type, name, package_id, state, version, metadata)
+      VALUES ('${id}', '${type}', '${name}', ${pkg === null ? 'NULL' : `'${pkg}'`}, 'active', 1, '{"name":"${name}","label":"Saved"}')`);
+    await row('p_app', 'permission', 'shared_rep', INST);
+    await row('p_pair', 'permission', 'shared_rep', `${INST}.custom`);
+    await row('p_studio', 'permission', 'shared_rep', 'com.example.studio');
+    await row('p_free', 'permission', 'shared_rep', null);
+    await row('o_app', 'position', 'shared_lead', INST);
+
+    const outcomes = (payload: any) => Object.fromEntries(payload.rows.map((r: any) => [`${r.name}@${r.packageId ?? '-'}`, r.outcome]));
+    const listed = await run(MigrateSecurityCatalogOverlays, '--json');
+    expect(listed.payload, JSON.stringify(listed.payload).slice(0, 900)).toMatchObject({ listed: 5, kept: 2, installedPackages: NOT_READ() });
+    const applied = await run(MigrateSecurityCatalogOverlays, '--apply', '--yes', '--json');
+    expect(outcomes(applied.payload)).toEqual({
+      [`shared_rep@${INST}`]: 'kept', [`shared_rep@${INST}.custom`]: 'kept',
+      'shared_rep@com.example.studio': 'deleted', 'shared_rep@-': 'deleted', [`shared_lead@${INST}`]: 'deleted',
+    });
+    expect(applied.payload).toMatchObject({ deleted: 3, failed: 0, kept: 2 });
+    expect(applied.exitCode).toBe(1);
+    expect((await stored()).filter((r) => r.includes('shared_'))).toEqual([`permission/shared_rep@${INST}`, `permission/shared_rep@${INST}.custom`]);
+    const shown = await run(MigrateSecurityCatalogOverlays, '--apply', '--yes');
+    expect(shown.printed).toContain('kept: it may be the own set of an installed package that could not be read');
+    expect(shown.exitCode).toBe(1);
+
+    // The app loads: its own set is not listed, and stays.
+    install({ loads: true });
+    const later = await run(MigrateSecurityCatalogOverlays, '--json');
+    expect(later.payload.rows.map((r: any) => r.packageId)).not.toContain(INST);
+  }, CASE_TIMEOUT_MS);
+
   it('packageless-overlays --apply is refused and moves nothing', async () => {
     const before = await stored();
+    const shape = await schema();
     const applied = await run(MigratePackagelessOverlays, '--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: NOT_READ() });
     expect(applied.payload.message).toContain(`${INST}@1.4.0`);
@@ -431,9 +483,13 @@ describe('an installed app the release does not load (#44990)', () => {
     expectNamed(shown.printed);
     expect(shown.printed).toContain('Refused: 1 installed package(s) could not be read');
     expect(await stored()).toEqual(before);
+    expect(await schema()).toEqual(shape);
   }, CASE_TIMEOUT_MS);
 
   it('stored-references bind is refused before it writes', async () => {
+    // A table the writing boot would create.
+    await sql(db, 'DROP TABLE sys_audit_log');
+    const shape = await schema();
     // The host app is a candidate this boot does know, and still not the only one.
     const refused = await run(MigrateStoredReferencesBind, '--table', 'sys_sharing_rule', '--id', 'r_both', '--package', HOST, '--yes', '--json');
     expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: NOT_READ() });
@@ -441,6 +497,7 @@ describe('an installed app the release does not load (#44990)', () => {
     const { printed } = await run(MigrateStoredReferencesBind, '--table', 'sys_sharing_rule', '--id', 'r_both', '--package', HOST, '--yes');
     expectNamed(printed);
     expect(await sql(db, "SELECT package_id FROM sys_sharing_rule WHERE id = 'r_both'")).toEqual([{ package_id: null }]);
+    expect(await schema()).toEqual(shape);
   }, CASE_TIMEOUT_MS);
 
   it('apply --allow-destructive is refused over a destructive change, and plan offers no command that drops it', async () => {
@@ -535,7 +592,7 @@ describe('the protocol-19 switch while an installed app is unread (#44990)', () 
     const applied = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
     expect(applied.exitCode).toBe(1);
     expectNamed(applied.printed);
-    expect(applied.printed).toContain(`1 stored form(s) are or may be its own ('inst_task.contact' of ${INST}@1.4.0)`);
+    expect(applied.printed).toContain(`1 stored form(s) are, or may be, its own or opened by it ('inst_task.contact' of ${INST}@1.4.0)`);
     expect(applied.printed).toContain('deployment/cli#when-this-release-cannot-load-an-installed-app');
     expect(await stored()).toEqual(before);
     expect(await switched()).toBe(false);
@@ -547,6 +604,60 @@ describe('the protocol-19 switch while an installed app is unread (#44990)', () 
     const preview = await run(MigrateProtocol, '--to', '19', '--json');
     expect(preview.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
     expect(preview.exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for a package-less row over a name the unread app ships when a loaded app ships the name too', async () => {
+    install({ loads: false });
+    compileHost({ forms: [{ name: 'inst_task.contact', object: 'inst_task', label: 'Contact', ...formContent(true) }] });
+    const preview = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(preview.payload.forms, JSON.stringify(preview.payload).slice(0, 900))
+      .toMatchObject([{ form: 'inst_task.contact', outcome: 'move', destination: { base: HOST } }]);
+    expect(preview.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+    expect(preview.exitCode).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for a row bound to a package it does not know, and not for one of a package written on this environment', async () => {
+    install({ loads: false });
+    // A name no install record ships, in the unread app's own package: only the binding says whose it is.
+    await sql(db, `UPDATE sys_metadata SET name = 'inst_task.later', package_id = '${INST}',
+      metadata = replace(metadata, 'inst_task.contact', 'inst_task.later') WHERE id = 'm_form'`);
+    const own = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(own.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: [{ ...HELD[0], form: 'inst_task.later' }] });
+
+    await sql(db, "UPDATE sys_metadata SET package_id = 'com.example.other' WHERE id = 'm_form'");
+    const other = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(other.payload.formsOfUnreadPackages).toEqual([{ form: 'inst_task.later', package: 'com.example.other', version: null, file: null }]);
+    expect(other.exitCode).toBe(1);
+    const shown = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expect(shown.printed).toContain("'inst_task.later', stored for com.example.other, which is not known here");
+    expect(await switched()).toBe(false);
+
+    await storePackage('com.example.other');
+    const known = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(known.payload, JSON.stringify(known.payload).slice(0, 900)).toMatchObject({ canSwitch: true, formsOfUnreadPackages: [] });
+    expect(known.exitCode).toBe(0);
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for an internal record form it would remove: an action of the unread app may open it', async () => {
+    const opens = { actions: [{ name: 'inst_open', label: 'Open', type: 'form', target: 'hst_deal.form', objectName: 'hst_deal' }] };
+    install({ loads: false, manifest: { ...instManifest, ...opens } });
+    await sql(db, `UPDATE sys_metadata SET name = 'hst_deal.form', metadata = '${JSON.stringify({
+      name: 'hst_deal.form', object: 'hst_deal', viewKind: 'form', isDefault: true, label: 'Deal',
+      config: { type: 'simple', sections: [{ fields: ['title'] }], data: { provider: 'object', object: 'hst_deal' } },
+    })}' WHERE id = 'm_form'`);
+    const before = await stored();
+    const held = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(held.payload.forms, JSON.stringify(held.payload).slice(0, 900)).toMatchObject([{ form: 'hst_deal.form', outcome: 'remove' }]);
+    expect(held.payload.formsOfUnreadPackages).toEqual([{ form: 'hst_deal.form', package: null, version: null, file: null }]);
+    const shown = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expect(shown.printed).toContain("'hst_deal.form', which would be removed and which an action of the app may open");
+    expect(shown.exitCode).toBe(1);
+    expect(await stored()).toEqual(before);
+
+    // With the app read, its action keeps the form.
+    install({ loads: true, manifest: { ...instManifest, ...opens } });
+    const later = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(later.payload.forms).toMatchObject([{ form: 'hst_deal.form', outcome: 'move' }]);
   }, CASE_TIMEOUT_MS);
 
   it('switches when no stored form is the unread app\'s, and names the app', async () => {
@@ -633,7 +744,7 @@ describe('organization-ownership --apply (#44990)', () => {
     const first = await ceremony('first');
     expect(first.exitCode).toBe(0);
     expectNamed(first.printed);
-    expect(first.printed).toContain('Once it loads, run this command again');
+    expect(first.printed).toContain('Run this command again once it loads.');
     expect(await sql(db, "SELECT organization_id FROM inst_task WHERE id = 't2'")).toEqual([{ organization_id: ORG }]);
     expect(await constraint()).toBe(0);
 

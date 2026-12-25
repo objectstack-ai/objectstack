@@ -4,40 +4,49 @@
  * [#44990] The stored forms the protocol-19 switch would misplace because the
  * installed app they belong to could not be read.
  *
- * The switch places a stored form by the packages it knows. With the app
- * unread, a row that customizes one of its forms has no package shipping the
- * name, so it would be saved as the environment's own form, and it would stay
- * there once the app loads. A row already in the app's `.custom` package has no
- * base to be ensured over, so the run would fail on it after a preview that said
- * it could switch.
+ * The switch places a stored form by the packages it knows, and it is recorded
+ * once. With the app unread, four answers are not the ones the app would give:
+ *
+ *  - a package-less row over a name the app ships would become the
+ *    environment's own form, or go into the package of a loaded app that ships
+ *    the name too;
+ *  - a row bound to the app, or to its `.custom` package, stands at a package
+ *    this boot does not know: it would be written there as if the environment
+ *    owned that package, or fail the run after a clean preview;
+ *  - a record form that only an action of the app opens would be removed as an
+ *    internal one, and which actions the app brings is read once it loads;
+ *  - where the record itself cannot be read, any form that would become the
+ *    environment's own may be the app's.
  *
  * Only those forms hold the switch. A protocol-19 server does not start until the
  * switch is recorded, so refusing it for every unread app would leave such a
- * deployment without a server. The names come from the install record on disk: it
- * is refused for its protocol range or by the engine, and still says what the app
- * ships. A record that cannot be read at all names nothing, so any form that would
- * become the environment's own may be its app's: those wait too, and the file is
- * named. With no such form the switch goes on.
+ * deployment without a server. The names come from the install record on disk:
+ * it is refused for its protocol range or by the engine, and still says what the
+ * app ships. With no such form the switch goes on.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InstalledPackageNotRead } from '@objectstack/cloud-connection';
 import type { StoredFormCensus } from '@objectstack/metadata-protocol';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { projectViewForms } from '@objectstack/spec/ui';
-import { installedPackagesOf } from './installed-packages-reading.js';
+import { bindingOwner, installedPackagesOf, packagesNotKnownHere, type PackageKnowingStack } from './installed-packages-reading.js';
 
 /**
  * One stored form the switch would move or remove, and the unread app it belongs
- * to. `package` is `null` where `file` cannot be read: the form may be its app's.
+ * to, as `os migrate protocol --json` and `os migrate stored-forms --json` list it:
+ *
+ *  - `package`, `version` and `file`: the app's, by its install record;
+ *  - `package` alone: the row is bound to it, and no install record names it;
+ *  - `file` alone: the record there cannot be read, so the form may be its app's;
+ *  - none of them: the form would be removed, and an unread app may open it.
  */
 export interface FormOfUnreadPackage {
   form: string;
   package: string | null;
   version: string | null;
   /** The install record, in the ledger directory. */
-  file: string;
+  file: string | null;
 }
 
 /** Where the steps that get the app to load are written. */
@@ -56,42 +65,62 @@ export function formNamesOfManifest(manifest: unknown): string[] {
   return names.filter((name): name is string => typeof name === 'string' && name.length > 0);
 }
 
+/** The package ids of a manifest: its own, and a bundle's members'. */
+function idsOfManifest(manifest: unknown): unknown[] {
+  if (typeof manifest !== 'object' || manifest === null) return [];
+  const { id, packages } = manifest as { id?: unknown; packages?: unknown };
+  return [id, ...listOf(packages).flatMap((member) => idsOfManifest((member as { manifest?: unknown } | null)?.manifest))];
+}
+
 /** The stored forms that hold the switch while an installed app is unread. Empty when every installed app was read. */
-export function formsOfUnreadPackages(
-  composition: Parameters<typeof installedPackagesOf>[0],
+export async function formsOfUnreadPackages(
+  stack: PackageKnowingStack & { readonly composition: Parameters<typeof installedPackagesOf>[0] },
   census: Pick<StoredFormCensus, 'forms'>,
-): FormOfUnreadPackage[] {
-  const reading = installedPackagesOf(composition);
+): Promise<FormOfUnreadPackage[]> {
+  const reading = installedPackagesOf(stack.composition);
   const moving = census.forms.filter((plan) => plan.outcome === 'move' || plan.outcome === 'remove');
   if (reading === null || reading.notRead.length === 0 || moving.length === 0) return [];
 
   const unreadable = reading.notRead.find((pkg) => pkg.id === null);
-  const byId = new Map(reading.notRead.flatMap((pkg) => (pkg.id === null ? [] : [[pkg.id, pkg] as const])));
+  /** The unread package of an id: a record's own, or a member of its bundle. */
+  const byId = new Map<string, InstalledPackageNotRead>();
   const shippedBy = new Map<string, InstalledPackageNotRead>();
-  for (const pkg of byId.values()) {
+  const note = (map: Map<string, InstalledPackageNotRead>, key: unknown, pkg: InstalledPackageNotRead): void => {
+    if (typeof key === 'string' && !map.has(key)) map.set(key, pkg);
+  };
+  for (const pkg of reading.notRead) {
+    if (pkg.id === null) continue;
     // Parsed once already by the reading, which is where its id is from.
-    const record = JSON.parse(readFileSync(join(reading.ledger, pkg.file), 'utf8')) as { manifest?: unknown };
-    for (const form of formNamesOfManifest(record.manifest)) if (!shippedBy.has(form)) shippedBy.set(form, pkg);
+    const { manifest } = JSON.parse(readFileSync(join(reading.ledger, pkg.file), 'utf8')) as { manifest?: unknown };
+    for (const id of [pkg.id, ...idsOfManifest(manifest)]) note(byId, id, pkg);
+    for (const form of formNamesOfManifest(manifest)) note(shippedBy, form, pkg);
   }
+  const unknown = await packagesNotKnownHere(stack, moving.flatMap(({ address }) => (address.kind === 'environment' ? [] : [address.packageId])));
+
   const out: FormOfUnreadPackage[] = [];
-  for (const { form, address } of moving) {
-    const owner = address.kind === 'environment'
-      ? shippedBy.get(form) ?? unreadable
-      // A row bound to the app, or to its `.custom` package, whatever the record ships under the name.
-      : byId.get(customizationBasePackageId(address.packageId) ?? address.packageId);
+  for (const { form, address, outcome } of moving) {
+    const bound = address.kind === 'environment' ? null : address.packageId;
+    const owner = (bound === null ? undefined : byId.get(bindingOwner(bound)))
+      ?? shippedBy.get(form);
     if (owner !== undefined) out.push({ form, package: owner.id, version: owner.version, file: owner.file });
+    else if (bound !== null && unknown.has(bound)) out.push({ form, package: bindingOwner(bound), version: null, file: null });
+    else if (outcome === 'remove') out.push({ form, package: null, version: null, file: null });
+    else if (unreadable !== undefined && bound === null) out.push({ form, package: null, version: null, file: unreadable.file });
   }
   return out;
 }
 
 /** Why the switch waits for these forms, and what to do. */
 export function formsOfUnreadPackagesText(to: number, forms: readonly FormOfUnreadPackage[]): string {
-  const named = forms.map((f) => (f.package === null
-    ? `'${f.form}', which may be of the app recorded in ${f.file}`
-    : `'${f.form}' of ${f.package}${f.version ? `@${f.version}` : ''}`)).join('; ');
-  return `The switch to protocol ${to} waits: an installed app could not be read, and ${forms.length} stored form(s) are or may be `
-    + `its own (${named}). Without the app the switch cannot place them in its customization package, and a form placed `
-    + 'elsewhere stays there once the app loads. Get the app to load first: install its version for this release into a '
-    + 'server of this release that runs on an empty database with this OS_HOME, then run this command again. '
-    + `The steps: ${STEPS}`;
+  const named = forms.map((f) => {
+    if (f.package === null && f.file === null) return `'${f.form}', which would be removed and which an action of the app may open`;
+    if (f.package === null) return `'${f.form}', which may be of the app recorded in ${f.file}`;
+    if (f.file === null) return `'${f.form}', stored for ${f.package}, which is not known here`;
+    return `'${f.form}' of ${f.package}${f.version ? `@${f.version}` : ''}`;
+  }).join('; ');
+  return `The switch to protocol ${to} waits: an installed app could not be read, and ${forms.length} stored form(s) are, or may be, `
+    + `its own or opened by it (${named}). Without the app the switch cannot tell where they belong, and what it writes stays once `
+    + 'the app loads. Get the app to load first: install its version for this release into a server of this release that runs on '
+    + 'an empty database, then run this command again. Or uninstall the app on the release you are running. An install record '
+    + `that cannot be read is repaired, or removed. The steps: ${STEPS}`;
 }

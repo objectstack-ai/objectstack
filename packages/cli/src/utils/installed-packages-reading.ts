@@ -27,6 +27,7 @@
 import chalk from 'chalk';
 import { resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { printInfo, printWarning } from './format.js';
 
 export interface InstalledPackagesProbe {
@@ -332,13 +333,15 @@ export const refusedOver = (composition: ReadComposition): InstalledPackageNotRe
  * every installed package was read. Only a write that would lose data or place
  * something for good on the missing answer asks this; every other run goes on
  * and names the package. `because` completes "…could not be read, so …".
+ * `untouched` is for a caller with something to add to "Nothing was written."
  */
-export function refusalWhileUnread(composition: ReadComposition, because: string): string | null {
+export function refusalWhileUnread(composition: ReadComposition, because: string, untouched = 'Nothing was written.'): string | null {
   const notRead = refusedOver(composition);
   if (notRead.length === 0) return null;
   const named = notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
-  return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} Nothing was written. Install a `
-    + 'version of each that this release loads, or uninstall it, then run this again.';
+  return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
+    + 'version of each that this release loads, or uninstall it on the release you are running, then run this again. An install '
+    + 'record that cannot be read is repaired, or removed.';
 }
 
 /**
@@ -358,4 +361,61 @@ export function limitDestructiveWhileUnread<D extends { category: string }>(
     limits.set(entry, '"os migrate apply" refuses destructive changes while an installed package could not be read (named above): '
       + 'the package may declare what this finding misses.');
   }
+}
+
+/** The parts of a booted stack this reads. */
+export interface PackageKnowingStack {
+  readonly kernel: { getService(name: string): unknown };
+  readonly driver?: unknown;
+}
+
+/** The package a binding stands for: the base of a customization package, or the package itself. */
+export const bindingOwner = (packageId: string): string => customizationBasePackageId(packageId) ?? packageId;
+
+/** Scopes of a package that somebody else delivers (`READ_ONLY_PACKAGE_SCOPES`, `@objectstack/metadata-protocol`). */
+const DELIVERED_SCOPES: readonly unknown[] = ['system', 'cloud'];
+
+/** The rows of a raw select, in each driver's own answer: a list, `[rows, fields]` or `{ rows }`. */
+function rowsOf(answer: unknown): Array<{ id?: unknown; manifest?: unknown }> {
+  const rows = Array.isArray(answer) ? (Array.isArray(answer[0]) ? answer[0] : answer) : (answer as { rows?: unknown } | null)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * The packages `sys_packages` holds that were written on this environment. A
+ * table that is absent or cannot be read names none, so its packages count as
+ * not known: that keeps a row, and never loses one.
+ */
+async function packagesWrittenHere(driver: unknown): Promise<Set<string>> {
+  const out = new Set<string>();
+  try {
+    const { getKnex, execute } = (driver ?? {}) as { getKnex?: () => { raw(sql: string): Promise<unknown> }; execute?: (sql: string) => Promise<unknown> };
+    const select = 'SELECT id, manifest FROM sys_packages';
+    const answer = getKnex ? await getKnex.call(driver).raw(select) : await execute?.call(driver, select);
+    for (const { id, manifest } of rowsOf(answer)) {
+      const body = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as { scope?: unknown } | null;
+      if (typeof id === 'string' && !DELIVERED_SCOPES.includes(body?.scope)) out.add(id);
+    }
+  } catch { /* as the docblock says */ }
+  return out;
+}
+
+/**
+ * [#44990] The bindings among `packageIds` whose package ({@link bindingOwner})
+ * this boot knows nothing of, asked while an installed package could not be read:
+ * such a row may be that package's, and what the package declares decides what a
+ * migration does with it.
+ *
+ * A package is known when the registry holds it, or when `sys_packages` holds it
+ * as one written on this environment: the `os migrate` boots do not load that
+ * table, and a row of a package made in Studio waits for no installed app. A
+ * customization package is known by its base alone, since its own record says
+ * nothing of whether the base could be read.
+ */
+export async function packagesNotKnownHere(stack: PackageKnowingStack, packageIds: Iterable<string>): Promise<Set<string>> {
+  const registry = (stack.kernel.getService('objectql') as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
+  const unregistered = [...new Set(packageIds)].filter((id) => !registry?.getPackage?.(bindingOwner(id)));
+  if (unregistered.length === 0) return new Set();
+  const written = await packagesWrittenHere(stack.driver);
+  return new Set(unregistered.filter((id) => !written.has(bindingOwner(id))));
 }

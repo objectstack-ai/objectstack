@@ -309,7 +309,7 @@ export default class MigrateProtocol extends Command {
     const before = await census();
     // [#44990] The forms of an installed app that could not be read. The switch waits
     // for them: moved without the app they land, for good, where they do not belong.
-    const unreadForms = formsOfUnreadPackages(stack.composition, before);
+    const unreadForms = await formsOfUnreadPackages(stack, before);
     const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
 
     // ── Preview ────────────────────────────────────────────────────────────

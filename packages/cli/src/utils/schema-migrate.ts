@@ -2147,3 +2147,23 @@ export async function summarizePendingSchemaWork(pending: PendingSchemaWork[]): 
   if (refused.length > 0) parts.push(`${refused.length} table(s) REFUSED`);
   return parts.join(', ');
 }
+
+/**
+ * [#44990] What a run that boots to write composes, read on a boot that writes
+ * nothing. Which installed packages load is known only once a boot has read
+ * them, and the writing boot has created missing tables and columns by then
+ * (`sys_packages` and the seed of a host among them, which no deferral holds).
+ * So a refusal over the answer is given here, before the writing boot starts.
+ *
+ * It reads no table, so where the transport cannot hold DDL back it skips the
+ * schema sync instead of refusing.
+ */
+export async function compositionBeforeWriting(
+  opts: NonNullable<Parameters<typeof bootSchemaStack>[0]>,
+): Promise<SchemaStack['composition']> {
+  const stack = await bootSchemaStack({
+    ...opts, deferSchemaDdl: true, readOnlyProbe: true, deferredDdlUnsupported: 'skip-schema-sync',
+  });
+  await stack.shutdown();
+  return stack.composition;
+}

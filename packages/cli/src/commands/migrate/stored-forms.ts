@@ -324,7 +324,7 @@ export default class MigrateStoredForms extends Command {
     const runRefused = storedFormRunRefusal(census, (protocol as { engine?: unknown }).engine);
     const bodyRefusals = storedFormBodyRefusals(census);
     // [#44990] The forms of an installed app that could not be read: the switch waits for them.
-    const unreadForms = formsOfUnreadPackages(stack.composition, census);
+    const unreadForms = await formsOfUnreadPackages(stack, census);
 
     if (json) {
       reads.notice(true);
