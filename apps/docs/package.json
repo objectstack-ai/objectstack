@@ -10,7 +10,7 @@
     "start": "next start",
     "site:lint": "next lint",
     "postinstall": "fumadocs-mdx",
-    "test": "node --test lib/version.test.mjs",
+    "test": "vitest run",
     "typecheck": "fumadocs-mdx && next typegen && tsc --noEmit"
   },
   "dependencies": {
@@ -38,6 +38,7 @@
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
+    "vitest": "^4.1.11",
     "zod": "^4.6.6"
   },
   "engines": {

@@ -36,6 +36,7 @@ import {
   UpdateRecordConfigSchema,
   VALUE_ENVELOPE_REFUSAL,
 } from './builtin-node-config.zod.js';
+import { FlowSchema } from './flow.zod.js';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionSchema } from '../shared/expression.zod.js';
 import {
   LEDGER_DECLARED_NODE_CONFIG_SCHEMAS,
@@ -206,6 +207,57 @@ describe('CRUD config contracts — an unknown key is refused, not stripped', ()
     // the #3528 shape (a declared key nothing reads).
     expect(GetRecordConfigSchema.safeParse({ objectName: 'lead', multi: true }).success).toBe(false);
     expect(CreateRecordConfigSchema.safeParse({ objectName: 'task', multi: true }).success).toBe(false);
+  });
+});
+
+describe('CreateRecordConfigSchema — `collection` creates one record per item', () => {
+  const base = { objectName: 'crm_member', fields: { person: { dialect: 'cel', source: 'person.id' } } };
+  const issuesOf = (config: unknown) => {
+    const parsed = CreateRecordConfigSchema.safeParse(config);
+    return parsed.success ? [] : parsed.error.issues;
+  };
+
+  it('takes a CEL envelope or an inline list, with the item and index names', () => {
+    const list = { ...base, collection: { dialect: 'cel', source: 'people' }, iteratorVariable: 'person', indexVariable: 'i' };
+    expect(CreateRecordConfigSchema.parse(list)).toEqual(list);
+    expect(issuesOf({ ...base, collection: [{ id: 'a' }, 'b', 3] })).toEqual([]);
+    expect(issuesOf({ ...base, collection: [] })).toEqual([]);
+  });
+
+  it('adds no key to a config that creates one record', () => {
+    expect(CreateRecordConfigSchema.parse(base)).toEqual(base);
+  });
+
+  it('refuses a list slot that is neither, as `loop` and `map` do', () => {
+    for (const collection of ['people', '{{ people }}', '{people}', { rows: [] }, 5]) {
+      expect(issuesOf({ ...base, collection }).map((issue) => issue.path[0]), JSON.stringify(collection)).toContain('collection');
+    }
+  });
+
+  it('refuses an item or index name without a list, and says what to do', () => {
+    for (const key of ['iteratorVariable', 'indexVariable']) {
+      const issues = issuesOf({ ...base, [key]: 'person' });
+      expect(issues.map((issue) => issue.path), key).toEqual([[key]]);
+      expect(issues[0].message, key).toContain('declares no `collection`, so nothing would be bound');
+    }
+  });
+
+  // The save doors read a config's refusals by path: one without a path would
+  // let the flow through, to fail at every run.
+  it.each(['iteratorVariable', 'indexVariable'])('refuses a FLOW whose `create_record` has `%s` and no list, at that key', (key) => {
+    const flow = (config: Record<string, unknown>) => FlowSchema.safeParse({
+      name: 'enroll', label: 'Enroll', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'enroll', type: 'create_record', label: 'Enroll', config: { ...base, ...config } },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'enroll' }],
+    });
+    const refused = flow({ [key]: 'person' });
+    expect(refused.success).toBe(false);
+    expect(refused.error!.issues.map((issue) => issue.path.join('.'))).toEqual([`nodes.1.config.${key}`]);
+    expect(refused.error!.issues[0].message).toContain('declares no `collection`, so nothing would be bound');
+    expect(flow({ [key]: 'person', collection: { dialect: 'cel', source: 'people' } }).success).toBe(true);
   });
 });
 

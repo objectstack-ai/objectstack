@@ -1472,6 +1472,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowEdge.branchApprove': 'Approve',
   'engine.inspector.flowEdge.branchReject': 'Reject',
   'engine.inspector.flowEdge.branchRevise': 'Revise — send back',
+  'engine.inspector.flowEdge.branchResubmit': 'Resubmit',
   'engine.inspector.flowEdge.branchCustom': '— Custom —',
   // objectui#10748 — the word after ` · ` on a decision branch whose condition
   // is empty or `true` (the default branch), in the branch picker.
@@ -1811,6 +1812,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.historyActorUnresolved': 'unresolved user',
   'engine.edit.historyActorUnresolvedHint':
     'No user record was found for this id: the user may have been deleted, or you cannot read the user directory.',
+  'engine.edit.historyNote.withPackage': 'Published together with the whole package',
+  'engine.edit.historyNote.rolledBack': 'Rolled back to version {version}',
   // Reorder buttons (used in InspectorShell header)
   'engine.inspector.reorder.up': 'Move up',
   'engine.inspector.reorder.down': 'Move down',
@@ -2224,6 +2227,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} app has a newer version in the marketplace.',
   'engine.packages.installedApps.updatesSummary': '{count} apps have a newer version in the marketplace.',
   'engine.packages.installedApps.updatesUnavailable': 'Update information can’t be read from the marketplace right now, so this list can’t say which apps have a newer version.',
+  'engine.packages.installedApps.localListUnread': 'The list of apps installed directly on this system can’t be read right now, so some apps may be missing here, or have no Details or Uninstall.',
   'engine.packages.installedApps.modulesOne': '{count} module',
   'engine.packages.installedApps.modules': '{count} modules',
   'engine.packages.installedApps.showModules': 'Show the {count} modules of {name}',
@@ -2365,6 +2369,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.readOnly': 'This package is read-only here: it cannot be edited, disabled or deleted in the console.',
   'engine.packages.detail.codeReadOnlyDisableable': 'This package is loaded from code, so it is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again. Change it in its source and deploy again.',
   'engine.packages.detail.readOnlyDisableable': 'This package is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceReadOnly': 'This app was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnly': 'This module was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnlyDisableable': 'This module was installed from the marketplace, so it cannot be changed here, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceUpgrade': 'Upgrade it in the marketplace.',
+  'engine.packages.detail.marketplaceModuleUpgrade': 'It is upgraded together with its app: upgrade the app in the marketplace.',
+  'engine.packages.detail.marketplaceCustomize': 'Customize it in App Studio.',
+  'engine.packages.detail.marketplaceUninstall': 'When you no longer need it, uninstall it from the list.',
   'engine.packages.detail.actions': 'Actions',
   'engine.packages.detail.edit': 'Edit',
   'engine.packages.edit.title': 'Edit package',
@@ -4149,9 +4160,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.publishFirst': 'Save or cancel the changes on this page before you publish.',
   'engine.studio.save.confirmIrreversible':
     'Saving makes these changes live at once, and Cancel cannot undo them afterwards:\n{changes}\n\nSave anyway?',
-  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values on every record are removed.',
+  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values no longer show on any record, unless a field with the same API name is added again.',
   'engine.studio.save.confirmRetypeField':
-    '• Change “{field}” from {from} to {to}: values already stored may be converted or cleared.',
+    '• Change “{field}” from {from} to {to}: values already stored may not fit the new type and may stop showing or sorting correctly.',
   // objectstack#36511 item 6 — an item the AI assistant left an unpublished
   // draft on: the page shows that version, says Save makes it live too, and
   // offers to drop that one item's draft.
@@ -4319,14 +4330,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.technical': 'Technical details',
   'engine.studio.overview.notSet': 'Not set',
   'engine.studio.overview.readOnlySource': '{source}. Read-only: it cannot be changed directly.',
-  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and some of your own saves, such as permission sets.',
+  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and what you saved as a draft. Every other save takes effect at once.',
   'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
   'engine.studio.overview.loading': 'Reading this package…',
   // objectstack#37958 — the header's Export on a package with customizations,
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
-  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first. Changes saved live are not listed.',
-  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first. Changes saved live are not listed.',
+  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first; changes saved live are not listed. To undo one, open the item from All types, under Advanced, and roll back to an earlier version on its History tab. A dashboard or report that opens in its app has no such tab.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first; changes saved live are not listed. To undo a change to a flow, dashboard or report it came with, open that item, press its “Overrides {name}” mark, then “Restore package original”. To undo a field you added, delete it and save; the values entered in it disappear from the records too.',
   'engine.studio.overview.history.empty': 'Nothing has been published yet.',
   'engine.studio.overview.history.loading': 'Reading the publish history…',
   'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
@@ -5098,6 +5109,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.widgetPicker.type.funnel': 'Funnel',
   'engine.widgetPicker.type.table': 'Data table',
   'engine.widgetPicker.type.pivot': 'Pivot table',
+  'engine.widgetPicker.newTitle': 'New {type}',
   // ConditionBuilder raw-expression mode (CEL editor, #1582)
   'engine.condition.celLabel': 'CEL expression',
   'engine.condition.advancedHint': 'Advanced expression — Builder only supports simple AND/OR conditions.',
@@ -5222,10 +5234,22 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowRuns.status.paused': 'Paused',
   'engine.flowRuns.status.running': 'Running',
   'engine.flowRuns.status.cancelled': 'Cancelled',
+  'engine.flowRuns.status.pending': 'Queued',
+  'engine.flowRuns.status.timedOut': 'Timed out',
+  'engine.flowRuns.status.retrying': 'Retrying',
+  'engine.flowRuns.status.refused': 'Refused',
+  'engine.flowRuns.status.missed': 'Missed',
+  'engine.flowRuns.stepStatus.success': 'Success',
+  'engine.flowRuns.stepStatus.failure': 'Failed',
+  'engine.flowRuns.stepStatus.skipped': 'Skipped',
   // objectui#10862, slice 4 — an expanded run's id line (the trigger part is
   // appended after a ` · ` separator when the run carries one).
   'engine.flowRuns.runId': 'run {id}',
-  'engine.flowRuns.trigger': 'trigger {type}',
+  'engine.flowRuns.trigger': 'trigger: {type}',
+  'engine.flowRuns.trigger.recordChange': 'Record changed',
+  'engine.flowRuns.trigger.beforeCreate': 'Record before create',
+  'engine.flowRuns.trigger.beforeDelete': 'Record before delete',
+  'engine.flowRuns.trigger.beforeWrite': 'Record before create or update',
   // Flow debug simulator (FlowSimulatorPanel).
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
@@ -5299,6 +5323,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.note.loopCollection': 'Collection "{ref}" has {count} item(s); simulated as a single pass.',
   'engine.flowSim.note.loopNotArray': 'Collection "{ref}" is not an array; loop may not run at runtime.',
   'engine.flowSim.note.loopCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails the loop here.',
+  'engine.flowSim.note.createCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails this step here and creates nothing.',
   'engine.flowSim.note.mockedCall': "Mocked call to '{fn}' (no function executed).",
   'engine.flowSim.note.retiredAction':
     "Retired '{action}' action — it never delivered anything; use a notify node (or a connector for Slack).",

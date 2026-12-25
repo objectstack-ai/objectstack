@@ -34,7 +34,7 @@ import React, { startTransition, useCallback, useContext, useEffect, useLayoutEf
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
-import { computeRow, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -72,7 +72,7 @@ import { masterDetailBaseRecords } from './masterDetailVersions';
 import { editHeaderWrite, storedHeaderTotals, type WrittenTotals } from './masterDetailHeader';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
-import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
@@ -455,6 +455,12 @@ interface DetailEntry {
    * authored config.
    */
   columnsWith?: (booleanLabel: BooleanValueLabel) => GridColumn[];
+  /**
+   * The amount column and the computed fields it reads that `config.columns`
+   * leaves out (`offGridAmountColumns`, objectstack#45096), set where the lines
+   * are drawn. Internal state, never part of the authored config.
+   */
+  offGridColumns?: GridColumn[];
   /**
    * The child fields' declared `lookupAutofill` pairs, by lookup field name,
    * read from the schema the resolve effect loaded and handed to the line grid
@@ -915,6 +921,12 @@ function withoutUntouchedMark(row: Record<string, any>): Record<string, any> {
   return rest;
 }
 
+/** Every column a collection's lines are worked out over: the drawn ones and {@link DetailEntry.offGridColumns}. */
+const workedOutColumnsOf = (entry: DetailEntry): GridColumn[] => [
+  ...((entry.config.columns ?? []) as GridColumn[]),
+  ...(entry.offGridColumns ?? []),
+];
+
 interface MasterDetailLinesProps {
   entries: DetailEntry[];
   /** Row state addressed by ENTRY ID, never by array position (objectui#6371). */
@@ -953,6 +965,8 @@ interface MasterDetailLinesProps {
   declaredHeaderFieldNames: readonly string[] | null;
   onRowExpand: (entryId: string, rowIdx: number) => void;
   onAddViaForm: (entryId: string) => void;
+  /** Filled here, where the columns and the header's currency are known: the computed cells of a line the row editor changed. */
+  recomputeLineRef: React.MutableRefObject<((entryId: string, row: Record<string, any>) => Record<string, any>) | null>;
   /**
    * The PARENT object's name, for the `underivable` config hint — "which parent
    * this collection could not be linked to" is half the diagnosis, and the
@@ -1125,6 +1139,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   declaredHeaderFieldNames,
   onRowExpand,
   onAddViaForm,
+  recomputeLineRef,
   parentObjectName,
   formMode,
   slotStore,
@@ -1157,13 +1172,12 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     () => resolvedEntries.map((entry) => {
       const d = entry.config;
       const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
+      const columns = d.columns && servedColumns(d.columns, served);
+      const amountField = servedAmountField(d.amountField, served);
       return {
         ...entry,
-        config: {
-          ...d,
-          columns: d.columns && servedColumns(d.columns, served),
-          amountField: servedAmountField(d.amountField, served),
-        },
+        config: { ...d, columns, amountField },
+        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
       };
     }),
     [resolvedEntries, childSchemas, perms],
@@ -1277,8 +1291,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     if (saving) return;
     for (const entry of entries) {
       const rows = rowState[entry.id]?.rows;
-      const columns = entry.config.columns as GridColumn[] | undefined;
-      if (!rows?.length || !columns?.length) continue;
+      if (!rows?.length || !entry.config.columns?.length) continue;
+      const columns = workedOutColumnsOf(entry);
       const settled = settleRows(rows, {
         childSchema: childSchemas[entry.config.childObject],
         relationshipField: entry.config.relationshipField,
@@ -1291,6 +1305,18 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
   }, [entries, rowState, childSchemas, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
+
+  // objectstack#45096 — a line applied from its full form is worked out as an
+  // edited cell's line is: that form holds no computed field, so its amount
+  // would stay as stored. An expression only the server evaluates keeps its value.
+  useLayoutEffect(() => {
+    recomputeLineRef.current = (entryId, row) => {
+      const entry = entries.find((e) => e.id === entryId);
+      if (!entry) return row;
+      const columns = workedOutColumnsOf(entry).filter((c) => !!c.expr && isRowArithmetic(c.expr));
+      return computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency));
+    };
+  });
 
   // Document totals: Subtotal (Σ line amounts) → Tax (header rate %) → Total.
   // Shown only when the header carries the tax-rate field AND a detail has an
@@ -1483,6 +1509,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               lookupAutofill={entry.lookupAutofill}
               // Each child field's help, on its column header (objectstack#35804).
               columnHelp={entry.columnHelp}
+              // The amount this collection sums, when no column draws it.
+              offGridColumns={entry.offGridColumns}
               // The columns whose amount follows this header's currency
               // (ADR-0144 D2 as amended), in the header's live code.
               columnCurrencies={followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency)}
@@ -2376,6 +2404,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
+  const recomputeLineRef = useRef<((entryId: string, row: Record<string, any>) => Record<string, any>) | null>(null);
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
       nextEntryStarted(true);
@@ -2388,13 +2417,18 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         canCreate: fieldWriteGate(perms, config?.childObject ?? '', 'create'),
       };
       const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
+      const recompute = recomputeLineRef.current;
+      const applied = (r: Record<string, any>) => {
+        const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
+        return recompute ? recompute(entryId, line) : line;
+      };
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {
           ...prev,
           // An applied editor is input, so the line loses the untouched mark
           // an Add on its defaults gave it (objectstack#35940).
-          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied) : r)) },
+          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? applied(r) : r)) },
         };
       });
     },
@@ -2915,6 +2949,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         declaredHeaderFieldNames={declaredHeaderFields(schema)}
         onRowExpand={(entryId, rowIdx) => setExpanded({ entryId, rowIdx })}
         onAddViaForm={addRowViaForm}
+        recomputeLineRef={recomputeLineRef}
         parentObjectName={schema.objectName}
         formMode={isEdit ? 'edit' : 'create'}
         slotStore={slotStore}

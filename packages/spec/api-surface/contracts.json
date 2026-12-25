@@ -283,6 +283,7 @@
     "InboxListResult (interface)",
     "InboxNotification (interface)",
     "InboxQuery (interface)",
+    "InsertManyOutcome (type)",
     "InstallPackageInput (interface)",
     "InstallPackageResult (interface)",
     "InternalFieldEvaluationOptions (interface)",

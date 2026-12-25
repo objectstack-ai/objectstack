@@ -236,7 +236,7 @@ function EmailPreviewBody({
       {verdict === 'refused' && (
         <PreviewMessage tone="error">
           <div className="font-medium" data-testid="email-preview-verdict" data-verdict="refused">{tr('engine.emailTemplatePreview.verdictRefused', locale)}</div>
-          <ul className="mt-1 list-disc pl-4">
+          <ul className="mt-1 list-disc ps-4">
             {(state.publishVerdict?.errors ?? []).map((issue, i) => (
               <li key={i}>{issue.path ? <code className="me-1 [unicode-bidi:isolate]">{issue.path}</code> : null}{issue.message}</li>
             ))}
