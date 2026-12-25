@@ -2107,12 +2107,12 @@ export class ProtocolSaveFacet {
         // An `object` (or an `object_extension`) whose roll-up names a column
         // the platform never returns is refused, in draft and in publish mode:
         // stored, the engine does not compute it. A draft over an object that
-        // is itself still a draft is judged at its publish. A `migrate-stored`
-        // re-save rewrites a row the store already holds and is not judged.
-        // See {@link summaryReadSaveRefusal}.
+        // is itself still a draft is judged at its publish, and an extension the
+        // same request writes counts. A `migrate-stored` re-save rewrites a row
+        // the store already holds and is not judged. See {@link summaryReadSaveRefusal}.
         if (writeSource !== 'migrate-stored') {
             const summaryRefusal = await host.summaryReadSaveRefusal(
-                singularType, request.item, request.name, mode === 'draft' ? 'drafts' : undefined, request.writeFace,
+                singularType, request.item, request.name, mode === 'draft' ? 'drafts' : request.requestObjectExtensions, request.writeFace,
             );
             if (summaryRefusal) throw summaryRefusal;
         }
