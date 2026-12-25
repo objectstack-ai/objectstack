@@ -20,9 +20,11 @@
  * Pinned:
  *   - the window is the time dimension's `dateRange` — an explicit pair and a
  *     preset — and the buckets come back in order;
- *   - with the window only in `runtimeFilter` (the dashboard widget's shape)
- *     or only a lower bound (HotCRM's `{ $gte: '{12_months_ago}' }`), only the
- *     gaps between the first and last bucket returned are filled;
+ *   - with no period stated, only the gaps between the first and last bucket
+ *     returned are filled;
+ *   - #44736, a period in `runtimeFilter` (the dashboard widget's shape): each
+ *     bound it states on the axis's own column is an edge that is filled, one
+ *     bound (HotCRM's `{ $gte: '{12_months_ago}' }`) being one edge;
  *   - another grid dimension is filled per combination that holds a row;
  *   - a non-UTC zone: the keys the fill writes are the keys the query writes;
  *   - the controls — a full window, a top-N, an order on a measure, no time
@@ -37,7 +39,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import { DatasetSchema } from '@objectstack/spec/ui';
+import { DashboardSchema, DatasetSchema } from '@objectstack/spec/ui';
 import type { DatasetSelection } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { AnalyticsService } from '../analytics-service.js';
@@ -215,20 +217,10 @@ describe('[#26893] a month series over a 12-month dateRange answers all twelve m
   });
 });
 
-describe('[#26893] with no dateRange, only the interior gaps are filled', () => {
-  it('a day series with its 30-day window in runtimeFilter only: the gaps between the first and last day', async () => {
-    const res = await run({
-      dimensions: ['close_date'],
-      measures: ['opp_count'],
-      dateGranularity: 'day',
-      runtimeFilter: { ...WON, close_date: { $gte: '2026-10-01', $lte: '2026-10-30' } },
-    });
-    // 11–30 October are past the last row: no seam reads a window out of a
-    // filter, so they are not invented.
-    expect(series(res.rows, 'close_date', 'opp_count')).toEqual([
-      ['2026-10-01', 1], ['2026-10-02', 1], ['2026-10-03', 1], ['2026-10-04', 0], ['2026-10-05', 0],
-      ['2026-10-06', 1], ['2026-10-07', 0], ['2026-10-08', 0], ['2026-10-09', 1], ['2026-10-10', 1],
-    ]);
+describe('[#26893] with no dateRange, nothing is invented past an edge nobody stated', () => {
+  it('no period stated: the gaps between the first and last month, and no more', async () => {
+    const res = await run({ dimensions: ['close_date'], measures: ['total_amount'], runtimeFilter: WON });
+    expect(res.rows.map((r) => r.close_date)).toEqual(MONTHS);
   });
 
   it('HotCRM\'s one-bound filter ({ $gte }) fills May and August, and invents no month before the first', async () => {
@@ -260,6 +252,158 @@ describe('[#26893] with no dateRange, only the interior gaps are filled', () => 
       timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-01-01', '2026-03-31'] }],
     });
     expect(series(res.rows, 'close_date', 'opp_count')).toEqual([['2026-01', 0], ['2026-02', 0], ['2026-03', 0]]);
+  });
+});
+
+/**
+ * [#44736] The filing's series, its own stage: deals in three months of a
+ * twelve-month period, none in its first two or its last three. `closed_at`
+ * carries the zone case.
+ */
+const TREND = { stage: 'trend_probe' };
+const TREND_DEALS = [
+  { id: 't1', close_date: '2025-12-15', closed_at: '2025-12-15T10:00:00.000Z', amount: 5 },
+  { id: 't2', close_date: '2026-03-09', closed_at: '2026-03-04T17:30:00.000Z', amount: 7 },
+  { id: 't3', close_date: '2026-06-30', closed_at: '2026-06-30T10:00:00.000Z', amount: 11 },
+];
+const TREND_MONTHS = [
+  '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
+  '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09',
+];
+
+describe('[#44736] a period the selection states in its own filter fills the edges it states', () => {
+  beforeAll(async () => {
+    for (const deal of TREND_DEALS) await engine.insert(DEAL, { ...deal, ...TREND, owner: 'ann' } as any);
+  });
+
+  const months = (close_date: unknown, more: Partial<DatasetSelection> = {}) => run({
+    dimensions: ['close_date'],
+    measures: ['opp_count', 'total_amount', 'avg_amount'],
+    runtimeFilter: { ...TREND, close_date } as DatasetSelection['runtimeFilter'],
+    ...more,
+  });
+  const keys = (res: { rows: Record<string, unknown>[] }) => res.rows.map((r) => r.close_date);
+
+  it('a dashboard widget over its last twelve months, three of them holding rows, answers twelve; the empty ones read 0', async () => {
+    vi.useFakeTimers({ now: new Date('2026-09-15T12:00:00.000Z'), toFake: ['Date'] });
+    try {
+      const dashboard = DashboardSchema.parse({
+        name: 'os44736_board',
+        label: 'Trend board',
+        widgets: [{
+          id: 'revenue_trend',
+          title: 'Revenue Trend',
+          type: 'area',
+          filter: { ...TREND, close_date: { $gte: '{11_months_ago}', $lte: '{today}' } },
+          dataset: DATASET.name,
+          dimensions: ['close_date'],
+          values: ['opp_count', 'total_amount', 'avg_amount'],
+          layout: { x: 0, y: 0, w: 8, h: 4 },
+        }],
+      });
+      const widget = dashboard.widgets[0]!;
+      const res = await run({
+        dimensions: widget.dimensions,
+        measures: widget.values!,
+        runtimeFilter: widget.filter,
+      });
+      expect(keys(res)).toEqual(TREND_MONTHS);
+      const empty = res.rows.filter((r) => !['2025-12', '2026-03', '2026-06'].includes(r.close_date as string));
+      expect(empty).toHaveLength(9);
+      for (const row of empty) {
+        expect([row.opp_count, row.total_amount, row.avg_amount ?? null]).toEqual([0, 0, null]);
+      }
+      expect(series(res.rows).filter(([, v]) => v !== 0)).toEqual([['2025-12', 5], ['2026-03', 7], ['2026-06', 11]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('one bound is one edge: the months before the first row, or the ones after the last, never both', async () => {
+    expect(keys(await months({ $gte: '2025-10-15' }))).toEqual(TREND_MONTHS.slice(0, 9));
+    expect(keys(await months({ $lte: '2026-09-15' }))).toEqual(TREND_MONTHS.slice(2));
+  });
+
+  it('an exclusive end stops before itself: `$lt` the first of a month adds no bucket for that month', async () => {
+    expect(keys(await months({ $gte: '2025-10-01', $lt: '2026-10-01' }))).toEqual(TREND_MONTHS);
+    expect(keys(await months({ $gt: '2025-09-30', $lt: '2026-10-01T00:00:00.000Z' }))).toEqual(TREND_MONTHS);
+  });
+
+  it('every conjunctive spelling states the same period; the narrower of two bounds on a side wins', async () => {
+    const spelled = (runtimeFilter: unknown) =>
+      run({ dimensions: ['close_date'], measures: ['opp_count'], runtimeFilter: runtimeFilter as DatasetSelection['runtimeFilter'] });
+    expect(keys(await months({ $between: ['2025-10-01', '2026-09-30'] }))).toEqual(TREND_MONTHS);
+    expect(keys(await spelled({
+      $and: [TREND, { close_date: { $gte: '2024-01-01' } }, { $and: [{ close_date: { $gte: '2025-10-01', $lte: '2026-09-30' } }] }],
+    }))).toEqual(TREND_MONTHS);
+    expect(keys(await spelled([
+      ['stage', '=', 'trend_probe'], ['close_date', '>=', '2025-10-01'], ['close_date', '<=', '2026-09-30'],
+    ]))).toEqual(TREND_MONTHS);
+  });
+
+  it('a bound under `$or` or `$not`, or on another column, states no edge', async () => {
+    const interior = TREND_MONTHS.slice(2, 9);
+    const wide = { $gte: '2025-10-01', $lte: '2026-09-30' };
+    for (const runtimeFilter of [
+      { ...TREND, $or: [{ close_date: wide }, { owner: 'nobody' }] },
+      { ...TREND, $not: { close_date: { $lt: '2025-10-01' } } },
+      { ...TREND, closed_at: wide },
+    ]) {
+      const res = await run({ dimensions: ['close_date'], measures: ['opp_count'], runtimeFilter });
+      expect(keys(res)).toEqual(interior);
+    }
+  });
+
+  it('day buckets in Asia/Shanghai: a bare day is that zone\'s day, an instant the day it falls on there', async () => {
+    // t2 closed at 2026-03-04T17:30Z, 01:30 on 5 March in Shanghai. The end,
+    // 2026-03-07T16:00Z, is midnight opening the 8th there: excluded, so the
+    // 7th is the last day (on the UTC calendar it is the 7th that is cut).
+    const res = await run({
+      dimensions: ['closed_at'],
+      measures: ['opp_count'],
+      dateGranularity: 'day',
+      timezone: 'Asia/Shanghai',
+      runtimeFilter: { ...TREND, closed_at: { $gte: '2026-03-03', $lt: '2026-03-07T16:00:00.000Z' } },
+    });
+    expect(series(res.rows, 'closed_at', 'opp_count')).toEqual([
+      ['2026-03-03', 0], ['2026-03-04', 0], ['2026-03-05', 1], ['2026-03-06', 0], ['2026-03-07', 0],
+    ]);
+  });
+
+  it('an axis with its own dateRange keeps it, less what the filter excludes', async () => {
+    const res = await months({ $gte: '2025-11-10' }, {
+      timeDimensions: [{ dimension: 'close_date', dateRange: ['2025-08-01', '2026-07-31'] }],
+    });
+    expect(keys(res)).toEqual(TREND_MONTHS.slice(1, 10));
+  });
+
+  it('a stated period no row falls in still answers no rows', async () => {
+    const res = await run({
+      dimensions: ['close_date'],
+      measures: ['opp_count'],
+      runtimeFilter: { stage: 'no_such_stage', close_date: { $gte: '2026-01-01', $lte: '2026-03-31' } },
+    });
+    expect(res.rows).toEqual([]);
+  });
+
+  it('the dataset\'s own filter is no widget\'s period', async () => {
+    const res = await analytics.queryDataset!(
+      { ...DATASET, name: 'os44736_scoped', filter: { close_date: { $gte: '2020-01-01' } } },
+      { dimensions: ['close_date'], measures: ['opp_count'], runtimeFilter: TREND },
+      CTX,
+    );
+    expect(keys(res)).toEqual(TREND_MONTHS.slice(2, 9));
+  });
+
+  it('a limit and an order on a measure are not filled', async () => {
+    const wide = { $gte: '2025-10-01', $lte: '2026-09-30' };
+    expect((await months(wide, { limit: 20 })).rows).toHaveLength(3);
+    expect((await months(wide, { order: { total_amount: 'desc' } })).rows).toHaveLength(3);
+  });
+
+  it('an edge that would pass the grid limit is dropped, and the gaps between the rows are still filled', async () => {
+    const res = await months({ $gte: '1000-01-01' }, { measures: ['opp_count'], dateGranularity: 'month' });
+    expect(keys(res)).toEqual(TREND_MONTHS.slice(2, 9));
   });
 });
 

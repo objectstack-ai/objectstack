@@ -653,6 +653,7 @@ const de = {
     selectRow: "Zeile auswählen",
     selectAllRows: "Alle Zeilen auswählen",
     rowActions: "Zeilenaktionen",
+    filterByColumn: "Nach dieser Spalte filtern",
     hideColumn: "Spalte ausblenden",
     pageInfo: "Seite {{current}} von {{total}}",
     firstPage: "Erste Seite",
@@ -911,6 +912,12 @@ const de = {
     loadErrorRejectedMessage: "Der Server konnte den Filter oder die Abfrageoptionen dieser Ansicht nicht verarbeiten. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
     loadErrorUnknownColumnMessage: "Die Spalte „{{column}}“ zeigt das Feld „{{field}}“, das es in {{object}} nicht gibt. Ein Administrator muss die Spalte in dieser Ansicht korrigieren oder entfernen.",
     loadErrorUnknownFieldMessage: "Die Abfrage dieser Ansicht nennt das Feld „{{field}}“, das es in {{object}} nicht gibt. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
+    loadErrorRelatedLimitTitle: "Zu viele verknüpfte Datensätze passen",
+    loadErrorRelatedLimitMessage: "Mehr als {{limit}} Datensätze in „{{lookup}}“ erfüllen diesen Filter. Schränken Sie die Bedingung für „{{lookup}}“ ein, um diese Liste zu sehen.",
+    loadErrorRelatedUnsupportedTitle: "Diese Liste kann nicht nach Feldern verknüpfter Datensätze gefiltert werden",
+    loadErrorRelatedUnsupportedMessage: "Entfernen Sie die Bedingung für ein Feld von „{{lookup}}“ und filtern Sie stattdessen nach einem Feld dieser Liste.",
+    loadErrorRelatedClosedTitle: "Diese Liste kann nicht nach einem Feld von „{{lookup}}“ gefiltert werden",
+    loadErrorRelatedClosedMessage: "Die Datensätze in „{{lookup}}“ sind nicht zum Filtern freigegeben. Entfernen Sie die Bedingung für „{{lookup}}“, um diese Liste zu sehen. Gehört sie zur Ansicht selbst, muss ein Administrator die Ansicht ändern.",
     loadErrorApiDisabledTitle: "Dieses Objekt ist über die API nicht verfügbar",
     loadErrorApiDisabledMessage: "Diese Seite kann ihre Datensätze nicht laden, weil das Objekt nicht über die API bereitgestellt wird. Das ist eine Einstellung am Objekt selbst und keine Berechtigung – ein Administrator muss den API-Zugriff dafür aktivieren, damit diese Seite funktioniert.",
     refreshFailed: 'Diese Datensätze konnten nicht aktualisiert werden. Sie sind möglicherweise veraltet.',
@@ -1006,6 +1013,7 @@ const de = {
     groupingUnstoredRemove: "Aus Gruppierung entfernen",
     draftOnlyQueryDropped: "Nicht nach {{fields}} gefiltert oder sortiert: Das Feld existiert bis zur Veröffentlichung nur im Entwurf.",
     withheldFieldsLeftOut: "Nicht angezeigt, gefiltert, sortiert oder gruppiert nach {{fields}}: Das Paket, das das Feld hinzufügt, ist deaktiviert. Es kehrt zurück, sobald das Paket aktiviert wird.",
+    relatedConditionLeftOut: 'Ein Feld in diesem Filter ist nicht verfügbar. Die Liste wird ohne diese Bedingung angezeigt.',
     inlineEditShort: "Inline bearbeiten",
     inlineEditLabel: "Datensätze inline bearbeiten (Zelle anklicken zum Bearbeiten)",
     // The list's Options menu.
@@ -1046,6 +1054,11 @@ const de = {
     },
     readOnly: {
       short: "Schreibgeschützt",
+    },
+    synced: {
+      title: 'Aus einem anderen System synchronisiert',
+      body: 'Diese Datensätze schreibt eine Synchronisierung, daher sind sie hier schreibgeschützt. Ändern Sie sie im Quellsystem; die nächste Synchronisierung übernimmt die Änderung.',
+      note: 'Aus einem anderen System, hier schreibgeschützt. Dort ändern',
     },
     systemWritable: {
       short: "Integriert · bearbeitbar",
@@ -1287,8 +1300,8 @@ const de = {
     addView: "Ansicht hinzufügen",
     moreViews: "{{count}} weitere",
     manageViews: "Ansichten verwalten",
-    manageAllViews: "Alle Ansichten verwalten…",
-    manageViewsDescription: "Alle Ansichten dieses Objekts neu anordnen, umbenennen, anheften oder löschen.",
+    manageAllViews: "Geteilte Ansichten verwalten…",
+    manageViewsDescription: "Geteilte Ansichten dieses Objekts neu anordnen, umbenennen, anheften oder löschen. Ihre eigenen Ansichten benennen Sie in der Ansichtsauswahl unter „Meine Ansichten“ um und löschen sie dort.",
     searchViews: "Ansichten suchen",
     addNewView: "Neue Ansicht hinzufügen",
     done: "Fertig",
@@ -1833,13 +1846,14 @@ const de = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Noch keine Daten",
-      message: "Dieses Widget wurde erfolgreich geladen, die Abfrage hat aber noch keine Datensätze zurückgegeben.",
+      title: "Nichts anzuzeigen",
+      message: "Hier gibt es im Moment nichts.",
       sourceLabel: "Datenquelle:",
     },
     loading: "Wird geladen…",
@@ -2422,6 +2436,19 @@ const de = {
       recordWriteCancelReason: "Über die Karte abgebrochen",
       recordWriteOpenFormReason: "Stattdessen das vollständige Formular geöffnet",
       recordWriteDropped: "Nicht enthalten",
+      recordWriteDropReason: {
+        unknown_field: "dieses Feld gibt es nicht",
+        system_field: "wird vom System ausgefüllt",
+        computed_field: "wird automatisch berechnet",
+        readonly_field: "schreibgeschützt",
+        hand_locked_field: "kann nicht von Hand bearbeitet werden",
+        unsupported_type: "kann im Chat nicht gesetzt werden",
+        not_editable: "keine Berechtigung, dieses Feld zu bearbeiten",
+        record_not_editable: "keine Berechtigung, diesen Datensatz zu bearbeiten",
+        empty_value: "kein Wert angegeben",
+        invalid_value: "der Wert passt nicht zu diesem Feld",
+        lookup_unresolved: "kein passender Datensatz, den Sie sehen können",
+      },
       recordWriteUnnamedFileLabel: "Angehängte Datei",
       recordWriteSubmitting: "Wird geschrieben…",
       recordWriteWritten: "Geschrieben",
@@ -3570,7 +3597,7 @@ const de = {
         submitting: "Wird aktualisiert…",
         mismatch: "Die neuen Passwörter stimmen nicht überein.",
         sameAsTemporary: "Wählen Sie ein neues Passwort, das sich von Ihrem temporären Passwort unterscheidet.",
-        wrongPassword: "Das eingegebene Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
+        wrongPassword: "Das aktuelle Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
         failed: "Passwort konnte nicht geändert werden.",
       },
       mfa: {
@@ -3734,6 +3761,13 @@ const de = {
     docConflictTitle: 'Paket auswählen',
     docConflictDescription: 'Mehr als ein installiertes Paket stellt ein Dokument namens {{name}} bereit. Öffnen Sie das gewünschte.',
     docConflictCandidates: 'Pakete, die dieses Dokument bereitstellen',
+    docAccessDenied: 'Sie haben keinen Zugriff auf diese Dokumentation',
+    docNotFoundTitle: 'Dokumentation nicht gefunden',
+    docNotFoundDescription: 'Es ist kein Dokument namens {{name}} installiert. Es gehört möglicherweise zu einem nicht installierten Paket oder wurde in einer neueren Version entfernt.',
+    bookNotFoundTitle: 'Handbuch nicht gefunden',
+    bookNotFoundDescription: 'Es ist kein Handbuch namens {{name}} installiert.',
+    bookOrDocNotFoundDescription: 'Es ist kein Handbuch oder Dokument namens {{name}} installiert.',
+    bookEmpty: 'Dieses Handbuch enthält noch keine Dokumente.',
     documentation: 'Dokumentation',
     uncategorized: 'Nicht kategorisiert',
     backToApp: 'Zurück zu {{app}}',
@@ -5871,6 +5905,13 @@ const de = {
       between: 'zwischen',
       before: 'vor',
       after: 'nach',
+    },
+    related: {
+      leavesOutEmpty: 'Datensätze, bei denen „{{lookup}}“ leer ist, werden nicht angezeigt.',
+      onlyEmpty: 'Nur Datensätze anzeigen, bei denen „{{lookup}}“ leer ist',
+      gone: 'Feld nicht verfügbar',
+      goneValue: 'nicht angewendet',
+      goneHint: 'Dieses Feld ist nicht verfügbar, daher lässt die Liste diese Bedingung aus. Sie können sie entfernen.',
     },
     sort: {
       advanced: 'Alle Sortierebenen',

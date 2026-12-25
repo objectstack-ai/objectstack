@@ -9,7 +9,7 @@
 // shapes (a `fetch failed` before commit; a commit that lands then loses its
 // response) through a thin driver proxy — the mocks cannot prove any of this.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -210,5 +210,68 @@ describe('bulk-write hardening on a REAL SqlDriver (framework#3147–#3152, #317
     expect(result.summary.totalErrored).toBe(0);
     const rows = await e.find('treenode', {});
     expect(rows.map((r: any) => r.name).sort()).toEqual(['Alice', 'Bob']);
+  });
+});
+
+describe('each new record gets its own copy of a field\'s default value (real SQL)', () => {
+  const DECLARED = { settings: { theme: { dark: false }, steps: [{ n: 1 }] }, marks: ['a'] };
+  const EDITED = { settings: { theme: { dark: true }, steps: [{ n: 1 }, { n: 2 }] }, marks: ['a', 'b'] };
+  let engine: ObjectQL;
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'preset_doc',
+      systemFields: false,
+      fields: {
+        title: { type: 'text' },
+        settings: { type: 'json', defaultValue: structuredClone(DECLARED.settings) },
+        marks: {
+          type: 'multiselect', defaultValue: [...DECLARED.marks],
+          options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }],
+        },
+      },
+    } as any);
+    await engine.syncSchemas();
+    engine.registerHook('beforeInsert', (ctx: any) => {
+      if (ctx.input.data.title !== 'edit') return;
+      ctx.input.data.settings.theme.dark = true;
+      ctx.input.data.settings.steps.push({ n: 2 });
+      ctx.input.data.marks.push('b');
+    }, { object: 'preset_doc' });
+  });
+  afterEach(async () => { await engine.destroy(); });
+
+  const stored = async (id: unknown) => {
+    const row: any = await engine.findOne('preset_doc', { where: { id } });
+    return { settings: row.settings, marks: row.marks };
+  };
+  const declared = () => {
+    const { settings, marks } = (engine.getSchema('preset_doc') as any).fields;
+    return { settings: settings.defaultValue, marks: marks.defaultValue };
+  };
+
+  it('a hook\'s edit in place of a defaulted value is what its record stores', async () => {
+    const { id } = await engine.insert('preset_doc', { title: 'edit' }) as any;
+    expect(await stored(id)).toEqual(EDITED);
+  });
+
+  it('the next create starts from the declared default', async () => {
+    await engine.insert('preset_doc', { title: 'edit' });
+    const { id } = await engine.insert('preset_doc', { title: 'plain' }) as any;
+    expect(await stored(id)).toEqual(DECLARED);
+    expect(declared()).toEqual(DECLARED);
+  });
+
+  it('so do the other rows of a batch, and the rows of the next batch', async () => {
+    const one = await engine.insert('preset_doc', [{ title: 'edit' }, { title: 'plain' }]) as any[];
+    const two = await engine.insert('preset_doc', [{ title: 'plain' }, { title: 'edit' }]) as any[];
+    const all = await Promise.all([...one, ...two].map((row) => stored(row.id)));
+    expect(all).toEqual([EDITED, DECLARED, DECLARED, EDITED]);
+    expect(declared()).toEqual(DECLARED);
   });
 });

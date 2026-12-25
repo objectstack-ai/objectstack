@@ -56,6 +56,7 @@ time grid with hour rows. Pointer-driven interactions:
 | Drag the top edge of an event | Adjusts only `startDateField`; end is preserved. Refuses to drag past `end − slotMinutes`. |
 | Drag the bottom edge of an event | Adjusts only `endDateField`; start is preserved. Refuses to drag past `start + slotMinutes`. |
 | Click-drag on empty grid background | Opens the quick-create dialog with start/end pre-filled to the dragged time range. |
+| Click on empty grid background | The same, for one hour from the row clicked. |
 
 Pass `slotMinutes={15}` to change the snap granularity. Pass
 `onTimeRangeSelect={(start, end) => …}` to handle drag-to-create
@@ -71,13 +72,17 @@ persistence is skipped when you provide your own handler.
 ## Click-to-Create
 
 Clicking an empty area of any day cell opens a small quick-create
-dialog pre-filled with the clicked date. Type a title, press
+dialog titled with the object's label ("Create Activity"). Its date line
+names the start and end the record will hold. Type a title, press
 <kbd>Enter</kbd> (or click **Create**), and the record is persisted
 via `dataSource.create(objectName, payload)`. The payload includes:
 
 - The configured `titleField` (defaults to `name`)
-- `startDateField` and (if configured) `endDateField` set to the
-  clicked day
+- `startDateField` and (if configured) `endDateField`. A `date` field
+  holds the clicked day. A `datetime` field starts at 09:00 and ends at
+  10:00 on that day, in the display time zone
+- With an `allDayField` the calendar can set, the whole day instead
+  (00:00 to 23:59) and that field set to `true`
 - Auto-defaults for any other required fields the user hasn't supplied
   (first picklist option for `select`/`status`, `false` for booleans,
   `0` for numerics, or the field's `defaultValue`)

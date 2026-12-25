@@ -40,10 +40,11 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAuthoredSystemContext, appAutomationElevationOf, resolveUserAuthzGrants, withoutAppAutomationElevation } from '@objectstack/core';
-import type { EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation } from '@objectstack/core';
+import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginShortUnit, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { UnscopedHookApi } from './hook-run-as.js';
@@ -96,13 +97,27 @@ export class ScopedContextFacet {
    * The body of `ScopedContext#[APP_AUTHORED_HOOK_API]`; the method's docblock
    * there is its contract. The new api's private `appAuthored` is written
    * through its own host, as in {@link ScopedContextFacet.derive}.
+   *
+   * An inherited system context with no `flowRunId` and no mark gets the
+   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
+   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
+   * A run's context (`flowRunId`) is already judged as the run's; a marked one
+   * keeps its mark; a user's context is not elevated and needs none.
+   *
+   * The owner is replaced on every one of them: the triggering write's is the
+   * writer's, and what this hook writes is `owner`'s.
    */
-  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>): ScopedContext {
-    const ctx = this.executionContext;
+  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner): ScopedContext {
+    const ctx = withAppAutomationOwner(this.executionContext, owner);
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
-    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx) : ctx, this.engine);
+    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx, owner) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;
     return api;
+  }
+
+  /** The body of `ScopedContext#[BODY_OWNER_API]`; its contract is `body-owner-api.ts`'s module header. */
+  static bodyOwnerApi(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, owner: AppAutomationOwner | undefined): ScopedContext {
+    return this.derive(withAppAutomationOwner(this.executionContext, owner));
   }
 
   /** The body of `ScopedContext#object`; the method's docblock there is its contract. */
@@ -123,7 +138,7 @@ export class ScopedContextFacet {
     const elevated = { ...this.executionContext, isSystem: true };
     return this.derive(
       this.appAuthored && !appAutomationElevationOf(elevated)
-        ? appAuthoredSystemContext('hook', elevated)
+        ? appAuthoredSystemContext('hook', elevated, appAutomationOwnerOf(elevated))
         : elevated,
     );
   }
@@ -145,7 +160,7 @@ export class ScopedContextFacet {
   /** The body of `ScopedContext#withRunAs`; the method's docblock there is its contract. */
   static withRunAs(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, runAs: Exclude<HookRunAs, 'inherit'>, ref: HookRunAsRef): IScopedContext {
     if (runAs === 'system') {
-      return this.derive(appAuthoredSystemContext('hook', this.executionContext));
+      return this.derive(appAuthoredSystemContext('hook', this.executionContext, appAutomationOwnerOf(this.executionContext)));
     }
     if (!this.executionContext.userId) return new UnscopedHookApi(ref);
     return this.derive({ ...this.executionContext, isSystem: false });
@@ -244,7 +259,9 @@ export class ScopedContextFacet {
 
     // [#18063] Declaration, not bare method presence — see the engine surface's
     // gate; one predicate serves both so they cannot answer differently.
-    if (!driverSupportsTransactions(driver)) {
+    // [#44542] A driver that has only short ones opens one here (ADR-0119 D4).
+    const shortUnit = opensShortUnit(driver);
+    if (!shortUnit && !driverSupportsTransactions(driver)) {
       const datasource = engine.defaultDriver ?? driver?.name;
       if (opts?.require === true) {
         // Same fail-closed refusal as the engine surface (#5696 point 1).
@@ -257,7 +274,7 @@ export class ScopedContextFacet {
       return callback(this.facade, { owned: false });
     }
 
-    const trx = await driver.beginTransaction();
+    const trx = shortUnit ? await beginShortUnit(driver) : await driver.beginTransaction();
     const trxCtx = this.derive({ ...this.executionContext, transaction: trx });
     // Publish this transaction into the engine's ambient store so internal
     // queries during writes reuse its connection (ADR-0034) — and so a nested
@@ -360,9 +377,18 @@ export class ScopedContextFacet {
       this.joinedHandles.add(ambient.transaction);
       return { ctx, handle: ambient.transaction, owned: false };
     }
-    const driver = this.txDriver();
-    if (!driver) return null;
-    const trx = await driver.beginTransaction();
+    const engine = this.engine as any;
+    let driver = this.txDriver();
+    let trx: unknown;
+    if (driver) {
+      trx = await driver.beginTransaction();
+    } else {
+      // [#44542] `ctx.api.transaction` of a sandboxed body, on a driver that has
+      // only short transactions (ADR-0119 D4).
+      driver = engine?.defaultDriver ? engine.drivers?.get(engine.defaultDriver) : undefined;
+      if (!opensShortUnit(driver)) return null;
+      trx = await beginShortUnit(driver);
+    }
     // [#33760] The `async` after-hooks dispatched in this unit wait for the
     // trio's own commit, or are dropped by its rollback (`unit-detach.ts`).
     openTrioCommitQueue(trx);
@@ -373,7 +399,6 @@ export class ScopedContextFacet {
     // transaction on its own connection, and a business write routed there is
     // refused, exactly as inside `transaction(cb)`. Reached the same `as any`
     // way as `runOpenedUnit`.
-    const engine = this.engine as any;
     if (typeof engine?.newTransactionScope === 'function') {
       recordTrioTransactionScope(trx, engine.newTransactionScope(driver));
     }
@@ -390,7 +415,7 @@ export class ScopedContextFacet {
     let committed = false;
     let settled: UnitCommitQueue | undefined;
     try {
-      const driver = this.txDriver();
+      const driver = trioDriverOf(handle, this.txDriver());
       try {
         // [#44245] What was left for just before the commit runs in the unit.
         await runBeforeTrioCommit(this.engine, handle);
@@ -419,7 +444,7 @@ export class ScopedContextFacet {
     // [#35028] Closed either way, as on the commit face. [#42430] Settled
     // after the driver's rollback, so work told of the end finds it over.
     try {
-      const driver = this.txDriver();
+      const driver = trioDriverOf(handle, this.txDriver());
       if (driver?.rollback) await driver.rollback(handle);
       else if (driver?.rollbackTransaction) await driver.rollbackTransaction(handle);
     } finally {
@@ -432,6 +457,20 @@ export class ScopedContextFacet {
   static async serveFormulaField(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, objectName: string, record: Record<string, unknown>, field: string): Promise<unknown> {
     return (this.engine as unknown as ObjectQL).serveFormulaField(objectName, record, field, this.executionContext);
   }
+}
+
+/**
+ * [#44542] The driver that ends the unit on `handle`: the one that opened it, as
+ * the trio recorded it, else the default driver. A driver with only short
+ * transactions is never the second. ⛔ With neither, the call throws: returning
+ * would report a commit, or a rollback, that did not happen.
+ */
+function trioDriverOf(handle: unknown, defaultDriver: any): any {
+  const driver = (trioTransactionScopeOf(handle)?.driver as any) ?? defaultDriver;
+  if (!driver && handle !== null && handle !== undefined) {
+    throw new Error('No driver can end this transaction handle, so nothing was committed or rolled back.');
+  }
+  return driver;
 }
 
 /**

@@ -40,6 +40,7 @@ import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { assertFieldsHaveRemoteColumn } from './sql-driver-field-mapping.js';
 import { entriesForOneStatement, isRefusalOfOneRow, updateEachFault, updateInOneStatement, type UpdateEachHost } from './sql-driver-update-each.js';
 
 /**
@@ -416,6 +417,8 @@ export class BulkOperationsFacet {
 
   /** The body of `SqlDriver#bulkDelete`; the method's docblock there is its contract. */
   static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
+    // Before any statement: an external object whose `id` has no remote column finds no row by it.
+    if (ids.length > 0) assertFieldsHaveRemoteColumn(this, object, ['id']);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);

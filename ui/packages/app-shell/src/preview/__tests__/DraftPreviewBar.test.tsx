@@ -10,6 +10,8 @@ import '@testing-library/jest-dom/vitest';
 // The draft bar reaches `import('@objectstack/lint')` (its publish
 // preflight); pay its first load at collection, never inside a clocked case.
 import '@objectstack/lint';
+import '@object-ui/i18n/namespaces/studio';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -31,9 +33,19 @@ const publishAll = vi.hoisted(() => vi.fn(async (_opts?: { packageId?: string | 
 vi.mock('../usePublishAllDrafts', () => ({
   usePublishAllDrafts: () => ({ publishAll, publishing: false }),
 }));
-vi.mock('../DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
+/** What the bar tells its changes panel to list. */
+const panel = vi.hoisted(() => ({ include: undefined as undefined | ((entry: { packageId: string | null }) => boolean) }));
+vi.mock('../DraftChangesPanel', () => ({
+  DraftChangesPanel: ({ include }: { include?: (entry: { packageId: string | null }) => boolean }) => {
+    panel.include = include;
+    return null;
+  },
+}));
 vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: [{ name: 'crm', _packageId: 'app.crm' }] }),
+  useMetadata: () => ({ apps: [
+      { name: 'crm', _packageId: 'app.crm' },
+      { name: 'setup', _packageId: 'com.objectstack.setup' },
+    ] }),
 }));
 
 import { DraftPreviewBar } from '../DraftPreviewBar';
@@ -140,5 +152,38 @@ describe('DraftPreviewBar', () => {
     await waitFor(() => expect(publishAll).toHaveBeenCalledWith({ packageId: 'app.crm' }));
     await new Promise((r) => setTimeout(r, 400));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  // objectstack#42776 — what a customer adds to a system app is saved in the
+  // organization customization package, which every system app shares.
+  it.each([
+    ['setup', 'a system app counts and lists', 2],
+    ['crm', 'a business app leaves out', 0],
+  ])('/apps/%s: %s the drafts of the organization customization package', async (app, _says, count) => {
+    const drafts = [
+      { type: 'view', name: 'sys_user.sales_team', packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID },
+      { type: 'position', name: 'org_regional_lead', packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID },
+      { type: 'view', name: 'other.list', packageId: 'app.other' },
+    ];
+    const packages = [
+      { manifest: { id: 'com.objectstack.setup', name: 'Setup', scope: 'system' }, writable: false },
+      { manifest: { id: 'app.crm', name: 'CRM', scope: 'project' }, writable: false },
+    ];
+    global.fetch = vi.fn(async (input: unknown) =>
+      new Response(JSON.stringify(String(input).includes('/packages/summary') ? { data: { packages } } : drafts), { status: 200 }),
+    ) as unknown as typeof fetch;
+    render(
+      <MemoryRouter initialEntries={[`/apps/${app}/sys_user?preview=draft`]}>
+        <Routes>
+          <Route path="/apps/:appName/*" element={<DraftPreviewBar />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    if (count > 0) {
+      await waitFor(() => expect(screen.getByTestId('draft-preview-changes')).toHaveTextContent(`(${count})`));
+    } else {
+      await waitFor(() => expect(screen.queryByTestId('draft-preview-changes')).not.toBeInTheDocument());
+    }
+    await waitFor(() => expect(drafts.filter((d) => panel.include?.(d))).toHaveLength(count));
   });
 });

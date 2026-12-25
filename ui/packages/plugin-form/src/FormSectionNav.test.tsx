@@ -229,6 +229,131 @@ describe('ModalForm section navigation (objectstack#34605)', () => {
 });
 
 describe('ObjectForm section navigation (objectstack#34605)', () => {
+  it('a server refusal naming a field of a collapsed section is counted there, focuses the drawn field, and does not hold the next submit (objectstack#44660)', async () => {
+    const refusal = Object.assign(new Error('Notes is too short; Amount is too high'), {
+      code: 'VALIDATION_FAILED',
+      status: 400,
+      fields: [
+        { field: 'notes', code: 'invalid', message: 'Notes is too short' },
+        { field: 'amount', code: 'invalid', message: 'Amount is too high' },
+      ],
+    });
+    ds.create.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+    render(
+      <ObjectForm
+        schema={{
+          type: 'object-form',
+          objectName: 'deal',
+          mode: 'create',
+          sections: [
+            FOUR_SECTIONS[0],
+            { name: 'strategy', label: 'Strategy', fields: ['notes'], collapsible: true, collapsed: true },
+          ],
+        } as any}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(nav()).not.toBeNull());
+    const create = () => fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    create();
+
+    const count = () => screen.getByTestId('form-section-nav:__section_strategy').textContent;
+    await waitFor(() => expect(count()).toContain('1'));
+    const amount = document.querySelector('[data-field="amount"]')!;
+    await waitFor(() => expect(amount.contains(document.activeElement)).toBe(true));
+
+    // Still folded: the reason sits on a field that draws no input, and must
+    // not hold the next submit.
+    create();
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
+
+    // Unfolding the section shows the reason under its field.
+    await waitFor(() => expect(count()).toContain('1'));
+    fireEvent.click(screen.getByTestId('form-section-nav:__section_strategy'));
+    await waitFor(() =>
+      expect(document.querySelector('[data-field="notes"]')?.textContent).toContain('Notes is too short'),
+    );
+  });
+
+  // The count is read while the browser's own check is still running, not only
+  // after it: `amount` carries a validator this test holds open. `opened` is a
+  // section the person unfolded and folded again, whose field react-hook-form
+  // knows but no longer draws; `folded` is one it never drew.
+  it.each(['folded', 'opened'])('a reason on a folded section (%s) never leaves its count while client validation blocks the next submit (objectstack#44660)', async (state) => {
+    const refusal = Object.assign(new Error('Notes is too short; Amount is too high'), {
+      code: 'VALIDATION_FAILED',
+      status: 400,
+      fields: [
+        { field: 'notes', code: 'invalid', message: 'Notes is too short' },
+        { field: 'amount', code: 'invalid', message: 'Amount is too high' },
+      ],
+    });
+    ds.create.mockRejectedValueOnce(refusal);
+    let held: Promise<unknown> = Promise.resolve();
+    const validate = vi.fn(async () => {
+      await held;
+      return true;
+    });
+    render(
+      <ObjectForm
+        schema={{
+          type: 'object-form',
+          objectName: 'deal',
+          mode: 'create',
+          initialValues: { amount: 5 },
+          customFields: [
+            { name: 'name', label: 'Deal Name', type: 'input', validation: { validate } },
+            { name: 'amount', label: 'Amount', type: 'input', required: true },
+          ],
+          sections: [
+            FOUR_SECTIONS[0],
+            { name: 'strategy', label: 'Strategy', fields: ['notes'], collapsible: true, collapsed: true },
+          ],
+        } as any}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(nav()).not.toBeNull());
+    const create = () => fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    const count = () => screen.getByTestId('form-section-nav:__section_strategy').textContent;
+    const amount = () => document.querySelector('[data-field="amount"]')!;
+    const notes = () => document.querySelector('[data-field="notes"]');
+    create();
+    await waitFor(() => expect(count()).toContain('1'));
+    if (state === 'opened') {
+      const toggle = () => fireEvent.click(screen.getByRole('button', { name: /^strategy$/i }));
+      toggle();
+      await waitFor(() => expect(notes()?.textContent).toContain('Notes is too short'));
+      toggle();
+      await waitFor(() => expect(notes()).toBeNull());
+      expect(count()).toContain('1');
+    }
+
+    // The person empties the drawn field: this attempt never reaches the server.
+    fireEvent.change(amount().querySelector('input')!, { target: { value: '' } });
+    await waitFor(() => expect(amount().textContent).toMatch(/required/i));
+    let release = () => {};
+    held = new Promise<void>((resolve) => { release = resolve; });
+    const checked = validate.mock.calls.length;
+    create();
+    await waitFor(() => expect(validate.mock.calls.length).toBeGreaterThan(checked));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the count does not drop while the check is held open
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(count()).toContain('1');
+    // The check ends, and refuses: focus on the field is this attempt's outcome.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => { release(); await held; });
+    await waitFor(() => expect(amount().contains(document.activeElement)).toBe(true));
+    expect(ds.create).toHaveBeenCalledTimes(1);
+    expect(count()).toContain('1');
+
+    // Filled again, the standing reason does not hold the submit.
+    fireEvent.change(amount().querySelector('input')!, { target: { value: '7' } });
+    create();
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(count()).not.toContain('1'));
+  });
+
   it('draws the navigation above a full-page sectioned form', async () => {
     render(
       <ObjectForm

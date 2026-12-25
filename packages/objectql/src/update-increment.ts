@@ -28,7 +28,9 @@ import { NUMERIC_VALUE_TYPES, driverSupportsTransactions } from '@objectstack/sp
 import type { DriverIncrement, IDataDriver } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
+import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { ConcurrentUpdateError } from './concurrent-update-error.js';
+import { planHomeAmounts } from './home-amount-projection.js';
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { ValidationError, buildFieldError, decimalPlacesOf, type ValidationMessageContext } from './validation/record-validator.js';
@@ -46,6 +48,21 @@ const isPlainObject = (value: unknown): value is Row =>
 function fieldsOf(schema: unknown): FieldDefs | undefined {
   const fields = (schema as { fields?: unknown } | undefined)?.fields;
   return isPlainObject(fields) ? (fields as FieldDefs) : undefined;
+}
+
+/**
+ * The fields the engine calculates from others when it writes: a home amount
+ * and its rate (ADR-0144 D5), a base quantity and its factor (ADR-0158 U7 R2).
+ * The projection puts the right number into the payload, but
+ * {@link writeIncrement} adds the amount to the stored one instead, so an
+ * increment of such a field would store a number that no longer follows its
+ * inputs. A caller's is refused as read-only later; a system write is not.
+ */
+function projectedFields(schema: unknown): ReadonlySet<string> {
+  return new Set([
+    ...planHomeAmounts(schema).flatMap((entry) => [entry.homeField, entry.rateField]),
+    ...baseQuantityOutputs(planBaseQuantities(schema)),
+  ]);
 }
 
 /**
@@ -71,6 +88,7 @@ export function judgeCallerIncrement(
   const entries = Object.entries(increment);
   if (entries.length === 0) refuse('is empty: name at least one field, or omit it.');
   const fields = fieldsOf(schema);
+  const projected = projectedFields(schema);
   const judged: Record<string, DriverIncrement> = {};
   for (const [field, change] of entries) {
     if (!isPlainObject(change)) return refuse(`takes an object for '${field}': \`{ by, min?, max? }\`.`);
@@ -88,8 +106,9 @@ export function judgeCallerIncrement(
     // Undeclared is refused on an object with no field list too: SQLite adds to a text column as if it held 0.
     if (!def) return refuse(`names '${field}', which '${object}' does not declare.`);
     const type = String(def.type);
-    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || def.expression) {
-      refuse(`names '${field}', which is not a stored number the caller may write (${def.expression ? 'computed' : type}).`);
+    const computed = Boolean(def.expression) || projected.has(field);
+    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || computed) {
+      refuse(`names '${field}', which is not a stored number the caller may write (${computed ? 'computed' : type}).`);
     }
     judged[field] = { by, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
   }
@@ -199,8 +218,17 @@ export function assertIncrementKept(object: string, settled: Row, payload: Row, 
   if (changed.length > 0) throw hookMovedIncrement(object, changed);
 }
 
+/**
+ * A hook the write cannot go on after: it is the hook that needs the fix, so
+ * the refusal has a code of its own (`ERROR_CODE_LEDGER`) and no status, as the
+ * other hook refusals (`HookTargetRebindError`).
+ */
+function hookBrokeIncrement(message: string): Error {
+  return Object.assign(new Error(message), { code: 'ERR_HOOK_MOVED_INCREMENT' as const });
+}
+
 function hookMovedIncrement(object: string, fields: string[]): Error {
-  return new Error(
+  return hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook changed ${fields.map((f) => `'${f}'`).join(', ')} ` +
       'while the update was adding an amount to it. Nothing was written. Throw from the hook to refuse the write, ' +
       'or set another field.',
@@ -225,7 +253,7 @@ export function assertRowNotMovedByHook(object: string, increment: CallerIncreme
  */
 export function assertSameTransaction(object: string, lockedIn: unknown, writesIn: unknown): void {
   if (lockedIn === writesIn) return;
-  throw new Error(
+  throw hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook moved the write to another transaction ` +
       'than the one that holds the row. Nothing was written. Leave `ctx.input.options.transaction` as it is.',
   );

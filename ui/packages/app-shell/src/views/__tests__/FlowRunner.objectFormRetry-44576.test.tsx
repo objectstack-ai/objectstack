@@ -172,7 +172,9 @@ describe.each([['a plain form', false], ['a form with line items', true]])(
       const { written } = mount([gone], { lines });
       await save();
 
-      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Run is gone'));
+      await waitFor(() => expect(screen.getByText('Run is gone')).toBeInTheDocument());
+      // Beside it, the record the form saved (objectstack#44756).
+      expect(screen.getByTestId('flow-saved-record-notice')).toHaveTextContent('Account "Acme" created');
       await waitFor(() => expect(button('Submitting…')).toBeNull());
       expect(button('Retry')).toBeNull();
       expect(button('Save & Continue')).toBeNull();

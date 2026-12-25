@@ -93,7 +93,7 @@ These properties apply to **all** field types and are validated by the base `Fie
 | `maxLength` | `number` | — | Maximum password length |
 | `minLength` | `number` | — | Minimum password length |
 
-**Default constraints:** Validated the same as `text` (`maxLength`/`minLength` only). On a generic (non-`better-auth`) object a `password`-typed value is stored **plaintext at rest** but **masked to `••••••••` on read** through the normal query path (ADR-0100) — the engine does not hash or encrypt it. One-way hashing and verification of real login credentials are owned entirely by the auth subsystem (better-auth); its own credential column (`sys_account.password`) is a hashed `Field.text()` column that is exempt from this masking. For a reversible, encrypted-at-rest value on your own objects, use the `secret` type instead.
+**Default constraints:** Validated the same as `text` (`maxLength`/`minLength` only). On a generic (non-`better-auth`) object a `password`-typed value is stored **plaintext at rest** but **masked to `••••••••` on read** through the normal query path — the engine does not hash or encrypt it. One-way hashing and verification of real login credentials are owned entirely by the auth subsystem (better-auth); its own credential column (`sys_account.password`) is a hashed `Field.text()` column that is exempt from this masking. For a reversible, encrypted-at-rest value on your own objects, use the `secret` type instead.
 
 ### `secret`
 
@@ -102,7 +102,7 @@ These properties apply to **all** field types and are validated by the base `Fie
 | `maxLength` | `number` | — | Maximum length of the cleartext value |
 | `minLength` | `number` | — | Minimum length of the cleartext value |
 
-**Default constraints:** Reversible, encrypted-at-rest value (DB password, API key, token) — ADR-0100. **Fail-closed:** with no `ICryptoProvider` registered, a write **throws** rather than persisting cleartext. The value is encrypted on write into a `sys_secret` row, only an opaque handle is persisted on the record, and reads are masked. Distinct from `password`, which is plaintext at rest (or one-way hashed inside the auth subsystem).
+**Default constraints:** Reversible, encrypted-at-rest value (DB password, API key, token). **Fail-closed:** with no `ICryptoProvider` registered, a write **throws** rather than persisting cleartext. The value is encrypted on write into a `sys_secret` row, only an opaque handle is persisted on the record, and reads are masked. Distinct from `password`, which is plaintext at rest (or one-way hashed inside the auth subsystem).
 
 ---
 
@@ -256,7 +256,7 @@ These properties apply to **all** field types and are validated by the base `Fie
 | Property | Type | Default | Validation Behavior |
 |:---|:---|:---|:---|
 | `reference` | `string` | — | **Required.** Target object name |
-| `referenceFilters` | `string[]` | — | **Removed** (#2377, ADR-0049) — no longer part of the `Field` schema; use `lookupFilters` + `dependsOn` instead |
+| `referenceFilters` | `string[]` | — | **Removed** — no longer part of the `Field` schema; use `lookupFilters` + `dependsOn` instead |
 | `deleteBehavior` | `enum` | `set_null` | `set_null`, `cascade`, or `restrict` |
 | `multiple` | `boolean` | `false` | Allow multiple references; the value is validated as an array of ids |
 
@@ -272,8 +272,8 @@ member. A row stored before that rule can still hold `[]`; the `is_empty` filter
 `required` on a multi-value lookup mean **non-empty array**.
 
 <Callout type="info">
-The `required`-means-non-empty half is **enforced by the record validator** (#9476, per
-the #9447 ruling): an explicit `[]` is rejected on insert, and on any update that
+The `required`-means-non-empty half is **enforced by the record validator**:
+an explicit `[]` is rejected on insert, and on any update that
 supplies the field — exactly as `null` and `""` are on a single-value required field. An
 update that omits the field never fails this check, so legacy rows stay editable. No
 application-level emptiness check is needed.
@@ -315,7 +315,7 @@ application-level emptiness check is needed.
 |:---|:---|:---|:---|
 | `multiple` | `boolean` | `false` | Allow multiple image uploads |
 
-**Default constraints:** Accepts common image MIME types. The schema has no field-level attachment-config property — `fileAttachmentConfig` was removed in the 16.x line (#2377).
+**Default constraints:** Accepts common image MIME types. The schema has no field-level attachment-config property — `fileAttachmentConfig` was removed in the 16.x line.
 
 ### `file`
 
@@ -323,7 +323,7 @@ application-level emptiness check is needed.
 |:---|:---|:---|:---|
 | `multiple` | `boolean` | `false` | Allow multiple file uploads |
 
-**Default constraints:** Accepts any file type. The `Field` schema exposes no field-level upload-validation config — `fileAttachmentConfig` (and its `maxSize` / `allowedTypes` / virus-scan sub-keys) was removed in the 16.x line (#2377). File-storage constraints such as virus scanning are configured on the file-storage integration, not on the field.
+**Default constraints:** Accepts any file type. The `Field` schema exposes no field-level upload-validation config — `fileAttachmentConfig` (and its `maxSize` / `allowedTypes` / virus-scan sub-keys) was removed in the 16.x line. File-storage constraints such as virus scanning are configured on the file-storage integration, not on the field.
 
 ```typescript
 // File field
@@ -411,7 +411,7 @@ columns is a child object with a `master_detail` field — see
 
 ### `record`
 
-**Default constraints:** Name-keyed map of embedded sub-objects (`Record<string, SubObject>`) — ADR-0007. Stored as a JSON object map; insertion order is display order. No per-type config properties.
+**Default constraints:** Name-keyed map of embedded sub-objects (`Record<string, SubObject>`). Stored as a JSON object map; insertion order is display order. No per-type config properties.
 
 ---
 
@@ -419,7 +419,7 @@ columns is a child object with a `master_detail` field — see
 
 ### `location`
 
-**Default constraints:** Stored as `{ lat, lng, altitude?, accuracy? }` — the keys are `lat`/`lng`, not `latitude`/`longitude` (`LocationValueSchema`, ADR-0104 D1). `lat`: -90 to 90. `lng`: -180 to 180. No per-type config properties.
+**Default constraints:** Stored as `{ lat, lng, altitude?, accuracy? }` — the keys are `lat`/`lng`, not `latitude`/`longitude` (`LocationValueSchema`). `lat`: -90 to 90. `lng`: -180 to 180. No per-type config properties.
 
 ### `address`
 
@@ -490,7 +490,7 @@ columns is a child object with a `master_detail` field — see
 |:---|:---|:---|:---|
 | `dimensions` | `number` | — | **Required.** Vector size (1–10,000) |
 
-**Default constraints:** Must be a numeric array of exactly `dimensions` length. Set the flat `dimensions` property directly — the legacy nested `vectorConfig` object was removed in the 16.x line (#2377) and is no longer part of the schema.
+**Default constraints:** Must be a numeric array of exactly `dimensions` length. Set the flat `dimensions` property directly — the legacy nested `vectorConfig` object was removed in the 16.x line and is no longer part of the schema.
 
 ```typescript
 {
@@ -509,7 +509,7 @@ For sensitive data, use the properties and types the platform actually enforces:
 
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
-| `requiredPermissions` | `string[]` | — | Capabilities required to read/edit the field — masked on read, denied on write unless the caller holds all of them (ADR-0066 D3) |
+| `requiredPermissions` | `string[]` | — | Capabilities required to read/edit the field — masked on read, denied on write unless the caller holds all of them |
 | `trackHistory` | `boolean` | — | Opt a media or JSON field into old → new values on the record activity timeline; other fields show them already, and `false` does not hide them |
 | `fieldHistory` | `boolean` | — | This field's old → new values on the record activity timeline: absent shows them, `false` turns them off |
 
@@ -563,7 +563,7 @@ section above). See the
 | `autonumber` | — | Read-only, auto-incremented |
 | `composite` | — | Single embedded sub-object; stored as a JSON object map |
 | `repeater` | — | Embedded sub-object array; stored as a JSON array of object maps |
-| `record` | — | Name-keyed map of embedded sub-objects (ADR-0007) |
+| `record` | — | Name-keyed map of embedded sub-objects |
 | `location` | — | Lat: -90–90, Lng: -180–180 |
 | `address` | — | Structured object (street, city, …) |
 | `code` | — | Plain text, `language` for highlighting |

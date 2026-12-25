@@ -68,7 +68,14 @@ import {
   AlertDialogTitle,
   toast,
 } from '@object-ui/components';
-import { notExecutedSaveMessage, useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
+import {
+  notExecutedSaveMessage,
+  useDroppableRecordChanges,
+  useInlineEdit,
+  useRecordContext,
+  useReportRecordChanges,
+  type RelatedRecordActionsValue,
+} from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
@@ -156,9 +163,13 @@ export interface RecordEditStateControl {
  * session it enters; with an inline session holding no changes it ends that
  * session and enters; with unsaved inline changes it asks first — discard
  * them and enter, or keep editing inline and save them through the save bar.
+ * Changes a block of the page keeps to itself (typed lines of a
+ * `record:line_items`) are asked about the same way (objectstack#44855).
  */
 export interface RecordEditStateEntry {
   requestEnter: () => void;
+  /** Edit on a page with no edit state: opens the record form, after the same question. */
+  requestForm: (open: () => void) => void;
 }
 
 export interface RecordEditStateControllerProps {
@@ -307,6 +318,10 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const draftKeys = inline ? Object.keys(inline.draft) : [];
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
+  // objectstack#44855 — the edited lines, and the save until the page has read
+  // the record again; the field draft is reported by the session itself.
+  useReportRecordChanges({ unsaved: active && dirtyTables.size > 0, saving });
+  const { droppable, discard } = useDroppableRecordChanges();
 
   // objectstack#43692 — the record the field draft was typed over, whose version
   // the save sends. While no field is changed it follows the page's reads (all
@@ -431,6 +446,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // a confirm when it holds changes. `wasEditingRef` is cleared before the
   // session ends, so ending it is not read as leaving the edit state.
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** What Discard opens in place of the edit state: the record form. */
+  const openFormRef = useRef<(() => void) | null>(null);
   const enterNow = () => {
     if (inline?.editing) {
       wasEditingRef.current = false;
@@ -442,8 +459,14 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     ? null
     : {
         requestEnter: () => {
-          if (inline?.editing && Object.keys(inline.draft).length > 0) setConfirmDiscard(true);
+          openFormRef.current = null;
+          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
           else enterNow();
+        },
+        requestForm: (open) => {
+          openFormRef.current = open;
+          if (droppable) setConfirmDiscard(true);
+          else open();
         },
       };
 
@@ -464,7 +487,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
             <AlertDialogAction
               onClick={() => {
                 setConfirmDiscard(false);
-                enterNow();
+                discard();
+                (openFormRef.current ?? enterNow)();
               }}
             >
               {discardLabel}

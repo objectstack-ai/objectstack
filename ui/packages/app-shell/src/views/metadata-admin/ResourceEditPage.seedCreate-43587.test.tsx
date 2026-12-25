@@ -9,6 +9,9 @@
  *     body, and what is sent passes that schema.
  *  3. An empty name is refused at the Name field; text that is not a list of
  *     objects at the Records field, on create and on edit. Neither sends a `PUT`.
+ *  4. objectstack#39767 — a name the server's save door refuses is refused at the
+ *     Name field in the reader's language, by that door's own rule, on every
+ *     type no client validator judges. An edit is never judged by its name.
  *
  * The REAL page over a REAL `MetadataClient` whose transport is an in-memory
  * server recording every `PUT`.
@@ -29,8 +32,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
 import { SeedSchema } from '@objectstack/spec/data';
+import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { MetadataItemNameSchema } from '@objectstack/spec/shared';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { MetadataClient } from '@object-ui/data-objectstack';
-import { t } from './i18n';
+import { t, tOptional } from './i18n';
 import { OPEN_ROW_LIST_REASON } from './OpenRowListEditor';
 
 type Body = Record<string, unknown>;
@@ -63,6 +69,13 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
 }
 
+await loadStudioCatalogue('zh');
+const locale = vi.hoisted(() => ({ current: 'en-US' }));
+vi.mock('./i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => locale.current,
+}));
+
 const client = vi.hoisted(() => ({ current: null as unknown }));
 const entry = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -81,13 +94,23 @@ import { registerBuiltinAnchors } from './anchors';
 import { resolveResourceConfig } from './registry';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
-entry.current = {
+const SEED_ENTRY = {
   type: 'seed',
   label: 'Seed Data',
   domain: 'data',
   allowEnvironmentOverlay: false,
   allowRuntimeCreate: true,
   schema: z.toJSONSchema(SeedSchema as z.ZodType, { io: 'input', unrepresentable: 'any' }),
+};
+// A type the console writes no create form of its own for, and judges by no
+// client validator either.
+const BOOK_ENTRY = {
+  type: 'book',
+  label: 'Documentation Book',
+  domain: 'system',
+  allowEnvironmentOverlay: false,
+  allowRuntimeCreate: true,
+  schema: z.toJSONSchema(getMetadataTypeSchema('book') as z.ZodType, { io: 'input', unrepresentable: 'any' }),
 };
 registerDefaultMetadataSchemas();
 registerBuiltinAnchors();
@@ -99,19 +122,21 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/?package=app.test');
   server.puts = [];
   server.stored = undefined;
+  locale.current = 'en-US';
+  entry.current = SEED_ENTRY;
 });
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
 });
 
-function openPage(name: string) {
-  const path = `/metadata/seed/${name || 'new'}`;
+function openPage(name: string, type = 'seed') {
+  const path = `/metadata/${type}/${name || 'new'}`;
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path={path} element={<MetadataResourceEditPage type="seed" name={name} createMode={!name} />} />
-        <Route path="/metadata/seed/:name" element={<div data-testid="landed" />} />
+        <Route path={path} element={<MetadataResourceEditPage type={type} name={name} createMode={!name} />} />
+        <Route path={`/metadata/${type}/:name`} element={<div data-testid="landed" />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -185,7 +210,56 @@ describe('creating seed data (objectstack#43587)', () => {
   });
 });
 
+describe('a name the server refuses (objectstack#39767)', () => {
+  const NAME_RULE = {
+    'en-US': MetadataItemNameSchema.safeParse('Demo Accounts').error!.issues[0]!.message,
+    'zh-CN': tOptional('engine.validation.spec.systemIdentifier', 'zh-CN')!,
+  };
+
+  it.each([
+    ['seed', 'zh-CN'],
+    ['seed', 'en-US'],
+    ['book', 'zh-CN'],
+  ] as const)('is refused at the Name field of a new %s, in %s', async (kind, reader) => {
+    locale.current = reader;
+    entry.current = kind === 'seed' ? SEED_ENTRY : BOOK_ENTRY;
+    openPage('', kind);
+    await waitFor(() => expect(field('name')).toBeInTheDocument());
+    type('name', 'Demo Accounts');
+    if (kind === 'seed') {
+      type('object', 'account');
+      type('records', '[{"name": "Acme"}]');
+    }
+
+    // Said as it is typed, and once: the save adds no second sentence.
+    const drawnAtName = () =>
+      screen.getAllByText(NAME_RULE[reader]).filter((said) => said.parentElement!.contains(field('name')));
+    expect(drawnAtName()).toHaveLength(1);
+    save();
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeEnabled());
+    expect(drawnAtName()).toHaveLength(1);
+    expect(server.puts).toEqual([]);
+
+    // A dotted name is one the server takes, so it goes.
+    type('name', 'demo.accounts');
+    expect(screen.queryByText(NAME_RULE[reader])).toBeNull();
+    save();
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    expect(server.puts[0]!.name).toBe('demo.accounts');
+  });
+});
+
 describe('a saved seed (objectstack#43587)', () => {
+  it('is edited under the name it was stored with, whatever the rule says now (objectstack#39767)', async () => {
+    server.stored = { name: 'Demo Accounts', object: 'account', records: [{ name: 'Acme' }] };
+    openPage('demo');
+    fireEvent.click((await screen.findAllByRole('button', { name: t('engine.edit.edit', 'en-US') }))[0]!);
+    await waitFor(() => expect(JSON.parse(field('records').value)).toEqual([{ name: 'Acme' }]));
+    type('records', '[{"name": "Beta"}]');
+    save();
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+  });
+
   it('opens with its records, and an edit that breaks them is not sent', async () => {
     server.stored = { object: 'account', records: [{ name: 'Acme' }] };
     openPage('demo');

@@ -36,14 +36,14 @@ There is no workflow endpoint, and there is no `workflow` service slot. The
 three routes documented here were declared in the API protocol and served by
 nothing — no dispatcher handler, no plugin — so they 404'd for the whole life
 of the declaration. The slot, the `WorkflowProtocol` methods behind it and the
-discovery fields that reported it were all retired in v17 ([#4451](https://github.com/objectstack-ai/objectstack/issues/4451)).
+discovery fields that reported it were all retired in v17.
 Use the live mechanisms instead: an object validation rule of type
 `state_machine` for lifecycle transitions, an `approval` flow node for human
-approval pauses (ADR-0019), and lifecycle hooks / `record_change` flows for
+approval pauses, and lifecycle hooks / `record_change` flows for
 record-triggered automation.
 </Callout>
 
-Approve/reject were never workflow routes (ADR-0019): approval is a flow node, and decisions are recorded on the approvals runtime via `POST /approvals/requests/:id/approve` and `POST /approvals/requests/:id/reject`.
+Approve/reject were never workflow routes: approval is a flow node, and decisions are recorded on the approvals runtime via `POST /approvals/requests/:id/approve` and `POST /approvals/requests/:id/reject`.
 
 ### Automation (`/automation`) — Plugin Required
 
@@ -53,7 +53,7 @@ Approve/reject were never workflow routes (ADR-0019): approval is a flow node, a
 
 The automation dispatcher also exposes flow reads and edits (`GET`/`PUT`/`DELETE /automation/:name`; `PUT` updates a flow that exists) and run observability/resume routes — see [Durable pause & resume](/docs/automation/flows#durable-pause--resume-adr-0019).
 
-To **list** flows, read the metadata plane: `GET /meta/flow` (`client.meta.getItems('flow')`) — flows are metadata (ADR-0106). There is no `GET /automation` list route and no `POST /automation` create route; both were retired, and nothing is mounted at that path. To **create** a flow, save it into a package through the metadata door: `PUT /meta/flow/:name?package=PKG` (`client.meta.saveItem('flow', name, definition, { packageId })`), which registers and arms it at once. Per-flow runtime enablement and trigger binding is `GET /automation/_status` (`client.automation.getRuntimeStatus()`).
+To **list** flows, read the metadata plane: `GET /meta/flow` (`client.meta.getItems('flow')`) — flows are metadata. There is no `GET /automation` list route and no `POST /automation` create route; both were retired, and nothing is mounted at that path. To **create** a flow, save it into a package through the metadata door: `PUT /meta/flow/:name?package=PKG` (`client.meta.saveItem('flow', name, definition, { packageId })`), which registers and arms it at once. Per-flow runtime enablement and trigger binding is `GET /automation/_status` (`client.automation.getRuntimeStatus()`).
 
 ### Views (`/ui`) — Plugin Required
 
@@ -76,7 +76,7 @@ The auto-generated (non-CRUD) view resolver `GET /ui/view/:object/:type` is alwa
 ### Realtime (`/realtime`) — Plugin Required
 
 <Callout type="warn">
-Not implemented. There is no realtime HTTP or WebSocket surface: `@objectstack/service-realtime` is an in-process pub/sub bus consumed via `kernel.getService('realtime')`, not over HTTP. The dispatcher has no `/realtime` branch, discovery deliberately omits the route (`features.websockets` is `false`), and the routes below would return **404** (ADR-0076 D12). They document the planned protocol shape only.
+Not implemented. There is no realtime HTTP or WebSocket surface: `@objectstack/service-realtime` is an in-process pub/sub bus consumed via `kernel.getService('realtime')`, not over HTTP. The dispatcher has no `/realtime` branch, discovery deliberately omits the route (`features.websockets` is `false`), and the routes below would return **404**. They document the planned protocol shape only.
 </Callout>
 
 | Method | Endpoint | Description |
@@ -109,7 +109,7 @@ These are the routes `service-ai` mounts, and the SDK method that reaches each:
 | POST | `/ai/chat` | `ai.chat` / `ai.chatStream` | Chat completion — JSON with `stream: false`, otherwise the Vercel UI Message Stream |
 | POST | `/ai/chat/stream` | — | Generic-SSE twin of `/ai/chat`: the same completion without the tool loop or persistence |
 | POST | `/ai/complete` | `ai.complete` | Text completion |
-| GET | `/ai/models` | `ai.models` | Models this system offers (cloud ADR-0028) |
+| GET | `/ai/models` | `ai.models` | Models this system offers |
 | GET | `/ai/status` | — | Active adapter provenance (console diagnostics) |
 | GET | `/ai/effective-model` | — | Resolved model ids and their source (console diagnostics) |
 | POST / GET | `/ai/conversations` | `ai.conversations.create` / `.list` | Create / list conversations — the list is newest first and pages by keyset: send the `id` of the last conversation you hold as `cursor`, and read `hasMore` to learn whether another page follows |
@@ -117,7 +117,7 @@ These are the routes `service-ai` mounts, and the SDK method that reaches each:
 | POST | `/ai/conversations/:id/messages` | `ai.conversations.addMessage` | Append a message |
 
 <Callout type="warn">
-**This table used to be inverted (#3718).** It listed `/ai/nlq`,
+**This table used to be inverted.** It listed `/ai/nlq`,
 `/ai/suggest` and `/ai/insights` — none of which any plugin has ever mounted —
 and its callout stated "there is no `/ai/chat` route", which was wrong.
 
@@ -126,8 +126,7 @@ The three phantom routes were declared in `DEFAULT_AI_ROUTES` and called by
 namespace** rather than build endpoints for it, and the same issue then gave
 the SDK the surface that does exist — the `ai.*` column above.
 
-Reviewed dispositions for all 12 routes live in the `cloud` repo,
-`packages/service-ai/src/ai-route-ledger.ts`, whose conformance test reads
+All 12 routes have a reviewed disposition, and a conformance test reads
 `buildAIRoutes()` and drives the SDK against it. The three rows with no SDK
 method are deliberate: `/status` and `/effective-model` are operator
 diagnostics, and `/chat/stream` is superseded by `/chat`'s streaming mode.
@@ -182,7 +181,7 @@ VALIDATION_FAILED`, one `invalid_value` entry naming the field and the file,
 and the file is not claimed. Complete the upload, then save the record again.
 
 <Callout type="warn">
-**This table used to list two routes that never worked (#4087).** `POST
+**This table used to list two routes that never worked.** `POST
 /storage/upload` and `GET /storage/file/:id` were a dispatcher-side bridge to
 the `file-storage` service, written against a service shape that does not
 exist: it called `upload(key, data, options?)` as `upload(file, { request })` —
@@ -194,7 +193,7 @@ the protocol above and never touched them.
 
 Both routes are retired. `/storage` is service-storage's surface — install that
 package to get it. Discovery advertises the route only when the occupant of the
-`storage` slot (spelled `file-storage` before #9683; that spelling stays a
+`storage` slot (spelled `file-storage` in earlier releases; that spelling stays a
 deprecated v17 alias) actually mounts HTTP handlers, so an in-memory dev
 implementation now reports `handlerReady: false` and no `routes.storage`
 instead of pointing at a path with nothing behind it.

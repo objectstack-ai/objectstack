@@ -82,6 +82,8 @@ interface MinimalEngine {
     object?: string | string[];
     priority?: number;
     packageId?: string;
+    /** What the hook's effect on record access depends on (`IObjectQLEngine.registerHook`). An engine that does not read it runs the hook after every line. */
+    accessReads?: () => Promise<readonly unknown[] | undefined>;
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   /**
@@ -287,7 +289,12 @@ export function bindRuleHooks(
   boundRuleObjects.set(engine, new Set(objects));
 
   for (const objectName of objects) {
-    const opts = { object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180 };
+    const opts = {
+      object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180,
+      // [#44353] Read when the engine asks, never at the bind: a rule written by
+      // another process rebinds nothing here, and its criteria decide all the same.
+      accessReads: () => service.accessReadsOf(objectName),
+    };
 
     /** Recompute one record; never throws (a hook must not fail the write). */
     const recomputeRow = async (id: string, owed?: Set<string>): Promise<void> => {
@@ -305,11 +312,13 @@ export function bindRuleHooks(
     /**
      * The unbounded branch: revoke now, re-grant later. Ordered so that the
      * process can die between the two and still be safe — the grants are
-     * already gone, and the `kernel:bootstrapped` backfill re-grants on the
-     * next start.
+     * already gone, and the rules are recorded as owed a pass
+     * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
+     * before it listens, a declared rule's grants after.
      *
      * Inside a transaction both halves run after its commit, on the committed
-     * state: the revoke once more, and then the re-grant.
+     * state: the revoke once more, and then the re-grant. The mark commits with
+     * the first revoke, so it stands before either of them runs.
      */
     const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
       await service.revokeRuleGrantsForObject(objectName);

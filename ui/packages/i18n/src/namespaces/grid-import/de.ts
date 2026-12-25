@@ -107,6 +107,7 @@ const de = {
       undoPartial: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
       undoPartial_one: "{{count}} Zeile wurde nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeile.",
       undoPartial_other: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
+      undoUnrecorded: "Der Import wurde so weit wie möglich rückgängig gemacht. Er wurde beim Schreiben der Zeilen {{from}} bis {{to}} der Datei abgebrochen, daher können die Datensätze dieser Zeilen noch importierte Werte enthalten. Bitte prüfen Sie sie.",
       jobStatus: {
         pending: "Ausstehend",
         running: "Läuft",

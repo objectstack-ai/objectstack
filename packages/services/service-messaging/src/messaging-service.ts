@@ -2,6 +2,7 @@
 
 import type { IDataEngine, MarkReadOptions } from '@objectstack/spec/contracts';
 import { memberOrganizationsOf, memberOrganizationsWhere } from '@objectstack/core';
+import { runInSavepoint } from '@objectstack/objectql';
 import { isUniqueViolationError } from '@objectstack/types';
 import type {
     ChannelAvailability,
@@ -1969,7 +1970,13 @@ export class MessagingService {
         // engine no longer checks that `actor_id` names a user, so the producer
         // keeps that refusal (see assertActorReferenceResolves).
         await assertActorReferenceResolves(data, NOTIFICATION_EVENT_OBJECT, row.actor_id);
-        const created = await data.insert(NOTIFICATION_EVENT_OBJECT, row, { context: FAN_OUT_SYSTEM_CONTEXT });
+        const insert = () => data.insert(NOTIFICATION_EVENT_OBJECT, row, { context: FAN_OUT_SYSTEM_CONTEXT });
+        // `emit()` goes on when the unique key refuses this row, and a caller's
+        // open transaction must be able to: PostgreSQL ends a transaction on a
+        // refused statement, and the caller's own rows with it. Hence the
+        // savepoint, around this one insert and nothing of the fan-out.
+        // Without a key nothing is raced for.
+        const created = input.dedupKey ? await runInSavepoint(data, insert) : await insert();
         const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
         const stored: unknown = Array.isArray(created) ? created[0] : created;
         const organizationId = stored !== null && typeof stored === 'object'
