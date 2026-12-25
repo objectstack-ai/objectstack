@@ -6,6 +6,11 @@
  * A Save makes the object live at once, so the author is asked first, with the
  * consequence of each change named.
  *
+ * The sentences say what becomes of the values: a removed field's column stays
+ * in the table and no read serves it, so a field added again under the same API
+ * name shows them; a retype leaves stored values that may not fit it. An installed app's object asks
+ * the same of its extension (objectstack#45312).
+ *
  * Only fields the published object declares count: a field added on this page
  * and removed again, or one only a pending draft holds, has no records yet.
  */

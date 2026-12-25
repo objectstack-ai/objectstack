@@ -450,6 +450,20 @@ await stack.stop();
   one module, under vitest `isolate: false`, and never `stop()` a stack other
   files still use.
 
+### The seed is in when `bootStack` returns
+
+`bootStack` returns the stack once every row the app seeds is written, with its
+owner, however long that takes. A server gives an app's seed a few seconds and
+then starts while it goes on; a test boot does the same and waits at its end.
+The log says once what it waits for. There is no limit of its own, so give a
+suite with a large seed a `beforeAll` timeout that fits it. Nothing to set.
+
+- A seed that drops rows or fails is reported as before, in the `[Seeder]`
+  lines and by `readSeedOutcome(stack)`; it does not fail the boot.
+- A multi-tenant boot runs no seed at boot, so there is nothing to wait for:
+  the rows are written when an organization is created.
+- A kernel that stops while the boot waits fails the boot.
+
 ### What the build ships: boot the compiled artifact
 
 `objectstack build` lowers each inline hook `handler` and action `target` it
@@ -672,6 +686,9 @@ run" must never read like "nothing to find".
   dataset, object and count measures, or why it is unbound or not compared; `runDashboardWindowProofs(stack, token,
   config)` → `DashboardWindowReport` (`presets` names what each preset handed the door and how it resolved;
   `summary.hardFailures` is what a gate reads); `formatDashboardWindowReport(report)`.
+- `runItem(config, { kind, name, input?, record?, as?, hostRoot? })` → `ItemRunReport`: boots the app and runs one hook,
+  action or job once, as `os run` does. `verdict` is `completed`, `refused`, `failed` or `not_run`; the report has the
+  result or the error, the place it was thrown at, the log lines and the writes.
 
 `bootStack` options: `admin`, `authSecret`, `security` (a custom `SecurityPlugin`
 for owner-scoped fixtures), `multiTenant` (also what decides the posture

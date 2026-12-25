@@ -376,7 +376,8 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     return { ql: engine, appId: 'probe', i18n: hookRefusalI18nReader({ getService: getService as never }), getService };
   }
 
-  const executionContext = { userId: 'u_probe', tenantId: TX_ORG, timezone: 'UTC' };
+  // Zone and currency named, as a signed-in request names them, so `reads` counts the language alone.
+  const executionContext = { userId: 'u_probe', tenantId: TX_ORG, timezone: 'UTC', currency: 'CNY' };
   const asCaller: DataEngineInsertOptions & EngineQueryOptions = { context: executionContext };
 
   function action(source: string, capabilities = ['api.read', 'api.write', 'api.transaction']) {

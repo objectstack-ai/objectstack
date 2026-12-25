@@ -23,6 +23,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // [#5619] The producer's OWN write-verb dispatch decisions, from
 // `@objectstack/metadata-core` — objectql depends on this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+// Clocked windows measure behaviour, never loading: the source under test loads this
+// package lazily, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 interface Row {
@@ -267,7 +270,10 @@ describe('rollbackToPackageCommit carries the items a revert step refused', () =
 
         const res = await protocol.rollbackToPackageCommit({ commitId: 'c0' });
 
-        expect(res).toEqual({ success: true, revertedCommits: expect.any(Array), failed: [] });
+        // The planted plans record no `writtenVersion`: the rollback cannot tell whether an item was
+        // changed since, replaces it, and names it.
+        expect(res).toEqual({ success: true, revertedCommits: expect.any(Array), failed: [], replaced: expect.any(Array) });
+        expect(new Set(res.replaced!.map((r: { change: string }) => r.change))).toEqual(new Set(['unknown']));
         expect([...res.revertedCommits].sort()).toEqual(['c1', 'c2']);
         expect(stored(rows, 'view', 'grid')?.label).toBe('V1');
     });

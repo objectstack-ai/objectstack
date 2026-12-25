@@ -1517,8 +1517,9 @@ export async function listLocalInstalls(): Promise<LocalInstallEntry[]> {
  * same-origin `/api/v1/cloud-connection/installed` route. This surfaces
  * packages installed via ANY path (CLI `--env --install`, marketplace, REST).
  *
- * `connected: false` means this runtime is self-hosted / not cloud-bound — the
- * caller should fall back to {@link listLocalInstalls}.
+ * `connected: false` means this runtime is self-hosted / not cloud-bound — its
+ * installs are the ones {@link listLocalInstalls} lists. A connected one can
+ * hold local installs too, which this list does not name.
  *
  * `items` is every row the control plane lists, a soft-uninstalled one
  * included: that one carries `disabled` ({@link LocalInstallEntry.disabled})
@@ -1561,21 +1562,59 @@ export async function listInstalledPackages(): Promise<InstalledPackagesResult> 
 }
 
 /**
+ * An entry of {@link readMarketplaceInstalls}, with the list it was read from:
+ * `cloud` = the control plane's (a cloud-connected environment: installs by any
+ * path, managed there); `local` = this runtime's install-local ledger, whose
+ * installs this runtime's own doors act on.
+ */
+export interface MarketplaceInstall extends LocalInstallEntry {
+  listSource: 'cloud' | 'local';
+}
+
+export interface MarketplaceInstalls {
+  items: MarketplaceInstall[];
+  /**
+   * Set only on a cloud-connected environment whose install-local ledger could
+   * not be read: `items` then lacks the apps only this runtime installed.
+   */
+  localListUnread: boolean;
+}
+
+/**
  * What the marketplace slice lists as installed — the read the Installed Apps
  * list made, now what the Packages page's marketplace rows act on: their
  * Details and Uninstall, and the rows of installs the runtime did not load
  * (objectui#12675). It names no registry row's Source; the page reads the
- * served `source` for that (objectui#12790). `cloud` = the control plane's
- * list (a cloud-connected environment: installs by any path); `local` = this
- * runtime's install-local ledger. The local leg is strict
- * ({@link fetchLocalInstalls}).
+ * served `source` for that (objectui#12790).
+ *
+ * Both lists are read, since a cloud-connected environment can also hold apps
+ * installed on the runtime itself, from a file for one, and the control plane
+ * lists none of those (objectstack#45138). An app on both is one entry, the
+ * control plane's. A soft-uninstalled control-plane row is not installed: it
+ * makes no entry, and hides no local one.
+ *
+ * Neither list's failure hides the other's entries. An unreadable control-plane
+ * list reads as not connected, or as connected with no rows when it was the
+ * runtime that could not read it ({@link listInstalledPackages}); an unreadable
+ * ledger is `localListUnread`, and throws where the ledger is the only list.
  */
-export async function readMarketplaceInstalls(): Promise<{ source: 'cloud' | 'local'; items: LocalInstallEntry[] }> {
-  const cloud = await listInstalledPackages();
-  // A soft-uninstalled control-plane row is not installed: no row is drawn
-  // for it and no action acts on it.
-  if (cloud.connected) return { source: 'cloud', items: cloud.items.filter((i) => !i.disabled) };
-  return { source: 'local', items: await fetchLocalInstalls() };
+export async function readMarketplaceInstalls(): Promise<MarketplaceInstalls> {
+  const [cloud, local] = await Promise.all([
+    listInstalledPackages(),
+    fetchLocalInstalls().then(
+      (items) => ({ items, failure: null }),
+      (failure: unknown) => ({ items: [] as LocalInstallEntry[], failure }),
+    ),
+  ]);
+  if (!cloud.connected && local.failure !== null) throw local.failure;
+  const installs = new Map<string, MarketplaceInstall>();
+  for (const entry of local.items) installs.set(entry.manifestId, { ...entry, listSource: 'local' });
+  if (cloud.connected) {
+    for (const entry of cloud.items) {
+      if (!entry.disabled) installs.set(entry.manifestId, { ...entry, listSource: 'cloud' });
+    }
+  }
+  return { items: [...installs.values()], localListUnread: local.failure !== null };
 }
 
 export async function uninstallLocal(manifestId: string): Promise<void> {

@@ -306,10 +306,17 @@ provides for it:
   why. That is the binding's default face, `face: 'panel'`, and the face an
   omitted `face` draws; it is unchanged. With the default face the node is
   never drawn without its data.
+- What a failed read says under the panel's title is for the person who uses the
+  page: the `userMessage` of the error answer, word for word, or, when the
+  answer carries none, a sentence in the page's language for signed out (401),
+  no permission (403), not found (404, 410) or not reachable right now (no
+  answer, 408, 429, 5xx). Any other failure shows the title alone. The line that
+  names the endpoint and its status goes to the browser console, and a design or
+  preview surface also draws it after the sentence.
 - `face: 'quiet'` draws an inline muted dash (—) in the node's place instead,
   with no loading line and no error panel, for a small figure inside a line of
   text. The failure is not dropped: on a refused binding or a failed read the
-  dash carries the panel's title and the reason as its hover `title` and as
+  dash carries the panel's title and text as its hover `title` and as
   screen-reader text, in the page's language; while the read is in flight it
   is a polite busy status. A `stat` keeps its label and hint and draws only its
   value as the dash, so it is drawn before its data; a label or hint holding a

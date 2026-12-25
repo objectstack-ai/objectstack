@@ -62,6 +62,28 @@ interface TransactionJoinableEngine {
   openedUnits?: { set(handle: object, entry: UnitEntry): unknown };
 }
 
+/** The open unit whose handle can nest and which the engine can publish a nested one for, or `undefined`. */
+function savepointUnit(engine: unknown): UnitEntry | undefined {
+  if (openTransactionKind(engine) !== 'joined') return undefined;
+  const store = (engine as TransactionJoinableEngine | undefined)?.txStore;
+  if (typeof store?.run !== 'function') return undefined;
+  const unit = store.getStore();
+  const handle = unit?.transaction as { transaction?: unknown } | undefined;
+  return typeof handle?.transaction === 'function' ? unit : undefined;
+}
+
+/**
+ * Would {@link runInSavepoint} run a write in a savepoint now? `false` with no
+ * ambient transaction open and for a handle with no nested form, where it runs
+ * the write as it is and says nothing about it.
+ *
+ * For a caller that must know which of the two it gets: what it may write after
+ * a refused statement depends on it.
+ */
+export function canRunInSavepoint(engine: unknown): boolean {
+  return savepointUnit(engine) !== undefined;
+}
+
 /**
  * Run `write` in a savepoint of the engine's ambient transaction, so that a
  * statement the database refuses there leaves the transaction usable: a throw
@@ -92,19 +114,19 @@ interface TransactionJoinableEngine {
  * savepoint of one handle only when the first has ended.
  *
  * With no ambient transaction open, or a handle with no nested form (the memory
- * driver, MongoDB), `write` runs as it is.
+ * driver, MongoDB), `write` runs as it is: {@link canRunInSavepoint} is the
+ * test.
  */
 export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {
   const e = engine as TransactionJoinableEngine | undefined;
-  const store = e?.txStore;
-  const unit = openTransactionKind(engine) === 'joined' ? store?.getStore() : undefined;
-  const handle = unit?.transaction as { transaction?: (body: (nested: object) => Promise<T>) => Promise<T> } | undefined;
-  if (typeof handle?.transaction !== 'function' || typeof store?.run !== 'function') return write();
+  const unit = savepointUnit(engine);
+  if (!unit) return write();
+  const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>) => Promise<T> };
   return handle.transaction((nested) => {
     const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
-    return store.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
   });
 }
