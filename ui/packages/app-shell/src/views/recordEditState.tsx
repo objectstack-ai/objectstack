@@ -43,6 +43,10 @@
  * line somebody else saved meanwhile refuses the whole save, and the form's
  * "Save conflict" dialog asks: Keep editing writes nothing and keeps every
  * edit, Overwrite writes over the newer version.
+ *
+ * One edit state is one save until it is confirmed (objectstack#45565), as in
+ * the forms (`useRepeatableSave`): a Save whose answer was lost goes out again
+ * under the same key, edited in between or not, and stores the lines once.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -52,6 +56,8 @@ import {
   buildRecordEditBatch,
   masterDetailBaseRecords,
   useOccSave,
+  useRepeatableSave,
+  SaveConfirming,
   RecordBodyTableEditor,
   type BodyTableEditHandle,
   type RecordEditSession,
@@ -71,6 +77,7 @@ import {
 import {
   draftHoldsChanges,
   notExecutedSaveMessage,
+  saveOutcomeMessage,
   saveTooLargeMessage,
   useDroppableRecordChanges,
   useInlineEdit,
@@ -210,6 +217,11 @@ export interface RecordEditStateControllerProps {
    */
   onUploadingChange: (busyLabel: string | null) => void;
   /**
+   * What the header's Save reads while an earlier attempt is not cleared up
+   * ("Check again", "Open saved version"), or `null` (objectstack#45565).
+   */
+  onSaveLabelChange: (label: string | null) => void;
+  /**
    * Out of the edit state, an upload started or finished: the header's Edit is
    * off meanwhile, because entering would drop the file or let it land in the
    * new edit (objectstack#44729).
@@ -271,6 +283,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   keepEditingLabel,
   onSavingChange,
   onUploadingChange,
+  onSaveLabelChange,
   onEditHeldChange,
   dataSource,
   objectName,
@@ -300,10 +313,25 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const { t } = useObjectTranslation();
-  // The "not submitted, the environment is starting" line, held beside the
-  // session's `error` it was put in: the notice is drawn as a warning only
-  // while the two are still the same text, so every clear of `error` retires it.
-  const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
+  // A line that is no refusal ("not submitted, the environment is starting",
+  // "not known yet whether this was saved"), held beside the session's `error`
+  // it was put in: it is drawn as a warning only while the two are still the
+  // same text, so every clear of `error` retires it.
+  const [notice, setNotice] = useState<string | null>(null);
+  // objectstack#45565 — one save per edit state until it is confirmed: what is
+  // saved from the next one is another save.
+  const { step: saveStep, attempt: attemptSave, startOver } = useRepeatableSave(
+    JSON.stringify([objectName, String(recordId)]),
+  );
+  useEffect(() => { startOver(); }, [active, startOver]);
+  const saveOpen = saveStep !== null;
+  const saveLabel = !active
+    ? null
+    : saveStep?.is === 'stored'
+      ? t('form.saveOutcome.openSaved', { defaultValue: 'Open saved version' })
+      : saveStep?.is === 'unconfirmed' && saveStep.canAskAgain
+        ? t('form.saveOutcome.checkAgain', { defaultValue: 'Check again' })
+        : null;
   // Stable by construction (a `useState` initializer), never a memo's identity
   // (ui AGENTS.md #10): the editors key their registration effect on these.
   const [api] = useState(() => ({
@@ -374,6 +402,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
 
   useEffect(() => { onSavingChange(saving); }, [saving, onSavingChange]);
   useEffect(() => { onUploadingChange(uploadingLabel); }, [uploadingLabel, onUploadingChange]);
+  useEffect(() => { onSaveLabelChange(saveLabel); }, [saveLabel, onSaveLabelChange]);
   // An upload outlives the edit it was started in. One started in a field's
   // in-place editor never had this page's session open: that editor says why.
   const sessionOpen = active || editing;
@@ -419,8 +448,26 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     await refresh();
   }, [inline, onExit, refresh]);
 
+  const cancel = useCallback(() => {
+    inline?.cancel();
+    setDirtyTables(new Set());
+    onExit();
+    // An attempt nobody cleared up may be stored: show what the server holds.
+    if (outdatedRef.current || saveOpen) {
+      outdatedRef.current = false;
+      // The page's re-read after a 409: the newer save may be on the record or on a line.
+      void (reread ?? refresh)();
+    }
+  }, [inline, onExit, reread, refresh, saveOpen]);
+
   const save = useCallback(async () => {
     if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
+    // "Open saved version". ⛔ Never saves what is on screen: lines the earlier
+    // attempt created would be created a second time.
+    if (saveStep?.is === 'stored') {
+      cancel();
+      return;
+    }
     // Less what the edit itself hid again (objectstack#45513).
     const draft = draftToWrite(inline.draft, {
       saved: pageRecord?.data as Record<string, unknown> | null | undefined,
@@ -464,8 +511,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       const outcome = tables.length === 0
         // The record alone: a plain update.
         ? await saveWithOcc({ dataSource, objectName, recordId, payload: draft, baseRecord })
-        : await saveBatchWithOcc({
+        : await attemptSave((options) => saveBatchWithOcc({
             dataSource,
+            options,
             operations: ops,
             baseRecords: masterDetailBaseRecords(
               ops,
@@ -473,7 +521,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
               baseRecord,
               tables,
             ),
-          });
+          }));
       // "Keep editing": nothing was written, and every edit stays.
       if (outcome.status === 'cancelled') {
         outdatedRef.current = true;
@@ -488,8 +536,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       // (objectstack#43218). Only the write is asked about: once it landed, a
       // refused re-read says nothing about the save.
       const notExecuted = landed ? null : notExecutedSaveMessage(err, t);
-      setNotExecutedNotice(notExecuted);
       if (notExecuted) {
+        setNotice(notExecuted);
         inline.setError(notExecuted);
         return;
       }
@@ -498,6 +546,14 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       const tooLarge = saveTooLargeMessage(err, t);
       if (tooLarge) {
         inline.setError(tooLarge);
+        return;
+      }
+      // Not known yet, stored by an earlier attempt, or not now: no refusal
+      // either, and nothing of the draft is to blame (objectstack#45565).
+      const outcome = landed ? null : saveOutcomeMessage(err, t, { inForm: true });
+      if (outcome) {
+        setNotice(outcome);
+        inline.setError(outcome);
         return;
       }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
@@ -510,18 +566,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
-
-  const cancel = useCallback(() => {
-    inline?.cancel();
-    setDirtyTables(new Set());
-    onExit();
-    if (outdatedRef.current) {
-      outdatedRef.current = false;
-      // The page's re-read after a 409: the newer save may be on the record or on a line.
-      void (reread ?? refresh)();
-    }
-  }, [inline, onExit, reread, refresh]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, cancel, saveStep, untouchedNotSaved, saveWithOcc, attemptSave, saveBatchWithOcc, t]);
 
   controlRef.current = active ? { save, cancel } : null;
 
@@ -583,7 +628,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {active && (inline?.error || bodyTablesReadOnly) && (
+      {active && (inline?.error || bodyTablesReadOnly || saveOpen) && (
         <div
           className="sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
           data-record-edit-state=""
@@ -595,7 +640,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           {inline?.error && (
             <p
               role="alert"
-              className={inline.error === notExecutedNotice
+              className={inline.error === notice
                 ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
                 : 'text-destructive'}
               data-record-edit-error=""
@@ -603,6 +648,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
               {inline.error}
             </p>
           )}
+          <SaveConfirming step={saveStep} />
         </div>
       )}
     </RecordEditSessionContext.Provider>

@@ -22,6 +22,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
+import { SaveNotConfirmedError } from '@object-ui/core';
 
 const ERP = 'app.example.erp';
 
@@ -55,7 +56,7 @@ const list = vi.fn(async (type: string): Promise<Row[]> => {
   if (type === 'permission') return setsRead();
   return positions.map((p) => ({
     ...p,
-    _holderCount: p._holderCount === null ? null : rows.filter((r) => r.position === p.name).length,
+    _holderCount: p._holderCount !== undefined ? p._holderCount : rows.filter((r) => r.position === p.name).length,
   }));
 });
 // A fresh client per render: nothing here may key on its identity.
@@ -299,6 +300,18 @@ describe('assigning', () => {
     expect(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self')).toBeEnabled();
     fireEvent.click(screen.getByTestId('unheld-positions-done'));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  // objectstack#45565 — somebody whose row has ended is added again in one batch, and its answer was lost.
+  it('an assignment nobody can confirm says to check the list, and not that it was refused', async () => {
+    rows = [{ id: 'up_1', position: 'clerk', user_id: 'u_1', organization_id: 'org_1', valid_until: '2020-01-01T00:00:00.000Z' }];
+    positions = [position('clerk', 'Stock clerk', { _holderCount: 0 })];
+    adapter.batchTransaction.mockRejectedValueOnce(new SaveNotConfirmedError());
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
+    await waitFor(() => expect(within(rowOf('clerk')).getByTestId('unheld-positions-refusal')).toHaveTextContent('Check the list before you try again'));
+    expect(adapter.batchTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('assigns a colleague through the Members tab’s dialog, and closing does not reload', async () => {
