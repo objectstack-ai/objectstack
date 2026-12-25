@@ -643,6 +643,16 @@ describe('the read tools withhold what every /meta door withholds from this huma
     expect(listed.body.items.map((i: any) => i.name)).toEqual(['crm_intro']);
   });
 
+  it('[#45077] a refused manual is worded in the language of the request, which the human\'s grants do not carry', async () => {
+    const ec = await oauthEnvelope(['metadata:write'], ADMIN);
+    const refusedIn = async (locale: string | undefined) => {
+      const { authoring } = await serve({ ...ec, locale }, { store: STORE });
+      return (await call(authoring!, 'get_metadata_item', { type: 'doc', name: 'crm_admin_runbook' })).body.error;
+    };
+    expect(await refusedIn('zh-CN')).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。' });
+    expect(await refusedIn(undefined)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: 'This documentation is limited to holders of a permission set you do not have' });
+  });
+
   it('a plural spelling is folded at the door: `dashboards` and `docs` are refused on the item read and left out of the list', async () => {
     const authoring = await author();
     for (const [type, name, secret] of [
