@@ -44,6 +44,7 @@ import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
@@ -101,7 +102,7 @@ describe('the field sub-table when the matrix scrolls sideways (objectstack#2684
       const panel = screen.getByTestId('perm-field-panel-a_project');
       // Pinned at the expanded cell's own left inset (ps-12 / px-12), as wide as
       // the pane shows less both insets: the pane is the size container.
-      expect(panel).toHaveClass('sticky', 'left-12', 'max-w-[calc(100cqi-6rem)]');
+      expect(panel).toHaveClass('sticky', 'start-12', 'max-w-[calc(100cqi-6rem)]');
       expect(panel.closest('td')?.className).toMatch(/(^|\s)(px|ps)-12(\s|$)/);
       expect(screen.getByTestId('perm-matrix-pane').parentElement).toHaveClass('@container');
       // The toolbar, the header and every row with its boxes sit inside it.
@@ -116,7 +117,7 @@ describe('the field sub-table when the matrix scrolls sideways (objectstack#2684
         expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} readable`));
         expect(panel).toContainElement(screen.getByLabelText(`a_project.${f} editable`));
       }
-      expect(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') })).not.toHaveClass('left-0');
+      expect(screen.getByRole('columnheader', { name: t('perm.field.col.name', 'en') })).not.toHaveClass('start-0');
     });
   }
 });

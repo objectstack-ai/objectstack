@@ -9,12 +9,11 @@
  * reads through i18next, so a counted sentence takes the plural form of that
  * language.
  *
- * Some of these dialogs also open where no frame stands: Studio, which speaks
- * two languages by ruling (objectstack#25922), and the Setup access pages that
- * still hold two-language tables of their own (the shrink-only list in
- * `../setupAccessLanguages.test.tsx`). There a word is read from the `en` and
- * `zh-Hans` catalogues by the designer locale, so a dialog speaks the language
- * of the page it opens on. The same holds with no i18next instance at all.
+ * Some of these surfaces also open where no frame stands: in Studio, which
+ * speaks two languages by ruling (objectstack#25922). There a word is read from
+ * the `en` and `zh-Hans` catalogues by the designer locale, so a dialog speaks
+ * the language of the page it opens on. The same holds with no i18next instance
+ * at all.
  *
  * ⛔ Nothing else under `views/setup/` picks a language: a page that asks
  * `isZhLocale` or `useMetadataLocale` for its words answers English in nine
@@ -79,6 +78,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
   accessOverview: flatGroup('accessOverview'),
+  permissionSets: flatGroup('permissionSets'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -95,8 +95,8 @@ export function twoLanguageSay<G extends SetupAccessGroup>(group: G, locale: str
   };
 }
 
-/** The sentence whose text is stored as a name, so nothing invisible may enter it. */
-const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
+/** The sentences whose text is stored as a name, so nothing invisible may enter it. */
+const STORED_AS_A_NAME = new Set<string>(['positions.single.label', 'permissionSets.new.nameSuffix']);
 
 /**
  * Each text value inside Unicode's own isolate marks. On a right-to-left page a

@@ -25,14 +25,6 @@ import {
   Skeleton,
   Button,
   cn,
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
   RecordTopBarButton,
   toast,
   ComputedDefaultsContext,
@@ -96,7 +88,8 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { focusFirstEditableField, useRecordFormFocus } from './initialFieldFocus';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
-import { FormDirtyReportContext } from './formDirtyReport';
+import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { CloseGuardAlert } from './CloseGuardAlert';
 import { useModalFormMaximized } from './modalMaximize';
 import { isSubmitShortcut, submitShortcutLabel, useModalFormCreateMore } from './createMore';
 
@@ -297,7 +290,7 @@ export interface ModalFormSchema {
    * record and stays where it is, instead of closing or leaving for the new
    * record.
    */
-  onSuccess?: (data: any, outcome?: { createMore?: boolean }) => void | Promise<void>;
+  onSuccess?: (data: any, outcome?: { createMore?: boolean; openSaved?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   onCancel?: () => void;
   /**
@@ -501,6 +494,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // tries to close a dirty form.
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // The master-detail body's save got no answer: every close asks first, Cancel too.
+  const [saveUnknown, setSaveUnknown] = useState(false);
   // Per-section LIVE collapse state, keyed like the divider rows. Unseeded on
   // purpose: an untoggled section falls back to its declared `collapsed`
   // inside `resolveSectionCollapse`, the one reader of that member — the same
@@ -1059,12 +1054,18 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // instead of discarding the user's input. `viaCancel` marks the Cancel button.
   const attemptClose = useCallback((viaCancel: boolean) => {
     cancelIntentRef.current = viaCancel;
-    if (confirmOnDiscard && isDirty) {
+    if (saveUnknown || (confirmOnDiscard && isDirty)) {
       setDiscardOpen(true);
     } else {
       finalizeClose();
     }
-  }, [confirmOnDiscard, isDirty, finalizeClose]);
+  }, [confirmOnDiscard, isDirty, saveUnknown, finalizeClose]);
+
+  // Cancel of the master-detail body.
+  const closeMasterDetail = useCallback(() => {
+    if (saveUnknown) attemptClose(false);
+    else schema.onOpenChange?.(false);
+  }, [saveUnknown, attemptClose, schema]);
 
   // Browser-native "leave site?" prompt on tab close / reload while the form
   // is dirty. The in-app guard above only covers Radix close paths (backdrop,
@@ -1496,24 +1497,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // nothing. Nesting lets Radix stack the two modals correctly: the alert
   // becomes the topmost layer and its buttons work.
   const discardDialog = (
-    <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t('form.discardTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t('form.discardMessage')}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => { cancelIntentRef.current = false; }}>
-            {t('form.keepEditing')}
-          </AlertDialogCancel>
-          <AlertDialogAction onClick={finalizeClose}>
-            {t('form.discard')}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <CloseGuardAlert
+      open={discardOpen}
+      onOpenChange={setDiscardOpen}
+      saveUnknown={saveUnknown}
+      t={t}
+      onKeep={() => { cancelIntentRef.current = false; }}
+      onClose={finalizeClose}
+    />
   );
 
   if (subforms?.length && schema.mode !== 'view') {
@@ -1553,6 +1544,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             <Suspense fallback={<div className="px-4 sm:px-6 py-4"><ModalFormBodyPending /></div>}>
             <MasterDetailFrameContext.Provider value={MODAL_MASTER_DETAIL_FRAME}>
             <FormDirtyReportContext.Provider value={setIsDirty}>
+            <SaveUnknownReportContext.Provider value={setSaveUnknown}>
             <MasterDetailForm
               schema={{
                 type: 'object-master-detail-form',
@@ -1582,12 +1574,13 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                 // `onCancel` (the dialog still closes on Escape and its X).
                 showSubmit,
                 details: subforms as any,
-                onSuccess: async (rec: any) => { await schema.onSuccess?.(rec); schema.onOpenChange?.(false); },
+                onSuccess: async (...saved: [any, { openSaved?: boolean }?]) => { await schema.onSuccess?.(...saved); schema.onOpenChange?.(false); },
                 onError: schema.onError,
-                onCancel: showCancel ? () => schema.onOpenChange?.(false) : undefined,
+                onCancel: showCancel ? closeMasterDetail : undefined,
               }}
               dataSource={dataSource}
             />
+            </SaveUnknownReportContext.Provider>
             </FormDirtyReportContext.Provider>
             </MasterDetailFrameContext.Provider>
             </Suspense>
