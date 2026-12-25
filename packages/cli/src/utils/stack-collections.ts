@@ -405,6 +405,12 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
  * list a sibling, or the top level, gives the object, and to the run over the
  * whole stack where a `views` of the top level's own keeps the bodies' out.
  *
+ * ONE object stays one object: whatever `stack` holds in two places is stated
+ * once and put back in both. The run over one package hands its body twice, as
+ * `manifest` and as an entry of `packages[]` (`packageBodyAsStack`), and rules
+ * know that run by the two being the same object. The statement carries that
+ * itself, so no caller has to state its parts in one order or another.
+ *
  * Every other container is passed as written, and a stack with none of these is
  * returned by identity.
  *
@@ -412,32 +418,36 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
  * the rules one package body at a time and never passes through the fold.
  */
 export function stateViewContainerObjects<T extends Bag>(stack: T): T {
-  const views = statedViews(stack.views);
-  let stated = false;
-  const packages = Array.isArray(stack.packages) && stack.packages.map((entry: unknown) => {
-    const manifest = asBag(asBag(entry)?.manifest);
-    const bodyViews = statedViews(manifest?.views);
-    if (!bodyViews) return entry;
-    stated = true;
-    return { ...(entry as Bag), manifest: { ...manifest, views: bodyViews } };
-  });
-  if (!views && !stated) return stack;
-  return { ...stack, ...(views ? { views } : {}), ...(stated ? { packages } : {}) };
+  // The stated form of each object met, by the object as it was handed in.
+  const forms = new Map<unknown, unknown>();
+  const once = (value: unknown, state: (value: unknown) => unknown): unknown => {
+    if (!forms.has(value)) forms.set(value, state(value));
+    return forms.get(value);
+  };
+  const views = (list: unknown) => mapKeeping(list, (entry) => once(entry, statedContainer));
+  const body = (holder: unknown) => withKey(holder, 'views', once(asBag(holder)?.views, views));
+  const manifest = (holder: unknown) => withKey(holder, 'manifest', once(asBag(holder)?.manifest, body));
+  return withKey(manifest(body(stack)), 'packages', mapKeeping(stack.packages, manifest)) as T;
 }
 
-/** The entries of one `views` collection with each such container stated, or `undefined` when it holds none. */
-function statedViews(entries: unknown): unknown[] | undefined {
-  if (!Array.isArray(entries)) return undefined;
-  let stated = false;
-  const views = entries.map((entry: unknown) => {
-    if (!isAggregatedViewContainer(entry)) return entry;
-    if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
-    const object = deriveViewContainerObject(entry);
-    if (!object) return entry;
-    stated = true;
-    return { ...(entry as Bag), object };
-  });
-  return stated ? views : undefined;
+/** `list` with `each` applied to its items: the list itself when it is no array, or when no item changed. */
+function mapKeeping(list: unknown, each: (item: unknown) => unknown): unknown {
+  if (!Array.isArray(list)) return list;
+  const next = list.map((item: unknown) => each(item));
+  return next.some((item, i) => item !== list[i]) ? next : list;
+}
+
+/** `holder` with `key` holding `value`: the holder itself when it holds that value already. */
+function withKey(holder: unknown, key: string, value: unknown): unknown {
+  return asBag(holder)?.[key] === value ? holder : { ...(holder as Bag), [key]: value };
+}
+
+/** One entry of a `views` collection, stating the object it reads only in its `listViews`; any other as written. */
+function statedContainer(entry: unknown): unknown {
+  if (!isAggregatedViewContainer(entry)) return entry;
+  if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
+  const object = deriveViewContainerObject(entry);
+  return object ? { ...(entry as Bag), object } : entry;
 }
 
 /**

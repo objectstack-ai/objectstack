@@ -352,6 +352,56 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     expect(refusals(ordersAndDesk({ objects: [order()] }, { apps: opens('mnie') }, topApps))).toEqual(['view-ref-nav-view-missing']);
   });
 
+  // Three rules know the run over one package by its body being the very object its own entry of
+  // `packages[]` holds. Stating the container has to keep that, or they take the run for the one over
+  // the whole stack and leave the package to a run that never comes.
+  const dashboard = (dataset: string) => ({
+    dashboards: [{
+      name: 'pp_board', label: 'Board',
+      widgets: [{ id: 'total', title: 'Total', type: 'metric', dataset, values: ['order_count'], layout: { x: 0, y: 0, w: 6, h: 4 } }],
+    }],
+  });
+  const totals = {
+    name: 'order_totals', label: 'Orders', object: 'pp_order',
+    measures: [{ name: 'order_count', label: 'Orders', aggregate: 'count' }], dimensions: [{ name: 'name', field: 'name' }],
+  };
+  const twice = (broken: Rec): [Rec, Rec] => [broken, broken];
+  /** What is broken, how a package holds it, how the top level does, and the rule. */
+  const BROKEN: Array<[string, Rec, Rec, string]> = [
+    ['a page on an object nothing declares', ...twice({
+      pages: [{ name: 'pp_home', label: 'Home', type: 'home', regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: 'pp_ordr', columns: ['name'] } }] }] }],
+    }), 'page-object-unknown'],
+    ['a widget on a dataset of a package it does not depend on', dashboard('order_totals'), dashboard('nowhere_totals'), 'widget-dataset-unknown'],
+    ['a tool record on a flow nothing declares', ...twice({
+      tools: [{
+        name: 'pp_close', label: 'Close', description: 'Closes an order', parameters: { type: 'object', properties: {} },
+        binding: { type: 'flow', name: 'nowhere_flow' }, effect: 'write',
+      }],
+    }), 'ai-tool-binding-target-unknown'],
+  ];
+
+  it.each(BROKEN)('a package that holds such a container is still held to %s', (_what, broken, _atTop, rule) => {
+    const orders = { objects: [order()], datasets: [totals] };
+    // With no entry for the top level beside the packages, and with one: its container written both ways.
+    for (const views of [undefined, [lists('pp_other', 'top')], [{ listViews: lists('pp_other', 'top').listViews }]]) {
+      const top = views ? { objects: [order('pp_other')], views } : {};
+      for (const container of [lists('pp_order', 'mine'), boundByLists('mine')]) {
+        const stack = ordersAndDesk(orders, { views: [container], ...broken }, top);
+        const alone = runPerPackageAuthoringRules({ command: 'validate', parsed: stack, unionFindings: [] });
+        expect(alone.errors.map((f) => [f.package, f.rule])).toEqual([['com.example.pp.desk', rule]]);
+        // Both runs of a door: the one over the whole stack adds nothing and hides nothing.
+        expect(refusals(stack)).toEqual([rule]);
+      }
+    }
+  });
+
+  it.each(BROKEN)('the run over the whole stack still holds the top level to %s', (_what, _inPackage, broken, rule) => {
+    const stack = authoringRuleUnionStack(ordersAndDesk(
+      { objects: [order()], datasets: [totals] }, { views: [boundByLists('mine')] }, { views: [boundByLists('top')], ...broken },
+    ));
+    expect(runAuthoringRules('validate', { normalized: stack, parsed: stack }).filter((f) => f.severity === 'error').map((f) => f.rule)).toEqual([rule]);
+  });
+
   // What this reading refuses and the run over `packages[]` alone did not. Each was silent or a
   // warning only where the top level has a collection of its own, which keeps the bodies' out of the
   // run over the whole stack.

@@ -150,6 +150,51 @@ function packageBodyStack(): Record<string, unknown> {
 }
 
 /**
+ * A package whose container is bound only through its `listViews`, beside a
+ * page on an object nothing declares, a widget on a dataset of a package it
+ * does not depend on, and a tool record on a flow nothing declares. The three
+ * are for the run over that package alone to say.
+ */
+function ownRunStack(): Record<string, unknown> {
+  const { manifest, objects } = stack(undefined);
+  const layout = { x: 0, y: 0, w: 6, h: 4 };
+  return {
+    manifest,
+    objects: [{ ...(objects as object[])[0], name: `${NS}_note` }],
+    views: [{ object: `${NS}_note`, list: reads(`${NS}_note`) }],
+    packages: [
+      {
+        manifest: {
+          ...(manifest as object), id: `${ID}.orders`, type: 'module', objects,
+          datasets: [{
+            name: 'line_totals', label: 'Lines', object: OBJECT,
+            measures: [{ name: 'line_count', label: 'Lines', aggregate: 'count' }], dimensions: [{ name: 'name', field: 'name' }],
+          }],
+        },
+      },
+      {
+        manifest: {
+          ...(manifest as object), id: `${ID}.desk`, type: 'module',
+          views: [{ listViews: { mine: reads(OBJECT) } }],
+          pages: [{
+            name: `${NS}_home`, label: 'Home', type: 'home',
+            regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: `${NS}_order_lnie`, columns: ['name'] } }] }],
+          }],
+          dashboards: [{
+            name: `${NS}_board`, label: 'Board',
+            widgets: [{ id: 'total', title: 'Total', type: 'metric', dataset: 'line_totals', values: ['line_count'], layout }],
+          }],
+          tools: [{
+            name: `${NS}_close`, label: 'Close', description: 'Closes a line', parameters: { type: 'object', properties: {} },
+            binding: { type: 'flow', name: 'nowhere_flow' }, effect: 'write',
+          }],
+        },
+      },
+    ],
+  };
+}
+
+/**
  * What the boot registrar throws for this stack, driven the way `AppPlugin`
  * drives it: `{ ...manifest, ...stack }` into `registerApp`.
  */
@@ -181,6 +226,7 @@ beforeAll(() => {
   make('listViews', listViewsStack());
   make('names', namesStack());
   make('packageBody', packageBodyStack());
+  make('ownRun', ownRunStack());
 });
 
 afterAll(() => {
@@ -265,5 +311,14 @@ describe('#20331 — os validate refuses what the boot registrar refuses, in its
     const payload = payloadOf(run, 'packageBody --json');
     expect(run.code).toBe(1);
     expect(payload.errors.map((e: any) => [e.package, e.rule, e.path])).toEqual([[ID, 'object-reference-unknown', 'views[0].object']]);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a package with such a container is still held to its pages, widgets and tool records', async () => {
+    const run = await runCli(['validate', '--json'], dirs.ownRun);
+    const payload = payloadOf(run, 'ownRun --json');
+    expect(run.code).toBe(1);
+    expect(payload.errors.map((e: any) => [e.package, e.rule]).sort()).toEqual([
+      [`${ID}.desk`, 'ai-tool-binding-target-unknown'], [`${ID}.desk`, 'page-object-unknown'], [`${ID}.desk`, 'widget-dataset-unknown'],
+    ]);
   }, SPAWN_TIMEOUT_MS);
 });

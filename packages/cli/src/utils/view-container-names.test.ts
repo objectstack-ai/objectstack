@@ -24,7 +24,7 @@ import { describe, expect, it } from 'vitest';
 import { viewContainerNameRefusal } from '@objectstack/objectql';
 import { findUnboundViewContainers, findViewContainerNameRefusals, VIEW_CONTAINER_UNBOUND } from './view-container-names.js';
 import { lintConfig } from '../commands/lint.js';
-import { authoringRuleUnionStack } from './stack-collections.js';
+import { authoringRuleUnionStack, stateViewContainerObjects } from './stack-collections.js';
 
 const ID = 'com.example.vcn';
 
@@ -173,6 +173,23 @@ describe('authoringRuleUnionStack — a container bound through its `listViews` 
     expect('object' in bound).toBe(false);
     const untouched = { manifest: manifest(ID), objects, views: [own, unbound] };
     expect(authoringRuleUnionStack(untouched)).toBe(untouched);
+  });
+
+  it('keeps one object one object: what the stack holds twice is stated once', () => {
+    const bound = { listViews: { orders: reads('vcn_order') } };
+    const body = { ...manifest(ID), views: [bound] };
+    const sibling = { ...manifest('com.example.sibling'), views: [structuredClone(bound)] };
+    // The run over one package: its body as `manifest`, and as one entry of `packages[]`.
+    const stated = stateViewContainerObjects({ ...body, manifest: body, packages: [{ manifest: sibling }, { manifest: body }] });
+    expect(stated.views).toEqual([{ ...bound, object: 'vcn_order' }]);
+    expect(stated.manifest).toBe(stated.packages[1].manifest);
+    expect(stated.manifest.views).toBe(stated.views);
+    // Equal is not the same: a sibling written alike stays another object.
+    expect(stated.packages[0].manifest).not.toBe(stated.manifest);
+    // A manifest that is no body of the list stays none.
+    const apart = stateViewContainerObjects({ manifest: { ...body }, packages: [{ manifest: body }] });
+    expect(apart.packages[0].manifest.views).toEqual(stated.views);
+    expect(apart.packages[0].manifest).not.toBe(apart.manifest);
   });
 
   it('so `os lint` refuses the one name no object carries, and says nothing of a declared or a platform object', () => {
