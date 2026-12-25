@@ -21,6 +21,7 @@ import '@testing-library/jest-dom/vitest';
 import '@objectstack/spec/identity';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { readdirSync, readFileSync } from 'node:fs';
