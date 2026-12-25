@@ -62,7 +62,7 @@ export function newDigitLimits(
   columnMap: Readonly<Record<string, string>> = {},
 ): ObjectDraft['review'] {
   return columns.flatMap(({ name: column, type: remoteType }) => {
-    const name = columnMap[column] ?? column;
+    const name = Object.prototype.hasOwnProperty.call(columnMap, column) ? columnMap[column]! : column;
     const [before, field] = [held?.[name], saved[name]];
     if (!before || field?.scale === undefined || !narrows(before, field)) return [];
     const places = field.scale === 0 ? 'whole numbers only' : `at most ${field.scale} decimal place${field.scale === 1 ? '' : 's'}`;
