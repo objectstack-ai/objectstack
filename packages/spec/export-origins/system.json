@@ -941,6 +941,7 @@
     "translatePermissionSet": "src/system/i18n-resolver.ts#translatePermissionSet (function)",
     "translatePicklist": "src/system/i18n-resolver.ts#translatePicklist (function)",
     "translatePosition": "src/system/i18n-resolver.ts#translatePosition (function)",
+    "translateQueue": "src/system/i18n-resolver.ts#translateQueue (function)",
     "translateReport": "src/system/i18n-resolver.ts#translateReport (function)",
     "translateView": "src/system/i18n-resolver.ts#translateView (function)",
     "validationMessageTranslationKey": "src/system/validation-message.ts#validationMessageTranslationKey (function)",
