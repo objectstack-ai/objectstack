@@ -3562,7 +3562,9 @@ export function FilterBuilderField({ value, onChange, fields, readOnly, id, aria
           <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[440px] max-w-[90vw] p-3">
+      {/* Wide enough that "Greater than or equal" reads in full, as the
+          branch condition's box is (objectstack#45340). */}
+      <PopoverContent align="start" className="w-[680px] max-w-[90vw] p-3">
         {loadError ? (
           <PickerLoadFailure message={loadError} testId="filter-builder-load-failed" />
         ) : fields.length === 0 ? (
