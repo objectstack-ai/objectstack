@@ -20,6 +20,7 @@
  * usable), which refuses `prompt` with a JSON 400 a browser would show raw.
  */
 
+import { lazy, Suspense } from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -52,7 +53,7 @@ const ON = { features: { directSignIn: true, localSignIn: 'hidden' as const } };
 const ON_SSO = { features: { directSignIn: true, localSignIn: 'hidden' as const, sso: true } };
 
 const NOT_MEMBER_SENTENCE =
-  "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
+  "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
 
 /** An `access_denied` return carrying the host's reason, as the callback lands it. */
 function refusedWith(reason: string, error = 'access_denied'): string {
@@ -173,5 +174,88 @@ describe('LoginPage — a refused account restarts the door with prompt=login (o
     renderLogin('?redirect=%2Fapps%2Fcrm', ON);
     await waitFor(() => expect(window.location.replace).toHaveBeenCalledWith(door(RETURN_PATH)));
     expect(window.sessionStorage.getItem(PROMPT_LOGIN_RESTART_KEY)).toBeNull();
+  });
+});
+
+/**
+ * objectstack#43979 — the refusal comes back signed out, on a browser that has
+ * held a session, so `AuthProvider` runs its signed-out purge on that load. The
+ * page's chunk arrives after the session's answer, as in the running Console:
+ * the page reads the note the purge has left.
+ */
+describe('LoginPage — the restart note across the signed-out purge (objectstack#43979)', () => {
+  const OWNER_KEY = 'auth-session-user-id';
+  const PURGED_KEY = 'objectui:metadata:probe';
+  const ALICE = { id: 'u_alice', name: 'Alice', email: 'alice@example.com' };
+
+  beforeEach(() => {
+    window.localStorage.setItem(OWNER_KEY, ALICE.id);
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  /** One full page load in this tab: a new provider, and the page only once the purge has run. */
+  async function load(search: string, session: unknown = null) {
+    cleanup();
+    vi.mocked(window.location.replace).mockClear();
+    window.sessionStorage.setItem(PURGED_KEY, 'of the session that ended');
+    window.history.replaceState({}, '', `/login${search}`);
+    let chunkArrives = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      chunkArrives = resolve;
+    });
+    const Page = lazy(() => arrived.then(() => ({ default: LoginPage })));
+    const client = {
+      getSession: vi.fn().mockResolvedValue(session),
+      getConfig: vi.fn().mockResolvedValue(ON),
+      listOrganizations: vi.fn().mockResolvedValue([]),
+    } as unknown as AuthClient;
+    render(
+      <AuthProvider authUrl="/api/v1/auth" client={client}>
+        <MemoryRouter initialEntries={[`/login${search}`]}>
+          <Suspense fallback={null}>
+            <Page />
+          </Suspense>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    if (session === null) {
+      await waitFor(() => expect(window.sessionStorage.getItem(PURGED_KEY)).toBeNull());
+    }
+    chunkArrives();
+  }
+
+  it('the first refusal goes to the sign-in form; the second in the tab stops and says why', async () => {
+    await load(refusedWith('not_member'));
+    await waitFor(() => expect(window.location.replace).toHaveBeenCalledWith(door(RETURN_PATH, true)));
+
+    await load(refusedWith('not_member'));
+    await screen.findByTestId('direct-sign-in-retry-button');
+    expect(screen.getByRole('alert').textContent).toBe(NOT_MEMBER_SENTENCE);
+    expect(window.location.replace).not.toHaveBeenCalled();
+  });
+
+  it('another account refused after the button stops on its reason too', async () => {
+    window.sessionStorage.setItem(PROMPT_LOGIN_RESTART_KEY, '1');
+    await load(refusedWith('not_member'));
+    fireEvent.click(await screen.findByTestId('direct-sign-in-retry-button'));
+    expect(window.location.replace).toHaveBeenCalledWith(door(RETURN_PATH, true));
+
+    await load(refusedWith('invitation_pending'));
+    await screen.findByTestId('direct-sign-in-retry-button');
+    expect(window.location.replace).not.toHaveBeenCalled();
+  });
+
+  it('a sign-in that works drops the note, so a later refusal goes to the form again', async () => {
+    window.sessionStorage.setItem(PROMPT_LOGIN_RESTART_KEY, '1');
+    await load('?redirect=%2Fapps%2Fcrm&direct=returned', {
+      user: ALICE,
+      session: { token: 'tok', expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+    await waitFor(() => expect(window.sessionStorage.getItem(PROMPT_LOGIN_RESTART_KEY)).toBeNull());
+
+    await load(refusedWith('not_member'));
+    await waitFor(() => expect(window.location.replace).toHaveBeenCalledWith(door(RETURN_PATH, true)));
   });
 });

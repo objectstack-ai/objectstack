@@ -68,6 +68,11 @@ export {
   TEMPLATE_FORMATTERS,
   MAIL_TEMPLATE_FORMATTERS,
   formatValue,
+  // Whether a hole reads a variable bound under a name, and the plain name a raw
+  // text makes: one copy, read by `@objectstack/lint` and Studio's name boxes.
+  exampleTemplateReadableName,
+  isTemplateReadableName,
+  toTemplateReadableName,
   judgeHoleFormatter,
   CURRENCY_ARGUMENT_RULE,
   // `option:object.field`, a mail template's own formatter: the rule sentence
@@ -207,6 +212,9 @@ export type { FormulaReturnDeclaration, FormulaSourceField } from './formula-ret
 // number the engine stores.
 export { toScaledDecimal, divideToPlaces, formatScaledDecimal, documentDateOf } from './home-amount-arithmetic';
 export type { ScaledDecimal } from './home-amount-arithmetic';
+// ADR-0158 U7 R2 — the base-quantity conversion arithmetic, on the same exact
+// decimals: the engine's write-time projection reads this one copy.
+export { baseQuantityByFactor, baseQuantityByRatio, unitRatioFactor, UNIT_FACTOR_PLACES } from './base-quantity-arithmetic';
 // ADR-0157 — the working-calendar arithmetic: the calendar service
 // (`@objectstack/objectql`) and the working-day formula functions count with
 // this one copy, through the one daylight-saving rule. The codes, the column

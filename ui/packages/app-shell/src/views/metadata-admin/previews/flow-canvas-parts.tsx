@@ -614,7 +614,7 @@ export function NodeCard({
         // ring when selected. The run overlay and the invalid mark keep their
         // own colors. Width and height stay the layout engine's.
         className={cn(
-          'group flex w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-left shadow-sm outline-none',
+          'group flex w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-start shadow-sm outline-none',
           'transition-[box-shadow,border-color] duration-150 ease-out',
           'focus-visible:ring-2 focus-visible:ring-primary/40',
           editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
@@ -680,9 +680,9 @@ export function NodeCard({
             e.stopPropagation();
             onToggleExpand();
           }}
-          className="absolute right-1.5 top-1.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-md border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
+          className="absolute end-1.5 top-1.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-md border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
         >
-          <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-90')} />
+          <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded ? 'rotate-90' : 'rtl:rotate-180')} />
         </button>
       )}
       {hasRegions && expanded && (

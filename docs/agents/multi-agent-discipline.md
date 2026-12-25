@@ -134,16 +134,18 @@ A check outside the required set is advisory and rides through, and an advisory 
 
 **Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set; `main`'s scheduled (4-hourly) and push runs
    carry the full battery — dogfood, e2e, `Temporal Conformance (live PG + MySQL)` — read by the publish lane before
-   any approval. Queue runs also carry the three `Dogfood Regression Gate` shards (ruling record
+   any approval. Queue runs also carry the `Dogfood Regression Gate` shards (ruling record
    6663883327), so a dogfood red shows on the queue build; `Dogfood Verify CLI` and
    `UI Published Artifacts` stay full-battery only. One exception: Temporal Conformance also runs on a queue
    entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389), and it is a required
    context again (ruling record 7238262118), so a red there ejects the entry. The `Dogfood Regression
    Gate` context is in the required set again (ruling record 6669982756), so a dogfood red ejects the entry.
 
-**The queue does not run `Test Core` or `Test UI`** (#43502, a one-week trial). Both checks report success on a
-queue run with every shard skipped. The PR run tests the head before it enters the queue, and the push run on `main`
-is the first one that tests the merge. When either suite is red there, `scheduled-full-run-card.yml` runs the failed
+**The queue runs one package of `Test Core` and no `Test UI`** (#43502, a trial; ruling record 7994413674). A queue
+run tests `@objectstack/runtime` when the group's affected set holds it or cannot be read, and a red, cancelled or
+missing shard there is a red `Test Core`. No other package's tests run, and with nothing to run both checks report
+success. The PR run tests the head before it enters the queue, and for every other package the push run on `main` is
+the first one that tests the merge. When either suite is red there, `scheduled-full-run-card.yml` runs the failed
 jobs once more; a second red files one card with the pull requests of every merge that run covers and the failing files. Fix or revert
 it within 2 hours. Rules and self-test: `scripts/ci/main-push-red.mjs`.
 
@@ -157,8 +159,8 @@ green" means every other check, and `pr-state.mjs` prints the two as NOT RUN. Th
 sha. A push run's `Queue verdict` job walks the pushed commits and reads each one's newest `merge_group` run. When
 every commit has one that is green and built on its first parent, the push runs only the main-only jobs, `Test Core`,
 `Test UI`, `Type Check UI`, `Lint UI` and the builds, keeps its Turbo seeds through seed-only dogfood legs, and records
-the queue runs in its `Borrowed queue verdict` job. `Test Core` and `Test UI` are never borrowed: the queue does not
-run them. A missing, red, running or differently based queue run, or any read failure, runs the whole battery. The
+the queue runs in its `Borrowed queue verdict` job. `Test Core` and `Test UI` are never borrowed: the queue runs
+one package of the first and none of the second. A missing, red, running or differently based queue run, or any read failure, runs the whole battery. The
 release gate re-reads the head's queue run when a borrowed push decides, and the 4-hourly schedule is unchanged.
 
 **Push runs on `main` run one at a time** (the maintainer's order of 2026-12-23). The first attempt of every push run
@@ -230,6 +232,12 @@ None of this is CI-visible (CI checks out fresh). Only
    `packages/spec/dist` (content-hash, never mtime); for every other row the prescription
    above is the whole remedy — the gate's own pass line says "existence, not freshness"
    so its green cannot be read as vouching for them.
+
+Each part of that prescription cures one row, and no other part does. The build is scoped to the packages in play:
+   `pnpm --filter '<pkg>...' build` rebuilds the package and everything it depends on, so for any package that depends
+   on the spec it refreshes `packages/spec/dist`, `.d.ts` included. `<pkg>^...` leaves the package itself out, which
+   for `@objectstack/spec` is a build of nothing. The closure is far smaller than the workspace (measured in December
+   2026: 2 build tasks for `@objectstack/formula`, 28 for `@objectstack/service-knowledge`, 137 for all).
 
 ## Why a clean merge is not a working merge
 

@@ -24,7 +24,7 @@ import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredName
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
-import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
+import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
 import { renderChildren, renderNodeSlot, cn } from '../../lib/utils';
 import { LazyIcon } from '../../lib/lazy-icon';
 import { RelatedCountStore, useRelatedCountVersion } from '../../hooks/related-count-store';
@@ -1308,8 +1308,8 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     // trigger's underline drawn over it.
     type === 'line' && !isVertical && 'h-auto rounded-none bg-transparent p-0 gap-4 shadow-[inset_0_-1px_0_var(--color-border)] w-full justify-start',
     !isVertical && 'max-w-full overflow-x-auto overflow-y-hidden',
-    !isVertical && 'data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]',
-    !isVertical && 'data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]',
+    !isVertical && 'data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] rtl:data-[overflow=end]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]',
+    !isVertical && 'data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)] rtl:data-[overflow=start]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]',
     !isVertical && 'data-[overflow=both]:[mask-image:linear-gradient(to_right,transparent,#000_2.5rem,#000_calc(100%-2.5rem),transparent)]',
     // Pin the horizontal tab strip to the top of the scroll container so
     // users keep their bearings on long record pages. Skipped for vertical
@@ -1380,7 +1380,7 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
               {item.icon && (
                 <LazyIcon
                   name={item.icon}
-                  className="mr-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
+                  className="me-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
                   aria-hidden
                 />
               )}
@@ -1391,11 +1391,11 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
                 {item.labelStr}
               </span>
               {item.approvalPending && (
-                <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
+                <span className="ms-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
               )}
               {item.count !== undefined && item.count !== null && item.count !== '' && Number(item.count) > 0 && (
                 <span
-                  className="ml-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
+                  className="ms-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
                   // The accessible name and the visible digits never disagree.
                   // Below 1000 the badge shows the number itself, so it goes in
                   // as a NUMBER and i18next selects the CLDR slot from it
@@ -2153,6 +2153,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // reconciliation. `useInlineEdit` is null outside an InlineEditProvider
   // (non-record pages), which leaves everything enabled.
   const inlineEditing = !!useInlineEdit()?.editing;
+  // objectstack#44855 — an app's action waits while the page holds unsaved
+  // changes or a save is under way: it would run on the record as it was.
+  const recordActionHold = useRecordActionHold();
   // Ambient host scope (signed-in user / app / features), fed by app-shell's
   // ExpressionProvider. Needed so header-action `visible` CEL predicates can
   // gate on `ctx.user.*` (e.g. sys_environment "Change Plan (admin)" →
@@ -2944,8 +2947,13 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     // A live inline-edit session disables actions the host flagged with
     // `disableDuringInlineEdit` (objectui#2572 item 4) — see `inlineEditing`
     // at the top of the renderer.
+    // The host's own entries are not the app's actions, so the hold is asked of
+    // the authored ones alone (objectstack#44855).
+    const heldFor = (action: any): string | undefined =>
+      authoredHeaderActionKeys.has((action?.name || action?.id || '') as string) ? recordActionHold(action) : undefined;
     const isActionDisabled = (action: any): boolean =>
       (inlineEditing && action?.disableDuringInlineEdit === true) ||
+      heldFor(action) !== undefined ||
       resolveDisabled(action?.disabled, action?.name ?? action?.id);
     // The reason a greyed-out action gives (objectui#11811) — or `undefined`
     // when it gives none. An AUTHORED action's DECLARED `disabled` earns it:
@@ -2964,7 +2972,8 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // A pending record answers `disabled`'s fallback (closed), which is not
       // a fact about the record — so it is not explained as one.
       if (headerRecordPending) return undefined;
-      if (!resolveDisabled(action?.disabled, action?.name ?? action?.id)) return undefined;
+      // The record's own reason comes first: it still stands after a save.
+      if (!resolveDisabled(action?.disabled, action?.name ?? action?.id)) return heldFor(action);
       const declared = typeof action?.disabledReason === 'string' ? action.disabledReason : '';
       if (!authoredHeaderActionKeys.has(key)) return declared.trim() !== '' ? declared : undefined;
       return declared.trim() !== ''
@@ -3000,7 +3009,10 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // and its bottom bar its 44.
       const rowHeight = !barFace && !action.size ? 'sm:h-7' : undefined;
       const actionKey = action.name || action.id || `header-action-${idx}`;
-      const pending = pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey);
+      // A host entry's `busy: true` draws the same face for work the host runs
+      // outside this row (objectstack#44729: Save while a file uploads).
+      const pending = (pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey))
+        || (isHostAction(action) && action?.busy === true);
       const disabled = isActionDisabled(action);
       const icon = typeof action.icon === 'string' ? action.icon : null;
       const disabledReason = disabledReasonFor(action);

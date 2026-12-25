@@ -70,12 +70,14 @@ import { SEARCHABLE_FIELDS_USER_TEXT } from './validate-searchable-fields.user-t
 import { OBJECT_REFERENCES_USER_TEXT } from './validate-object-references.user-text.js';
 import { FORM_LAYOUT_USER_TEXT } from './validate-form-layout.user-text.js';
 import { VISIBILITY_PREDICATES_USER_TEXT } from './validate-visibility-predicates.user-text.js';
+import { COMPONENT_TYPES_USER_TEXT } from './validate-component-types.user-text.js';
 import { PAGE_FIELD_BINDINGS_USER_TEXT } from './validate-page-field-bindings.user-text.js';
 import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user-text.js';
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
+import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
 
 /**
@@ -203,6 +205,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FORM_LAYOUT_USER_TEXT,
   VISIBILITY_PREDICATES_USER_TEXT,
   PAGE_FIELD_BINDINGS_USER_TEXT,
+  // The page writes: the near miss of a known block name.
+  COMPONENT_TYPES_USER_TEXT,
   RECORD_PAGE_HEADER_USER_TEXT,
   // The connector, permission and form-view writes: the connector credential,
   // retired permission key and form predicate advisories.
@@ -213,6 +217,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   DATASET_MEMBER_VOCABULARY_USER_TEXT,
   // The app writes: the empty-menu advisory.
   APP_SHELL_REACH_USER_TEXT,
+  // The flow writes: a variable name no text can read.
+  FLOW_VARIABLE_NAMES_USER_TEXT,
 );
 
 /**

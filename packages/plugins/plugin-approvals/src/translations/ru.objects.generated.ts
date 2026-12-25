@@ -432,6 +432,17 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Завершить делегирование",
+        successMessage: "Делегирование теперь завершится в указанное вами время.",
+        params: {
+          valid_until: {
+            helpText: "Новое время окончания должно быть раньше текущего. Чтобы убрать делегирование, которое ещё не началось, удалите его."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

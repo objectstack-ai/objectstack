@@ -28,6 +28,7 @@ export {
 
 export {
   formatDisplayNumber,
+  keepCurrencySymbolOrder,
   shouldGroupDisplayNumber,
   type DisplayNumberFormatOptions,
 } from './number-display.js';

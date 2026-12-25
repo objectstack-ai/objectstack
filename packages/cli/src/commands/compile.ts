@@ -19,6 +19,10 @@ import { collectSeedFiles, datasetsOf, placeSeedFiles } from '../utils/bundle-se
 import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bundle-connector-spec-files.js';
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
+import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import { writeBodyMaps } from '../utils/body-maps.js';
+import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
@@ -40,6 +44,7 @@ import { buildRuntimeBundle, cleanupOldRuntimeBundles } from '../utils/build-run
 import {
   printHeader,
   printKV,
+  printInfo,
   printSuccess,
   printError,
   printStep,
@@ -260,6 +265,12 @@ export default class Compile extends Command {
     // reports without refusing, and `os validate` computes the identical
     // records. Appended LAST.
     let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
+    // Files under `src` named as metadata that the config's imports never reach.
+    // A member of `warningsSoFar()`: it reports, never refuses.
+    let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
+    // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
+    // export it did not bundle for want of `capabilities`.
+    let handlerBundlingWarnings: HandlerRefusal[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -271,6 +282,8 @@ export default class Compile extends Command {
       ...picklistReferenceNotices,
       ...dependencyRangeWarnings,
       ...extensionSignUpWarnings,
+      ...unloadedMetadataFiles,
+      ...handlerBundlingWarnings,
     ];
     // [#18780] ONE rendering of the author-time advisory block, from the
     // COMPLETE list — hoisted here for the same reason the lists above are.
@@ -364,6 +377,39 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+      }
+      // 1c. A metadata file no import reaches — the call `os validate` makes at
+      //     its step 1c. Reports, never refuses.
+      unloadedMetadataFiles = findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles);
+      if (unloadedMetadataFiles.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Metadata files the config does not load (${unloadedMetadataFiles.length})`);
+        printBulletList(unloadedMetadataFiles.map((w) => `${w.path}: ${w.message}`), { noun: 'unloaded metadata file(s)' });
+      }
+
+      // 1d. [#13718] A `handler` that names a function of `logic/`: the loader
+      //     bundled it into the definition's `body`. One that cannot be bundled
+      //     stops the build whatever any flag says: this form has no runtime
+      //     module to fall back to.
+      const { refusals: unbundled, warnings: handlerWarnings, bundled: bundledHandlers } = loaded.handlerBundling;
+      // The types of what was bundled, which esbuild drops unread.
+      const handlerTypes = unbundled.length === 0 ? checkHandlerTypes(absolutePath, bundledHandlers) : { refusals: [] };
+      const handlerRefusals = [...unbundled, ...handlerTypes.refusals];
+      if (handlerTypes.note && !flags.json) printInfo(handlerTypes.note);
+      handlerBundlingWarnings = [...handlerWarnings];
+      if (handlerWarnings.length > 0 && !flags.json) {
+        console.log('');
+        for (const w of handlerWarnings) printWarning(w.message);
+      }
+      if (handlerRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: handlerRefusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`${unbundled.length > 0 ? 'Handler functions that cannot be bundled' : 'Type errors in handler functions'} (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
+        this.exit(1);
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
@@ -1624,6 +1670,7 @@ export default class Compile extends Command {
 
       const jsonContent = JSON.stringify(finalBundle, null, 2);
       fs.writeFileSync(artifactPath, jsonContent);
+      writeBodyMaps(artifactPath, loaded.handlerBundling.bundled);
 
       const sizeKB = (jsonContent.length / 1024).toFixed(1);
       const stats = collectMetadataStats(config);

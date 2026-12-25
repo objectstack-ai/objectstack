@@ -15,10 +15,20 @@
  * consistent typography, icon framing, and action grouping so individual
  * screens don't reinvent the title row.
  *
- * Layout — ONE row from the `sm` breakpoint up (objectui#12423):
+ * Layout — a page that passes no `posture` (a dashboard, a report, the
+ * approvals inbox and the console's other pages) draws the list page's bar
+ * from 768px up (objectstack#43766): 48px (`PAGE_BAR_HEIGHT`), a 16px icon,
+ * the title at 14px as the page's `h1`, and every action of the page 28px
+ * high, whatever size the page gave it. The description waits behind the info
+ * icon (`PageHeaderDescription`); a crumb, being a link, stays in the bar:
+ *   [icon] Title (i) [kind] | crumb           [refresh] [actions...]
+ * On a phone it is ONE taller row (objectui#12423), and the crumb and the
+ * description on a line of their own under it, which wraps
+ * (`PageHeaderPhoneDescription`, objectstack#44686); a page without them draws
+ * the row alone:
  *   [accent hairline]
- *   [icon] Title [kind] | crumb › subtitle…   [refresh] [actions...]
- * Below `sm` the subtitle is hidden, so a phone draws icon, title and actions.
+ *   [icon tile] Title [kind]                       [refresh] [actions...]
+ *   crumb › description
  *
  * Setup posture — inside the Setup app (objectui#12606) the description sits
  * UNDER the title, so every Setup LIST page (a `sys_*` list, a metadata type,
@@ -30,7 +40,7 @@
  *   [32px tile] Title (18px / 600) [kind]          [refresh] [actions...]
  *               crumb › description (13px, muted)
  * The posture is read off the route (`useInSetupApp`), not passed by the
- * page, so a console page outside Setup keeps the one-row header.
+ * page, so a console page outside Setup keeps the page bar.
  *
  * List posture — an object's list page passes `posture="list"`
  * (objectstack#35548): one bar, 48px from 768px up (`PAGE_BAR_HEIGHT`,
@@ -52,29 +62,32 @@
  * `foldedActions`: its primary action and its `⋯` menu holding the rest. When
  * the header is too narrow for `actions` and its text, it draws that instead,
  * so the actions fold before the title or the description is cut:
- *   [icon] Title [kind] | the whole description   [refresh] [primary] [⋯]
+ *   [icon] Title (i) [kind]                       [refresh] [primary] [⋯]
  *
  * The compact form — a page may opt in with `compactBelow` (objectstack#35446):
- * while the one-row header is narrower than that, it drops the description and
- * draws `foldedActions` whatever the text needs, so a main area narrowed by a
+ * while the header is narrower than that, it draws no description beside the
+ * title and draws `foldedActions` whatever the text needs, so a main area narrowed by a
  * docked panel, a small window or the record drawer gets a short header row:
  *   [icon] Title [kind]                            [refresh] [primary] [⋯]
  *
  * The shell's group — where the shell turns it on (objectstack#36111), the
  * top-right button group (`ShellPageActions`: comments, help, Ask AI) ends
  * the action cluster in every posture, behind a hairline:
- *   [icon] Title [kind] | crumb › subtitle…   [actions...] | [group]
+ *   [icon] Title (i) [kind]                   [actions...] | [group]
  *
  * The assistant's words yield first (objectstack#37858) — when the header
  * runs out of room, the group's Ask AI button draws its icon alone before
- * the page's own actions fold and before the title is cut. The description
- * of a page that offers no fold is cut first, as it always was.
+ * the page's own actions fold and before the title is cut. A description
+ * drawn beside the title of a page that offers no fold is cut first.
  */
 
 import * as React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button, cn, PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { useInSetupApp } from '../console/setupApp.js';
+import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
+import { PageHeaderDescription } from './PageHeaderDescription.js';
+import { PageHeaderPhoneDescription } from './PageHeaderPhoneDescription.js';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from './shellPageActionsSlot.js';
 
 /**
@@ -108,9 +121,11 @@ export interface ConsolePageHeaderProps {
   /** Page title (required, becomes <h1>). */
   title: React.ReactNode;
   /**
-   * Optional secondary line, drawn inline after the title behind a hairline
-   * divider and truncated to the row (objectui#12423; it sat beneath the
-   * title before). `subtitle` is the only spelling this component accepts.
+   * Optional description of the page. From 768px up it is read behind the
+   * info icon beside the title (objectstack#43766); on a phone it is a line
+   * under the title row, which wraps (objectstack#44686). Setup's posture draws it under the title; the list and
+   * the column posture draw none. `subtitle` is the only spelling this
+   * component accepts.
    *
    * It used to be `description`, which made one concept carry two key names
    * one package apart: `@objectstack/spec/ui`'s `PageHeaderProps` declares
@@ -143,7 +158,8 @@ export interface ConsolePageHeaderProps {
    * A leading icon that draws its own square — an object's `ObjectIconTile`
    * (objectstack#35985), so the page names its object in the colour the menu
    * draws it in. Drawn as given, in every posture, in place of `icon`: no
-   * accent chip around it and no forced glyph size inside it.
+   * accent chip around it and no forced glyph size inside it. The page bar
+   * draws it at the size a list page's bar has it in (20px).
    */
   iconTile?: React.ReactNode;
   /**
@@ -154,8 +170,10 @@ export interface ConsolePageHeaderProps {
   badge?: React.ReactNode;
   /**
    * Leading crumb(s), drawn at the start of the description line — the
-   * settings page's "All settings" link (objectui#12606). It never sits above
-   * the title, so the title lands where every other page's does.
+   * settings page's "All settings" link (objectui#12606). The page bar has no
+   * such line, and draws it after the title behind a hairline: a link is not
+   * put behind the info icon. It never sits above the title, so the title
+   * lands where every other page's does.
    */
   breadcrumb?: React.ReactNode;
   /**
@@ -184,9 +202,9 @@ export interface ConsolePageHeaderProps {
   foldedActions?: React.ReactNode;
   /**
    * Opt-in compact form for a narrow header (objectstack#35446): while the
-   * one-row header is narrower than this many pixels, the description (and
-   * the hairline before it) is not drawn and `foldedActions`, when given, is
-   * drawn in place of `actions`. At this width and above the header behaves
+   * header is narrower than this many pixels, no description or crumb (nor
+   * the hairline before them) is drawn beside the title and `foldedActions`,
+   * when given, is drawn in place of `actions`. At this width and above the header behaves
    * exactly as without it. Read from the header's own width, never the
    * viewport's, so any narrowing of the main area counts. Setup's posture,
    * whose description sits on its own line, ignores it. A page that passes
@@ -219,7 +237,8 @@ export interface ConsolePageHeaderProps {
   sticky?: boolean;
   /**
    * `'list'` — the object list page's bar (objectstack#35548). Absent ⇒
-   * the one-row header above. Ignored inside the Setup app.
+   * the same bar with the page's description behind an info icon. Ignored
+   * inside the Setup app.
    *
    * `'column'` — a metadata column page's bar (ADR-0167 D3): the name
    * as plain text, not a heading, and no subtitle. Drawn inside the Setup app
@@ -273,6 +292,10 @@ export function PageHeader({
   const setup = inSetup && !column;
   // objectstack#35548 — the list page's bar; Setup's posture outranks it.
   const list = (posture === 'list' && !setup) || column;
+  // objectstack#43766 — every other page outside Setup draws that bar too,
+  // from the width where the list's stops being a phone's.
+  const phone = usePhoneViewport();
+  const pageBar = !setup && !list && !phone;
 
   // objectui#12705 — the actions fold before the text is cut.
   const canFold = foldedActions != null && foldedActions !== false;
@@ -285,10 +308,11 @@ export function PageHeader({
     setup,
     setup ? undefined : compactBelow,
     renderShellGroup !== null,
+    pageBar,
   );
   const drawnActions = canFold && (folded || compact) ? foldedActions : actions;
 
-  const refreshButton = refresh ? <PageHeaderRefresh refresh={refresh} /> : null;
+  const refreshButton = refresh ? <PageHeaderRefresh refresh={refresh} className={pageBar ? 'h-7 w-7' : undefined} /> : null;
 
   // objectstack#36112 — the sidebar's expand button, at the left edge while
   // the sidebar is collapsed (it draws nothing otherwise).
@@ -304,7 +328,7 @@ export function PageHeader({
       data-folded={canFold ? String(folded || compact) : undefined}
     >
       {refreshButton}
-      {drawnActions}
+      {pageBar && drawnActions ? <div className={PAGE_BAR_ACTIONS}>{drawnActions}</div> : drawnActions}
       {renderShellGroup && pageActions && (
         <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" data-testid="page-header-shell-divider" />
       )}
@@ -320,7 +344,7 @@ export function PageHeader({
       className={cn(
         'relative shrink-0 border-b bg-background z-10',
         list && 'h-11',
-        list && PAGE_BAR_HEIGHT,
+        (list || pageBar) && PAGE_BAR_HEIGHT,
         sticky &&
           'sticky top-0 bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/75',
         className,
@@ -331,8 +355,8 @@ export function PageHeader({
     >
       {/* Accent hairline — a 2px gradient strip that fades to transparent at
           both edges. Picks up the app's accent color, or the default primary
-          token. Decorative only, and not on the list bar. */}
-      {!list && (
+          token. Decorative only, and not on a page bar. */}
+      {!list && !pageBar && (
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-80"
@@ -373,6 +397,33 @@ export function PageHeader({
           </div>
           {trailing}
         </div>
+      ) : pageBar ? (
+        <div className="flex h-full items-center justify-between gap-3 px-4">
+          {leading}
+          <div ref={textRef} className={cn('flex min-w-0 flex-1 items-center gap-2', PAGE_BAR_ICON_TILE)}>
+            {iconTile ?? (icon && (
+              <span className="flex shrink-0 text-muted-foreground [&_svg]:h-4 [&_svg]:w-4" data-testid="page-header-icon">
+                {icon}
+              </span>
+            ))}
+            {/* It shrinks, unlike the list's: the info icon and the kind after
+                it stay whole beside a title too long for the bar. */}
+            <PageTitle className="min-w-0 truncate text-sm font-medium leading-5 text-foreground">
+              {title}
+            </PageTitle>
+            {subtitle && <PageHeaderDescription>{subtitle}</PageHeaderDescription>}
+            {badge}
+            {breadcrumb && !compact && (
+              <>
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                <p ref={descriptionRef} className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                  {breadcrumb}
+                </p>
+              </>
+            )}
+          </div>
+          {trailing}
+        </div>
       ) : setup ? (
         <div className="flex justify-between items-center gap-3 py-3 px-4 sm:px-6">
           {leading}
@@ -401,34 +452,27 @@ export function PageHeader({
           {trailing}
         </div>
       ) : (
-        <div className="flex justify-between items-center gap-3 py-2.5 sm:py-2 px-4 sm:px-6">
-          {leading}
-          {/* One row: icon, title, then the subtitle behind a hairline — all
-              siblings of this flex row, so nothing wraps beneath the title
-              (objectui#12423). `min-h-9` floors the row at the chip's `h-9`, so
-              a header with no icon and no action is as tall as one with them
-              (objectui#12553). It sits here, not on the padded row above: under
-              `border-box` a min-height there would count that row's padding. */}
-          <div ref={textRef} className="flex items-center gap-2.5 min-w-0 flex-1 min-h-9">
-            {iconTile ?? (icon && <IconTile size="row">{icon}</IconTile>)}
-            {/* The 60 % cap keeps room for the description beside the title;
-                the compact form draws none, so its title takes the whole row
-                (objectstack#35446). */}
-            <PageTitle className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
-              {title}
-            </PageTitle>
-            {badge}
-            {(subtitle || breadcrumb) && !compact && (
-              <>
-                <span aria-hidden="true" className="hidden sm:block h-4 w-px shrink-0 bg-border" />
-                <p ref={descriptionRef} className="hidden sm:block min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                  {breadcrumb}
-                  {subtitle}
-                </p>
-              </>
-            )}
+        <div className="py-2.5 sm:py-2 px-4 sm:px-6">
+          <div className="flex justify-between items-center gap-3">
+            {leading}
+            {/* One row: icon, title, kind (objectui#12423). `min-h-9` floors it
+                at the chip's `h-9`, so a header with no icon and no action is
+                as tall as one with them (objectui#12553). */}
+            <div ref={textRef} className="flex items-center gap-2.5 min-w-0 flex-1 min-h-9">
+              {iconTile ?? (icon && <IconTile size="row">{icon}</IconTile>)}
+              <PageTitle className="min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight">
+                {title}
+              </PageTitle>
+              {badge}
+            </div>
+            {trailing}
           </div>
-          {trailing}
+          {(subtitle || breadcrumb) && !compact && (
+            <PageHeaderPhoneDescription>
+              {breadcrumb}
+              {subtitle}
+            </PageHeaderPhoneDescription>
+          )}
         </div>
       )}
     </div>
@@ -450,13 +494,19 @@ export function PageTitle({ className, children }: { className?: string; childre
  * before its actions, and by a hand-built column page beside its title on a
  * phone, where no bar is drawn (`ColumnPage`, ADR-0167 D7).
  */
-export function PageHeaderRefresh({ refresh }: { refresh: NonNullable<ConsolePageHeaderProps['refresh']> }) {
+export function PageHeaderRefresh({
+  refresh,
+  className,
+}: {
+  refresh: NonNullable<ConsolePageHeaderProps['refresh']>;
+  className?: string;
+}) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className="h-8 w-8 max-md:size-11 shrink-0"
+      className={cn('h-8 w-8 max-md:size-11 shrink-0', className)}
       onClick={refresh.onRefresh}
       disabled={refresh.busy}
       aria-label={refresh.label}
@@ -484,7 +534,13 @@ export function PageHeaderRefresh({ refresh }: { refresh: NonNullable<ConsolePag
  * Without layout (no `ResizeObserver`, every width 0) nothing ever overflows
  * and the header stays unfolded.
  */
-function useActionsFold(canFold: boolean, setup: boolean, compactBelow: number | undefined, shellGroup: boolean) {
+function useActionsFold(
+  canFold: boolean,
+  setup: boolean,
+  compactBelow: number | undefined,
+  shellGroup: boolean,
+  titleShrinks: boolean,
+) {
   const rootRef = React.useRef<HTMLDivElement>(null);
   // objectstack#35446 — the opt-in compact form, read from the header's own
   // width. Without layout (width 0) the header is never compact.
@@ -528,7 +584,7 @@ function useActionsFold(canFold: boolean, setup: boolean, compactBelow: number |
       // The description counts only where the page offers the fold — the
       // fold is what protects it; a page without one cuts it, as before.
       const contentOver =
-        canFold && !nextCompact ? textOverflow(groupText, descriptionRef.current, setup) : Number.NEGATIVE_INFINITY;
+        canFold && !nextCompact ? textOverflow(groupText, descriptionRef.current, setup, titleShrinks) : Number.NEGATIVE_INFINITY;
       const clusterWidth = groupCluster.getBoundingClientRect().width;
       if (!assistantIconOnlyRef.current) {
         withWordsWidthRef.current = clusterWidth;
@@ -563,7 +619,7 @@ function useActionsFold(canFold: boolean, setup: boolean, compactBelow: number |
     const text = textRef.current;
     if (!cluster || !text) return;
     const clusterWidth = cluster.getBoundingClientRect().width;
-    const overflow = textOverflow(text, descriptionRef.current, setup);
+    const overflow = textOverflow(text, descriptionRef.current, setup, titleShrinks);
     let next: boolean;
     if (!foldedRef.current) {
       unfoldedWidthRef.current = clusterWidth;
@@ -607,9 +663,11 @@ function useActionsFold(canFold: boolean, setup: boolean, compactBelow: number |
  * How many pixels the header's text needs beyond the room it has: positive
  * when the title or the description is clipped, negative by the slack left.
  *
- * - One row: the text block holds the icon, the title (which never shrinks),
- *   the kind chip, the hairline and the description; only the description is
- *   drawn at less than its content, so its content width is what is needed.
+ * - One row: the text block holds the icon, the title, the kind chip and, in
+ *   the page bar, the hairline and the crumb. The crumb is drawn at less than
+ *   its content, so its content width is what is needed; so is the title's in
+ *   the page bar, where the title shrinks too (`titleShrinks`). On a phone the
+ *   description is under the row and takes no room in it.
  * - Setup: the title line and the description share one column, which needs
  *   the wider of the two.
  *
@@ -617,7 +675,12 @@ function useActionsFold(canFold: boolean, setup: boolean, compactBelow: number |
  * spans the whole text even where the line is cut, so the description's own
  * markup stays as it is.
  */
-function textOverflow(text: HTMLElement, description: HTMLElement | null, setup: boolean): number {
+function textOverflow(
+  text: HTMLElement,
+  description: HTMLElement | null,
+  setup: boolean,
+  titleShrinks: boolean,
+): number {
   const descriptionNeeds = description ? contentWidth(description) : 0;
   if (setup) {
     const titleLine = text.firstElementChild as HTMLElement | null;
@@ -626,7 +689,10 @@ function textOverflow(text: HTMLElement, description: HTMLElement | null, setup:
       : 0;
     return Math.max(titleNeeds, descriptionNeeds) - text.clientWidth;
   }
-  const needs = childrenWidth(text, (child) => (child === description ? descriptionNeeds : undefined));
+  const needs = childrenWidth(text, (child) => {
+    if (child === description) return descriptionNeeds;
+    return titleShrinks && child.tagName === 'H1' ? child.scrollWidth : undefined;
+  });
   return needs - text.clientWidth;
 }
 
@@ -676,7 +742,21 @@ function contentWidth(element: HTMLElement): number {
 }
 
 /**
- * The accent-tinted icon chip: 36px in the one-row header, 32px in Setup's
+ * The page's own actions in the page bar (objectstack#43766): each button and
+ * link 28px high, the height of the list bar's and of the shell's group,
+ * whatever size the page gave it, so no page opts in. `flex` with the
+ * cluster's own gap, since the actions are often a fragment.
+ */
+const PAGE_BAR_ACTIONS =
+  'flex items-center gap-2 [&_:is(a,button)]:h-7 [&_:is(a,button)]:min-h-0 [&_:is(a,button)]:py-0';
+
+/** A page's own icon tile in the page bar: a list bar's 20px tile, at whatever size the page drew it. */
+const PAGE_BAR_ICON_TILE =
+  '[&>[data-object-icon-tile]]:h-5 [&>[data-object-icon-tile]]:w-5 [&>[data-object-icon-tile]]:rounded-[5px] ' +
+  '[&>[data-object-icon-tile]_svg]:h-3! [&>[data-object-icon-tile]_svg]:w-3!';
+
+/**
+ * The accent-tinted icon chip: 36px on a phone, 32px in Setup's
  * (objectui#12606). Auto-sizes any nested SVG so callers don't have to think
  * about sizing inside the chip.
  */

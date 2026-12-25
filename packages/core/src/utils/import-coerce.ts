@@ -40,6 +40,7 @@ import { isUninterpretableTemporalComparand } from './temporal-comparand.js';
 import { zonedWallClockToUtcMs, type WallClockParts } from './datetime.js';
 import { exactNumberOf, isInexactInteger } from './exact-number.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import type { UnitResolver } from './import-unit-names.js';
 import {
   SINGLE_OPTION_TYPES as OPTION_TYPES,
   MULTI_OPTION_TYPES,
@@ -277,6 +278,8 @@ export interface CoerceContext {
    * Absent → only a field's own `dependsOn` scopes a lookup.
    */
   referenceMasters?: (referenceObject: string) => Promise<readonly ReferenceMaster[]>;
+  /** Reads a unit's name or symbol into its code (#44370). Absent → a unit cell is stored as written. */
+  resolveUnit?: UnitResolver;
   /**
    * Locale of the importing principal (`ExecutionContext.locale`). Cell-coercion
    * failures land in the same row report as the engine's validation errors, so
@@ -387,13 +390,14 @@ export function parseBooleanCell(raw: unknown): boolean | undefined {
 
 /**
  * The one comma placement a numeric cell may carry: a thousands grouping of the
- * integer part — an optional sign, 1 to 3 leading digits, then one or more
- * groups of exactly three digits, ending the integer part (end of cell, `.` or
- * the exponent marker follows) — and no comma anywhere after it. `1,000`,
- * `12,345.67`, `-1,234,567` match; `3,14`, `1,5`, `1.000,5`, `1,2,3`,
- * `1234,567`, `1,0000` and `12,345.6,7` do not.
+ * integer part — an optional sign, 1 to 3 leading digits of which the first is
+ * not `0`, then one or more groups of exactly three digits, ending the integer
+ * part (end of cell, `.` or the exponent marker follows) — and no comma
+ * anywhere after it. `1,000`, `12,345.67`, `-1,234,567` match; `3,14`, `1,5`,
+ * `1.000,5`, `1,2,3`, `1234,567`, `1,0000`, `12,345.6,7`, `0,755` and
+ * `012,345` do not.
  */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
 
 /**
  * Parse a numeric cell, tolerating the punctuation spreadsheets add: thousands
@@ -403,13 +407,13 @@ const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
  * a finite number.
  *
  * A comma is a thousands separator and nothing else, and only where it groups
- * thousands (#20497): 1 to 3 leading digits, then groups of exactly three,
- * and only before any `.` (`1,000`, `12,345.67`) — see
+ * thousands (#20497): 1 to 3 leading digits, the first not `0`, then groups of
+ * exactly three, and only before any `.` (`1,000`, `12,345.67`) — see
  * {@link THOUSANDS_GROUPED_INTEGER}. Any other comma makes the cell
  * unparseable (`undefined`, so the row's `invalid_number` error), never a
  * different number: a decimal-comma spelling (`3,14`, `1,5`, `1.000,5`) or a
  * stray comma (`1,2,3`) used to have every comma stripped and was stored as
- * `314`, `15`, `1.0005`, `123`. No locale is guessed — `1,500` is always one
+ * `314`, `15`, `1.0005`, `123`, and `0,755` as `755` (#44691). No locale is guessed — `1,500` is always one
  * thousand five hundred, never 1.5 — so a file written with a decimal comma is
  * refused cell by cell rather than read as some other value.
  */
@@ -1037,6 +1041,17 @@ async function coerceCell(
   // engine expects; a single-value attachment passes through untouched below.
   if (FILE_TYPES.has(t) && isMultiValueField(meta)) {
     return { value: splitMulti(raw) };
+  }
+
+  // [#44370] A unit code column: a cell naming one unit stores its code. A cell
+  // naming none goes on as written, for the engine's membership check to refuse.
+  if (meta?.unitCode && ctx.resolveUnit && typeof raw === 'string') {
+    const cell = trim ? raw.trim() : raw;
+    const match = await ctx.resolveUnit(cell, meta.unitCode.dimension);
+    if (match.ambiguous) {
+      return coerceError(meta, field, 'unit_ambiguous', 'import_unit_ambiguous', cell, ctx, { codes: match.ambiguous.join(', ') });
+    }
+    return { value: match.code ?? cell };
   }
 
   // Everything else (text, email, phone, json, html, single file, …): pass

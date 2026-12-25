@@ -1,6 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { IDataEngine } from '@objectstack/spec/contracts';
+import type { IDataEngine, MarkReadOptions } from '@objectstack/spec/contracts';
+import { memberOrganizationsOf, memberOrganizationsWhere } from '@objectstack/core';
+import { runInSavepoint } from '@objectstack/objectql';
 import { isUniqueViolationError } from '@objectstack/types';
 import type {
     ChannelAvailability,
@@ -365,7 +367,8 @@ export class MessagingService {
     /** [#32512] Whether a failed organization-existence read has been said — once per service, see {@link DeletedOrganizations}. */
     private organizationReadFaultAnnounced = false;
     private readonly now: () => string;
-    private readonly resolver: RecipientResolver;
+    /** Who an emit reaches, and whether a queued delivery still may be sent (the dispatcher's question). */
+    readonly resolver: RecipientResolver;
     private readonly preferences: PreferenceResolver;
     private outbox?: INotificationOutbox;
     /** [#17610] Fired after an `emit()` enqueues deliveries — see {@link setOutbox}. */
@@ -841,17 +844,24 @@ export class MessagingService {
      * and never served: not listed and not counted in `unreadCount`. See
      * {@link DeletedOrganizations}.
      *
+     * [ADR-0093 D8.1] `opts.organizations` is the caller's current
+     * memberships, filled by the door that authenticated them: who reads a
+     * notice of an organization is a member of it. A notice that names one of
+     * them, or no organization at all, is listed and counted; it narrows the
+     * read itself, so the window stays a full page. Omitted, nothing is
+     * narrowed by organization.
+     *
      * Returns the REST contract shape: `{ notifications, unreadCount }`.
      */
     async listInbox(
         userId: string,
-        opts: { read?: boolean; type?: string; limit?: number } = {},
+        opts: { read?: boolean; type?: string; limit?: number; organizations?: readonly string[] } = {},
     ): Promise<{ notifications: InboxNotificationView[]; unreadCount: number }> {
         const data = this.ctx.getData?.();
         if (!data || !userId) return { notifications: [], unreadCount: 0 };
 
         const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
-        const userWhere: Record<string, unknown> = { user_id: userId };
+        const userWhere: Record<string, unknown> = { user_id: userId, ...memberOrganizationsWhere(opts.organizations) };
         if (opts.type) userWhere.topic = opts.type;
 
         // [#32512] A deleted organization's rows are kept (engine-owned) but
@@ -941,13 +951,16 @@ export class MessagingService {
      * @param caller The caller's execution context. The recipient is read
      *               from its `userId` and from nothing else.
      * @param opts   Same window/filter options as {@link listInbox}, forwarded
-     *               unchanged.
+     *               unchanged. The organizations served are the caller's own
+     *               memberships, read off the same context as the recipient.
      */
     async listInboxAsCaller(
         caller: InboxCaller | undefined,
         opts: { read?: boolean; type?: string; limit?: number } = {},
     ): Promise<{ notifications: InboxNotificationView[]; unreadCount: number }> {
-        return this.listInbox(resolveInboxRecipient(caller, 'listInboxAsCaller', 'listInbox(userId, opts)'), opts);
+        const recipient = resolveInboxRecipient(caller, 'listInboxAsCaller', 'listInbox(userId, opts)');
+        const organizations = memberOrganizationsOf(caller);
+        return this.listInbox(recipient, { ...opts, ...(organizations !== undefined ? { organizations } : {}) });
     }
 
     /**
@@ -1052,8 +1065,16 @@ export class MessagingService {
      * target-user parameter to get wrong. This signature stays as it is: it is
      * the published `INotificationService` contract, and the REST door needs
      * exactly it.
+     *
+     * `opts.organizations` bounds it as it bounds {@link listInbox}: a notice
+     * of an organization the caller is no member of is, to this call, one they
+     * were never sent.
      */
-    async markRead(userId: string, ids: readonly string[]): Promise<{ success: boolean; readCount: number }> {
+    async markRead(
+        userId: string,
+        ids: readonly string[],
+        opts: MarkReadOptions = {},
+    ): Promise<{ success: boolean; readCount: number }> {
         const data = this.ctx.getData?.();
         if (!data || !userId || !ids?.length) return { success: true, readCount: 0 };
         const at = this.now();
@@ -1062,7 +1083,7 @@ export class MessagingService {
             const nid = String(id ?? '');
             if (!nid) continue;
             try {
-                readCount += await this.upsertReadReceipt(data, userId, nid, at);
+                readCount += await this.upsertReadReceipt(data, userId, nid, at, opts);
             } catch (err) {
                 this.ctx.logger.warn(`[messaging] markRead failed for '${nid}': ${(err as Error).message}`);
             }
@@ -1112,11 +1133,13 @@ export class MessagingService {
      * shortfall). What bounds a pathological inbox instead is that the work is
      * idempotent and resumable — a failed receipt write is logged, skipped, and
      * picked up by the next sweep.
+     *
+     * `opts.organizations` bounds the sweep as it bounds {@link listInbox}.
      */
-    async markAllRead(userId: string): Promise<{ success: boolean; readCount: number }> {
+    async markAllRead(userId: string, opts: MarkReadOptions = {}): Promise<{ success: boolean; readCount: number }> {
         const data = this.ctx.getData?.();
         if (!data || !userId) return { success: true, readCount: 0 };
-        return this.markRead(userId, await this.unreadNotificationIds(data, userId));
+        return this.markRead(userId, await this.unreadNotificationIds(data, userId, opts), opts);
     }
 
     /* ------------------------------------------------------------------ */
@@ -1161,7 +1184,7 @@ export class MessagingService {
         caller: InboxCaller | undefined,
         ids: readonly string[],
     ): Promise<{ success: boolean; readCount: number }> {
-        return this.markRead(resolveInboxRecipient(caller, 'markReadAsCaller'), ids);
+        return this.markRead(resolveInboxRecipient(caller, 'markReadAsCaller'), ids, { organizations: memberOrganizationsOf(caller) });
     }
 
     /**
@@ -1176,7 +1199,7 @@ export class MessagingService {
     async markAllReadAsCaller(
         caller: InboxCaller | undefined,
     ): Promise<{ success: boolean; readCount: number }> {
-        return this.markAllRead(resolveInboxRecipient(caller, 'markAllReadAsCaller'));
+        return this.markAllRead(resolveInboxRecipient(caller, 'markAllReadAsCaller'), { organizations: memberOrganizationsOf(caller) });
     }
 
     /**
@@ -1201,10 +1224,10 @@ export class MessagingService {
      * not in this sweep: filed as #6448 (dormant — the single `emit()` ingress
      * always carries an event id, so only data written around it can be null).
      */
-    private async unreadNotificationIds(data: IDataEngine, userId: string): Promise<string[]> {
+    private async unreadNotificationIds(data: IDataEngine, userId: string, opts: MarkReadOptions): Promise<string[]> {
         const [rows, stateByNotif] = await Promise.all([
             data.find(INBOX_OBJECT, {
-                where: { user_id: userId },
+                where: { user_id: userId, ...memberOrganizationsWhere(opts.organizations) },
                 fields: ['notification_id'],
             }, { context: INBOX_SYSTEM_CONTEXT }) as Promise<Array<Record<string, unknown>>>,
             this.readReceiptStates(data, userId),
@@ -1248,8 +1271,11 @@ export class MessagingService {
         userId: string,
         notificationId: string,
         at: string,
+        opts: MarkReadOptions,
     ): Promise<number> {
-        const where = { notification_id: notificationId, user_id: userId, channel: 'inbox' };
+        const where = {
+            notification_id: notificationId, user_id: userId, channel: 'inbox', ...memberOrganizationsWhere(opts.organizations),
+        };
         const flipToRead = async (): Promise<boolean> => {
             // Under INBOX_SYSTEM_CONTEXT: the read is keyed on `user_id`, and the
             // update addresses only the id that read returned.
@@ -1268,7 +1294,7 @@ export class MessagingService {
         // No receipt keyed on this user, so no `delivered` one either: the
         // inbox message is the only delivery evidence left. Without it the id
         // was never delivered to this user — write nothing, count nothing.
-        if (!(await this.inboxMessageNames(data, userId, notificationId))) return 0;
+        if (!(await this.inboxMessageNames(data, userId, notificationId, opts))) return 0;
 
         // Delivered, and no receipt yet — insert one. findOne→insert is
         // check-then-act, so a concurrent mark-read (or the best-effort `delivered` write still in
@@ -1328,9 +1354,10 @@ export class MessagingService {
         data: IDataEngine,
         userId: string,
         notificationId: string,
+        opts: MarkReadOptions,
     ): Promise<boolean> {
         const message = await data.findOne(INBOX_OBJECT, {
-            where: { user_id: userId, notification_id: notificationId },
+            where: { user_id: userId, notification_id: notificationId, ...memberOrganizationsWhere(opts.organizations) },
             fields: ['id'],
         }, { context: INBOX_SYSTEM_CONTEXT });
         return message != null;
@@ -1943,7 +1970,13 @@ export class MessagingService {
         // engine no longer checks that `actor_id` names a user, so the producer
         // keeps that refusal (see assertActorReferenceResolves).
         await assertActorReferenceResolves(data, NOTIFICATION_EVENT_OBJECT, row.actor_id);
-        const created = await data.insert(NOTIFICATION_EVENT_OBJECT, row, { context: FAN_OUT_SYSTEM_CONTEXT });
+        const insert = () => data.insert(NOTIFICATION_EVENT_OBJECT, row, { context: FAN_OUT_SYSTEM_CONTEXT });
+        // `emit()` goes on when the unique key refuses this row, and a caller's
+        // open transaction must be able to: PostgreSQL ends a transaction on a
+        // refused statement, and the caller's own rows with it. Hence the
+        // savepoint, around this one insert and nothing of the fan-out.
+        // Without a key nothing is raced for.
+        const created = input.dedupKey ? await runInSavepoint(data, insert) : await insert();
         const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
         const stored: unknown = Array.isArray(created) ? created[0] : created;
         const organizationId = stored !== null && typeof stored === 'object'

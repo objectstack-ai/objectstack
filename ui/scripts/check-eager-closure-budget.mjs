@@ -2613,6 +2613,22 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // one, `i18n-runtime` +203 (the `grid-import` loader: every module of
   // `packages/i18n` that is no catalogue sits in that eager chunk), none other
   // moving by more than 10 bytes. ⛔ Not moved: this ceiling and its baseline, for the reason above.
+  //
+  // READ, ⛔ not moved, by objectstack#43743 (2026-12-23): `main` sat 16 bytes under this line, so
+  // the one key objectstack#42983 adds (43 bytes) put its PR over it. Three
+  // groups that one page each reads (`linkedAccounts`, `connectorConnections`,
+  // `publicFormsSetup`) left the eleven packs for the lazy `settings-pages`
+  // namespace (`packages/i18n/src/namespaces/settings-pages/`). On two console
+  // builds (`CI=true VITE_BASE_PATH=/console/ pnpm exec vite build` in
+  // `apps/console`, reading `apps/console/dist/eager-closure.json`) at
+  // `33c2c3c4` (`main`) and at that branch, the new key included, this chunk
+  // read 80,584 -> 78,198 gzipped bytes, headroom 16 -> 2,402. The eager
+  // closure read 1,418,150 -> 1,416,322 (-1,828). The namespace's loader is in
+  // a lazy chunk of its own, as `marketplace`'s is; `I18nNamespaceGate`, which
+  // lazy pages now share with the organization pages, became an eager chunk of
+  // its own (562 bytes, 158 of them out of `index`), and no other chunk moved
+  // by more than 67 bytes. ⛔ Not moved: this ceiling and its baseline, for the
+  // reason in the entry above.
   'i18n-locale-en': 80_600,
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it

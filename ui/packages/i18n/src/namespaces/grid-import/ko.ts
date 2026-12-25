@@ -64,6 +64,7 @@ const ko = {
       validateHint: "가져오기 전에 모든 행을 서버에서 검사합니다.",
       validatePassed: "{{ok}}행 모두 유효합니다.",
       validateFailed: "유효 {{ok}}행, 오류 {{errors}}행.",
+      validateAppMayFill: "다음 빈 필드는 저장할 때 앱이 채울 수 있습니다: {{fields}}. 계속 비어 있는 행은 가져오지 않습니다.",
       errorRowPrefix: "{{row}}행: ",
       referenceNotFound: "\"{{value}}\"과(와) 일치하는 레코드가 없습니다",
       referenceAmbiguous: "\"{{value}}\"이(가) 여러 레코드와 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
@@ -106,6 +107,7 @@ const ko = {
       undoPartial: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_one: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_other: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
+      undoUnrecorded: "가져오기를 가능한 범위에서 되돌렸습니다. 파일의 {{from}}~{{to}}행을 쓰는 중에 가져오기가 중단되어, 이 행의 레코드에는 가져온 값이 남아 있을 수 있습니다. 확인해 주세요.",
       jobStatus: {
         pending: "대기 중",
         running: "실행 중",

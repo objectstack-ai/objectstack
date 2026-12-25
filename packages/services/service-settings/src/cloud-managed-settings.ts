@@ -127,7 +127,7 @@ export interface CloudManagedNamespaceRule {
  * and the per-provider sections (models and credentials), the generation
  * defaults (temperature, max output, timeout) and the embedder (its provider,
  * model and credentials). The conversation-title
- * and observability keys stay served. Its `test` / `test_embedder` buttons and
+ * keys stay served. Its `test` / `test_embedder` buttons and
  * each provider's `test_<provider>` exercise the hidden credentials, and `reset`
  * clears every stored `ai` row, hidden ones included, so all of them are refused.
  */
@@ -167,7 +167,7 @@ export const CLOUD_MANAGED_HIDDEN_SETTINGS: Readonly<Record<string, CloudManaged
 
 /** The keys of `ai` a hosted environment still serves — the complement, pinned. */
 export const CLOUD_MANAGED_SERVED_AI_KEYS: readonly string[] = Object.freeze([
-  'title_generation_enabled', 'title_max_length', 'trace_enabled', 'log_prompts',
+  'title_generation_enabled', 'title_max_length',
 ]);
 
 /** The `details` a cloud-managed refusal carries. */

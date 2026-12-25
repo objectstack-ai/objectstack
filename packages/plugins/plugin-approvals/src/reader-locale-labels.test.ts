@@ -313,6 +313,12 @@ describe('[#35384] the object label in the declared sourceLocale reads as author
  */
 describe('[#35384] the flow, approval step and position labels in the declared sourceLocale read as authored', () => {
   const EN = { [flowLabelKey('other_flow')]: 'Other flow' };
+  /** [#43800] The engine these items are registered in: every one belongs to one package. */
+  const PKG = 'com.acme.crm';
+  const owned = {
+    getSchema: (name: string) => ({ name, label: 'Account', _packageId: PKG }),
+    registry: { getItem: (_type: string, name: string) => ({ name, _packageId: PKG }) },
+  };
   const declared = (sourceLocale: string | undefined, en: Record<string, string> = EN) => {
     const i18n = i18nWith({ 'zh-CN': ZH, en });
     i18n.setDefaultLocale('zh-CN');
@@ -374,10 +380,26 @@ describe('[#35384] the flow, approval step and position labels in the declared s
   });
 
   it('CONTROL: with no sourceLocale declared, an en reader walks the declared fallback to the zh-CN rows', () => {
-    const labels = readerLabelsFor(declared(undefined), 'en')!;
+    const i18n = declared(undefined);
+    i18n.setPackageSourceLocale(PKG, 'zh-CN');
+    const labels = readerLabelsFor(i18n, 'en', owned)!;
     expect(labels.flowLabel('account_approval')).toBe('客户审批');
     expect(labels.stepLabel('account_approval', 'manager_review')).toBe('经理审核');
     expect(labels.positionLabel('crm_sales_manager')).toBe('销售经理');
+    expect(labels.objectLabel('account')).toBe('客户');
+  });
+
+  it('[#43800] a package that declares no source language: an en reader picks nothing, a zh-CN reader its own rows', () => {
+    const en = readerLabelsFor(declared(undefined), 'en', owned)!;
+    expect(en.flowLabel('account_approval')).toBeUndefined();
+    expect(en.stepLabel('account_approval', 'manager_review')).toBeUndefined();
+    expect(en.positionLabel('crm_sales_manager')).toBeUndefined();
+    expect(en.objectLabel('account')).toBe('Account');
+    const zhReader = readerLabelsFor(declared(undefined), 'zh-CN', owned)!;
+    expect(zhReader.flowLabel('account_approval')).toBe('客户审批');
+    expect(zhReader.stepLabel('account_approval', 'manager_review')).toBe('经理审核');
+    expect(zhReader.positionLabel('crm_sales_manager')).toBe('销售经理');
+    expect(zhReader.objectLabel('account')).toBe('客户');
   });
 
   it('reads no label through t(): a service that cannot hand its translations over picks none', () => {

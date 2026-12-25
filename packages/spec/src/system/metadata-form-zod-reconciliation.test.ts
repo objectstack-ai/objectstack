@@ -191,6 +191,18 @@ type OmitEntry = { kind: 'omit'; type: string; path: string; key: string; why: s
 type SubsetEntry = { kind: 'subset'; type: string; path: string; why: string };
 
 const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
+  // [#40212, contract review S6] `checkAsCaller` is absent-means-on: an absent key
+  // keeps the door's caller-scope read and `false` removes it. The repeater's
+  // boolean cell is a two-state checkbox that draws an absent key as unchecked
+  // and writes `false` once toggled off, so offering it would show a checked
+  // read as off and turn one click-and-back into a silent exemption.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: 'params',
+    key: 'checkAsCaller',
+    why: "absent-means-on (#40212): the repeater's two-state boolean cell would draw the default read as off and store `false`, the exemption, after one toggle; the exemption is written in the action's source until a tri-state control (Default / Off) is offered for it",
+  },
   {
     kind: 'omit',
     type: 'page',
@@ -361,6 +373,20 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
   ...([
     ['surface', "the agent form no longer offers the product-surface pick (cloud#5023 slice 1, the card's item 3): an administrator's agent takes the schema default 'ask'. The key stays declared and authorable in source or through the metadata API"],
   ] as const).map(([key, why]): OmitEntry => ({ kind: 'omit', type: 'agent', path: ROOT_PATH, key, why })),
+
+  // [#13718] The three keys of a bundled `handler`: they exist in source only.
+  ...([
+    ['hook', 'capabilities'],
+    ['action', 'handler'],
+    ['action', 'capabilities'],
+    ['action', 'timeoutMs'],
+  ] as const).map(([type, key]): OmitEntry => ({
+    kind: 'omit',
+    type,
+    path: ROOT_PATH,
+    key,
+    why: 'authored in source beside (or as) a `handler` function, which a form cannot hold: the build moves it into `body`, whose own control the form offers, so no stored row and no artifact carries the key, and the parse refuses it without the function',
+  })),
 
   // Platform-written, never authored.
   {

@@ -73,7 +73,8 @@ don't exercise, silently breaks at runtime." Point this at *your* app.
 
 > Posture: development / in-memory. The harness forces `NODE_ENV=development` to
 > provision a known dev admin, and its own database is an in-memory one it
-> creates for the run. Datasources the app declares are connected the way
+> creates for the run, or a schema it creates and drops on the PostgreSQL
+> server a test names ([below](#several-users-at-once-postgresql)). Datasources the app declares are connected the way
 > `objectstack dev` connects them, so reads of an object bound to one reach that
 > datasource. Verify's own writes never reach an object on an EXTERNAL
 > datasource: every derived write family leaves it out, even one whose write
@@ -236,6 +237,21 @@ Exit code is **non-zero** on real failures (`create-failed`, `read-failed`,
 with `--dashboard-windows` a widget `contradicted` or `failed`) so
 it drops straight into a CI gate. Inconclusive
 verdicts (`needs-fixture`, `skipped`, `member-visible`) are warnings and exit 0.
+
+What the app declares is no failure, and the report names it:
+
+| The app declares | The object's row |
+|---|---|
+| `managedBy: 'engine-owned'`, `'append-only'` or another bucket whose create the server refuses, `enable.apiEnabled: false`, or `enable.apiMethods` without `create` | `skipped`, with that declaration as the reason. The create is still sent: any answer other than the refusal that declaration gives, an admitted create included, is `create-failed` |
+| a field with `requiredPermissions` the signed-in administrator does not hold | the field is not written, and the row says so; `skipped` when the field is required |
+| `refusals` on a `beforeInsert` or `afterInsert` hook, and the create is refused with one of them | `needs-fixture`, naming the hook and the code |
+| a `beforeInsert` hook that changes a value before it is stored | `verified`, naming the value written and the value stored. A value other than the one the hooks left is still a `fidelity-gaps` |
+| `demoStaff` | the accounts exist before the seed runs, so a seed record that names one of these people is written |
+
+A refusal the app does not declare stays a failure, whatever its status. A
+refusal declared under one of the platform's own error codes cannot be told
+from the platform's refusal, so it stays a failure too: declare it under a code
+of the app's own.
 
 ## Programmatic (embed in your own test runner)
 
@@ -461,6 +477,12 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   the sandbox's `SandboxError`, which carries a `code` and `status` the body
   declared on its throw; a body that crashes (a `TypeError`) has none, and REST
   answers it `500` `INTERNAL_ERROR`.
+- A body that fails is logged with its place: `at` names the body, line and
+  column, and `sourceLine` holds the text of that line. For a `handler` from
+  `logic/`, `source` names the file and line it was written on, read from the
+  source maps the build keeps in `body-maps/` beside the artifact. A crash prints at the
+  default level; for a refusal (a thrown business error, a refused write) run
+  the test with `OS_LOG_LEVEL=info`. The rejected error itself does not hold it.
 - A callable the build could not lower is bundled into
   `objectstack-runtime.*.mjs`, which a local artifact boot merges, so it runs
   in-process here as under `objectstack start`. `objectstack build
@@ -492,8 +514,18 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
 | `verified` | every asserted field round-tripped |
 | `fidelity-gaps` | wrote a value, read back a different shape/type **(failure)** |
 | `create-failed` / `read-failed` | the write or read errored **(failure)** |
-| `needs-fixture` | the app's own validation rejected the auto-derived record (supply a fixture) |
-| `skipped` | object has a required field that can't be auto-synthesized (e.g. a required lookup) |
+| `needs-fixture` | the app's own validation refused the sample record verify wrote, so the object was not exercised; a field required only in one state (`requiredWhen`) is named with its condition |
+| `skipped` | object has a required field verify has no value for (an image, a location), or one that references an object it cannot create (the reason names it) |
+
+Verify writes these records itself: no flag or file hands it one. A required
+reference to a user (a `user` field, or a `lookup` to `sys_user`) names the
+signed-in caller, the dev admin in `os verify`, and never the persona an RLS
+probe runs as. A field whose `requiredWhen` holds on the sample record is filled
+where verify has a value for its type. To exercise an object reported
+`needs-fixture` or `skipped`, write its record in a test of your own, through the
+[in-process handle](#the-in-process-handle-drive-the-real-engine-from-a-test).
+The RLS family also probes a row the app seeds, when the admin's own create of
+that object is refused.
 
 **Authorization** (`runRlsProofs`):
 
@@ -646,13 +678,54 @@ for owner-scoped fixtures), `multiTenant` (also what decides the posture
 `tenancy()` reports), `automation` (register the automation service so
 `flows.*` and `automation.evaluateCondition` have something to drive; an app
 that declares `requires: ['automation']` gets it without this), `orgContext`,
-`databaseFile`, `extraPlugins`, `artifact` (boot the compiled artifact as the
-app, so hooks and actions run their lowered `body`).
+`databaseFile`, `databaseDriver` and `databaseUrl` (the next section),
+`extraPlugins`, `artifact` (boot the compiled artifact as the app, so hooks and
+actions run their lowered `body`).
 
 The `config` `bootStack` takes is `defineStack` output, as every example above
 passes it: a raw object literal registers its fields as authored, without the
 spec's parse defaults, so an `autonumber` that authors no `unique` gets no
 unique scope and no index.
+
+### Several users at once: PostgreSQL
+
+The default in-memory engine runs writers one after another, so a test for
+overselling a balance, a quota or a seat count passes on it whether the app is
+right or wrong. Boot that test on PostgreSQL:
+
+```ts
+const stack = await bootStack(config, {
+  databaseDriver: 'postgres',
+  databaseUrl: 'postgres://postgres:test@localhost:5433/app_tests',
+});
+const tokens = await Promise.all(names.map((name) => stack.signUp(`${name}@example.com`)));
+const answers = await Promise.all(
+  tokens.map((token) =>
+    stack.apiAs(token, 'POST', '/actions/shop_stock/shop_issue', { params: { stock: id, quantity: 3 } }),
+  ),
+);
+```
+
+With 50 in stock and 40 users taking 3 each, an action that reads the quantity
+and then writes it serves more than the 16 the stock allows. One that updates
+only where the quantity still is what it read, and reads again when it is not,
+serves 16.
+
+- **The database must be empty.** One that holds a table, view or sequence is
+  refused with `RESOURCE_CONFLICT` (409), so a URL that names a real database by
+  mistake is never written to. The role needs the right to create a schema.
+- **The URL is the only source.** It must name the host and the database. No
+  environment variable is read in its place.
+- **Each boot has a schema of its own**, `os_verify_…`, and `stop()` drops it, as
+  a failed boot does. Many test files can share one database; their boots take
+  turns while they create tables. Call `stop()`: a process that ends without it,
+  a `bootStackOnce` boot nobody stops included, leaves its schema behind, and
+  `DROP SCHEMA "os_verify_…" CASCADE` removes it.
+- **The rest of the stack is as on the default engine**: the same handle, and
+  in-memory stand-ins for the managed datasources the app declares and for the
+  knowledge store.
+- 40 requests at once are not 40 open transactions: the stack shares 5 database
+  connections among them, or the number `OS_DATABASE_POOL_MAX` sets.
 
 ## Known limitations
 
@@ -671,5 +744,5 @@ unique scope and no index.
   fan-out is never N× the reach.
 - **The auto-derived sweep is coarser than a hand-written matrix.** It exercises
   one synthesized record per object and skips fields it can't synthesize
-  (required lookups / master-detail, media, computed). It's a broad runtime
+  (media, structured values, computed). It's a broad runtime
   smoke test, not a substitute for targeted golden tests of specific behavior.

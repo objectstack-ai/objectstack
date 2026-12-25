@@ -77,7 +77,7 @@ successful query:
 | `where` and `filter` sent with **different** values | `400` — aliases for one slot; send exactly one |
 | `?filter={"a":1}&filter={"b":2}` — one spelling sent **twice** | `400` — `Repeated "filter" query parameter — send exactly one` |
 
-The same rule applies to `orderby` on `GET /data/:object/export`.
+The same rule applies to `orderby` on the [export](#get-dataobjectexport).
 
 Sending one spelling **twice** — on `GET /data/:object`, in any of the four
 spellings — is refused as its own named cause rather than reported as a
@@ -179,8 +179,9 @@ corrupts something the earlier axes do not:
 
   A **dotted path** (`project_id.name`) is the typo case with its own hint:
   `search` scans this object's own columns, so a related record's column can
-  never be a search target, and the search axis does not resolve traversal the
-  way `$select` / `$orderby` / `$filter` do. To search by a related record's
+  never be a search target. `$select` and `$orderby` refuse a dotted path too;
+  only a filter reaches a related record, in its nested form
+  (`{ "project_id": { "name": "Apollo" } }`). To search by a related record's
   title, **mirror** that title into a stored field on this object and declare
   *that* field searchable — a task list searched by project name carries a
   `project_name` text column on `task`, maintained on write and listed in
@@ -237,6 +238,60 @@ holds more; that read does run first. The same limits apply to
 through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
+
+#### An export may carry a field of the related record
+
+`GET /data/:object/export` and `POST /data/:object/export` write the records of a
+list to a `csv`, `xlsx` or `json` file. Their `fields` parameter names the
+columns, and a name may be `<lookup>.<field>`, one field of the related record:
+
+```http
+GET /api/v1/data/opportunity/export?format=csv&fields=name,account,account.industry
+```
+
+```http
+POST /api/v1/data/opportunity/export
+{ "format": "csv", "fields": ["name", "account", "account.industry"] }
+```
+
+Both answer alike:
+
+- The lookup holds one record (`lookup` or `master_detail`, not `multiple`) and
+  does not point at a user. The field is declared on the related object and is
+  not itself a reference.
+- `csv` and `xlsx` write the value as the related object's own field is written
+  (an option by its label, for example) and head it with both labels, such as
+  `Account › Industry`. `json` carries it under the dotted name.
+- With no value to write, the cell is empty in `csv` and `xlsx` and `null` in
+  `json`. A related record the caller may not read gives the same.
+- A related column needs the export permission of its own object, beside that of
+  the exported object. A caller who may read the related object but not export it
+  gets `403 EXPORT_NOT_PERMITTED` before any row is written, and no file. The
+  answer names the related object in `object` and the column in `column`. Leave
+  the column out and the export runs. The lookup itself (`account`) needs no
+  second permission: it writes the related record's name.
+- The same holds for a related object whose own API settings switch its export
+  off: the export answers what a direct export of that object does
+  (`404 OBJECT_API_DISABLED` for `enable.apiEnabled: false`,
+  `405 OBJECT_API_METHOD_NOT_ALLOWED` for `enable.apiMethods` without the
+  export) and names the column in `column`.
+- Any other dotted name answers `400 INVALID_FIELD`, before any row is written,
+  and names it in `error.details.column`. That includes `account.id`, unless
+  the related object declares an `id` field of its own.
+- A name the caller may not see is answered like a name that is not there: with
+  an empty column. In `csv` and `xlsx` it is headed by the lookup's label, or its
+  name in words where the caller may not read the lookup, then by the field's name
+  in words: `account.tax_no` gives `Account › Tax no`. `json` carries the name as
+  written. The `400` for a name that is not declared goes only to a caller who may
+  read every field of the object it is looked up on, the related object for a
+  field and the exported one for a lookup.
+- When the security service gives no answer on what the caller may read, the name
+  counts as one the caller may not see. When the service raises a fault instead,
+  the request fails with `503 SERVICE_UNAVAILABLE` before any row is written, and
+  there is no file. A fault that the service itself answers as a no cannot be told
+  from a no: it gives the empty column.
+
+The export's `filter` and `orderby` do not take the dotted form.
 
 ### `GET /data/:object/:id`
 
@@ -312,6 +367,12 @@ row stored before that rule can still read back `[]`, so a client treats `null` 
 block in `packages/spec/src/data/field.zod.ts`, rendered in the
 [Field reference](/docs/references/data/field)).
 
+A `set_null` asks the caller for no permission on the record that holds the
+reference: a caller who may delete the account deletes it, whether or not they
+may read or edit the records that point at it. `cascade` still needs the
+caller's right to delete each record it removes (see
+[Whose rights `set_null` asks for](/docs/protocol/objectql/types#lookup)).
+
 A record that the same delete removes never blocks it. Before any refusal is
 judged, the delete collects every record its cascade reaches, the deleted
 record included. A `restrict` held by a record in that set is not a refusal,
@@ -350,7 +411,7 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 **Response**: `BatchUpdateResponse` with `succeeded`, `failed`, `total`, and a per-record `results` array. Each entry in `results` has `id`, `success`, `index` (the row's position in the request array), an optional `errors` array (`ApiError[]` — read `errors[0].message`, branch on `errors[0].code`), and optional `data` (the full record, present when `returnRecords` is `true`).
 
-`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total` (#7539). Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`.
+`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`.
 
 **Upsert by a business key (`matchFields`).** An `upsert` row with an `id` updates that record, or creates one under that id. To key the upsert on your own field instead (an ERP number, an email), name the field once on the request and leave `id` off the rows:
 
@@ -428,9 +489,9 @@ deleted one at a time by primary key, so each honours `deleteBehavior`
 at the first failure; `continueOnError: true` processes the remaining ids and
 reports the failures instead. Either way every id gets a `results` entry — the
 ids a stopped run never reached carry `errors[0].code` `NOT_ATTEMPTED`, so the
-counters reconcile against `total` (#7539).
+counters reconcile against `total`.
 
-`options.atomic: true` is honoured here the same way as on `/batch` (#4620): the
+`options.atomic: true` is honoured here the same way as on `/batch`: the
 whole id list runs inside one transaction, the first failure rolls back every
 prior delete, and the response reports `succeeded: 0` with each row's
 `errors[0].code` set to `ROLLED_BACK`, the causal error code, or
@@ -442,7 +503,7 @@ prior delete, and the response reports `succeeded: 0` with each row's
 
 Every bulk route above — `batch`, `createMany`, `updateMany`, `deleteMany` —
 caps how many records one request may carry. The limit is
-`batch.maxBatchSize`, and it is **embedder-only** (#15543): it is written only
+`batch.maxBatchSize`, and it is **embedder-only**: it is written only
 by a host that constructs the `RestServerConfig` itself, never by `os serve` or
 the dev plugin. A CLI-started deployment therefore always gets the default of
 **200**, and no flag, config file or CLI option moves it; only the embedding
@@ -490,8 +551,8 @@ single create.
 
 ### `POST /data/:object/:id/change-owner`
 
-Hand one record to another person, or move it into an ownership queue
-(ADR-0142). The record is written by id, as the caller, through the ordinary
+Hand one record to another person, or move it into an ownership queue.
+The record is written by id, as the caller, through the ordinary
 write path: the caller needs edit on the record **and** the transfer grant
 (`allowTransfer` on the object, or `modifyAllRecords`). Without the grant the
 record keeps its owner and the answer is the data door's own
@@ -658,9 +719,60 @@ refused `403 CHANGE_OWNER_DISABLED`.
 ] } }
 ```
 
+## Export
+
+### `GET /data/:object/export`
+
+Streams the matching rows as a file. The caller needs the object's `allowExport`
+permission, see [permission sets](/docs/permissions/permission-sets).
+
+| Parameter | Meaning |
+|:---|:---|
+| `format` | `csv` (the default), `json` or `xlsx` |
+| `filter` | The filter as JSON, in the shapes the list endpoint takes |
+| `search`, `searchFields` | A full-text term, and the comma list of fields it scans |
+| `orderby` | `field:asc,other:desc`, or that sort as JSON |
+| `fields` | A comma list of columns, in order; one may be [a field of the related record](#an-export-may-carry-a-field-of-the-related-record). Default: the visible fields the caller may read |
+| `limit` | The most rows to write. Default 10,000, at most 50,000 |
+| `page` | How many rows the server reads at a time. It never changes the file |
+| `header` | `false` leaves out the header row (`csv` and `xlsx`) |
+| `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
+| `template` | `true` answers an `xlsx` import template instead of the data |
+
+A parameter outside this list is refused with `400 VALIDATION_ERROR`.
+
+### `POST /data/:object/export`
+
+The same export with its parameters in a JSON body. Use it when the filter is
+long: servers and proxies refuse an address of more than a few thousand
+characters (`431 Request Header Fields Too Large`), so a filter that names
+hundreds of records cannot travel in the `GET`. The two answer the same file, the
+same permission check and the same refusals.
+
+```http
+POST /api/v1/data/account/export
+Content-Type: application/json
+
+{
+  "format": "xlsx",
+  "filter": ["id", "nin", ["acc_1", "acc_2"]],
+  "orderby": { "name": "asc" },
+  "fields": ["name", "industry"],
+  "limit": 5000
+}
+```
+
+Each parameter takes its `GET` text or its plain JSON form: `filter` and
+`orderby` an object or an array, `fields` and `searchFields` a list of names,
+`limit` and `page` a number, `header` and `template` a boolean. Any other shape,
+and any parameter in the address, is refused with `400 VALIDATION_ERROR` and
+nothing is exported. The answer is the file itself, never a job.
+
+`client.data.export()` and the Console choose between the two by length.
+
 ## Record locks
 
-Whether a record is locked, and by which lock (ADR-0162 D9). Two locks can hold
+Whether a record is locked, and by which lock. Two locks can hold
 a record: a **closed state** (its object declares `closedStates` and the record
 is in one of them, or it is a `master_detail` line of such a record) and an
 **approval** (a pending request under a node that locks, or, on an object that
@@ -915,8 +1027,8 @@ The **cube's metric/dimension definition** (`MetricSchema.label` / `MetricSchema
 `DimensionSchema.label`) is the *declaration* surface, not a substitute for this one.
 `GET /analytics/meta` below publishes a deliberately narrow projection of it — `name`,
 `type`, `title` (the definition's `label`), `description`, and on a measure its declared
-`format`; never `sql` or `granularities`
-([#6442](https://github.com/objectstack-ai/objectstack/issues/6442)). So a client that
+`format`; never `sql` or `granularities`.
+So a client that
 renders table headers or formats amounts takes `label` / `format` / `currency` /
 `percentScale` off the query result's `fields[]`: those are resolved server-side, per
 column (the currency chain below, the percent-scale chain), and `currency` and

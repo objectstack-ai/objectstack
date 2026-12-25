@@ -68,10 +68,12 @@ import {
 import { DashboardWidgetInspector } from '../metadata-admin/inspectors/DashboardWidgetInspector';
 import type { ObjectFieldInfo } from '../metadata-admin/previews/useObjectFields';
 import { t } from '../metadata-admin/i18n';
-// The source under test reaches dynamic imports of `@objectstack/formula`, `@objectstack/lint`; their first
-// load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches dynamic imports of these modules; their first load is
+// paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const PLATFORM_DATASET = {
   name: 'sys_login_metrics',
@@ -124,6 +126,25 @@ describe('what New dataset writes (objectstack#27518)', () => {
         { name: 'count_sum', label: 'Count', aggregate: 'sum', field: 'count' },
       ],
     });
+    expect(DatasetSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('a date or datetime field is offered and grouped by month (objectstack#44779)', () => {
+    const { groupBy } = datasetCandidateFields([
+      { name: 'due_date', label: 'Due Date', type: 'date', hidden: false },
+      { name: 'visited_at', label: 'Visited At', type: 'datetime', hidden: false },
+      { name: 'created_at', label: 'Created At', type: 'datetime', hidden: false, system: true },
+      // The one hiding rule the dialog has: a system column that is also hidden.
+      { name: 'stamped_at', label: 'Stamped At', type: 'datetime', hidden: true, system: true },
+      { name: 'opens', label: 'Opens', type: 'time', hidden: false },
+    ]);
+    expect(groupBy.map((f) => f.name)).toEqual(['due_date', 'visited_at', 'created_at']);
+
+    const body = buildDatasetSkeleton('work_orders', 'Work orders', 'fs_work_order', groupBy.slice(0, 2), []);
+    expect(body.dimensions).toEqual([
+      { name: 'due_date', label: 'Due Date', field: 'due_date', type: 'date', dateGranularity: 'month' },
+      { name: 'visited_at', label: 'Visited At', field: 'visited_at', type: 'date', dateGranularity: 'month' },
+    ]);
     expect(DatasetSchema.safeParse(body).success).toBe(true);
   });
 
@@ -245,7 +266,13 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     );
     await createLive();
     await waitFor(() =>
-      expect(onPatch).toHaveBeenCalledWith({ widgets: [{ id: 'w1', type: 'bar', title: 'Hours', dataset: 'work_orders' }] }),
+      expect(onPatch).toHaveBeenCalledWith({
+        // objectstack#43577: the card had no picks, so it also gets the group-by
+        // the author ticked and the dataset's row count, and draws at once.
+        widgets: [
+          { id: 'w1', type: 'bar', title: 'Hours', dataset: 'work_orders', dimensions: ['status'], values: ['count'] },
+        ],
+      }),
     );
     expect(pickPackage).toHaveBeenCalledTimes(1);
     expect(mockClient.save).toHaveBeenCalledWith(

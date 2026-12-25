@@ -550,12 +550,14 @@ interface Shared {
 /**
  * What a person's answer is a function of, once resolved: the sets the
  * resolution named, their addresses and origins, the positions, the
- * population. People whose resolutions agree on all of it share one set
- * resolution and one fold (`Shared.memo`) — most holders of a position do.
+ * population. The posts a set is held through are left out: a record depth is
+ * read from them, and no answer here reads one. People whose resolutions agree
+ * on all of it share one set resolution and one fold (`Shared.memo`) — most
+ * holders of a position do.
  */
 function grantsSignature(grants: UserAuthzGrants): string {
   return JSON.stringify([
-    grants.permissions, grants.permissionSetAddresses ?? null, grants.permissionOrigins ?? null, grants.positions,
+    grants.permissions, grants.permissionSetAddresses?.map((a) => [a.packageId, a.name]) ?? null, grants.permissionOrigins ?? null, grants.positions,
     grants.systemPermissions, grants.tabPermissions ?? null, grants.audience ?? null, grants.principalKind ?? null, grants.posture ?? null,
   ]);
 }

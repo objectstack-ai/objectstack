@@ -440,6 +440,33 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "ラウンドロビンの現在位置",
+    pluralLabel: "ラウンドロビンの現在位置",
+    description: "割り当てルールのエントリごとに、ラウンドロビンの割り当てがどのメンバーまで進んだかを示します。",
+    fields: {
+      rule: {
+        label: "割り当てルール",
+        help: "割り当てルールの名前。"
+      },
+      rule_package: {
+        label: "割り当てルールの提供元アプリ",
+        help: "この割り当てルールを提供しているアプリ。"
+      },
+      entry: {
+        label: "ルールのエントリ",
+        help: "この順番を使っているルールエントリの名前。"
+      },
+      last_user_id: {
+        label: "最後に割り当てたユーザー",
+        help: "このエントリが直近でレコードを割り当てたメンバー。"
+      },
+      version: {
+        label: "バージョン",
+        help: "割り当てのたびに 1 ずつ増えます。同時に進んだ別の割り当てが古い値を読んでいた場合は、やり直されます。"
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
@@ -456,6 +483,41 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "共有ルールの再計算状況",
+    pluralLabel: "共有ルールの再計算状況",
+    description: "各共有ルールに全体の再計算が残っているか、停止した再計算がどこまで進んだかを示します。",
+    fields: {
+      rule: {
+        label: "共有ルール",
+        help: "保存された共有ルールの ID、または宣言された共有ルールの名前。"
+      },
+      owed: {
+        label: "再計算待ち",
+        help: "ルール全体の再計算が実行中、停止中、または実行待ちかどうか。"
+      },
+      pass: {
+        label: "再計算の識別子",
+        help: "ここに進み具合を書き込める再計算。新しい再計算と、再計算を必要とする書き込みのたびに置き換わります。"
+      },
+      version: {
+        label: "バージョン",
+        help: "この位置に達したときのルールのハッシュ。別のバージョンで達した位置は使われません。"
+      },
+      settled_through: {
+        label: "処理済みの位置",
+        help: "アクセス権の処理が済んだ最後のレコードの ID。最初のレコードから始めるときは空です。"
+      },
+      records_changed: {
+        label: "変更されたレコード数",
+        help: "この位置までの再計算中に変更されたレコードの数。"
+      },
+      finished_at: {
+        label: "完了日時",
+        help: "ルール全体の再計算が最後に完了した日時。"
       }
     }
   }

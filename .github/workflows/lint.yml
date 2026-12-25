@@ -156,7 +156,7 @@ concurrency:
 #     self-test half of a gate whose scan runs elsewhere). An alias is a copy
 #     only when it is the same command, and a copy is what this rule removes;
 #   * its job sets up no pnpm (an install-free job elsewhere, such as
-#     check-links.yml or fleet-patrols.yml's board-snapshot job, keeps it);
+#     check-links.yml or fleet-patrols.yml's required-set-patrol job, keeps it);
 #   * it predates this rule and its script has no alias yet. Those steps are
 #     not swept (#25919 「存量不横扫」); each gains an alias when its step is
 #     next rewired. Their comments say "invoked as `node` rather than through a
@@ -1466,6 +1466,16 @@ jobs:
         continue-on-error: true
         run: pnpm check:pm-fleet-write-dispatch
 
+      # The recording service bundles the relay's own validator and op table, so
+      # a change to those files can break it. Its self-test sends signed sample
+      # deliveries through the real handler and validator, builds the bundle,
+      # and runs the comparison and the deploy script against stand-ins. The
+      # live path is `fleet-write-service-deploy.yml`, from `main` only.
+      - name: Fleet-write service self-test
+        id: fleet-write-service-self-test
+        continue-on-error: true
+        run: pnpm check:pm-fleet-write-service
+
       # Issue-transfer door self-test (#21295) — the same family and the same
       # split as the steps above, and it drives the relay they test: the door
       # sends ONE `transfer` stroke through the dispatcher (or the relay row's
@@ -1495,11 +1505,11 @@ jobs:
         continue-on-error: true
         run: pnpm check:pm-issue-transfer
 
-      # Rationale: `scripts/pm/board-snapshot.mjs` header (#17390).
-      - name: Board-snapshot archiver self-test
-        id: board-snapshot-archiver-self-test
+      # Rationale: `scripts/pm/topic-board.mjs` header (#36740).
+      - name: Topic-board builder self-test
+        id: topic-board-self-test
         continue-on-error: true
-        run: pnpm check:pm-board-snapshot
+        run: pnpm check:pm-topic-board
 
       # Governed-merges audit self-test (#9495) — same family, same split as
       # the half-state sweeper above: the live sweep enumerates the governed
@@ -3406,7 +3416,6 @@ jobs:
           run_self_test node scripts/ci/nightly-tiers-card.mjs --self-test
           run_self_test node scripts/ci/docker-rolling-tags.mjs --self-test
           run_self_test node scripts/ci/publish-starter-marketplace.mjs --self-test
-          run_self_test bash scripts/ci/board-snapshot-r2-upload.selftest.sh
           # Not a moved body: the weekly queue-duration reading and its card
           # writer, whose write fires only on an OVER week on main (#35322).
           run_self_test node scripts/ci/queue-duration.mjs --self-test
@@ -5964,37 +5973,9 @@ jobs:
       # (parallel tsc processes trade wall clock for an OOM risk on a job that
       # has just built the whole workspace).
       #
-      # ⚠️ NOT a duplicate of the closure build the gate below runs itself
-      # (#8331). `check:type-check-debt` calls `refreshBuiltClosure()` in
-      # scripts/check-type-check-coverage.mjs, which runs this exact command
-      # with these exact filters — but it runs it AFTER the `unbuiltClosure()`
-      # refusal, never before, and that order is deliberate and documented
-      # there: the refusal owns the NOTHING-IS-BUILT case (one ledgered
-      # package's 7-task closure built cold measured 3m2s, on a gate people run
-      # before pushing), the refresh owns only the PRESENT-BUT-STALE case
-      # (#8271). So the gate cannot rescue a closure member no earlier step
-      # built — it refuses, naming the command this step runs.
-      #
-      # What that leaves is measured, not assumed. Of the 55 workspace packages
-      # in the ledgered dependency closure (the gate's own enumeration, on an
-      # unbuilt worktree), `Build workspace packages` above already covers 54
-      # through `./packages/*`. The 55th is `@objectstack/service-knowledge`
-      # (packages/services/, pulled in by an adapter package ledgered then and
-      # retired since; with DEBT and TEST_DEBT both empty the closure is empty
-      # today, so these counts are the reading the step was added on), and
-      # it arrives here only through `./examples/*^...` — because
-      # `examples/app-todo` happens to depend on it, the same accident #3037
-      # records one step above. Delete this step and the lane's green starts
-      # depending on that one manifest: drop the dependency there and
-      # `check:type-check-debt` refuses in CI, with a remedy message naming the
-      # command this step no longer runs.
-      #
-      # The drift #8331 was filed on — one precondition owned in two places — is
-      # LOUD in both directions now that the gate refreshes with its OWN
-      # filters: a narrower filter here ends in that refusal, a wider one in
-      # extra cache hits. Neither can make CI measure a different world than a
-      # local run, which is what #8271 was. Cost of keeping it: 9.5s of turbo
-      # cache hits (70/70) against this lane's ~249s.
+      # Kept for the two gates below, not for the ledger, which is empty. The sweep reads the `dist/` of packages only this
+      # step builds (`packages/apps/*`, `packages/qa/scenarios`, the `ui/` libraries dogfood imports), and the re-measure
+      # runs this same build itself, with no cache credentials: without this step that work moves there, after the sweep.
       - name: Build the ledgered packages' dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}

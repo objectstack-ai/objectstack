@@ -15,6 +15,9 @@ import {
 } from '@objectstack/spec';
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
+import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 // [#18677] The per-package half of the author-time rule run, shared with
@@ -38,6 +41,7 @@ import { judgeSeedRowRefusals, seedRowPairsNotJudged } from '@objectstack/lint';
 import {
   printHeader,
   printKV,
+  printInfo,
   printSuccess,
   printError,
   printStep,
@@ -257,6 +261,12 @@ export default class Validate extends Command {
     // only a running server can evaluate. A member of `warningsSoFar()`: it
     // reports without refusing. Appended LAST.
     let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
+    // Files under `src` named as metadata that the config's imports never reach.
+    // A member of `warningsSoFar()`: it reports, never refuses. Appended LAST.
+    let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
+    // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
+    // export it did not bundle for want of `capabilities`.
+    let handlerBundlingWarnings: HandlerRefusal[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -283,6 +293,9 @@ export default class Validate extends Command {
       ...targetVersionWarnings,
       // APPENDED for the same reason, one member later again.
       ...extensionSignUpWarnings,
+      // APPENDED for the same reason, one member later again.
+      ...unloadedMetadataFiles,
+      ...handlerBundlingWarnings,
     ];
     // [commit 79cf692b0] The ADR-0087 D2 conversion notices, hoisted for the SAME reason
     // and under the SAME ruling as the five lists above — one field over. The
@@ -354,10 +367,39 @@ export default class Validate extends Command {
       //     never recomputed: a second conversion pass here would disagree with
       //     what was loaded. After 1a, so a refused export reports none.
       conversionNotices.push(...loaded.stackConversions);
+      // 1c. A metadata file no import reaches. Read right after the load, so
+      //     every later exit carries it.
+      unloadedMetadataFiles = findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles);
 
       if (!flags.json) {
         printKV('Config', absolutePath);
         printKV('Load time', `${duration}ms`);
+      }
+
+      // 1d. [#13718] A `handler` that names a function of `logic/`: the loader
+      //     bundled it into the definition's `body`, or says why it cannot.
+      //     The refusal `os build` makes at its step 1d.
+      const { refusals: unbundled, warnings: handlerWarnings, bundled: bundledHandlers } = loaded.handlerBundling;
+      // The types of what was bundled, which esbuild drops unread.
+      const handlerTypes = unbundled.length === 0 ? checkHandlerTypes(absolutePath, bundledHandlers) : { refusals: [] };
+      const handlerRefusals = [...unbundled, ...handlerTypes.refusals];
+      if (handlerTypes.note && !flags.json) printInfo(handlerTypes.note);
+      handlerBundlingWarnings = [...handlerWarnings];
+      if (handlerRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: handlerRefusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`${unbundled.length > 0 ? 'Handler functions that cannot be bundled' : 'Type errors in handler functions'} (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
+        this.exit(1);
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
@@ -1588,6 +1630,10 @@ export default class Validate extends Command {
         if (f.severity === 'info') infoFindings++;
       }
       for (const w of docWarnings) {
+        warnings.push(`${w.path}: ${w.message}`);
+      }
+      warnings.push(...handlerBundlingWarnings.map((w) => w.message));
+      for (const w of unloadedMetadataFiles) {
         warnings.push(`${w.path}: ${w.message}`);
       }
 

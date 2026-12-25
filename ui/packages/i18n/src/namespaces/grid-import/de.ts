@@ -64,6 +64,7 @@ const de = {
       validateHint: "Jede Zeile vor dem Import auf dem Server prüfen.",
       validatePassed: "Alle {{ok}} Zeilen sind gültig.",
       validateFailed: "{{ok}} gültig, {{errors}} mit Fehlern.",
+      validateAppMayFill: "Diese leeren Felder füllt die App möglicherweise beim Speichern: {{fields}}. Eine Zeile, in der eines leer bleibt, wird nicht importiert.",
       errorRowPrefix: "Zeile {{row}}: ",
       referenceNotFound: "Kein passender Datensatz für „{{value}}“",
       referenceAmbiguous: "„{{value}}“ passt zu mehreren Datensätzen — verwenden Sie einen eindeutigen Wert oder die Datensatz-ID",
@@ -106,6 +107,7 @@ const de = {
       undoPartial: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
       undoPartial_one: "{{count}} Zeile wurde nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeile.",
       undoPartial_other: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",
+      undoUnrecorded: "Der Import wurde so weit wie möglich rückgängig gemacht. Er wurde beim Schreiben der Zeilen {{from}} bis {{to}} der Datei abgebrochen, daher können die Datensätze dieser Zeilen noch importierte Werte enthalten. Bitte prüfen Sie sie.",
       jobStatus: {
         pending: "Ausstehend",
         running: "Läuft",

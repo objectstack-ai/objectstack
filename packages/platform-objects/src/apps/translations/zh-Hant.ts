@@ -20,6 +20,7 @@ export const zhHant: TranslationData = {
         nav_workbench_tasks: { label: '任務' },
         nav_workbench_notes: { label: '備忘' },
         nav_workbench_approvals: { label: '審批' },
+        nav_workbench_people: { label: '通訊錄' },
       },
     },
     account: {
@@ -180,7 +181,7 @@ export const zhHant: TranslationData = {
         group_automation: { label: '自動化' },
         nav_flows: { label: '流程' },
         group_ai: { label: 'AI' },
-        nav_agents: { label: 'AI 代理' },
+        nav_agents: { label: 'AI 智慧體' },
         nav_tools: { label: '工具' },
         nav_skills: { label: '技能' },
         group_developer: { label: '開發者' },

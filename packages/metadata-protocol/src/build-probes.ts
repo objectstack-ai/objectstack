@@ -25,7 +25,7 @@
 
 import type { BuildProbeReport, RuntimeBuildIssue, StandardErrorCode } from '@objectstack/spec/api';
 import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import { collectFlowGraphs } from '@objectstack/spec/automation';
 import { PackageScopedNameRefusedError, describePackageScopedHolder, resolveTenantFieldName, type PackageScopedRefusal } from '@objectstack/core';
 import { buildProbeUserMessage, buildProbeUserTextLocale } from './build-probes.user-text.js';
@@ -816,7 +816,7 @@ export async function runBuildProbes(opts: RunBuildProbesOptions): Promise<Build
             try {
                 const fk = typeof ops.relationshipField === 'string' && ops.relationshipField
                     ? ops.relationshipField
-                    : childForeignKey(asRec(await readItem('object', childObject)), p.name);
+                    : summaryRelationOf(asRec(await readItem('object', childObject)), p.name)?.field;
                 if (!fk) continue;
                 const childField = ops.function !== 'count' && typeof ops.field === 'string' ? ops.field : undefined;
                 const organizations = await probeOrganizations(engine, childObject, organizationId ?? null);
@@ -1396,20 +1396,3 @@ export function unresolvedConnectorSteps(
     return steps;
 }
 
-/**
- * The one field on a child object that points back at `parent`, the
- * foreign key a roll-up resolves when it names no `relationshipField`:
- * a `master_detail` or `lookup` whose target is the parent. Two such fields
- * leave the engine to refuse, so the probe judges neither.
- */
-function childForeignKey(child: Rec | undefined, parent: string): string | undefined {
-    const candidates = fieldsOf(child).filter(([, def]) => {
-        if (def.type !== 'master_detail' && def.type !== 'lookup') return false;
-        try {
-            return referenceTargetOf(def) === parent;
-        } catch {
-            return false;
-        }
-    });
-    return candidates.length === 1 ? candidates[0][0] : undefined;
-}

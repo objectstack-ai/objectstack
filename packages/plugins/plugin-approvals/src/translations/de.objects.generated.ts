@@ -432,6 +432,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Vertretung beenden",
+        successMessage: "Die Vertretung endet jetzt zu dem von Ihnen festgelegten Zeitpunkt.",
+        params: {
+          valid_until: {
+            helpText: "Das neue Ende muss vor dem aktuellen liegen. Um eine Vertretung zu entfernen, die noch nicht begonnen hat, löschen Sie sie."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

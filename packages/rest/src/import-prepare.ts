@@ -17,8 +17,36 @@ import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import { assembleFieldKeyedParts, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+
+/**
+ * [#44370] The refusal of a match key that names a declared part of a compound
+ * field (`mailing_address.street`), or `undefined`. The parts a row fills are
+ * assembled into the field's one value, so no row carries the part's own key,
+ * and the field itself is no match key either: an upsert matched by a part
+ * would find nothing and create every row again. Judged with a saved mapping
+ * and without one, whichever of `matchFields` and `upsertKey` named it.
+ */
+function partMatchKeyRefusal(
+    matchFields: string[] | string[][],
+    objectSchema: unknown,
+    keyedBy: string,
+): ImportRefusal | undefined {
+    const index = indexImportMappingTargets(objectSchema);
+    if (!index) return undefined;
+    for (const name of (matchFields as Array<string | string[]>).flat()) {
+        const verdict = judgeImportMappingTarget(index, name);
+        if (verdict.kind !== 'part') continue;
+        return {
+            ok: false, status: 400, code: 'INVALID_REQUEST',
+            error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
+                + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
+        };
+    }
+    return undefined;
+}
 
 /**
  * Minimal RFC-4180-style CSV parser used by the bulk-import endpoint
@@ -284,7 +312,8 @@ function applyInlineEntryRules(
             // cell is never transformed and stays blank for the rules below and
             // for cell coercion.
             if (typeof value === 'string' && !isBlank(value, nullValues)) value = INLINE_TRANSFORMS[rule.transform](value);
-            if (rule.hasDefault && isBlank(value, nullValues)) value = rule.defaultValue;
+            // Each row gets its own copy of the entry's default, which is JSON off the request.
+            if (rule.hasDefault && isBlank(value, nullValues)) value = structuredClone(rule.defaultValue);
             if (value !== undefined) row[rule.targetField] = value;
             if (rule.required && isBlank(value, nullValues)) {
                 const at = misses.get(rule) ?? [];
@@ -615,7 +644,7 @@ export async function prepareImportRequest(
     const entryRules: InlineEntryRule[] = [];
     // [#25577] Targets of the entries declaring `applyOn: 'create'`: written
     // when the runner creates the row, left out of the patch when it updates one.
-    const createOnlyFields: string[] = [];
+    let createOnlyFields: string[] = [];
     if (Array.isArray(body?.mapping)) {
         for (const e of body.mapping) {
             if (e && typeof e.sourceField === 'string' && typeof e.targetField === 'string') {
@@ -722,6 +751,8 @@ export async function prepareImportRequest(
     if (writeMode !== 'insert') {
         const refusedKey = multiValueMatchKeyRefusal(matchFields, metaMap, matchFieldsFrom);
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
+        const refusedPart = partMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
+        if (refusedPart) return refusedPart;
     }
 
     if (mappingArtifact) {
@@ -740,6 +771,29 @@ export async function prepareImportRequest(
         const applied = applyMappingToRows(rows, mappingArtifact, { objectSchema: schema, trimWhitespace, nullValues });
         if (!applied.ok) return applied;
         rows = applied.rows;
+    } else {
+        // [#44370] With no saved mapping the rows are keyed by field, and a key
+        // may name a declared part of a compound field, as a mapping's target
+        // may. An entry's own rules above read the part's cell; what follows
+        // reads the assembled field.
+        const assembled = assembleFieldKeyedParts(rows, { objectSchema: schema, trimWhitespace, nullValues });
+        if (!assembled.ok) return assembled;
+        rows = assembled.rows;
+        const { partFields } = assembled;
+        const createOnly = new Set(createOnlyFields);
+        for (const [part, field] of partFields) {
+            // An entry for the whole field counts too: left blank it gives way
+            // to the parts, and its `create` would hold them back on an update.
+            const other = createOnly.has(field) && !createOnly.has(part) ? field
+                : [...partFields].find(([p, f]) => f === field && createOnly.has(p) !== createOnly.has(part))?.[0];
+            if (other === undefined) continue;
+            return {
+                ok: false, status: 400, code: 'INVALID_REQUEST',
+                error: `The mapping writes "${part}" and "${other}" with a different applyOn, and both write the field "${field}". `
+                    + 'A field and its parts are written as one value, so give every one of them the same applyOn.',
+            };
+        }
+        createOnlyFields = [...new Set(createOnlyFields.map((name) => partFields.get(name) ?? name))];
     }
 
     return {

@@ -10,13 +10,15 @@ import {
   type UnservableControlledByParentMaster,
 } from './engine.js';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT, describeMissingOwnershipQueueService } from './assignment-rules.js';
+import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone } from './context-timezone.js';
+import { publishTrioHandleFor, type MiddlewareAndContextHost } from './engine-middleware-and-context.js';
 import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
 import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, isServiceNotRegisteredError } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -52,6 +54,7 @@ import { announceUnservedKnowledgeSources } from './knowledge-source-unserved.js
 import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
+import { installExchangeRateHooks } from './exchange-rate-hooks.js';
 import { readRecycleBinRetentionEnv, type RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { lifecycleSettingsManifest } from './lifecycle/lifecycle-settings.js';
 import {
@@ -62,10 +65,12 @@ import {
 import type { DanglingReferenceAuditOptions } from './integrity/dangling-reference-audit.js';
 import {
   GLOBAL_ACTION_OBJECT_KEY,
+  isObjectLessActionKey,
   runActionGovernanceInventory,
   standaloneActionOwnerKey,
   standaloneActionOwnsRoute,
 } from './action-governance.js';
+import { ActionsFacet } from './engine-actions.js';
 // [ADR-0126 §8] The packaged-action activation ledger's durable store. The
 // engine holds the projection; this plugin is what attaches the store and
 // hydrates it once the deployment has finished registering objects.
@@ -602,6 +607,15 @@ async function securityServiceRegistered(ctx: PluginContext): Promise<boolean> {
   }
 }
 
+/**
+ * The package an action is stamped with: a real `_packageId`, never the
+ * `sys_metadata` sentinel a package-less row carries.
+ */
+function actionPackageOf(action: any): string | undefined {
+  const id = action?._packageId;
+  return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
+}
+
 export class ObjectQLPlugin implements Plugin {
   name = 'com.objectstack.engine.objectql';
   type = 'objectql' as const;
@@ -677,6 +691,15 @@ export class ObjectQLPlugin implements Plugin {
   private readonly extendedObjectCopies = new Map<string, Set<string>>();
 
   /**
+   * [#43677] The object bodies the bridges wrote into the metadata service: the
+   * MERGED definition, extension fields included. Held by body, not by name: a
+   * boot can put the artifact's own definition over a bridged copy without an
+   * announce, and that one is a code layer. Read by
+   * {@link followObjectExtensionCopy}.
+   */
+  private readonly bridgedObjectCopies = new WeakSet<object>();
+
+  /**
    * [#24400] Set at `kernel:ready` beside the registry's picklist seal
    * (`SchemaRegistry.sealPicklistVocabulary`),
    * once the boot audit has found the target object of every bound top-level
@@ -684,6 +707,14 @@ export class ObjectQLPlugin implements Plugin {
    * registers.
    */
   private boundActionTargetsSealed = false;
+
+  /**
+   * Set when an artifact registers after this plugin's `kernel:ready` pass:
+   * the authored actions were bound before its own were known. Read once, at
+   * `kernel:bootstrapped`, which settles the environment's own against them. A
+   * later install announces `metadata:reloaded`, which binds them all again.
+   */
+  private artifactArrivedAfterActionSync = false;
   /** Unsubscribe handles for metadata-event subscriptions (ADR-0008 PR-7). */
   private metadataUnsubscribes: Array<() => void> = [];
   /** ADR-0057 lifecycle enforcement (Reaper/Rotator/Archiver). */
@@ -868,6 +899,9 @@ export class ObjectQLPlugin implements Plugin {
           // the registry the moment the authoring door lands. See
           // {@link followRuntimeObjectCopy}.
           if (evt?.type === 'object') this.followRuntimeObjectCopy(ctx, evt);
+          // …and the copy of an extended object follows its extension. See
+          // {@link followObjectExtensionCopy}.
+          if (evt?.type === 'object_extension') this.followObjectExtensionCopy(ctx, evt);
           if (evt?.type === 'hook') {
             void this.resyncAuthoredHooks(ctx).catch((e: any) => {
               ctx.logger.warn('[ObjectQLPlugin] authored-hook rebind after mutation failed', {
@@ -976,6 +1010,25 @@ export class ObjectQLPlugin implements Plugin {
     // `$in: []` (fail closed); a throw — the in-repo kernels' answer for a
     // name nothing registered — is one of them.
     (this.ql as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT] = () => ctx.getService('security');
+    // [ADR-0053 D-D1 items 11-18] The step that gives a context built without a
+    // zone its organization's. The settings service is asked for at use, so
+    // plugin order cannot leave it out; a host without one stays on UTC.
+    // The read rides a transaction the context names only by its handle: a
+    // caller outside the middleware chain (the `security` service, a dry run)
+    // asks here, and a one-connection pool would wait for that transaction.
+    (this.ql as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT] = (context: Parameters<typeof completeContextTimezone>[0]) => {
+      let settings: unknown;
+      try {
+        settings = ctx.getService('settings');
+      } catch {
+        return context;
+      }
+      let completed = context;
+      const { txStore } = this.ql as unknown as Pick<MiddlewareAndContextHost, 'txStore'>;
+      return publishTrioHandleFor(txStore, context?.transaction, async () => {
+        completed = await completeContextTimezone(context, { ql: this.ql, settings });
+      }).then(() => completed);
+    };
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
     // Only the closed-state refusal's title rule reads it, and only when the
@@ -1222,6 +1275,7 @@ export class ObjectQLPlugin implements Plugin {
         // has registered, for the pairs naming one of its packages on either
         // side. Reported, never refused — nothing above is undone.
         if (this.boundActionTargetsSealed) {
+          this.artifactArrivedAfterActionSync = true;
           const arrived = new Set(scope.packageIds);
           const residualOwner = residual?.ownerId ?? residualItems?.ownerId;
           if (residualOwner !== undefined) arrived.add(residualOwner);
@@ -1526,6 +1580,12 @@ export class ObjectQLPlugin implements Plugin {
         // hooks: there the doors never refuse.
         const registry = this.ql?.registry;
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
+        // The authored actions were bound at `kernel:ready`, before the
+        // install-local rehydrate brought its packages back: settle the
+        // environment's own against every package of this boot, their
+        // declarations with them, so a restart serves and runs the action the
+        // install did (ADR-0150 D4).
+        if (this.artifactArrivedAfterActionSync) await this.settleEnvironmentActions();
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
         // the ones the stored rows were computed for. From here on an install
@@ -1757,6 +1817,8 @@ export class ObjectQLPlugin implements Plugin {
             return { currency: await one('currency'), timezone: await one('timezone') };
         };
         this.ql.setHomeLocalizationResolver(readLocalization);
+        // [#44741] The same reading refuses an exchange rate for the home currency.
+        installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
         // the calendar cache on every calendar or exception write. A create
         // that leaves `timezone` out takes the organization's
@@ -3445,7 +3507,8 @@ export class ObjectQLPlugin implements Plugin {
    *
    * One-shot: what the registry holds AFTER this pass reaches the service
    * through {@link followRuntimeObjectCopy} (a runtime-authored object saved or
-   * deleted through an authoring door) and
+   * deleted through an authoring door), {@link followObjectExtensionCopy} (an
+   * object extension saved or deleted through one) and
    * {@link bridgeManifestObjectsToMetadataService} (a package registered late).
    */
   private async bridgeObjectsToMetadataService(ctx: PluginContext): Promise<void> {
@@ -3470,6 +3533,7 @@ export class ObjectQLPlugin implements Plugin {
           const existing = await metadataService.getObject(obj.name);
           if (!existing) {
             // Register object that exists in SchemaRegistry but not in metadata service
+            this.bridgedObjectCopies.add(obj);
             await metadataService.register('object', obj.name, obj, { notify: false });
             bridged++;
           }
@@ -3650,6 +3714,64 @@ export class ObjectQLPlugin implements Plugin {
   }
 
   /**
+   * [#43677] Keep a bridged copy of an object current when an
+   * `object_extension` of it is saved, published, rolled back or deleted (a
+   * pair's uninstall deletes its rows through the same event).
+   *
+   * A bridge copies the registry's MERGED object, so after a restart the copy
+   * holds the fields and validation rules the extension had at boot. The
+   * by-name read (`GET /meta/object/NAME`, `/layers`, `/published`) takes that
+   * copy as its base and folds the current extensions onto it: a field the
+   * administrator had since removed stayed in the base, so forms kept offering
+   * it, and a create that filled it in was refused as an unknown field.
+   *
+   * The event's `name` is the row's, which is the extended object's. Written:
+   *
+   *  - a RUNTIME-AUTHORED object's copy, as {@link followRuntimeObjectCopy}
+   *    writes it;
+   *  - a copy a bridge wrote ({@link bridgedObjectCopies}), through the
+   *    bridge's own verb: a copy the bridge stored through a writable loader
+   *    is stored again.
+   *
+   * Any other copy is the code layer the protocol restores baselines from,
+   * carries no extension, and is left as it is.
+   */
+  private followObjectExtensionCopy(ctx: PluginContext, evt: { name: string }): void {
+    if (typeof evt?.name !== 'string' || evt.name === '') return;
+    void this.settleExtendedObjectCopy(ctx, evt.name).catch((e: unknown) => {
+      ctx.logger.error(
+        `[ObjectQLPlugin] an extension of object '${evt.name}' was saved or deleted, but the metadata service's copy of the `
+        + 'object could not be brought up to date: the object listing and the data door already serve the new definition, '
+        + `while GET /api/v1/meta/object/${evt.name} and the forms built from it can keep fields the extension no longer has, `
+        + 'and a create that fills one in is refused. Nothing retries. Fix: save the extension again, or restart this '
+        + 'process; if it recurs, check that the metadata service accepts registration.',
+        e instanceof Error ? e : new Error(String(e)),
+        { object: evt.name },
+      );
+    });
+  }
+
+  /** @see followObjectExtensionCopy */
+  private async settleExtendedObjectCopy(ctx: PluginContext, name: string): Promise<void> {
+    if (!this.ql?.registry) return;
+    let metadataService: IMetadataService | undefined;
+    try {
+      metadataService = ctx.getService<IMetadataService>('metadata');
+    } catch {
+      return; // no metadata service on this kernel — there is no copy to keep
+    }
+    if (!metadataService) return;
+    if (await this.mirrorRuntimeObject(metadataService, name)) return;
+    const existing = await metadataService.getObject(name);
+    if (typeof existing !== 'object' || existing === null || !this.bridgedObjectCopies.has(existing)) return;
+    // Read after the await, so of two quick saves the later definition is written.
+    const served = this.currentObjectCopyBody(name);
+    if (!served) return;
+    this.bridgedObjectCopies.add(served);
+    await metadataService.register('object', name, served, { notify: false });
+  }
+
+  /**
    * Put the registry's current definition of `name` into the service when the
    * registry's owner row for it is tenant-authored. `false` = it is not (or the
    * name is not registered), nothing was written.
@@ -3781,7 +3903,9 @@ export class ObjectQLPlugin implements Plugin {
    *    `name` is filed under its slot, and one that is not container-shaped
    *    (`isViewContainerShaped`) is refused 422 `INVALID_METADATA` by the
    *    seam's own refusal (`viewsEntryNotContainerRefusal`, `engine.ts`).
-   *  - Every other item is one `registerItem` under its name.
+   *  - Every other item is one `registerItem` under its name, all in one run
+   *    (`options.run`), so two actions of one name on different objects both
+   *    stay, as two of a body's do (ADR-0150 D4).
    *
    * No body declares one of these names — that is what makes it residual — so
    * none of them shadows a body's entry. Each is stamped on a shallow copy,
@@ -3808,6 +3932,7 @@ export class ObjectQLPlugin implements Plugin {
       const refusal = collectionItemOwnerStampRefusal(item, type, name ?? '(unnamed)', ownerId);
       if (refusal) throw refusal;
     };
+    const run = new Set<string>();
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);
@@ -3839,7 +3964,7 @@ export class ObjectQLPlugin implements Plugin {
       if (type === 'view' && !isViewContainerShaped(toRegister)) {
         throw viewsEntryNotContainerRefusal(name, 'manifest', ownerId);
       }
-      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId);
+      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId, { run });
     }
   }
 
@@ -4029,6 +4154,7 @@ export class ObjectQLPlugin implements Plugin {
             (obj as any)._packageId !== undefined &&
             (existing as any)._packageId === (obj as any)._packageId;
           if (!existing || ownPreviousCopy) {
+            this.bridgedObjectCopies.add(obj);
             await metadataService.register('object', obj.name, obj, { notify: false });
             bridged++;
             // [#24182] Another package owns this object: the copy just written
@@ -4122,6 +4248,7 @@ export class ObjectQLPlugin implements Plugin {
         if (!served || owner === undefined) continue;
         const existing = await metadataService.getObject(name);
         if (existing == null || (existing as any)._packageId !== owner) continue;
+        this.bridgedObjectCopies.add(served);
         await metadataService.register('object', name, served, { notify: false });
       } catch {
         failed.push(name);
@@ -4260,7 +4387,9 @@ export class ObjectQLPlugin implements Plugin {
           // so provenance-aware consumers of the bound hook can read it.
           const recPkg = row.package_id ?? undefined;
           if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-          hooks.push(data);
+          // Whose hook it is, read off the ROW: the body's own `_packageId`
+          // is a value its author wrote.
+          hooks.push(withAppAutomationOwner(data, storedInEnvironment(row.package_id)));
         } catch {
           // Malformed row — skip it, keep the rest.
         }
@@ -4372,14 +4501,19 @@ export class ObjectQLPlugin implements Plugin {
    * {@link isArtifactShippedHook}.
    *
    * [#32990] Judged against every holder's artifact of the name
-   * ({@link artifactActionsNamed}), each by the object it owns
-   * ({@link standaloneActionOwnsRoute}: an object-less artifact owns every
-   * object), never by the bare name alone. Two packages may hold one action
+   * ({@link artifactActionsNamed}), each by its own owner key, never by the
+   * bare name alone. For an action that names no package, an object-less
+   * artifact owns the object-less key and no object's
+   * ({@link standaloneActionOwnerKey}); for a row that names one, it owns every
+   * object's ({@link standaloneActionOwnsRoute}). Two packages may hold one action
    * name on different objects (ADR-0150 D4 keys the action by
    * `(package, objectName, name)`), and the environment's own action on an
    * object none of them binds is its own item, whose declaration the route
    * serves (#32751): the bare-name test found a holder's artifact and left
    * it with no handler.
+   *
+   * A disabled package still owns its keys: nothing answers there until it is
+   * enabled or uninstalled.
    */
   private isArtifactShippedAction(action: any): boolean {
     const name = action?.name;
@@ -4387,7 +4521,12 @@ export class ObjectQLPlugin implements Plugin {
     const registry: any = this.ql?.registry;
     if (!registry || typeof registry.getArtifactItem !== 'function') return false;
     const objectKey = standaloneActionOwnerKey(action);
-    if (this.artifactActionsNamed(name).some((artifact) => standaloneActionOwnsRoute(artifact, objectKey))) return true;
+    const namesPackage = actionPackageOf(action) !== undefined;
+    if (this.artifactActionsNamed(name).some((artifact) => {
+      if (namesPackage) return standaloneActionOwnsRoute(artifact, objectKey);
+      const owner = standaloneActionOwnerKey(artifact);
+      return isObjectLessActionKey(owner) ? isObjectLessActionKey(objectKey) : owner === objectKey;
+    })) return true;
     if (objectKey !== GLOBAL_ACTION_OBJECT_KEY) {
       const artifactObject: any = registry.getArtifactItem('object', objectKey);
       if (Array.isArray(artifactObject?.actions)
@@ -4403,7 +4542,8 @@ export class ObjectQLPlugin implements Plugin {
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
    * packages included: a reversible disable never moves a binding), read
-   * prefer-local. Deduplicated; a holder whose own read answers another
+   * prefer-local, with those it ships on its other objects
+   * (`getPackageOwnActions`). Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
   private artifactActionsNamed(name: string): any[] {
@@ -4418,6 +4558,8 @@ export class ObjectQLPlugin implements Plugin {
     for (const packageId of holders) {
       const own = registry.getArtifactItem('action', name, packageId);
       if (own !== undefined && own !== null) found.add(own);
+      // [ADR-0150 D4] One package may ship the name on several objects.
+      for (const each of registry.getPackageOwnActions?.(name, packageId) ?? []) if (!isTenantAuthored(each)) found.add(each);
     }
     return [...found];
   }
@@ -4450,7 +4592,8 @@ export class ObjectQLPlugin implements Plugin {
         if (!data || typeof data !== 'object') return undefined;
         const recPkg = row.package_id ?? undefined;
         if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-        return data;
+        // Whose action it is, read off the ROW, as readAuthoredHookRows does.
+        return withAppAutomationOwner(data, storedInEnvironment(row.package_id));
       } catch {
         return undefined; // malformed row — skip it, keep the rest
       }
@@ -4493,7 +4636,7 @@ export class ObjectQLPlugin implements Plugin {
         if (!obj || typeof obj.name !== 'string' || !Array.isArray(obj.actions)) continue;
         for (const action of obj.actions) {
           if (!action || typeof action !== 'object' || typeof action.name !== 'string') continue;
-          const copy = { ...action };
+          const copy = withAppAutomationOwner({ ...action }, appAutomationOwnerOf(obj));
           if (typeof copy.object !== 'string' && typeof copy.objectName !== 'string') {
             copy.object = obj.name;
           }
@@ -4913,6 +5056,79 @@ export class ObjectQLPlugin implements Plugin {
     return run;
   }
 
+  /**
+   * The registry entries {@link settleEnvironmentActionDeclarations} retired,
+   * by `OWNER:NAME`, so that a package's uninstall gives them back.
+   */
+  private readonly retiredActionDeclarations = new Map<string, unknown>();
+
+  /**
+   * [ADR-0150 D4] Bring the registry's declarations of the environment's own
+   * stored actions (`rows`: the ones that name no package) to what the handlers
+   * are bound to in the same resync, so the action served on an object, its
+   * declaration and its body are one item's.
+   *
+   * A row on the key of a code package's action ({@link isArtifactShippedAction})
+   * is a leftover the metadata reads decline and whose body is not bound. The
+   * boot's hydration registered it when it ran before that package arrived (an
+   * install on the running server, or the rehydrate of one after a restart), so
+   * its entry is retired here, as a metadata re-read would. Once no package
+   * ships the key (an uninstall), the entry retired here is registered again.
+   * The stored row itself is never touched.
+   */
+  private settleEnvironmentActionDeclarations(rows: readonly any[]): void {
+    const registry = this.ql?.registry;
+    if (typeof registry?.removeOverlayEntry !== 'function' || typeof registry.packagelessActionsAsideOf !== 'function') return;
+    const present = new Set<string>();
+    for (const row of rows) {
+      if (typeof row?.name !== 'string' || this.declaredActionOverrides.has(row)) continue;
+      const name: string = row.name;
+      const owner = standaloneActionOwnerKey(row);
+      const key = `${owner}:${name}`;
+      present.add(key);
+      const entry = [registry.getItem('action', name), ...registry.packagelessActionsAsideOf(name)].find((item: any) =>
+        isTenantAuthored(item) && (item._packageId === undefined || item._packageId === 'sys_metadata')
+        && standaloneActionOwnerKey(item) === owner);
+      if (this.isArtifactShippedAction(row)) {
+        if (entry !== undefined && registry.removeOverlayEntry('action', name)) this.retiredActionDeclarations.set(key, entry);
+      } else {
+        const retired = this.retiredActionDeclarations.get(key);
+        if (retired !== undefined && entry === undefined) registry.registerItem('action', retired as any, 'name' as any);
+        this.retiredActionDeclarations.delete(key);
+      }
+    }
+    // A row the store no longer holds is never given back.
+    for (const key of this.retiredActionDeclarations.keys()) if (!present.has(key)) this.retiredActionDeclarations.delete(key);
+  }
+
+  /**
+   * The environment's own stored actions (the ones that name no package), as
+   * the last {@link resyncAuthoredActions} that could read them bound them.
+   * Kept so {@link settleEnvironmentActions} asks the database nothing: a
+   * request waits for the boot it runs in.
+   */
+  private environmentActionRows: readonly any[] | undefined;
+
+  /**
+   * [ADR-0150 D4] For the environment's own actions (the ones that name no
+   * package) alone: retire the declaration and the handler of each whose key a
+   * package ships. What is bound for a row that names a package, a
+   * customization among them, stays as the last resync and the package's
+   * arrival left it.
+   */
+  private settleEnvironmentActions(): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => {
+      if (!this.ql || this.environmentActionRows === undefined) return;
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
+      ActionsFacet.removeEnvironmentActions.call(
+        this.ql as unknown as ThisParameterType<typeof ActionsFacet.removeEnvironmentActions>,
+        (objectName, name) => this.isArtifactShippedAction({ objectName, name }),
+      );
+    });
+    this.authoredActionResyncChain = run.catch(() => undefined);
+    return run;
+  }
+
   private async resyncAuthoredActionsNow(ctx: PluginContext): Promise<void> {
     const ql: any = this.ql;
     if (!ql
@@ -4934,16 +5150,11 @@ export class ObjectQLPlugin implements Plugin {
     const authoredActions = await this.readAuthoredActionRows(ctx);
     if (serviceActions === null && authoredActions === null) return; // nothing readable — keep current registrations
 
-    // [ADR-0150 D4, #41815] The package a row is stamped with is the
-    // coordinate its body binds at: a real `_packageId`, never the
-    // `sys_metadata` sentinel a package-less row carries. It is part of the
-    // union key too, so two packages' rows of one name on one object each
-    // bind their own body.
-    const packageOf = (a: any): string | undefined => {
-      const id = a?._packageId;
-      return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
-    };
-    const unionKey = (a: any): string => `${packageOf(a) ?? ''}|${standaloneActionOwnerKey(a)}:${a.name}`;
+    // [ADR-0150 D4, #41815] The package a row is stamped with
+    // ({@link actionPackageOf}) is the coordinate its body binds at. It is
+    // part of the union key too, so two packages' rows of one name on one
+    // object each bind their own body.
+    const unionKey = (a: any): string => `${actionPackageOf(a) ?? ''}|${standaloneActionOwnerKey(a)}:${a.name}`;
     const byKey = new Map<string, any>();
     for (const a of serviceActions ?? []) {
       if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
@@ -4957,6 +5168,10 @@ export class ObjectQLPlugin implements Plugin {
     const bindable = Array.from(byKey.values()).filter(
       (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
     );
+    if (authoredActions !== null) {
+      this.environmentActionRows = authoredActions.filter((a) => actionPackageOf(a) === undefined);
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
+    }
 
     // Full replace: tear down the package set, then re-register survivors —
     // deleting the last authored action must unregister it.
@@ -4999,7 +5214,7 @@ export class ObjectQLPlugin implements Plugin {
         // coordinate, where a call naming that package reaches it, under the
         // same `metadata-service` label (the teardown above prunes every
         // slot); a package-less one stays in the environment's slot.
-        const coordinate = packageOf(action);
+        const coordinate = actionPackageOf(action);
         if (coordinate !== undefined) {
           ql.registerAction(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service', coordinate);
         } else {

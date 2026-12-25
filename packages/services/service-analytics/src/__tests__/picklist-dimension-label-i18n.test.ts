@@ -342,6 +342,18 @@ describe('[#22178] a picklist-bound select dimension renders its labels in the r
         });
       });
 
+      it('#43800: an object whose package declares no source language renders its authored labels; one that declares it walks the chain', async () => {
+        await withI18n({ ...EN_SOURCE, getSourceLocale: () => undefined, getPackageSourceLocale: () => undefined }, async () => {
+          expect(await labelsOf(face, 'industry', 'en')).toEqual(AUTHORED.industry);
+          expect(await labelsOf(face, 'type', 'en')).toEqual(AUTHORED.type);
+          expect(await labelsOf(face, 'type', 'zh-CN')).toEqual(EXPECTED['zh-CN'].type);
+        });
+        // Any OWNED object answers here, so this half also pins that the owner is passed.
+        await withI18n({ ...EN_SOURCE, getSourceLocale: () => undefined, getPackageSourceLocale: () => 'zh-CN' }, async () => {
+          expect(await labelsOf(face, 'type', 'en')).toEqual(EXPECTED['zh-CN'].type);
+        });
+      });
+
       // [#35707] A translation fault is no failed query: the bundle the option
       // labels translate through is answered as none, so the rows carry the
       // authored labels, and one warn line says why.

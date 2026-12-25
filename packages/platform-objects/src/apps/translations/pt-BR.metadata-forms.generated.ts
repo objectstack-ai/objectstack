@@ -1541,7 +1541,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       searchableFields: {
         label: "Campos pesquisáveis",
@@ -1765,7 +1769,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo interface (paridade com o Airtable): a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
+        description: "Modo interface: a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
       },
       advanced: {
         label: "Avançado",
@@ -1870,7 +1874,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Níveis",
@@ -2030,6 +2038,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "Descrição do widget"
+      },
+      "widgets.emptyState": {
+        label: "Estado vazio",
+        helpText: "O que uma lista ou um gráfico mostra quando não tem linhas: um título, uma mensagem, um ícone e um link. Deixe vazio para usar o texto padrão. Um widget que mostra um único número não o aceita."
       },
       "widgets.type": {
         label: "Tipo de visualização"
@@ -2955,7 +2967,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
+      },
+      hideZeroRows: {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
       },
       drilldown: {
         label: "Detalhamento",
@@ -2995,6 +3015,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas deste bloco em que todos os números são 0. Os totais não mudam."
       },
       runtimeFilter: {
         label: "Filtro em tempo de execução",
@@ -3708,8 +3732,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Gatilho em segundo plano",
+        description: "Executa o agente sozinho quando um registro do seu objeto de gravação é criado ou atualizado."
       },
       access: {
         label: "Segurança",
@@ -3717,13 +3741,13 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nome",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Rótulo",
         helpText: "Nome de exibição (por exemplo, \"Assistente de vendas\")"
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Função",
@@ -3795,8 +3819,21 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Gatilho",
+        helpText: "Quando o agente é executado em segundo plano. Requer um destino de gravação. Uma edição que altera apenas os campos de gravação nunca inicia uma execução. Só funciona onde a implantação oferece um executor em segundo plano."
+      },
+      "trigger.on": {
+        label: "Executar quando",
+        helpText: "A alteração em um registro do objeto de gravação que inicia uma execução.",
+        options: {
+          create: "Um registro é criado",
+          update: "Um registro é atualizado",
+          write: "Um registro é criado ou atualizado"
+        }
+      },
+      "trigger.condition": {
+        label: "Condição",
+        helpText: "Opcional. Uma expressão CEL que precisa ser verdadeira para iniciar uma execução: record é o registro como foi salvo, previous é o registro antes da alteração (ex.: record.status == 'open'). Deixe em branco para executar a cada alteração desse tipo."
       },
       guardrails: {
         label: "Salvaguardas",

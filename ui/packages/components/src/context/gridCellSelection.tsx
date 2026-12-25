@@ -131,8 +131,11 @@ export interface GridCellSelection {
    * as it is committed (one wired with `onRowSave`), the only way a table
    * edits since the staged model was retired (objectstack#35827). A host asks,
    * for example, before a move of a state-machine field (objectstack#35685).
+   * `startedOn` is the row the edit began on (objectstack#44385): `row` itself,
+   * unless the table has taken a newer one since. A host that writes the value
+   * on its own guards that write with this row's version.
    */
-  confirmCommit?: (row: any, columnKey: string, value: unknown) => Promise<boolean> | null | undefined;
+  confirmCommit?: (row: any, columnKey: string, value: unknown, startedOn?: any) => Promise<boolean> | null | undefined;
   /**
    * The grid's reference cells and how a chip in one opens its record
    * (objectstack#36015). Absent ⇒ a chip is like any link a cell draws: a

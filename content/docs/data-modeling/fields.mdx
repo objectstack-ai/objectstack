@@ -246,10 +246,10 @@ order: Field.masterDetail('order', {
 | Property | Type | Description |
 | :--- | :--- | :--- |
 | `reference` (1st arg) | `string` | Target object name |
-| `lookupFilters` | `{ field, operator, value, orEmpty? }[]` | Base filters restricting which records are selectable (structured, picker-honored). `value` is a literal or a `{ $record }` reference — see below |
+| `lookupFilters` | `{ field, operator, value, orEmpty? }[]` | Base filters restricting which records are selectable (structured, picker-honored). `field` names a field of the target object; a blank `field` is refused. `value` is a literal or a `{ $record }` reference — see below |
 | `dependsOn` | `(string \| { field, param? })[]` | Sibling fields that scope the candidates by equality; the picker is gated until they are set |
 | `deleteBehavior` | `enum` | `'set_null'`, `'cascade'`, `'restrict'` |
-| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | **Removed** in 19.1.0 (#41414): written on the parent's field group that places the child (`fieldGroups[].relatedList`) as `inlineEdit`, `formColumns` and `amountField`. The parse refuses the three keys with that prescription, and `os migrate meta --from 19.0` moves each value onto the placing group |
+| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | **Removed** in 19.1.0: written on the parent's field group that places the child (`fieldGroups[].relatedList`) as `inlineEdit`, `formColumns` and `amountField`. The parse refuses the three keys with that prescription, and `os migrate meta --from 19.0` moves each value onto the placing group |
 | `lookupAutofill` | `{ target, source, overwrite? }[]` | Fields of this object a pick fills from the picked record (single-value `lookup` / `master_detail` only) — see below |
 
 #### Lookup filters that read the record being edited
@@ -413,6 +413,19 @@ are inserted, updated, or deleted. `relationshipField` is optional when the chil
 has only one `lookup`/`master_detail` field pointing back to the parent; set it
 when multiple relationships target the same parent object.
 
+An update of a child recomputes only the summaries it can move: those whose
+summed field, relationship field or `filter` field it writes, or whose value is
+computed or converted from a field it writes. Any other update,
+such as a delivery quantity or a note, leaves the parent as it is: its
+`updated_at` does not move, and its hooks, flows and audit trail do not run.
+Three kinds of summary are recomputed by every child update: one whose `filter`
+reads through a reference or holds a placeholder such as `{today}`, one that
+reads a formula field or `updated_at`, and one over an external object.
+
+If a stored total is ever wrong, for example after a direct database change,
+write one of those fields on any child, even with the value it already has.
+Adding or deleting a child does the same.
+
 A summary field is read-only on create and on update whether or not it declares
 `readonly: true`. A value that a `POST`, an import (any `writeMode`), an MCP
 create or update (over HTTP or stdio), a `PATCH` or a bulk update sends for it
@@ -424,7 +437,7 @@ which is anonymous and answers with the created record's id alone, so the
 person who submitted it is not shown the drop. A record created with its value
 dropped starts as if no value had been sent: `0`
 for `count` and `sum`, empty for `min`, `max` and `avg`, and the next child write
-replaces it with the computed value. Under `strictReadonlyWrites` the whole write
+that can move the summary replaces it with the computed value. Under `strictReadonlyWrites` the whole write
 is refused. Seed data never stores a summary value, and that includes the seed
 data a package install loads, since it goes through the same seed loader: a value a
 seed record supplies for a summary field is not written, on create or on
@@ -442,7 +455,7 @@ which only the system principal may send) keeps a pre-computed total, on create
 and on update. Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
-until the next child write recomputes it.
+until the next child write that can move the summary recomputes it.
 
 Because the roll-up is engine-derived state rather than a user write, the
 recompute runs under a system context: a user who may create a child does not
@@ -519,12 +532,32 @@ batches of a dry run both preview valid, while the import refuses the second.
 recomputes the parents' summaries once, when the batch ends, unless a rule
 reads one of the summaries that child object rolls up: a validation rule of any
 object reading it one hop through a reference, a detail object's
-`requiredWhen` / `readonlyWhen` reading it on `parent`, or a rule of the parent
-object itself reading its own summary (a cap such as `record.line_count <= 5`,
+`requiredWhen` / `readonlyWhen`, or the `visibleWhen` of its `required` field,
+reading it on `parent`, or a rule of the parent object itself reading its own summary (a cap such as `record.line_count <= 5`,
 or a declared bound such as `min` / `max` / `precision` / `unique` on the
-summary, a declared unique index naming it, or any stored computed field of the
-parent calculated from it, whose value the recompute's write judges whatever it
-declares). A rule that reads a
+summary, a declared unique index naming it, or a stored computed field of the
+parent calculated from it, whose value the recompute's write judges). A stored
+computed field does not count when no value it takes on the way can be refused.
+It declares no constraint (`storage: { notNull: true }` is one) and no unique
+index names it, its expression reads only fields of its own row, and it is one
+of these:
+
+- a `boolean` that answers a comparison, such as `record.total > 1000`;
+- a `number` or `currency` that is rounded, such as
+  `double(round(record.total * 1.1 * 100)) / 100`. The same sum without the
+  rounding counts, because it can stop being a number;
+- such an amount in the record's own currency (`currencyMode: 'record'`), with
+  or without a `homeAmount`, once a write of that parent in the same batch has
+  converted it. Until then, and again after the batch changes the parent, an
+  exchange rate or a setting, the parent is recomputed after each row, so a
+  missing rate is refused as one by one refuses it.
+
+An expression that reads a formula field, a home amount or its rate, or a
+calculated field declared after it counts all the same: the parent is then
+recomputed after each row, and the values are the same.
+
+So write a calculated total with its rounding, and a long document saves with
+one or two recomputes, not one per line. A rule that reads a
 formula or a stored computed field calculated from the summary reads the
 summary too, and so does a rule on a summary that a chain of summaries rolls
 the first one up into. A stored computed field of any object that reads the
@@ -554,7 +587,26 @@ when one parent holds more than 5,000 matched rows. A rule of the parent
 itself judges the summary once, after the write.
 **Hooks and flow steps read the value from before the batch:** inside one bulk
 create or bulk update, a hook or flow step that reads a parent's summary reads
-it as stored before the batch, on create and update alike.
+it as stored before the batch, on create and update alike. When the parent has
+an amount that is converted (above), the hook reads it as of the last recompute
+in the batch. A row permission or a sharing rule that reads the summary, or a
+field calculated from it, reads the same value during a bulk update, and the
+new one once the batch ends.
+A `POST /api/v1/batch` request, which can write a parent and its children
+together, is different: a hook in it reads the summary the earlier operations
+leave, and each parent is still recomputed once for a run of children that
+nothing reads in between. A sharing rule on the parent is read for every user
+whom sharing limits, so its criteria decide how often that is. When every field
+the rules of the object compare, or take their users from, is a field of the
+record that is not calculated, the parent is recomputed once. It is recomputed
+after each child, and a child after the one that ended the user's access is
+refused, when a rule reads a summary, a calculated field, `updated_at` or
+`updated_by`, a field of a related record or a date, when its criteria cannot
+be read, or when a flow runs before the parent is updated. A hook of an app that
+sets, from the total, a field a rule reads (an approver, say) moves the access
+when the batch ends: the rest of that one request is saved. Deleting a parent inside a bulk update recomputes what
+is waiting first, so a hook that runs after the delete reads the summary as of
+that moment.
 **Concurrent writes are not guaranteed (并发不保证):** two writes in flight at
 the same time each read the summary they started from, so a guard like the one
 above can still admit one row from each.
@@ -595,7 +647,7 @@ These properties are available on all field types:
 | :--- | :--- | :--- | :--- |
 | `required` | `boolean` | `false` | Field must have a value |
 | `unique` | `boolean` | `false` | Values must be unique across records |
-| `defaultValue` | `any` | — | Default value for new records |
+| `defaultValue` | `any` | — | Default value for new records. Each new record gets its own copy of a field's default value |
 | `maxLength` | `number` | — | Maximum character length |
 | `minLength` | `number` | — | Minimum character length |
 | `valueDomain` | `'iana_time_zone' \| 'iso_4217_currency' \| 'iso_3166_alpha2'` | — | Standard the written value must be a member of (`text` only): an IANA time zone, an ISO 4217 currency code or an ISO 3166-1 alpha-2 country code. The same closed vocabulary a settings specifier's `valueDomain` uses; membership, not a pattern, is what a write is judged against |
@@ -610,7 +662,7 @@ These properties are available on all field types:
 | `description` | `string` | — | Developer documentation |
 | `inlineHelpText` | `string` | — | Help text shown in UI |
 | `hidden` | `boolean` | `false` | Hide from default views |
-| `readonly` | `boolean` | `false` | Prevent editing — hidden from create/edit forms AND server-enforced on both write paths: a non-system write to the field is silently dropped on `UPDATE` and, since the maintainer ruling of 2026-09-03, on `INSERT` — both in the engine, so a direct `engine.insert` caller (a flow's `create_record`, a hook body's `ctx.api`) is covered exactly like the data API's REST/MCP/import faces. A stripped field still falls back to its `defaultValue`; **seeding a `readonly` column at create requires a system context** (import/migration/programmatic seed). Platform (`sys_`/`managedBy`) objects are governed by their own write policy instead — the resolved-affordance write guard keyed off the object's [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby) (ADR-0103), not this field-level flag. |
+| `readonly` | `boolean` | `false` | Prevent editing — hidden from create/edit forms AND server-enforced on both write paths: a non-system write to the field is silently dropped on `UPDATE` and on `INSERT` — both in the engine, so a direct `engine.insert` caller (a flow's `create_record`, a hook body's `ctx.api`) is covered exactly like the data API's REST/MCP/import faces. A stripped field still falls back to its `defaultValue`; **seeding a `readonly` column at create requires a system context** (import/migration/programmatic seed). Platform (`sys_`/`managedBy`) objects are governed by their own write policy instead — the resolved-affordance write guard keyed off the object's [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby), not this field-level flag. |
 | `sortable` | `boolean` | `true` | Allow sorting by this field |
 | `group` | `string` | — | Group name for organizing in forms (e.g. `'billing'`) |
 
@@ -633,7 +685,7 @@ Database indexes are declared at the object level in the object's `indexes[]` ar
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `requiredPermissions` | `string[]` | — | Capabilities required to read/edit this field — masked on read, denied on write unless the caller holds all of them (ADR-0066 D3) |
+| `requiredPermissions` | `string[]` | — | Capabilities required to read/edit this field — masked on read, denied on write unless the caller holds all of them |
 | `trackHistory` | `boolean` | — | Opt a media or JSON field into old → new values on the record activity timeline; other fields show them already, and `false` does not hide them |
 | `fieldHistory` | `boolean` | — | This field's old → new values on the record activity timeline: absent shows them, `false` turns them off |
 
@@ -678,7 +730,7 @@ changes, including row-scoped rules inside inline master-detail grids. The
 server enforces `requiredWhen` on submit and ignores writes to fields whose
 `readonlyWhen` predicate is `TRUE`, so client-side affordances are not the
 only guard. Use `requiredWhen`. The deprecated `conditionalRequired` alias was removed in
-protocol 17 (#3855): authoring it is rejected with an error naming the
+protocol 17: authoring it is rejected with an error naming the
 replacement, not silently stripped, and `os migrate meta --from 16` lists the
 mechanical edits for existing sources.
 

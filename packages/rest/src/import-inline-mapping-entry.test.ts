@@ -41,6 +41,16 @@ const CONTACT = {
   },
 };
 
+const DOC = {
+  name: 'preset_doc', label: 'Doc', systemFields: false,
+  fields: {
+    id: { name: 'id', type: 'text' as const, primaryKey: true },
+    code: { name: 'code', type: 'text' as const, label: 'Code' },
+    settings: { name: 'settings', type: 'json' as const, label: 'Settings', defaultValue: { steps: [1] } },
+    extra: { name: 'extra', type: 'json' as const, label: 'Extra' },
+  },
+};
+
 const liveEngines: ObjectQL[] = [];
 afterEach(async () => {
   while (liveEngines.length) {
@@ -67,6 +77,7 @@ async function boot() {
   await engine.init();
   engine.registry.registerObject(SUPPLIER as any);
   engine.registry.registerObject(CONTACT as any);
+  engine.registry.registerObject(DOC as any);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
   for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
@@ -281,4 +292,59 @@ describe('import route — a nullValues sentinel survives an inline case transfo
       expect(await engine.find('supplier', {})).toHaveLength(0);
     });
   }
+});
+
+describe('import: each new record gets its own copy of a field\'s default value', () => {
+  const csv = (...codes: string[]) => `Code,Extra\n${codes.map((c) => `${c},`).join('\n')}\n`;
+  const plain = [{ sourceField: 'Code', targetField: 'code' }];
+  let engine: any;
+  let run: (body: any) => Promise<any>;
+
+  beforeEach(async () => {
+    const booted: any = await boot();
+    engine = booted.engine;
+    run = async (body) => {
+      const res = makeRes();
+      await booted.route.handler({ params: { object: 'preset_doc' }, body: { format: 'csv', ...body } } as any, res);
+      return res._json;
+    };
+    engine.registerHook('beforeInsert', (ctx: any) => {
+      if (!String(ctx.input.data.code).startsWith('edit')) return;
+      ctx.input.data.settings.steps.push(2);
+      ctx.input.data.extra?.list.push(2);
+    }, { object: 'preset_doc' });
+  });
+  const column = async (name: string) =>
+    Object.fromEntries((await engine.find('preset_doc', {})).map((row: any) => [row.code, row[name]]));
+
+  it.each(['insert', 'upsert'])('%s: the rows of one import, and of the next one, start from the declared default', async (writeMode) => {
+    const asked = { mapping: plain, writeMode, ...(writeMode === 'upsert' ? { matchFields: ['code'] } : {}) };
+    expect(await run({ ...asked, csv: csv('edit1', 'b') })).toMatchObject({ ok: 2, created: 2 });
+    expect(await run({ ...asked, csv: csv('c') })).toMatchObject({ ok: 1, created: 1 });
+    expect(await column('settings')).toEqual({ edit1: { steps: [1, 2] }, b: { steps: [1] }, c: { steps: [1] } });
+    expect(engine.getSchema('preset_doc').fields.settings.defaultValue).toEqual({ steps: [1] });
+  });
+
+  it('so does a default the mapping entry gives a blank cell', async () => {
+    const mapping = [...plain, { sourceField: 'Extra', targetField: 'extra', defaultValue: { list: [1] } }];
+    expect(await run({ mapping, csv: csv('edit1', 'b') })).toMatchObject({ ok: 2, created: 2 });
+    expect(await column('extra')).toEqual({ edit1: { list: [1, 2] }, b: { list: [1] } });
+  });
+
+  it('each imported row gets its own copy of a mapping\'s value: a constant, and a value of its value map', async () => {
+    const declared = (): any => ({
+      name: 'preset_feed', label: 'Preset feed', sourceFormat: 'csv', targetObject: 'preset_doc',
+      fieldMapping: [
+        { source: 'Code', target: 'code', transform: 'none' },
+        { source: 'Code', target: 'settings', transform: 'constant', params: { value: { steps: [1] } } },
+        { source: 'Kind', target: 'extra', transform: 'map', params: { valueMap: { x: { list: [1] } } } },
+      ],
+    });
+    engine.registry.registerItem('mapping', declared(), 'name');
+    const feed = (...codes: string[]) => run({ mappingName: 'preset_feed', csv: `Code,Kind\n${codes.map((c) => `${c},x`).join('\n')}\n` });
+    expect(await feed('edit1', 'b')).toMatchObject({ ok: 2, created: 2 });
+    expect(await feed('c')).toMatchObject({ ok: 1, created: 1 });
+    expect(await column('settings')).toEqual({ edit1: { steps: [1, 2] }, b: { steps: [1] }, c: { steps: [1] } });
+    expect(await column('extra')).toEqual({ edit1: { list: [1, 2] }, b: { list: [1] }, c: { list: [1] } });
+  });
 });

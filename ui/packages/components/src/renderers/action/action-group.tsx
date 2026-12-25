@@ -25,7 +25,7 @@ import { actionRendersAt } from '@object-ui/types';
 // from (`z.enum(PAGE_COMPONENT_ACTION_LOCATIONS)`), so the input's option list
 // is the enum's own values without loading the schema graph (#40029).
 import { PAGE_COMPONENT_ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
-import { useAction } from '@object-ui/react';
+import { useAction, useRecordActionHold } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -143,9 +143,12 @@ const InlineActionButton: React.FC<{
   // The reason a greyed-out member gives (objectui#11839): only its DECLARED
   // `disabled` predicate, evaluated true. The group's `hostDisabled` and this
   // member's `loading` disable it without one. See `./disabled-reason`.
+  // The page's hold, as on `action:button` (objectstack#44855).
+  const heldReason = useRecordActionHold()(action);
   const disabledReason = useDisabledReason(
     hasDeclaredVisibilityGate(action.disabled) && isDisabledPred,
     action.disabledReason,
+    heldReason,
   );
 
   const Icon = resolveIcon(action.icon);
@@ -187,7 +190,7 @@ const InlineActionButton: React.FC<{
       // `hostDisabled` leads the OR (objectui#9131, applied to the group by
       // objectui#11182): the group's host verdict is a reason to disable,
       // never a reason to enable. See `action:button`.
-      disabled={hostDisabled || (
+      disabled={hostDisabled || heldReason !== undefined || (
         hasDeclaredVisibilityGate((action as any).disabled)
           ? isDisabledPred
           : hasDeclaredVisibilityGate(action.enabled)
@@ -197,9 +200,9 @@ const InlineActionButton: React.FC<{
       aria-describedby={disabledReason?.id}
       onClick={handleClick}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-      {!loading && Icon && <Icon className={cn('h-4 w-4', action.label && 'mr-2')} />}
+      {!loading && Icon && <Icon className={cn('h-4 w-4', action.label && 'me-2')} />}
       {action.label}
     </Button>
   );
@@ -243,9 +246,12 @@ export const DropdownActionItem: React.FC<{
   // The same reason as `InlineActionButton`'s, on the same verdict
   // (objectui#11839), drawn the menu-item way: a visible second line that is the
   // item's description. See `./disabled-reason`.
+  // The page's hold, as on `action:button` (objectstack#44855).
+  const heldReason = useRecordActionHold()(action);
   const disabledReason = useDisabledReason(
     hasDeclaredVisibilityGate(action.disabled) && isDisabledPred,
     action.disabledReason,
+    heldReason,
   );
   // Same declared-gate rule as `InlineActionButton` above — one action cannot be
   // hidden in one display mode and shown in the other (objectui#3812).
@@ -256,11 +262,13 @@ export const DropdownActionItem: React.FC<{
   // (objectui#3842 / #3849). `disabled: ''` is not a declared gate — an empty
   // predicate is nothing to evaluate, and on this key the evaluation entry's
   // "no condition → true" means DISABLE.
-  const isDisabled = hasDeclaredVisibilityGate((action as any).disabled)
-    ? isDisabledPred
-    : hasDeclaredVisibilityGate(action.enabled)
-      ? !isEnabled
-      : false;
+  const isDisabled = heldReason !== undefined || (
+    hasDeclaredVisibilityGate((action as any).disabled)
+      ? isDisabledPred
+      : hasDeclaredVisibilityGate(action.enabled)
+        ? !isEnabled
+        : false
+  );
   const showSeparator = action.tags?.includes('separator-before') && index > 0;
   return (
     <>
@@ -280,7 +288,7 @@ export const DropdownActionItem: React.FC<{
       >
         {/* Dynamic icon resolution from Lucide, not component creation during render */}
         {/* eslint-disable-next-line react-hooks/static-components */}
-        {Icon && <Icon className="mr-2 h-4 w-4" />}
+        {Icon && <Icon className="me-2 h-4 w-4" />}
         <DisabledReasonMenuLabel reason={disabledReason}>{action.label || action.name}</DisabledReasonMenuLabel>
       </DropdownMenuItem>
     </>
@@ -510,11 +518,11 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
               disabled={hostDisabled || dropdownLoading}
               {...{ 'data-obj-id': dataObjId, 'data-obj-type': dataObjType, style }}
             >
-              {dropdownLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {dropdownLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-              {!dropdownLoading && TriggerIcon && <TriggerIcon className="mr-2 h-4 w-4" />}
+              {!dropdownLoading && TriggerIcon && <TriggerIcon className="me-2 h-4 w-4" />}
               {schema.label || 'Actions'}
-              <ChevronDown className="ml-2 h-3 w-3 opacity-50" />
+              <ChevronDown className="ms-2 h-3 w-3 opacity-50" />
             </Button>
           </DropdownMenuTrigger>
 

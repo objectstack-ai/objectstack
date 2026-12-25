@@ -39,6 +39,8 @@
  */
 
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
+import { askResumeJudges } from './resume-judges.js';
+import { readSuspendedRunFlows, type SuspendedRunFlowRead } from './suspended-run-flows.js';
 import type { SuspendedRunDelegation } from './run-resume-delegation.js';
 import type {
     AutomationContext,
@@ -116,7 +118,7 @@ export class SuspensionModule {
         private readonly readFlowVersionHistory: FlowCatalogModule['readFlowVersionHistory'],
         private readonly readFlowHistorySource: FlowCatalogModule['readFlowHistorySource'],
         private readonly engineResumeInternal: AutomationEngine['resumeInternal'],
-        getRun: AutomationEngine['getRun'],
+        private readonly getRun: AutomationEngine['getRun'],
         private readonly cancelRun: AutomationEngine['cancelRun'],
         private readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'],
         private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
@@ -131,7 +133,7 @@ export class SuspensionModule {
         resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
         releaseSuspension: ExtensionsModule['releaseSuspension'],
         private readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'],
-        private readonly executeNode: ExtensionsModule['executeNode'],
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'executeNode' | 'readNodeExecutors' | 'isNodeTypeVocabularySealed'>,
     ) {
         this.parked = new SuspendedRunsModule(
             store,
@@ -157,6 +159,7 @@ export class SuspensionModule {
             () => this.resuming,
             (...a) => this.parked.loadSuspendedRunStrict(...a),
             (...a) => this.parked.persistSuspendedRun(...a),
+            (...a) => this.parked.parkSuspendedRunIfAbsent(...a),
             getRun,
             recordLog,
         );
@@ -171,6 +174,7 @@ export class SuspensionModule {
             recordLog,
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
+            (runId) => this.admission.storedUnderWay(runId),
         );
     }
 
@@ -201,6 +205,23 @@ export class SuspensionModule {
         if (!run) return undefined;
         const target = await this.resolveResumeTarget(runId, run);
         return 'flow' in target ? target.flow : undefined;
+    }
+
+    /**
+     * [#43126] {@link SuspensionModule.suspendedRunFlow} for many runs, for a
+     * reader that shows a page of them: the runs in one store read, each stored
+     * flow version read once. One entry per run that waits; no entry for an id
+     * none waits under. An entry whose flow version could not be read carries
+     * the `error` the single read throws for that run, and the other entries
+     * stand. THROWS when the run store itself cannot be read.
+     */
+    suspendedRunFlows(runIds: readonly string[]): Promise<Map<string, SuspendedRunFlowRead>> {
+        // The body lives in ./suspended-run-flows.ts (#43126).
+        return readSuspendedRunFlows({
+            loadSuspendedRunsStrict: (...a) => this.parked.loadSuspendedRunsStrict(...a),
+            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
+            resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
+        }, runIds);
     }
 
     /** The body of `AutomationEngine#unresumableSuspensionCause`; the method's docblock there is its contract. */
@@ -316,16 +337,18 @@ export class SuspensionModule {
      * [#26477, #28405] The one classification the resume and its pre-flight
      * share — the body the run resumes on and its parked node, or the cause it
      * can never continue. The body lives in ./run-resume.ts; its docblock is
-     * the contract.
+     * the contract. `recoverStoredFlow` stands in for this module's own where a
+     * caller resolves many runs and reads each version once.
      */
     private resolveResumeTarget(
         runId: string,
         run: Pick<SuspendedRun, 'flowName' | 'nodeId' | 'flowChecksum'>,
+        recoverStoredFlow: SuspensionModule['recoverStoredFlow'] = (...a) => this.recoverStoredFlow(...a),
     ): ReturnType<typeof resolveResumeTarget> {
         const host: ThisParameterType<typeof resolveResumeTarget> = {
             flows: this.flows,
             flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
+            recoverStoredFlow,
             heldFlowVersion: (...a) => this.heldFlowVersion(...a),
         };
         return resolveResumeTarget.call(host, runId, run);
@@ -367,6 +390,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
             advancingRuns: this.collaborators.advancingRuns,
+            readRunOrganization: (...a) => this.parked.readRunOrganization(...a),
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
@@ -383,7 +407,14 @@ export class SuspensionModule {
             refuseInvalidScreenInput: (...a) => this.admission.refuseInvalidScreenInput(...a),
             cloneVariablesAtPause: (...a) => this.consumed.cloneVariablesAtPause(...a),
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
-            refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
+            resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
+            getRun: (...a) => this.getRun(...a),
+            askResumeJudges: (...a) => askResumeJudges.call({
+                nodeExecutors: this.readExtensions().readNodeExecutors(),
+                nodeTypeVocabularySealed: this.readExtensions().isNodeTypeVocabularySealed(),
+                loadSuspendedRun: (id) => this.parked.loadSuspendedRun(id),
+                logger: this.logger,
+            }, ...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
             resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
             resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),
@@ -394,7 +425,7 @@ export class SuspensionModule {
             keepUndelivered: (...a) => this.bubble.keepUndelivered(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.executeNode(...a),
+            executeNode: (...a) => this.readExtensions().executeNode(...a),
             traverseNext: (...a) => this.traverseNext(...a),
             recordLog: (...a) => this.recordLog(...a),
             bubbleToParent: (...a) => this.bubble.bubbleToParent(...a),
@@ -423,9 +454,13 @@ export class SuspensionModule {
         return this.parked.rekeyFlow(from, to);
     }
 
-    /** `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract. */
+    /**
+     * `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract.
+     * The run that waits for this one is marked first while it is under way here.
+     */
     persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return this.parked.persistSuspendedRun(run);
+        const marked = this.admission.markParentUnderWay(run);
+        return marked ? marked.then(() => this.parked.persistSuspendedRun(run)) : this.parked.persistSuspendedRun(run);
     }
 
     /**
@@ -460,9 +495,14 @@ export class SuspensionModule {
         return this.parked.suspendedRunDelegation(runId);
     }
 
+    /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
+    suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
+        return this.parked.suspendedRunOrganization(runId);
+    }
+
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.parked.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.parked.getSuspendedScreen(runId, options);
     }
 
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */

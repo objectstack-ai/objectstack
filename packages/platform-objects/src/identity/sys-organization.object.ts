@@ -56,6 +56,20 @@ export const SysOrganization = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'slug'],
 
+  // The tabs of the standard record page, which a phone and the side preview
+  // draw (#36150); the desktop full page is `SysOrganizationDetailPage` and
+  // reads none of this. Nearly every object looks up its organization, so
+  // undeclared, the lists follow registration order and Members folds away
+  // behind dozens of others. The three an administrator opens an organization
+  // for come first, in the authored page's order and with its columns, and
+  // `'*'` draws every other list after them as before.
+  relatedLists: [
+    { list: 'sys_member', columns: ['user_id', 'role', 'created_at'] },
+    { list: 'sys_invitation', columns: ['email', 'role', 'status', 'expires_at', 'inviter_id'] },
+    { list: 'sys_team', columns: ['name', 'created_at', 'updated_at'] },
+    '*',
+  ],
+
   // Custom actions — generic create / delete are suppressed (better-auth-
   // managed), and better-auth's own columns (`name`, `slug`, `logo`) are
   // edited ONLY through better-auth's `organization/update`: the
@@ -265,8 +279,13 @@ export const SysOrganization = ObjectSchema.create({
       // hosting organisation's there; the door refuses (409 RESOURCE_CONFLICT).
       visible: 'features.cloudManaged != true',
       requiresFeature: 'multiOrgEnabled',
-      // Names what is lost (#24021's copy half, ruling 6228318638 item 2).
-      confirmText: 'Leave this organization? You will lose access to its environments and members.',
+      // Names what is lost (#24021's copy half, ruling 6228318638 item 2), and
+      // what joining again does not bring back: `membership-ended-session.ts`
+      // (plugin-auth) ends these three when the membership ends.
+      confirmText:
+        'Leave this organization? You will lose access to its system and members. '
+        + 'Your API keys, calendar links and connected apps for this organization stop working for good: '
+        + 'if you join again, you must set these up again.',
       successMessage: 'You have left the organization',
       refreshAfter: true,
       // ADR-0011 identity-actions note, bucket C: exposed, and the
@@ -274,7 +293,7 @@ export const SysOrganization = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Remove the caller from this organization (the record): they lose access to its environments and members. Ask the human to confirm before calling.',
+          'Remove the caller from this organization (the record): they lose access to its environments and members, and their API keys, calendar links and connected apps (OAuth clients, AI assistants included) for this organization are ended for good. Joining again does not restore those. Tell the human this, and ask them to confirm before calling.',
         requiresConfirmation: true,
       },
     },

@@ -440,6 +440,33 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "輪流指派進度",
+    pluralLabel: "輪流指派進度",
+    description: "每個指派規則條目輪流指派到了哪位成員。",
+    fields: {
+      rule: {
+        label: "指派規則",
+        help: "指派規則的名稱。"
+      },
+      rule_package: {
+        label: "指派規則所屬應用",
+        help: "該指派規則來自哪個應用。"
+      },
+      entry: {
+        label: "規則條目",
+        help: "這份輪流進度所屬的規則條目的名稱。"
+      },
+      last_user_id: {
+        label: "最近指派到的使用者",
+        help: "該條目最近一次把記錄指派給的成員。"
+      },
+      version: {
+        label: "版本",
+        help: "每指派一次加一；如果同時進行的另一次指派讀到的是舊值，它會重試。"
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "共用規則補授記錄",
     pluralLabel: "共用規則補授記錄",
@@ -456,6 +483,41 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "完成時間",
         help: "該版本補授完成的時間。"
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "共用規則重算進度",
+    pluralLabel: "共用規則重算進度",
+    description: "記錄每條共用規則是否還欠一次完整重算，以及中斷的重算做到了哪裡。",
+    fields: {
+      rule: {
+        label: "共用規則",
+        help: "已儲存規則的 ID，或程式碼宣告的規則的名稱。"
+      },
+      owed: {
+        label: "待重算",
+        help: "該規則的完整重算是否正在執行、已中斷或等待執行。"
+      },
+      pass: {
+        label: "重算識別碼",
+        help: "目前可以在此寫入進度的那次重算。每次新的重算，以及每次需要重算的寫入，都會取代它。"
+      },
+      version: {
+        label: "版本",
+        help: "記錄該進度時規則的雜湊值。為其他版本記錄的進度不會使用。"
+      },
+      settled_through: {
+        label: "已處理到",
+        help: "授權已處理完的最後一筆記錄的 ID。從第一筆記錄開始時為空。"
+      },
+      records_changed: {
+        label: "期間變更的記錄數",
+        help: "到此進度為止，重算期間發生變更的記錄數。"
+      },
+      finished_at: {
+        label: "完成時間",
+        help: "該規則上一次完整重算完成的時間。"
       }
     }
   }

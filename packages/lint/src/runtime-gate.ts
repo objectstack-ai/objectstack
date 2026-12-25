@@ -74,7 +74,12 @@ import {
   type AuthoringRuleContext,
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
-import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
+import {
+  RELATED_LIST_GROUP_NOT_BODY,
+  RELATED_LIST_REF_UNKNOWN,
+  relatedListGroupNotBodyStableMessage,
+  relatedListRefStableMessage,
+} from './validate-related-list-refs.js';
 import {
   TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
   TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
@@ -284,6 +289,13 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // `stackKeyForType('connector')` itself. Not a context row either, for the
   // `position` / `app` reason above: the rule judges each entry on its own.
   connector: 'connectors',
+  // [#43823] `webhook` — `PUT /meta/webhook/:name` publishes one, and
+  // `validateFunctionalCompleteness` crosses the wall for it with this row. ⛔
+  // NOT a mapping ahead of its rule: the rule walks `stack.webhooks`, the key
+  // `ObjectStackDefinitionSchema` gives the collection, and
+  // `runtime-gate.webhook-writes.test.ts` fires it through the door. Not a
+  // context row either: the rule judges each entry on its own.
+  webhook: 'webhooks',
   // [#31998] `object_extension` — `allowRuntimeCreate: true` (ADR-0146 D10):
   // Studio's add-field on a base's `.custom` pair and the `/meta` doors write
   // one, and its publish reaches this gate like any other item. Until this row
@@ -873,6 +885,11 @@ export function stackKeyForType(type: string): string | null {
  * that parent (an object save adding a lookup to it) respells a stored
  * dangling name's sentence without making it this write's.
  *
+ * [#42969] A `related-list-group-not-body` finding is keyed without the
+ * relationships its group's entry names
+ * ({@link relatedListGroupNotBodyStableMessage}), for the same reason: a save
+ * of the named child that adds a lookup to the parent respells it.
+ *
  * [#37397] The two transfer-cascade findings that say why an object is
  * ineligible are keyed without that reason
  * ({@link transferCascadeStableMessage}): a parent save that swaps one reason
@@ -888,6 +905,8 @@ function stableMessage(f: AuthoringFinding): string {
   switch (f.rule) {
     case RELATED_LIST_REF_UNKNOWN:
       return relatedListRefStableMessage(f.message);
+    case RELATED_LIST_GROUP_NOT_BODY:
+      return relatedListGroupNotBodyStableMessage(f.message);
     case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
     case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
       return transferCascadeStableMessage(f.message);

@@ -17,7 +17,8 @@
 //   1. `SettingsService.subscribe('localization', ...)` — the primary. ⚠️ There
 //      is no module called a "settings change bus"; `subscribe()` IS the seam.
 //   2. Writes to the tables the answer is read from (`sys_setting`,
-//      `sys_platform_setting`), observed at the engine middleware seam — the
+//      `sys_platform_setting`) or that decide whose rows those are
+//      (`sys_organization`), observed at the engine middleware seam — the
 //      backstop, for writes that reach them without passing through the
 //      settings service at all. [#10757 leg 5] Until then the backstop was the
 //      engine write epoch, which every write to ANY object advances; the pins
@@ -609,6 +610,143 @@ describe('[#42463] concurrent misses share the resolution in flight', () => {
   const settle = async () => {
     for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
   };
+
+  it('⭐ [#44419] a caller inside an open transaction reads for itself, and nobody joins its read', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    const { settings, release } = heldSettings({ timezone: 'Asia/Tokyo' });
+    const resolve = () => resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    unit = { transaction: {} };
+    const inside = resolve();
+    unit = undefined;
+    const outside = resolve();
+    unit = { transaction: {} };
+    const insideAgain = resolve();
+    // A settled unit's entry stays readable with no transaction on it: such a caller joins.
+    unit = { transaction: undefined };
+    const settled = resolve();
+    await settle();
+    release();
+    expect((await Promise.all([inside, outside, insideAgain, settled])).map((a) => a.timezone)).toEqual(Array(4).fill('Asia/Tokyo'));
+    expect(settings.counts.reads).toBe(3);
+  });
+
+  it('⭐ [#44419] what a transaction that wrote reads is remembered for it alone, and a rollback leaves none of it', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    const values = { timezone: 'America/Los_Angeles' };
+    const settings = makeSettings(values);
+    const zone = async () => (await resolveLocalizationContext({ ql, settings, organizationId: 'o1' })).timezone;
+    expect(await zone()).toBe('America/Los_Angeles');
+    // The transaction writes the zone, and reads it once however often it asks.
+    unit = { transaction: {} };
+    await ql.write('sys_setting', () => { values.timezone = 'Asia/Tokyo'; });
+    expect([await zone(), await zone()]).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    expect(settings.counts.reads).toBe(2);
+    // A caller outside reads its own copy meanwhile, and the transaction does not take it.
+    values.timezone = 'America/Los_Angeles';
+    const inside = unit;
+    unit = undefined;
+    expect(await zone()).toBe('America/Los_Angeles');
+    unit = inside;
+    expect(await zone()).toBe('Asia/Tokyo');
+    expect(settings.counts.reads).toBe(3);
+    // It rolls back: no event says so. A caller outside and one in a transaction
+    // that wrote nothing have the one answer, so opening one costs no read.
+    unit = undefined;
+    expect(await zone()).toBe('America/Los_Angeles');
+    unit = { transaction: {} };
+    expect(await zone()).toBe('America/Los_Angeles');
+    expect(settings.counts.reads).toBe(3);
+  });
+
+  it('⭐ [#44419] a transaction that wrote an organization keeps the zone it read, and a rollback leaves none of it', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    // The settings are those of the Default Organization, which the transaction replaces.
+    const values = { timezone: 'America/Los_Angeles' };
+    const settings = makeSettings(values);
+    const zone = async () => (await resolveLocalizationContext({ ql, settings })).timezone;
+    expect(await zone()).toBe('America/Los_Angeles');
+    unit = { transaction: {} };
+    const read: Array<string | undefined> = [];
+    await ql.write('sys_organization', async () => {
+      values.timezone = 'Asia/Tokyo';
+      read.push(await zone()); // what the write itself triggers
+    });
+    read.push(await zone());
+    expect(read).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    values.timezone = 'America/Los_Angeles';
+    unit = undefined;
+    expect(await zone()).toBe('America/Los_Angeles');
+  });
+
+  it('⭐ [#44419] a read that failed inside a transaction is remembered for that transaction only', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    let reads = 0;
+    // The database refuses every read of an aborted transaction, and none outside it.
+    const ql = Object.assign(makeQl([]), {
+      txStore: { getStore: () => unit },
+      find: async () => {
+        reads += 1;
+        if (unit) throw new Error('current transaction is aborted');
+        return [{ namespace: 'localization', key: 'timezone', scope: 'tenant', organization_id: 'o1', value: 'Asia/Tokyo' }];
+      },
+    });
+    const answer = () => resolveLocalizationContext({ ql, organizationId: 'o1' });
+    // Wire the engine outside a transaction first, for another caller.
+    await resolveLocalizationContext({ ql, organizationId: 'o2' });
+    reads = 0;
+    unit = { transaction: {} };
+    expect([(await answer()).readFailed, (await answer()).readFailed]).toEqual([true, true]);
+    expect(reads).toBe(1);
+    unit = undefined;
+    expect(await answer()).toEqual({ timezone: 'Asia/Tokyo', locale: 'en-US', currency: undefined });
+    // And the answer kept outside serves the next transaction.
+    unit = { transaction: {} };
+    expect((await answer()).timezone).toBe('Asia/Tokyo');
+  });
+
+  it('⭐ [#44419] so is a settings read that failed inside one, where no direct read follows', async () => {
+    // Under an organization wall a caller without an organization reads no row
+    // directly, so nothing but the settings service says that a read failed.
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    try {
+      let unit: { transaction?: unknown } | undefined;
+      const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+      const settings = makeSettings({ timezone: 'Asia/Tokyo' });
+      const getMany = settings.getMany.bind(settings);
+      settings.getMany = async (...args: Parameters<typeof getMany>) => {
+        if (unit) throw new Error('current transaction is aborted');
+        return getMany(...args);
+      };
+      const zone = async () => (await resolveLocalizationContext({ ql, settings })).timezone;
+      await resolveLocalizationContext({ ql, settings, organizationId: 'o2' });
+      unit = { transaction: {} };
+      expect(await zone()).toBe('UTC');
+      unit = undefined;
+      expect(await zone()).toBe('Asia/Tokyo');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('⭐ [#44419] transactions that write no setting pay one read between them', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    const settings = makeSettings({ timezone: 'Asia/Tokyo' });
+    const zone = async () => (await resolveLocalizationContext({ ql, settings, organizationId: 'o1' })).timezone;
+    // The first sight of an engine inside a transaction cannot say what it wrote before.
+    unit = { transaction: {} };
+    expect(await zone()).toBe('Asia/Tokyo');
+    for (let i = 0; i < 3; i++) {
+      unit = { transaction: {} };
+      expect(await zone()).toBe('Asia/Tokyo');
+    }
+    unit = undefined;
+    expect(await zone()).toBe('Asia/Tokyo');
+    expect(settings.counts.reads).toBe(2);
+  });
 
   it('⭐ three resolves that miss together pay one settings read, and each gets the answer', async () => {
     const ql = makeQl([]);

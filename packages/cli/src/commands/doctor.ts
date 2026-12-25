@@ -31,11 +31,13 @@ import {
   postureGatesGlobalUniques,
   GLOBAL_UNIQUE_ISOLATED_PRESCRIPTION,
   type GlobalUniqueFinding,
+  isGroupPostureRequest,
+  REQUESTABLE_TENANCY_POSTURES,
 } from '@objectstack/types';
 // The posture vocabulary, read from the package that DEFINES it (#5382) — the
 // fix list below enumerates the accepted values, and a second literal list
 // would be free to drift the day a posture is added.
-import { TENANCY_POSTURES, type TenancyPosture } from '@objectstack/spec/security';
+import type { TenancyPosture } from '@objectstack/spec/security';
 
 interface HealthCheckResult {
   name: string;
@@ -800,7 +802,11 @@ export function resolveTenancyPostureOrFinding(reading: DotenvReading): TenancyP
     const raw = effectiveEnvValue(reading, 'OS_TENANCY_POSTURE');
     const provenance = provenanceOf(reading, 'OS_TENANCY_POSTURE');
     const cause = err instanceof Error ? err.message : String(err);
-    const fixes = TENANCY_POSTURES.map((posture) => {
+    // A deployment that asked for `group` holds several organizations: `single`,
+    // and an unset variable that derives to it, would draw no line between them.
+    const groupRequested = isGroupPostureRequest(raw);
+    const offered = groupRequested ? (['isolated'] as const) : REQUESTABLE_TENANCY_POSTURES;
+    const fixes = offered.map((posture) => {
       const hint = TENANCY_POSTURE_FIX_HINTS[posture];
       return `        • OS_TENANCY_POSTURE=${posture}${hint ? ` — ${hint}` : ''}`;
     }).join('\n');
@@ -810,13 +816,16 @@ export function resolveTenancyPostureOrFinding(reading: DotenvReading): TenancyP
         name: 'Tenancy posture',
         status: 'error',
         message:
-          `OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is not a recognized tenancy posture`
+          `OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is ${
+            groupRequested ? 'no longer available' : 'not a recognized tenancy posture'}`
           + ' — `os serve` refuses to boot this environment',
         fix:
-          'Set one of the accepted values:\n'
+          (groupRequested ? 'Set:\n' : 'Set one of the accepted values:\n')
           + `${fixes}\n`
-          + '        • or unset OS_TENANCY_POSTURE entirely — the posture then derives from\n'
-          + '          OS_MULTI_ORG_ENABLED (true ⇒ isolated, anything else ⇒ single)\n'
+          + (groupRequested
+            ? ''
+            : '        • or unset OS_TENANCY_POSTURE entirely — the posture then derives from\n'
+              + '          OS_MULTI_ORG_ENABLED (true ⇒ isolated, anything else ⇒ single)\n')
           // Attribution, not a disclaimer. This sentence used to read "unlike
           // `os serve`, `os doctor` does not load `.env*` files, so a value set
           // in one is not visible here" — honest at the time (#5382) and the

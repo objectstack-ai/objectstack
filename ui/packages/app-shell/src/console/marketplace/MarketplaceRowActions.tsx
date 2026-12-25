@@ -159,7 +159,7 @@ export function MarketplaceRowActions({ entry, displayName, listSource, basePath
       aria-describedby={entry.notLoaded ? undefined : kernelNoteId}
       data-testid={`pkg-row-uninstall-${entry.manifestId}`}
     >
-      <Trash2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+      <Trash2 className="h-4 w-4 me-1.5" aria-hidden="true" />
       {working ? t('marketplace.action.uninstalling') : t('marketplace.action.uninstall')}
     </Button>
   );
@@ -174,7 +174,7 @@ export function MarketplaceRowActions({ entry, displayName, listSource, basePath
         onClick={() => navigate(`${basePath}/system/marketplace/${entry.packageId}`)}
         data-testid={`pkg-row-details-${entry.manifestId}`}
       >
-        <ExternalLink className="h-4 w-4 mr-1.5" aria-hidden="true" />
+        <ExternalLink className="h-4 w-4 me-1.5" aria-hidden="true" />
         {t('marketplace.action.details')}
       </Button>
       {listSource === 'local' &&

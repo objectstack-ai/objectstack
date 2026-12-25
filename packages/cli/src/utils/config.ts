@@ -9,6 +9,7 @@ import { bundleRequire, dynamicImport } from 'bundle-require';
 import type { Plugin } from 'esbuild';
 import { hasStackProvenance, stackConversionsOf, type ConversionNotice } from '@objectstack/spec';
 import { printErrorToStderr, printWarningToStderr } from './format.js';
+import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
 
 export interface LoadedConfig {
@@ -74,6 +75,24 @@ export interface LoadedConfig {
    * no conversion.
    */
   stackConversions: readonly ConversionNotice[];
+
+  /**
+   * Absolute path of every file the bundler read to build the config module —
+   * the config itself and each project file its imports reach. A file missing
+   * here is one no import reaches, which `findUnloadedMetadataFiles`
+   * (`./unloaded-metadata-files.ts`) reports. Packages are external to the
+   * bundle and are not listed.
+   */
+  loadedFiles: readonly string[];
+
+  /**
+   * What became of the hook, action and job definitions whose `handler` is a
+   * function to bundle (`./bundle-handlers.ts`): `config` holds a `body` where
+   * it went well, and the definition as written where it did not. A command
+   * that ships or judges the app stops on `refusals`; the others need not care.
+   * Empty for a load with `authoredSource`, which hands the source on as it is.
+   */
+  handlerBundling: HandlerBundling;
 }
 
 /**
@@ -785,20 +804,26 @@ function authoredArgumentOf(value: unknown): unknown {
  * bundle-require deletes the file once the import settles; the refusal needs
  * its inline source map to turn the stack frame back into the authored file.
  *
+ * The app's `logic/` files hand their exports to the load on the way
+ * (`logicExportsPlugin`), which is how a function in a definition is traced to
+ * its file afterwards; an app with no `logic/` folder is bundled as it was.
+ *
  * @param plugins esbuild plugins to bundle with (the authored-source shim)
  */
 export async function bundleConfigModule(
   absolutePath: string,
   plugins?: Plugin[],
-): Promise<{ mod: any }> {
+): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports }> {
   const cwd = process.cwd();
+  const logic = logicExportsPlugin(absolutePath);
+  const allPlugins = [...(plugins ?? []), ...(logic ? [logic] : [])];
   let bundle: EvaluatedConfigBundle | undefined;
   try {
-    return await bundleRequire({
+    const { mod, dependencies } = await bundleRequire({
       filepath: absolutePath,
       cwd,
       external: BUNDLE_REQUIRE_EXTERNALS,
-      ...(plugins ? { esbuildOptions: { plugins } } : {}),
+      ...(allPlugins.length > 0 ? { esbuildOptions: { plugins: allPlugins } } : {}),
       require: (outfile, ctx) => {
         const file = outfile.startsWith('file:') ? fileURLToPath(outfile) : outfile;
         try {
@@ -809,6 +834,14 @@ export async function bundleConfigModule(
         return dynamicImport(outfile, ctx);
       },
     });
+    // The bundler names its inputs relative to the directory it ran in.
+    return {
+      ...takeLogicExports(mod),
+      loadedFiles: dependencies
+        // A plugin's own modules (`objectstack:…`) are no files.
+        .filter((file) => !file.startsWith('objectstack:'))
+        .map((file) => path.resolve(cwd, file)),
+    };
   } catch (error) {
     if (isRawZodError(error)) throw configLoadRefusal(error, absolutePath, bundle, cwd);
     throw error;
@@ -891,7 +924,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   const absolutePath = resolveConfigPath(source);
   const start = Date.now();
 
-  const { mod } = await bundleConfigModule(
+  const { mod, loadedFiles, logicExports } = await bundleConfigModule(
     absolutePath,
     options?.authoredSource ? [authoredSourcePlugin(absolutePath)] : undefined,
   );
@@ -927,7 +960,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   // a reading, and changes nothing about which configs load.
   const namedExports: string[] = [];
   const shadowedNamedExports: string[] = [];
-  const config = (baseConfig === mod || mod.default == null)
+  const authored = (baseConfig === mod || mod.default == null)
     ? authoredBase
     : (() => {
         const merged: any = { ...(authoredBase as Record<string, unknown>) };
@@ -960,6 +993,13 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
     for (const hint of hints) console.error(chalk.dim(hint));
   }
 
+  // The function form of `handler` becomes a `body` here, where every command
+  // reads its config from, so that they all judge and run one text. The codemod
+  // (`authoredSource`) rewrites the author's source, so it gets the source.
+  const { config, bundling: handlerBundling } = options?.authoredSource
+    ? { config: authored, bundling: { bundled: [], refusals: [], warnings: [] } }
+    : await bundleHandlers(authored, absolutePath, logicExports);
+
   return {
     config,
     absolutePath,
@@ -968,6 +1008,8 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
     shadowedNamedExports,
     stackProvenance,
     stackConversions,
+    loadedFiles,
+    handlerBundling,
   };
 }
 

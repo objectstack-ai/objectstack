@@ -287,7 +287,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-Mail der Führungskraft",
-            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieser Umgebung."
+            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieses Systems."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Organisation verlassen",
-        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihre Umgebungen und Mitglieder.",
+        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder. Ihre API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wenn Sie wieder beitreten, müssen Sie sie neu einrichten.",
         successMessage: "Sie haben die Organisation verlassen"
       }
     },
@@ -982,7 +982,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Mitglied entfernen",
-        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation.",
+        confirmText: "Dieses Mitglied aus der Organisation entfernen? Es verliert den Zugriff auf alle Ressourcen der Organisation. Seine API-Schlüssel, Kalenderlinks und verbundenen Apps für diese Organisation funktionieren dauerhaft nicht mehr: Wird das Mitglied wieder hinzugefügt, muss es sie neu einrichten.",
         successMessage: "Mitglied entfernt"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter."
+        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten, die Datensatzzugriff nach Einheit haben, sehen die Datensätze ihrer Mitglieder weiterhin. Personen, denen in dieser Einheit eine Position zugewiesen ist, behalten die Berechtigungen dieser Position: Um sie zu beenden, legen Sie in der Zuweisung „Gültig bis“ fest oder entfernen Sie die Zuweisung."
       },
       effective_from: {
         label: "Gültig ab",
@@ -1398,13 +1398,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primäre Zuordnung",
-        help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
+        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat höchstens eine je Organisation. Die erste Geschäftseinheit, der eine Person dort beitritt, ist die Haupteinheit. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person in dieser Organisation ausgeschaltet."
       },
       effective_from: {
-        label: "Gültig ab"
+        label: "Gültig ab",
+        help: "Ab wann diese Mitgliedschaft zählt. Vorher gibt sie nichts: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder Genehmigungsschritten der Einheit. Leer lassen, wenn sie bereits zählt."
       },
       effective_to: {
-        label: "Gültig bis"
+        label: "Gültig bis",
+        help: "Ab wann diese Mitgliedschaft nicht mehr zählt. Von da an gibt sie nichts mehr: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder neuen Genehmigungsanfragen der Einheit. Durch eine Regel geteilte Datensätze folgen innerhalb weniger Minuten, und eine bereits eröffnete Anfrage bleibt bei ihrem Genehmiger. Übergeben Sie zuerst die Datensätze der Person: Sie gehören dann nicht mehr zur Einheit."
       },
       created_at: {
         label: "Erstellt am"
@@ -1767,7 +1769,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "Kalenderabonnement",
     pluralLabel: "Kalenderabonnements",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "Private Links für Kalenderabonnements. Jeder Link zeigt eine Kalenderansicht in einer Kalender-App, mit den Zugriffsrechten seines Eigentümers.",
     fields: {
       id: {
         label: "ID des Kalenderabonnements"
@@ -1780,19 +1782,19 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Eigentümer",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "Die Person, der dieser Link gehört. Der Link liest mit den Zugriffsrechten dieser Person."
       },
       label: {
         label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "Der Name der Kalenderansicht in der Sprache der Person, der dieser Link gehört; Kalender-Apps zeigen ihn als Namen des Kalenders an."
       },
       object_name: {
         label: "Objekt",
-        help: "The object the calendar view lists (its machine name)."
+        help: "Das Objekt, das die Kalenderansicht auflistet (sein technischer Name)."
       },
       view_source: {
         label: "Herkunft der Ansicht",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "Ob der Link eine Kalenderansicht des Objekts oder eine der eigenen Ansichten des Eigentümers bereitstellt.",
         options: {
           package: "Kalenderansicht",
           personal: "Meine Ansicht"
@@ -1800,23 +1802,23 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "Ansicht",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "Die Kalenderansicht, die der Link bereitstellt: bei einer Kalenderansicht der Name der Ansicht, bei einer von „Meine Ansichten“ die ID der Ansicht."
       },
       record_url_base: {
         label: "Datensatzadresse",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "Die Konsolenadresse, mit der der Link „In der Plattform öffnen“ jedes Termins beginnt; sie wird beim Erstellen des Links festgehalten."
       },
       token_prefix: {
         label: "Link-Präfix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "Der Anfang des geheimen Teils des Links, um Links voneinander zu unterscheiden. Der Rest des geheimen Teils wird nie gespeichert."
       },
       token_hash: {
         label: "Gehashtes Link-Geheimnis",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "Hash des geheimen Teils des Links – wird nie an Clients herausgegeben."
       },
       last_used_at: {
         label: "Zuletzt verwendet am",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "Wann eine Kalender-App diesen Link zuletzt gelesen hat, höchstens einmal pro Stunde erfasst."
       }
     },
     _views: {
@@ -2449,7 +2451,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "Auch von der Unternehmensanmeldung abmelden",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "Wenn sich jemand abmeldet, wird die Person auch beim Identitätsanbieter abgemeldet, sodass die nächste Anmeldung darüber erneut nach den Anmeldedaten fragt (für gemeinsam genutzte Computer). SAML: Single Logout, wofür die Logout-URL des IdP nötig ist; Abmeldenachrichten des Identitätsanbieters werden nur akzeptiert, wenn sie signiert sind. OIDC: der End-Session-Endpunkt des Identitätsanbieters, der aus dessen Discovery-Dokument gelesen wird. Standardmäßig deaktiviert: Die Abmeldung beendet nur die Sitzung dieses Systems. Ändern Sie dies mit „Anmeldeoptionen bearbeiten“."
       },
       user_id: {
         label: "Registriert von",
@@ -2505,15 +2507,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "Autorisierungs-URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "Optional. URL des OIDC-Autorisierungsendpunkts (https); ersetzt den im Discovery-Dokument genannten. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument einen Autorisierungs-Host nennt, dem der Server nicht vertraut."
           },
           tokenEndpoint: {
             label: "Token-URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "Optional. URL des OIDC-Token-Endpunkts (https); ersetzt den im Discovery-Dokument genannten. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument einen Token-Host nennt, dem der Server nicht vertraut. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS-URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "Optional. URL des Signaturschlüsselsatzes des IdP (JWKS, https); ersetzt die im Discovery-Dokument genannte. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument für den Schlüsselsatz einen Host nennt, dem der Server nicht vertraut. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo-URL",
@@ -2575,7 +2577,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "Logout-URL des IdP",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "Optional. Der SAML-Single-Logout-Endpunkt (Weiterleitung) des IdP. Nur nötig, um „Auch von der Unternehmensanmeldung abmelden“ unter „Anmeldeoptionen bearbeiten“ zu aktivieren."
           },
           mapEmail: {
             label: "Zuordnung: E-Mail-Attribut",
@@ -2604,7 +2606,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "Zuordnung: Attribut für den Kontoschlüssel",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "Optional. Assertion-Attribut mit einem gleichbleibenden Wert pro Person, den der IdP setzt und den der Benutzer nicht ändern kann (Objekt-ID in Entra ID, Benutzer-ID in Okta; niemals eine E-Mail-Adresse, ein Name oder ein anderes Attribut, das ein Benutzer ändern kann). Es wird anstelle der NameID als Kontoschlüssel verwendet, sodass eine Anmeldung über Ihre Anmeldeseite und eine über das App-Portal des IdP dasselbe Konto erreichen und das Konto bei einer Änderung der E-Mail-Adresse erhalten bleibt. Leer lassen für den Standard: Microsoft Entra ID (Entity-ID des IdP auf sts.windows.net oder login.microsoftonline.com) verwendet http://schemas.microsoft.com/identity/claims/objectidentifier, jeder andere IdP die NameID. Legen Sie es beim Registrieren des Anbieters fest: Bereits angelegte Konten behalten den Schlüssel, mit dem sie angelegt wurden.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2674,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "Logout-URL des IdP",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "Der SAML-Single-Logout-Endpunkt (Weiterleitung) des IdP; wird verwendet, wenn „Auch von der Unternehmensanmeldung abmelden“ aktiviert ist. Leer lassen, um den gespeicherten Wert zu behalten."
           }
         },
         resultDialog: {
@@ -3617,6 +3619,92 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Konto-E-Mail",
+    pluralLabel: "Konto-E-Mails",
+    description: "Protokoll ausgehender Konto-E-Mails: E-Mails zu Bestätigung, Passwortzurücksetzung und Anmeldung, die eine Person und keine Organisation betreffen",
+    fields: {
+      id: {
+        label: "E-Mail-ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Vom Transport vergebene Message-ID nach RFC 5322"
+      },
+      from_address: {
+        label: "Von"
+      },
+      to_addresses: {
+        label: "An",
+        help: "Durch Kommas getrennte Empfängeradressen"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "Antwort an"
+      },
+      subject: {
+        label: "Betreff"
+      },
+      body_text: {
+        label: "Inhalt (Text)"
+      },
+      body_html: {
+        label: "Inhalt (HTML)"
+      },
+      headers_json: {
+        label: "Header (JSON)",
+        help: "Benutzerdefinierte Header, die beim Senden mit der Nachricht übergeben wurden, als JSON-Objekt Name → Wert. Wird in beiden Zustellmodi geschrieben (es ist ebenso Prüfnachweis wie Zustelleingabe). Fehlt bei Zeilen, die vor Einführung dieser Spalte geschrieben wurden; diese gelten als „keine benutzerdefinierten Header“. Wird nie über den allgemeinen Datenpfad zurückgegeben – Header sind der übliche Ort für Anmeldedaten; die Zustellpfade lesen sie über den privilegierten Zugriff der Engine."
+      },
+      attachments_json: {
+        label: "Anhänge (JSON)",
+        help: "Anhänge als JSON-Array von { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Inhalte bis zum Budget von plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, insgesamt 256 KiB Rohdaten – im ungünstigsten Fall ~350 KB Base64) stehen als Base64 in `inline`; größere Inhalte gehen an die Dateispeicher-Funktion, und das Element trägt stattdessen `storageKey`, sodass die Zeile in jedem Fall begrenzt bleibt. filename/contentType/size/hash sind DAUERHAFTER Prüfnachweis; Inhalte außerhalb der Zeile sind ein Zustellartefakt und werden eine Kulanzfrist nach Erreichen eines Endzustands der Zeile gelöscht; dann wird `storageKey` durch `contentReclaimedAt` ersetzt."
+      },
+      status: {
+        label: "Status",
+        help: "Lebenszyklusstatus – queued, wenn die Nachricht zum Versand übergeben wird, vor dem ersten Zustellversuch",
+        options: {
+          queued: "in Warteschlange",
+          sent: "gesendet",
+          logged: "nur protokolliert (nicht zugestellt)",
+          failed: "fehlgeschlagen"
+        }
+      },
+      error: {
+        label: "Fehler",
+        help: "Warum die Nachricht fehlgeschlagen ist – ein Transportfehler oder die Validierung, die sie vor der Zustellung abgelehnt hat."
+      },
+      attempt_count: {
+        label: "Versuche",
+        help: "Anzahl der vom Dienst durchgeführten Zustellversuche"
+      },
+      sent_at: {
+        label: "Gesendet am",
+        help: "Wird gesetzt, wenn der Status zu „sent“ wechselt"
+      },
+      related_object: {
+        label: "Zugehöriges Objekt",
+        help: "Objektname des zugehörigen Datensatzes (z. B. lead, opportunity)"
+      },
+      related_id: {
+        label: "Zugehöriger Datensatz",
+        help: "Datensatz-ID innerhalb von related_object"
+      },
+      sent_by: {
+        label: "Gesendet von"
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
   sys_email_template: {
     label: "E-Mail-Vorlage",
     pluralLabel: "E-Mail-Vorlagen",
@@ -3631,7 +3719,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paket",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "Die App, aus der die Vorlage stammt. Wird von der Plattform ausgefüllt; leer bei hier erstellten Vorlagen."
       },
       label: {
         label: "Bezeichnung",
@@ -3962,6 +4050,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Fehlerursache"
       },
+      error_code: {
+        label: "Fehlercode",
+        help: "Code neben der Fehlerursache, gesetzt, wenn der Import unterbrochen wurde (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Zeilenergebnisse (Stichprobe)",
         help: "Begrenzte Stichprobe der Ergebnisse pro Zeile (Fehler zuerst) für die Oberfläche"
@@ -4233,7 +4325,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "Metadaten-Commit",
     pluralLabel: "Metadaten-Commits",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "Commit-Protokoll je Paket, das die Metadatenänderungen eines Durchgangs zusammenfasst.",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4342,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "Nachricht",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "Zusammenfassung der Änderung; bei KI-Durchgängen die Benutzeranweisung, die sie ausgelöst hat."
       },
       actor: {
         label: "Auslöser"
@@ -4269,7 +4361,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Elemente",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] – der Plan zum Zurücksetzen."
       },
       item_count: {
         label: "Anzahl der Elemente"
@@ -4659,6 +4751,274 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "Migrationsprotokolleintrag",
+    pluralLabel: "Migrationsprotokoll",
+    description: "Nur ergänzbare Aufzeichnung der Migrationsläufe: welche Blöcke übernommen, welche kompensiert wurden und wo ein abgebrochener Lauf stehen blieb.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "Ausführungs-ID",
+        help: "Kennzeichnet einen Lauf eines Plans. Jede Zeile ist durch (run_id, seq) eindeutig."
+      },
+      seq: {
+        label: "Laufende Nummer",
+        help: "Innerhalb eines Laufs ab 0 aufsteigende Nummer. Sie bestimmt die Reihenfolge: created_at kann bei grober Uhrauflösung gleich sein und abweichen, deshalb sortiert die Wiederherstellung nie danach."
+      },
+      kind: {
+        label: "Art",
+        help: "Art des Ereignisses. Siehe MIGRATION_JOURNAL_KINDS in @objectstack/spec/system.",
+        options: {
+          run_started: "Lauf gestartet",
+          chunk_started: "Block gestartet",
+          chunk_done: "Block abgeschlossen",
+          compensated: "Kompensiert",
+          run_done: "Lauf abgeschlossen",
+          run_failed: "Lauf fehlgeschlagen"
+        }
+      },
+      migration_id: {
+        label: "Migrations-ID",
+        help: "Die benannte Migration, zu der dieser Lauf gehört, falls vorhanden; verweist auf sys_migration.id."
+      },
+      plan_hash: {
+        label: "Plan-Hash",
+        help: "Bei „Lauf gestartet“: Hash der Planstruktur. Eine Fortsetzung mit abweichendem Plan-Hash wird abgelehnt, denn ein geänderter Plan würde mit dem alten Protokoll Blockgrenzen anwenden, die das Protokoll nie beschrieben hat."
+      },
+      chunk_index: {
+        label: "Blocknummer",
+        help: "Bei „Block gestartet“, „Block abgeschlossen“ und „Kompensiert“: die im gesamten Lauf gezählte Blocknummer."
+      },
+      attempt: {
+        label: "Versuch",
+        help: "Der Versuch, der dieses Ereignis erzeugt hat. Ein Wert über 1 bedeutet, dass ein früheres Ergebnis unbekannt war und der Callback vor dem erneuten Schreiben anhand des natürlichen Schlüssels nachprüfen sollte."
+      },
+      detail: {
+        label: "Details (JSON)",
+        help: "JSON-Inhalt: der Blockplan bei „Lauf gestartet“, der Fehler bei „Lauf fehlgeschlagen“ oder bei einer fehlgeschlagenen Kompensation."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Uhrzeit für Menschen, die die Aufzeichnung lesen. Die Reihenfolge bestimmt nie dieser Wert, sondern seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Neueste"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Metadaten-Aktivierung",
+    pluralLabel: "Metadaten-Aktivierungen",
+    description: "Aktivierungsverzeichnis für Metadatenelemente: eine Zeile je Element, dessen Aktivierung gegenüber dem Standard geändert wurde. Keine Zeile bedeutet den Standard, also aktiv. Elemente aus Paketen sowie in diesem System angelegte Positionen und Berechtigungssätze werden hier erfasst.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Metadatentyp",
+        help: "Registrierungstyp des Elements ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Name",
+        help: "Der technische Name des Elements."
+      },
+      package_id: {
+        label: "Paket",
+        help: "Das Paket, das das Element liefert. Leer, wenn kein Paket es liefert, das Element also in diesem System angelegt wurde."
+      },
+      active: {
+        label: "Aktiv",
+        help: "Gibt an, ob das Element in diesem Geltungsbereich aktiv ist."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Vertrauenswürdiger Schlüssel",
+    pluralLabel: "Vertrauenswürdige Schlüssel",
+    description: "Öffentliche Schlüssel von Herausgebern, deren Signaturen auf Plugin-Artefakten diese Umgebung akzeptiert. Nur öffentliche Schlüssel; geschrieben von `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "Schlüssel-ID",
+        help: "Die Schlüssel-ID, die eine Signatur nennt (`ed25519:KEYID:SIG`, gesetzt mit `os plugin sign --key-id`). In der Umgebung eindeutig und nie wiederverwendet, auch nicht bei widerrufenen Zeilen."
+      },
+      public_key: {
+        label: "Öffentlicher Schlüssel",
+        help: "Der öffentliche Ed25519-Schlüssel, SPKI PEM. Niemals ein privater Schlüssel."
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "sha256 der SPKI-DER-Bytes des Schlüssels: `sha256:` und 64 hexadezimale Ziffern in Kleinbuchstaben."
+      },
+      source: {
+        label: "Quelle",
+        help: "Herkunft des Schlüssels. `local`: auf diesem Host mit `os plugin trust add` hinzugefügt. `platform` und `cloud` sind für Schlüssel reserviert, die aus der Signaturkette des Marketplace zwischengespeichert werden; bisher schreibt sie nichts.",
+        options: {
+          local: "Lokal",
+          platform: "Plattform",
+          cloud: "Cloud"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Aktive Schlüssel (`active`) prüfen Plugin-Signaturen; ein widerrufener Schlüssel (`revoked`) wird namentlich abgelehnt und nie wieder aktiviert.",
+        options: {
+          active: "Aktiv",
+          revoked: "Widerrufen"
+        }
+      },
+      added_by: {
+        label: "Hinzugefügt von",
+        help: "Wer den Schlüssel hinzugefügt hat: bei einem `local`-Schlüssel das Betriebssystemkonto, das `os plugin trust add` ausgeführt hat."
+      },
+      added_at: {
+        label: "Hinzugefügt am",
+        help: "Wann der Schlüssel dieser Umgebung hinzugefügt wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    },
+    _views: {
+      all: {
+        label: "Alle vertrauenswürdigen Schlüssel"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Lebenszyklusstatus",
+    pluralLabel: "Lebenszyklusstatus",
+    description: "Uhrenstand der regelmäßigen Läufe: bis zu welchem Zeitpunkt jeder Lauf seine Arbeit auf diesem Datenspeicher erledigt hat. Eine Zeile je Uhr.",
+    fields: {
+      id: {
+        label: "Uhr-ID",
+        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL, `sharing_passed_dates` der Lauf, der die Daten von Mitgliedschaften in Geschäftseinheiten und von Positionszuweisungen anwendet, sobald sie verstrichen sind. Eine Zeile je Uhr."
+      },
+      last_swept_at: {
+        label: "Letzte Bereinigung",
+        help: "`lifecycle`: wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde; bei einem Datenspeicher, den der Prozess leer angelegt hat, der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann. `sharing_passed_dates`: der Zeitpunkt, bis zu dem jedes verstrichene Datum angewendet wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Papierkorb-Eintrag",
+    pluralLabel: "Papierkorb",
+    description: "Ein Eintrag je Löschvorgang: die gelöschten Zeilen, aufbewahrt bis zum Ablauf der Löschfrist, damit sie mit ihren ursprünglichen IDs wiederhergestellt werden können.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID des Eintrags. Ein Eintrag je Löschvorgang."
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das Objekt, auf das der Löschvorgang zielte: das des Hauptdatensatzes der Löschkaskade."
+      },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Die ID des Datensatzes, auf den der Löschvorgang zielte; sie bleibt bei der Wiederherstellung unverändert."
+      },
+      record_count: {
+        label: "Zeilen",
+        help: "Anzahl der Zeilen in der Momentaufnahme: der Hauptdatensatz und seine kaskadierend gelöschten Detaildatensätze."
+      },
+      snapshot: {
+        label: "Momentaufnahme",
+        help: "Die Löschkaskade zum Zeitpunkt des Löschens: zuerst der Hauptdatensatz, dann seine Detaildatensätze in Kaskadenreihenfolge, dazu die set_null-Verweise, die das Löschen geleert hat. Verweise des Geheimniskanals sind ausgelassen."
+      },
+      deleted_by: {
+        label: "Gelöscht von",
+        help: "Wer die Zeilen gelöscht hat. Eine Person stellt die Einträge wieder her, die sie selbst gelöscht hat."
+      },
+      deleted_at: {
+        label: "Gelöscht am",
+        help: "Beginn des Löschvorgangs, vor dem Durchlaufen der Kaskade: der Zeitpunkt, an dem die Erfassung begann, nicht der, an dem der Eintrag geschrieben wurde."
+      },
+      retention_days: {
+        label: "Aufbewahrung (Tage)",
+        help: "Die beim Löschen ermittelte Aufbewahrungsdauer in Tagen, sonst der konfigurierte Standardwert: eine positive ganze Zahl."
+      },
+      purge_after: {
+        label: "Endgültige Löschung ab",
+        help: "Frist für die endgültige Löschung, beim Löschen als deleted_at plus retention_days eingetragen. Kein Eintrag wird vorher endgültig gelöscht."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, deren Datensatz der Eintrag enthält. Wird die Organisation gelöscht, werden auch ihre Einträge gelöscht."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Übernommener Seed-Schlüssel",
+    pluralLabel: "Übernommene Seed-Schlüssel",
+    description: "Welche deklarierten Seed-Zeilen in dieser Organisation angekommen sind, eine Zeile je Seed-Schlüssel: Ein erneuter Seed-Lauf fügt einen erfassten Schlüssel nicht wieder ein, wenn seine Zeile nicht mehr vorhanden ist.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das mit Seed-Daten befüllte Objekt, zu dem der Schlüssel gehört."
+      },
+      seed_key: {
+        label: "Seed-Schlüssel",
+        help: "Der natürliche Schlüssel der Seed-Zeile: die Namen der externalId-Felder ihres Datasets mit den Werten, über die die Zeile zugeordnet wurde, als JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."
+      },
+      created_at: {
+        label: "Übernommen am",
+        help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Speicherbeleg",
+    pluralLabel: "Speicherbelege",
+    description: "Ob ein Speichervorgang übernommen wurde, eine Zeile je Vorgang: Ein erneut unter demselben Schlüssel gesendeter Vorgang wird daraus beantwortet und nicht doppelt gespeichert. Der Benutzer im Schlüssel ist der, unter dessen Rechten geschrieben wird: der Inhaber eines API-Schlüssels oder die Person, für die ein Agent handelt.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hashwert aus Organisation, Benutzer und Schlüssel des Speichervorgangs."
+      },
+      state: {
+        label: "Zustand",
+        help: "Ob der Vorgang gespeichert wurde.",
+        options: {
+          done: "Gespeichert",
+          void: "Nicht gespeichert"
+        }
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "Hashwert des gesendeten Inhalts. Derselbe Schlüssel mit anderem Inhalt wird abgelehnt."
+      },
+      result: {
+        label: "Ergebnis",
+        help: "Die geschriebenen Datensätze nach Objekt, ID und Aktion als JSON. Keine Feldwerte."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Wann der Speichervorgang begann."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Wechselkurs",
     pluralLabel: "Wechselkurse",
@@ -4703,22 +5063,22 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Maßeinheit",
     pluralLabel: "Maßeinheiten",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "Die eigenen Maßeinheiten der Organisation, neben den Standardeinheiten, die jede Organisation hat – eine Zeile pro Einheit, benannt durch einen Code im Namespace der Organisation.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "Der Code, den eine Menge speichert, genau in Großbuchstaben: Buchstaben, Ziffern und Unterstriche, mindestens 4 Zeichen oder mit einem Unterstrich (BOX_12, JIN1). Standardcodes wie KGM und H87 stehen jeder Organisation zur Verfügung und werden hier nicht hinzugefügt. Der Code kann nach dem Anlegen der Einheit nicht mehr geändert werden."
       },
       label: {
         label: "Bezeichnung",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "Der Name, der neben einer Menge in dieser Einheit angezeigt wird, in der Sprache der Organisation."
       },
       dimension: {
         label: "Größenart",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "Was die Einheit misst. Eine Verpackungseinheit (ein Karton, ein Beutel) hat kein festes Verhältnis. Die Größenart kann nach dem Anlegen der Einheit nicht mehr geändert werden.",
         options: {
           mass: "Masse",
           length: "Länge",
@@ -4731,21 +5091,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "Verhältnis",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 dieser Einheit = Verhältnis × Basiseinheit ihrer Größenart (Masse KGM, Länge MTR, Fläche MTK, Volumen MTQ, Zeit SEC, Anzahl H87). Beispiel: Eine Einheit von einem halben Kilogramm in der Größenart Masse hat das Verhältnis 0,5. Eine Verpackungseinheit hat kein Verhältnis. Eine Änderung des Verhältnisses wirkt sich nur auf danach gespeicherte Datensätze aus; bereits gespeicherte Datensätze behalten die Menge und die Umrechnung, mit denen sie gespeichert wurden. Eine geänderte Spezifikation ist eine neue Einheit, kein geändertes Verhältnis."
       },
       decimal_places: {
         label: "Dezimalstellen",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "Mit wie vielen Dezimalstellen eine Menge in dieser Einheit standardmäßig angezeigt wird. Ein gespeicherter Wert wird dadurch nie gerundet, und die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert wird."
       },
       retired: {
         label: "Stillgelegt",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "Eine stillgelegte Einheit bleibt erhalten, damit ihr Code nie wiederverwendet werden kann, und Datensätze, die sie bereits verwenden, zeigen sie weiterhin an. Neue Datensätze können eine stillgelegte Einheit nicht verwenden. Das Stilllegen kann nicht rückgängig gemacht werden."
       }
     },
     _views: {
       all_units: {
         label: "Alle",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 dieser Einheit = Verhältnis × Basiseinheit ihrer Größenart (Masse KGM, Länge MTR, Fläche MTK, Volumen MTQ, Zeit SEC, Anzahl H87). Beispiel: Eine Einheit von einem halben Kilogramm in der Größenart Masse hat das Verhältnis 0,5. Eine Verpackungseinheit hat kein Verhältnis.",
         emptyState: {
           title: "Noch keine Maßeinheiten",
           message: "Standardeinheiten wie Kilogramm (KGM) und Stück (H87) sind bereits verfügbar. Fügen Sie hier nur dann eine Einheit hinzu, wenn Ihre Organisation eine benötigt, die sie nicht abdecken."
@@ -4776,24 +5136,24 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Einstellung für Standardeinheit",
     pluralLabel: "Einstellungen für Standardeinheiten",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "Mit wie vielen Dezimalstellen eine Menge in einer Standardmaßeinheit (KGM, H87, …) in dieser Organisation angezeigt wird – eine Zeile pro Standardeinheit, die die Organisation eingestellt hat.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Standardeinheit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "Der Code der Standardeinheit (UN/ECE-Empfehlung 20), genau in Großbuchstaben, zum Beispiel KGM für Kilogramm, GRM für Gramm oder H87 für Stück. Bei den eigenen Einheiten der Organisation stehen die Dezimalstellen an der Einheit selbst, unter „Maßeinheiten“. Der Code kann nach dem Anlegen der Einstellung nicht mehr geändert werden."
       },
       decimal_places: {
         label: "Dezimalstellen",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "Mit wie vielen Dezimalstellen eine Menge in dieser Einheit standardmäßig angezeigt wird. Ein gespeicherter Wert wird dadurch nie gerundet, und die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert und angezeigt wird. Löschen Sie die Einstellung, um sie aufzuheben."
       }
     },
     _views: {
       all_settings: {
         label: "Alle",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "Dezimalstellen, mit denen eine Menge in einer Standardeinheit in dieser Organisation angezeigt wird. Die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert und angezeigt wird.",
         emptyState: {
           title: "Noch keine Einstellungen für Standardeinheiten",
           message: "Standardeinheiten werden mit den Dezimalstellen des Feldes angezeigt, das die Menge enthält. Fügen Sie eine Einstellung hinzu, um einer Standardeinheit wie Gramm oder Kilogramm eine eigene Anzahl von Dezimalstellen zu geben."

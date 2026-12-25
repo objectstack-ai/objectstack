@@ -139,6 +139,7 @@ const en = {
       validateHint: 'Check every row against the server before importing.',
       validatePassed: 'All {{ok}} rows are valid.',
       validateFailed: '{{ok}} valid, {{errors}} with errors.',
+      validateAppMayFill: 'Your app may fill these blank fields when the rows are saved: {{fields}}. A row where one stays blank is not imported.',
       errorRowPrefix: 'Row {{row}}: ',
       referenceNotFound: 'No matching record for "{{value}}"',
       referenceAmbiguous: '"{{value}}" matches more than one record — use a unique value or the record id',
@@ -181,6 +182,7 @@ const en = {
       undoPartial: '{{count}} rows were not undone. Undo again to retry only those rows.',
       undoPartial_one: '{{count}} row was not undone. Undo again to retry only that row.',
       undoPartial_other: '{{count}} rows were not undone. Undo again to retry only those rows.',
+      undoUnrecorded: 'The import was undone as far as possible. It was cut off while it was writing rows {{from}} to {{to}} of the file, so the records in those rows may still hold imported values. Please check them.',
       jobStatus: {
         pending: 'Pending',
         running: 'Running',

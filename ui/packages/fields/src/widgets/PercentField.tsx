@@ -7,60 +7,8 @@ import { toDomProps } from './toDomProps.js';
 import { InCellTextInput } from './InCellTextInput.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
-import { formatPercentPoints } from './number-format.js';
+import { formatPercentPoints, storedFraction } from './number-format.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
-
-/**
- * The stored fraction a typed percentage-point value becomes — computed by
- * shifting the DECIMAL point two places, ⛔ never by dividing a binary float
- * by 100 (objectui#9810).
- *
- * Maintainer ruling, batch #161 item 3, letter B — the operative clause,
- * quoted rather than paraphrased:
- *
- * > `scale` on a `percent` field means the DISPLAYED percentage-point
- * > decimals — the landed objectui#9295 convention; the storage side derives:
- * > for a fraction-stored percent (`percentScaleOf` = `fraction`) the objectql
- * > record validator's `max_scale` branch allows `scale + 2` decimal places in
- * > the stored fraction
- *
- * ⇒ the derivation is a CONTRACT this widget has to be able to meet: the
- * platform refuses (never rounds) a written value carrying more decimal places
- * than the declaration allows, and for a fraction-stored percent that
- * allowance is exactly `scale + 2`. `n / 100` cannot meet it. Division by 100
- * is not representable in binary floating point, so the quotient carries
- * residue that no author typed: measured over the whole step grid a `scale: 2`
- * field offers (`0.00` … `100.00`, 10001 values), 2760 of them — 27.6% —
- * convert to a stored fraction of 16 to 19 decimal places. Ordinary ones:
- * `66.67` stores `0.6667000000000001`, `99.99` stores `0.9998999999999999`,
- * `29.97` stores `0.29969999999999997`. Each is a value the widget's OWN
- * `step` attribute offers and the write path then refuses — the affordance
- * objectui#9810 was filed about, surviving the ruling on the limb the ruling
- * settled in this widget's favour.
- *
- * Shifting the decimal exponent instead is EXACT in the sense that matters
- * here: the result is the double nearest the decimal value the author typed,
- * so a display value carrying `d` decimal places stores `d + 2` and no more.
- * ⛔ It is not a rounding and it alters nothing: an author who types finer than
- * the declared width (`12.345` into a `scale: 2` field) still stores
- * `0.12345` and is still refused upstream, which is the ruled behaviour —
- * `max_scale` is enforced by REJECTION, and a widget-side rounding here would
- * convert that refusal into the silent data alteration the platform ruled out.
- *
- * The `whole` arm keeps its identity conversion for the same reason: there the
- * typed number IS the stored number, so there is no arithmetic of ours to
- * correct.
- */
-const storedFraction = (displayValue: number): number => {
-  // `Number.isFinite` first: `String(NaN)` / `String(Infinity)` produce no
-  // exponent to shift, and the callers below treat a non-finite reading as the
-  // empty value rather than as a number to convert.
-  if (!Number.isFinite(displayValue)) return displayValue;
-  // `String(1e-7)` is already exponential, so the exponent is ADDED to the
-  // existing one rather than appended (`1e-7` ⇒ `1e-9`, never `1e-7e-2`).
-  const [mantissa, exponent] = String(displayValue).split('e');
-  return Number(`${mantissa}e${exponent ? Number(exponent) - 2 : -2}`);
-};
 
 /**
  * PercentField - Percentage input whose decimal places follow the field's
@@ -301,13 +249,13 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
           // empty, and a `0` stand-in beside the `%` reads as a filled-in 0%.
           placeholder={percentField?.placeholder}
           disabled={readonly || props.disabled}
-          className={cn(PHONE_TOUCH_HEIGHT, 'pr-8', refusal ? BAD_INPUT_BORDER : '', className)}
+          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', refusal ? BAD_INPUT_BORDER : '', className)}
           step={Math.pow(10, -scale).toFixed(scale)}
           // `refusal` is this widget's OWN reading, which no host can produce;
           // `error` keeps its single author (objectui#3222 / objectui#6716).
           aria-invalid={!!error || !!refusal}
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+        <span className="absolute end-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
           %
         </span>
       </div>

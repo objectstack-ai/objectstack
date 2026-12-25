@@ -22,6 +22,7 @@
  */
 
 import { useMemo } from 'react';
+import { platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from './provider.js';
 import { I18N_PROBE_FLAG } from './i18n.js';
 
@@ -158,18 +159,37 @@ export function useObjectLabel() {
     return idx > 0 ? name.slice(idx + 2) : name;
   };
 
+  /**
+   * The languages an app's text is looked up in here: the codes of the
+   * reader's OWN language, in the order `t` reads them (`zh-CN`, `zh`,
+   * `zh-Hans`), and never the fallback languages after them (objectstack#43800).
+   *
+   * The fallback label passed in is the server's answer, which already walked
+   * the fallback the app's package declared, or none when it declares no source
+   * language. Another language's tree is in this store only because the reader
+   * used that language earlier in the page, so walking to it here gave a
+   * switched page other labels than a reloaded one.
+   */
+  const ownLanguages = (): string[] => {
+    const language = i18n.language || 'en';
+    const meaning = (code: string) => platformLocaleTagOf(code) ?? code.split('-')[0].toLowerCase();
+    const codes = Array.isArray(i18n.languages) ? i18n.languages : [];
+    return [language, ...codes.filter((code) => code !== language && meaning(code) === meaning(language))];
+  };
+
   /** Try resolving a key across all discovered app namespaces. */
   const resolve = (suffixes: string | string[], fallback: string): string => {
     const suffixList = Array.isArray(suffixes) ? suffixes : [suffixes];
     try {
       const namespaces = getAppNamespaces();
+      const languages = ownLanguages();
       for (const ns of namespaces) {
         for (const suffix of suffixList) {
           const key = `${ns}.${suffix}`;
           // `I18N_PROBE_FLAG` marks this as a speculative convention lookup so
           // the dev missing-key warner stays silent when it (expectedly) misses
           // and we fall back to the server-resolved label.
-          const translated = t(key, { defaultValue: '', [I18N_PROBE_FLAG]: true });
+          const translated = t(key, { defaultValue: '', lngs: languages, [I18N_PROBE_FLAG]: true });
           if (translated && translated !== key && translated !== '') {
             return translated;
           }
@@ -183,9 +203,9 @@ export function useObjectLabel() {
 
   /**
    * Read one string out of every discovered app namespace by direct property
-   * access, across the active language chain (`i18n.languages`, the order `t`
-   * falls back in). `pick` indexes the namespace node; the first non-empty
-   * string wins, `undefined` on a miss.
+   * access, across the reader's own language ({@link ownLanguages}). `pick`
+   * indexes the namespace node; the first non-empty string wins, `undefined` on
+   * a miss.
    *
    * ⛔ Not through `t`, for keys that may contain dots: a dot-separated key
    * path would split them into segments and never match.
@@ -193,11 +213,8 @@ export function useObjectLabel() {
   const readDirect = (pick: (nsNode: any) => unknown): string | undefined => {
     if (!hasUsableI18nInstance(i18n)) return undefined;
     try {
-      const chain = Array.isArray(i18n.languages) && i18n.languages.length > 0
-        ? i18n.languages
-        : [i18n.language || 'en'];
       const namespaces = getAppNamespaces();
-      for (const lang of chain) {
+      for (const lang of ownLanguages()) {
         const bundle = i18n.getResourceBundle(lang, 'translation') as Record<string, any> | undefined;
         if (!bundle) continue;
         for (const ns of namespaces) {
@@ -304,6 +321,7 @@ export function useObjectLabel() {
           const node = t(`${ns}.${suffix}`, {
             returnObjects: true,
             defaultValue: null,
+            lngs: ownLanguages(),
             [I18N_PROBE_FLAG]: true,
           }) as unknown;
           if (node && typeof node === 'object' && !Array.isArray(node)) {
@@ -664,6 +682,17 @@ export function useObjectLabel() {
       const resolved = resolve(dashboardSuffixes(dashboardName, `widgets.${widgetId}.description`), fb);
       return resolved || undefined;
     },
+
+    /**
+     * Resolve one translated text of a widget's own `emptyState`.
+     * Convention: `{ns}.dashboards.{dashboardName}.widgets.{widgetId}.emptyState.{part}`.
+     */
+    widgetEmptyStateText: (
+      dashboardName: string,
+      widgetId: string,
+      part: 'title' | 'message' | 'link.label',
+      fallback: string,
+    ) => resolve(dashboardSuffixes(dashboardName, `widgets.${widgetId}.emptyState.${part}`), fallback),
 
     /**
      * Resolve translated page label, falling back to pageDef.label.

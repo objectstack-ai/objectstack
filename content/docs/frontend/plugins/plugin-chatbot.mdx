@@ -223,7 +223,7 @@ const schema: ChatbotSchema = {
 `showTimestamp` through `onSend` below are declared on [`ChatbotSchema`](https://github.com/objectstack-ai/objectstack/blob/main/ui/packages/types/src/complex.ts)
 (`@object-ui/types`) — previously they existed only in an anonymous type local
 to the renderer, referenceable, validatable and documentable by nothing
-outside that one file (objectui#6169).
+outside that one file.
 
 This page documents **three** registrations - `chatbot`, `chatbot-enhanced` and
 `chatbot-floating` - and they do not all read the same keys. **A row whose
@@ -232,20 +232,20 @@ some of them read say so in bold at the start of the description, and name what
 to author instead on the registrations that ignore the key.
 
 Each registration has its own importable authoring-face type in
-`@object-ui/types` (objectui#7655): `ChatbotSchema` for `chatbot`,
+`@object-ui/types`: `ChatbotSchema` for `chatbot`,
 `ChatbotEnhancedSchema` for `chatbot-enhanced` and `ChatbotFloatingSchema` for
 `chatbot-floating`. Each declares exactly the keys its registration reads - the
 nineteen shared rows below are one declaration the two newer faces pick off
 `ChatbotSchema` by name, and a scoped row is declared only on the face(s) whose
 registration reads it. A key a registration ignores is therefore not a declared
-member of its type. In a typed literal it is a compile error (objectui#8347
-removed the `BaseSchema` index signature that typed an unlisted key `any`), but
+member of its type. In a typed literal it is a compile error (the `BaseSchema` index signature that typed an unlisted key `any`
+is removed), but
 it still parses (the Zod twins are `.passthrough()`). It is then dropped silently at render
 time, on all three registrations alike. `chatbot-floating` used to be the
 exception: its registration ended its panel element with an unfiltered props
 spread, so three keys its type does not declare (`processVisibility`, `surface`,
 `showAvatars`) did reach the panel. That channel was accidental, not a contract
-to author against, and objectui#7708 closed it - the spread is filtered through
+to author against, and it is closed - the spread is filtered through
 the DOM-safe whitelist and moved ahead of every named prop, the shape the two
 sibling registrations already used. A `chatbot-floating` node's declared set is
 now also its delivered set. That is why the scope is spelled out here as well as
@@ -279,17 +279,17 @@ to apply. They are documented in their own table after this one, under
 | `model` | string | - | AI model identifier (e.g., `gpt-4o`) |
 | `streamingEnabled` | boolean | `true` | Enable SSE streaming for AI responses |
 | `headers` | object | - | Additional headers for API requests |
-| `requestBody` | object | - | Additional body parameters sent with each API request. Authored on the node as `requestBody`; the renderer forwards it to the chat runtime under its own `body` option. Writing `body` on a `chatbot` node instead is **refused by name** - that key is retired there (objectui#8572) and the refusal names `requestBody` as the replacement. The refusal is delivered when the document is parsed (`objectui validate`) or type-checked, not while it renders. `objectui check` does not deliver it: a file whose root carries a structural key (`body` is one, `children` another) is recognised by that key and never parsed against the schema, so `check` counts it as recognised but not validated and exits 0; `objectui validate` delivers the refusal |
-| `surface` | `'card' \| 'plain'` | `'card'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`). Controls whether the chat renders as a bordered panel (`'card'`) or a frameless full-page workspace (`'plain'`). `chatbot` renders the plain chat component, which has no such chrome to switch, and does not read this key. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; its panel is a `ChatbotEnhanced`, and an authored value used to reach that panel through the registration's unfiltered props spread, an accidental channel objectui#7708 fenced - it is dark there now, so switch the node to `chatbot-enhanced` if you need the frameless chrome |
-| `processVisibility` | `'hidden' \| 'summary' \| 'debug'` | `'summary'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`; `ChatbotSchema` still declares it too, though the `chatbot` registration has no read for it). Controls how much agent reasoning and tool detail is shown. `chatbot` renders the plain chat component, which has no agent-process display to configure at all - switch the node to `chatbot-enhanced` if you need one. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; an authored value used to reach its panel through the registration's unfiltered props spread, an accidental channel objectui#7708 fenced - it is dark there now, and there is no floating-side substitute to author |
+| `requestBody` | object | - | Additional body parameters sent with each API request. Authored on the node as `requestBody`; the renderer forwards it to the chat runtime under its own `body` option. Writing `body` on a `chatbot` node instead is **refused by name** - that key is retired there and the refusal names `requestBody` as the replacement. The refusal is delivered when the document is parsed (`objectui validate`) or type-checked, not while it renders. `objectui check` does not deliver it: a file whose root carries a structural key (`body` is one, `children` another) is recognised by that key and never parsed against the schema, so `check` counts it as recognised but not validated and exits 0; `objectui validate` delivers the refusal |
+| `surface` | `'card' \| 'plain'` | `'card'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`). Controls whether the chat renders as a bordered panel (`'card'`) or a frameless full-page workspace (`'plain'`). `chatbot` renders the plain chat component, which has no such chrome to switch, and does not read this key. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; its panel is a `ChatbotEnhanced`, and an authored value used to reach that panel through the registration's unfiltered props spread, an accidental channel that is now fenced - it is dark there now, so switch the node to `chatbot-enhanced` if you need the frameless chrome |
+| `processVisibility` | `'hidden' \| 'summary' \| 'debug'` | `'summary'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`; `ChatbotSchema` still declares it too, though the `chatbot` registration has no read for it). Controls how much agent reasoning and tool detail is shown. `chatbot` renders the plain chat component, which has no agent-process display to configure at all - switch the node to `chatbot-enhanced` if you need one. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; an authored value used to reach its panel through the registration's unfiltered props spread, an accidental channel that is now fenced - it is dark there now, and there is no floating-side substitute to author |
 | `onError` | function | - | Error callback for streaming/API errors |
 
 **There are no `loading`, `showAvatars`, `userAvatar`, `assistantAvatar`,
 `markdown` or `height` keys.** All six were declared on `ChatbotSchema`, mirrored
 on its Zod twin, and read by no registration - a `showAvatars: true` or a
 `height: 400` on a `chatbot` node type-checked, parsed green, and changed
-nothing. objectui#7703 retired them (ADR-0049 enforce-or-remove, one decision per
-key): each is a `never` tombstone on the declaration and a named refusal on the
+nothing. They are retired, one decision per
+key: each is a `never` tombstone on the declaration and a named refusal on the
 twin, so writing one is now a compile error **and** a parse error that says what
 to write instead. Four have a live replacement, and it is the key the
 registrations already read:
@@ -304,14 +304,14 @@ registrations already read:
 | `showAvatars` | nothing - a `chatbot` node already renders an avatar beside every message; the images are the `*AvatarUrl` keys above |
 
 `showAvatars` is the one of the six that was not always inert: `ChatbotEnhanced`
-has such a prop, and until objectui#7708 fenced it the `chatbot-floating`
+has such a prop, and in earlier releases the `chatbot-floating`
 registration's unfiltered props spread delivered an authored value to it. It is
 dark on all three registrations now. The other five were live on no path at any
 time.
 
 **There is no `maxToolRoundtrips` key: tool-loop caps live on the agent, as
 `planning.maxIterations`.** A chat node cannot honour a cap because the tool loop
-runs on the server agent, so objectui#5605 retired the key on all three chat
+runs on the server agent, so the key is retired on all three chat
 nodes: writing it is a compile error and a parse error that names
 `planning.maxIterations`.
 
@@ -324,7 +324,7 @@ floating action button and the panel it opens; the `chatbot` and
 is declared on `ChatbotFloatingSchema` only. It used to be declared on
 `ChatbotSchema` as well, so authoring it on a `chatbot` node type-checked and
 parsed, and was then dropped at render time, because the `chatbot` node never
-read it. objectui#6152 retired it there: writing `floatingConfig` on a `chatbot`
+read it. It is retired there: writing `floatingConfig` on a `chatbot`
 node is now a compile error **and** a parse error that names `chatbot-floating`,
 the node type that reads it. `ChatbotEnhancedSchema` never declared it.
 
@@ -336,7 +336,7 @@ offered as a **Display Mode** control in the designer and seeded as
 `'floating'` into every node the designer created - and read by nothing: it was
 a second spelling of the choice `type` already makes, so `'inline'` on a
 `chatbot-floating` node changed nothing and `'floating'` on a `chatbot` node
-produced no trigger. objectui#7654 retired it (maintainer ruling, 2026-09-05):
+produced no trigger. It is retired:
 the declaration is a `never` tombstone on `ChatbotSchema` and
 `ChatbotFloatingSchema`, so writing the key against either face is now a
 compile error, and the designer control and default are gone. Stored documents
@@ -368,7 +368,7 @@ fullscreen it ignores both size keys and fills the screen.
 
 Authored on the node, with the node's own type - `ChatbotFloatingSchema` pins
 `type` to `'chatbot-floating'` and declares `floatingConfig`, so this fence
-compiles against the published types. (Until objectui#7655 no type could
+compiles against the published types. (In earlier releases no type could
 annotate a floating node - `ChatbotSchema` pins `type` to `'chatbot'` - and
 this example had to be untyped JSON.)
 
@@ -511,7 +511,7 @@ By default, `ChatbotEnhanced` renders tool invocations as a compact agent activi
 
 In API mode the chat sends `streamRounds: true` (`AiAgentChatRequestSchema`), so a server that supports it streams the answer as the model writes it. A remark the agent makes before calling a tool ("let me check") streams the same way, because the server only knows it was not the answer once the tool is called. The server then marks that text (`isRoundNarrationPart` in `@objectstack/spec/ai`), and the chat moves it out of the answer into `message.narration`, shown above the steps while they are expanded. It is not sent back to the agent, and a reloaded conversation does not have it.
 
-In every mode, an answer whose data tools returned a `source` block ends with one collapsed "How this was computed" block: per tool, the object, the filter, the grouping, the aggregations, how many records the figures cover, and whether only the reader's visible records were read. An answer computed through `query_dataset` draws that tool's `provenance` block in the same place instead: the dataset, each metric by its label with its name beside it, the grouping, and the filter the question added (a dataset's own filter is never shown, so no added filter reads as such rather than as all records). It draws that block alone, never the rest of the tool payload.
+In every mode, an answer whose data tools returned a `source` block ends with one collapsed "How this was computed" block: per tool, the object, the filter, the grouping, the aggregations, how many records the figures cover, and whether only the reader's visible records were read. Each field and each select value reads by its label, in the display language, with the machine name on the tooltip; one that no object definition the reader is served names keeps its machine name. An answer computed through `query_dataset` draws that tool's `provenance` block in the same place instead: the dataset, each metric by its label with its name beside it, the grouping, and what the question narrowed the figures to: each date window by its label and in words where a preset names it ("This year"), then the filter it added, each field by its label with the machine name on the tooltip, or by the machine name when the answer carries no label for it. A dataset's own filter is never shown, so with no window and no added filter the block says that none was added, not that all records were read. When the figures cover only the records the reader may see, it ends with the same "Only records visible to you" line. It draws that block alone, never the rest of the tool payload. In both kinds of block a date token that names a preset (`{today}`) reads in that preset's words. In the filter, labels and date words are drawn only when it is one flat list of conditions (or a lone `$and` / `$or` of them). Several operators on one field read as conditions joined by "and", except `$gte` with `$lte`, which reads as one range, or as the preset whose two bounds they are ("This quarter"); `$gte` with `$lt` stays two conditions, because its last bound is not included. Any other filter (a `$not`, a nested group, an `$or` with a member that is more than one condition) is shown as sent, with machine names and `{today}`.
 
 When an answer carries a verified record-citations part (the `data-record-citations` part, `RecordCitationsSchema` in `@objectstack/spec/ai`), the console draws it beside that block as one chip per citation, each showing the quoted passage, and verifies nothing again on display; a part that does not parse draws nothing. Nothing is listed before the turn draws an answer (text, a question card, or, once the turn has ended, a chart or a draft review), because the list reaches the chat before the answer's first word. The chips appear on a live answer whose stream carries the part, and are drawn again when the conversation is reloaded or reopened: the history rebuild, the display cache and the `useObjectChat` store rebuild keep the data parts one allow-list names (`STORED_ANSWER_DATA_PARTS`: charts and record citations), and read the list back through the same parse, verifying nothing again. A chip calls `onOpenRecord({ objectName, recordId, anchor })` with the citation's own record (the root record, even when the passage came from a related-list row) and the body section it cites. The console opens the record at `/apps/APP/OBJECT/record/ID?section=ANCHOR`: the record page scrolls to that heading of the body and marks it, opens a `textarea` body at the field, and opens at the top when the anchor names no heading any more.
 
@@ -524,7 +524,7 @@ already provides navigation chrome. The default `surface="card"` remains a
 better fit for embedded dashboards, side panels, and floating chat windows.
 
 Both keys are authorable as metadata on a `chatbot-enhanced` node, typed with
-that node's own face (objectui#7655):
+that node's own face:
 
 ```tsx
 import type { ChatbotEnhancedSchema } from '@object-ui/types';
@@ -728,6 +728,11 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   so no user bubble appears, and the rest of the answer streams into the same
   answer. The newest turn end on that answer decides whether Continue is
   offered again.
+- The added text starts a paragraph of its own. A long answer that Continue
+  added text to is not folded when its stream ends, because the new text is at
+  its end; a Collapse button folds it. The mapped message says so as
+  `continued`, which a reload does not restore: it draws each resumed part as
+  an answer of its own.
 - A message sent after the answer makes it no longer the last one, so Continue
   goes away.
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a
@@ -769,6 +774,85 @@ export function useAskChat(api: string, conversationId: string) {
 - A stopped turn is never run again: a Regenerate or a resume that names it is
   answered with its stopped turn end and runs nothing.
 - Strings come from the `chatbot.turnStopped.*` keys of `@object-ui/i18n`.
+
+### Where the assistant's view starts: `conversationRead`
+
+An assistant does not see all of a long conversation: the server cuts the
+oldest part, and the assistant looks it up when it needs it. The chat draws one
+line above the first message the assistant sees directly: "The assistant sees
+the conversation from here on, and looks up earlier parts when needed". Two
+sources name that message, in one shape (`ConversationWindowSchema` from
+`@objectstack/spec/ai`, `{ firstMessageId }`). No host sends either of them yet.
+
+- The stream of a chat turn: the `data-conversation-window` part
+  (`CONVERSATION_WINDOW_PART_TYPE`). `useObjectChat` reads it in API mode.
+- The read of the conversation, `GET /api/v1/ai/conversations/:id`: the field
+  `conversationWindow`. Hand the whole answer to the hook as `conversationRead`,
+  its `messages` too, with the time the read was sent, after every read of that
+  route.
+
+```tsx
+import { useRef, useState } from 'react';
+import { ChatbotEnhanced, toRuntimeMessages, useObjectChat, type UseObjectChatOptions } from '@object-ui/plugin-chatbot';
+
+export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
+  const [conversationRead, setConversationRead] = useState<UseObjectChatOptions['conversationRead']>();
+  const newest = useRef(0);
+  const chat = useObjectChat({ api, conversationId, conversationRead });
+
+  // Call it when the host reads the conversation: on open, and after a broken stream.
+  async function read() {
+    const readAt = Date.now();   // when the read is SENT: a turn that spoke later wins
+    newest.current = readAt;
+    const answer = await fetch(`/api/v1/ai/conversations/${conversationId}`);
+    if (answer.ok && newest.current === readAt) setConversationRead({ ...(await answer.json()), readAt });
+  }
+
+  return (
+    <>
+      <button type="button" onClick={read}>Reload</button>
+      <ChatbotEnhanced
+        messages={toRuntimeMessages(chat.messages)}
+        isLoading={chat.isLoading}
+        onSendMessage={chat.sendMessage}
+      />
+    </>
+  );
+}
+```
+
+- Mount one hook per conversation, and clear the read with it, as the console
+  does: `<AskChat key={conversationId} … />` in the example. The hook keeps what
+  its turns said for as long as it is mounted, and a read says nothing about
+  another conversation.
+- One conversation has at most one line, and the newest turn that ran decides
+  it. A turn's window replaces the earlier one. A turn that ends without a
+  window part cut nothing, and the line goes away.
+- A turn end with `stopped: true` ran nothing, and a stream that ends with no
+  turn end does not say. Both leave the line where it was, until a read of the
+  host decides.
+- What a turn's stream said stands until a read holds the end of that turn, or
+  of one sent after it: a row of the turn in `messages` carries `turnEnd`. The store can
+  be behind the stream, so a read sent right after a Stop can still have the
+  earlier window, and the line does not jump back to it. After a Retry or a
+  resume, which run a turn again under its id, a read decides only when its
+  `turnEnd` differs from every end the hook saw for that turn before it sent the
+  request, in its messages or in a read passed to it. An earlier end it never
+  saw counts as new. When the rows carry no `turnId` or no `turnEnd`, what
+  the stream said stands until the next turn, or until the hook is mounted again.
+- The window may name a message by the id the client gave it or by the id of its
+  stored row. A host that folds several stored rows into one message lists the
+  other rows' ids in that message's `rowIds`, and the line goes above it.
+- No line is drawn without a window, when no drawn message has the id, and when
+  the value does not parse. The messages are drawn as before.
+- When the window names the first message on the screen, the line is drawn above
+  it: the server sends a window only when it cut something, so there are earlier
+  messages that the page does not show.
+- `useObjectChat` marks the message with `windowStart: true`, which
+  `ChatbotEnhanced` reads, so a view that gets its messages from anywhere else,
+  such as a shared conversation, draws no line.
+- The line is a `separator` named by its sentence, the key
+  `chatbot.conversationWindow.start` of `@object-ui/i18n`.
 
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 
@@ -817,7 +901,8 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - The "Saved questions" panel reads `GET {answerSaveApiBase}/saved-questions`
   each time it opens. Each question runs again with `POST
   {answerSaveApiBase}/saved-questions/:id/run`, the fresh result drawn under
-  it, or is deleted with `DELETE {answerSaveApiBase}/saved-questions/:id`.
+  it (a summary as a table, with "How this was computed" below), or is deleted
+  with `DELETE {answerSaveApiBase}/saved-questions/:id`.
 - When the server refuses a draft action with 403 and the reason
   `report_authoring_requires_manage_metadata`, the chat says that saving report and
   dashboard drafts needs permission to manage metadata, and stops offering the
@@ -1111,12 +1196,12 @@ because both modes absorb an authored `Date` before emitting.
 In API mode its tool invocations can also carry the AI SDK's three approval
 states — `approval-requested`, `approval-responded` and `output-denied`. Those
 are runtime-only: the authoring `ChatToolInvocation` refuses them, with or
-without an `approval` envelope (objectui#10018). So `ObjectChatMessage` is
+without an `approval` envelope. So `ObjectChatMessage` is
 **not** a subtype of the authoring `ChatMessage`, and an `onSend` callback that
 declares its parameter as `ChatMessage[]` does not type-check; declare
 `ObjectChatMessage[]`, which is also what lets it read those keys. Rebuilding a
 message field-by-field from the authoring type drops every one of them —
-silently, and with the compiler's agreement (objectui#4424).
+silently, and with the compiler's agreement.
 
 ## Related Documentation
 

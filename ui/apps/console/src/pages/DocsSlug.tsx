@@ -12,7 +12,7 @@ import { FileQuestion, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/app-shell';
 import { DocShell } from './DocShell';
-import BookPage, { DocRefusal } from './BookPage';
+import BookPage, { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { bookNamedBy, bookSlug, homeBook, pkgOf } from './book-nav';
 import { readsByNameAfter } from './doc-address';
@@ -159,10 +159,16 @@ export default function DocsSlug() {
     <DocShell>
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
         <FileQuestion className="h-10 w-10 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">Documentation not found</h1>
-        <p className="text-sm text-muted-foreground">
-          No book or document named <code className="rounded bg-muted px-1 py-0.5">{slug}</code> is installed.
-        </p>
+        <h1 className="text-lg font-semibold">
+          {t('help.docNotFoundTitle', { defaultValue: 'Documentation not found' })}
+        </h1>
+        <NamedSentence
+          sentence={t('help.bookOrDocNotFoundDescription', {
+            defaultValue: 'No book or document named {{name}} is installed.',
+            name: NAME_SLOT,
+          })}
+          name={slug}
+        />
       </div>
     </DocShell>
   );

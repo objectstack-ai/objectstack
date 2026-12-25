@@ -74,7 +74,7 @@ export function LocaleSwitcher() {
                 </span>
               )}
             </span>
-            {current === code && <span className="ml-auto text-xs">✓</span>}
+            {current === code && <span className="ms-auto text-xs">✓</span>}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

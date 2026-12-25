@@ -9,7 +9,7 @@ Part of the [AI module](/docs/ai) — how existing Action metadata becomes LLM-c
 This is what makes the app you built **AI-operable**: connect an MCP client (Claude Code, Cursor, …) and your business Actions become callable tools — so an agent can "resolve this ticket" or "convert this lead" through the same logic and permissions as the Console button.
 
 Any business `Action` you already have — a `script` action or a Flow — can be
-reached by an LLM as a callable tool. On the **open edition** this happens
+reached by an LLM as a callable tool. On the **Community edition** this happens
 through [`@objectstack/mcp`](/docs/ai): your own AI (Claude, Cursor, any MCP
 client, or a local model) connects over the Model Context Protocol, and the
 server exposes three business-action tools — `list_actions`, `run_action` and
@@ -20,25 +20,28 @@ is connected is listed with `unavailable` (see below). No cloud service and no O
 runtime are required.
 
 <Callout type="warn">
-**Action bodies run as trusted code (#2849).** Unlike the object CRUD tools —
+**Action bodies run as trusted code.** Unlike the object CRUD tools —
 where every read/write is bounded by the caller's row-level security — a
 `script`/`body` action's handler executes with the app's **full data
 authority**: its internal `engine.insert/update/delete/find` calls carry no
 caller context, so they bypass RLS/FLS (the SECURITY-DEFINER model many actions
 rely on for cross-object writes like convert-lead). The boundary is therefore at
 **invoke time**, not inside the body: `ai.exposed` (author opt-in) +
-`requiredPermissions` (ADR-0066) decide what an agent may trigger. Expose an
+`requiredPermissions` decide what an agent may trigger. Expose an
 action to AI only when its body is safe to run on behalf of anyone the gate lets
-through. Flow actions differ — they honour the flow's `runAs` (ADR-0049) with
+through. Flow actions differ — they honour the flow's `runAs` with
 the caller's identity forwarded.
 </Callout>
 
 <Callout type="info">
-**ObjectOS** layers an in-product chat *runtime*
+**ObjectOS Cloud and Enterprise** layer an in-product chat *runtime*
 on top of these same actions: it generates one tool per exposed action
 and hands a gated call to the same pending-confirmation service the MCP doors
-use. Both the open MCP path and the ObjectOS runtime gate on the same
-`ai.exposed` opt-in. Those pieces are called out below.
+use. Both the open MCP path and the tools ObjectOS generates from actions gate
+on the same `ai.exposed` opt-in. In ObjectOS there is a second opt-in, and the
+recommended one: a [tool record](/docs/ai/tools) bound to an action or a flow
+offers it to the in-product assistant, and never over MCP. Those pieces are
+called out below.
 The open path — the same Action reachable as an MCP tool by your own AI — is the
 default.
 
@@ -63,7 +66,7 @@ bound to the caller's principal (the API key acts as the user):
 
 | Tool | What it does |
 |:---|:---|
-| `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow — name, target object, description, whether it needs a `recordId`, whether it is destructive, its declared params, and `aiExposed: true` (the author's opt-in, attested by the bridge). An action that `run_action` would refuse for this caller whichever record it names is still listed, with `unavailable: { code, reason }`. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach, and for an `operation: 'update'` action on an object the caller has no edit permission on; `RESOURCE_CONFLICT` for an action this deployment withholds from everyone through the feature gate it declares (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages, such as inviting a member, accepting an invitation, removing a member or leaving the organization). That last mark comes first: `run_action` refuses such an action **409** before any confirmation is asked, so for an AI service account it is marked `RESOURCE_CONFLICT`, not `ACTION_CONFIRMATION_REQUIRED`. `reason` says why and what would let the action run, or where the change is made instead, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the call is judged again when it is made. A refusal that depends on the record is not marked, because no record is named yet: a caller who may edit the object but not one particular record sees the update unmarked, and `run_action` refuses it for that record. For a person or an agent acting for one, an update that also declares `ai.requiresConfirmation: true` carries the same `PERMISSION_DENIED` mark, although a run may ask for the confirmation first: confirming it would not let it write. For an AI service account that update is marked `ACTION_CONFIRMATION_REQUIRED`, as above. A `flow` action is not marked for what its steps do: it is listed whether or not the caller may make the changes inside the flow, and `run_action` starts it, so declare `requiredPermissions` on the action to keep it from callers who may not finish it. |
+| `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow — name, target object, description, whether it needs a `recordId`, whether it is destructive, its declared params, and `aiExposed: true` (the author's opt-in, attested by the bridge). An action that `run_action` would refuse for this caller whichever record it names is still listed, with `unavailable: { code, reason }`. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach, and for an `operation: 'update'` action on an object the caller has no edit permission on; `RESOURCE_CONFLICT` for an action this deployment withholds from everyone through the feature gate it declares (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages, such as inviting a member, accepting an invitation, removing a member or leaving the organization); `ACTION_DISABLED` for a packaged action an administrator turned off for this deployment. The deployment's `RESOURCE_CONFLICT` mark comes first, then `ACTION_DISABLED`: `run_action` refuses both **409** before any confirmation is asked, so for an AI service account such an action carries that mark, not `ACTION_CONFIRMATION_REQUIRED`. `reason` says why and what would let the action run, or where the change is made instead, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the call is judged again when it is made. A refusal that depends on the record is not marked, because no record is named yet: a caller who may edit the object but not one particular record sees the update unmarked, and `run_action` refuses it for that record. For a person or an agent acting for one, an update that also declares `ai.requiresConfirmation: true` carries the same `PERMISSION_DENIED` mark, although a run may ask for the confirmation first: confirming it would not let it write. For an AI service account that update is marked `ACTION_CONFIRMATION_REQUIRED`, as above. A `flow` action is not marked for what its steps do: it is listed whether or not the caller may make the changes inside the flow, and `run_action` starts it, so declare `requiredPermissions` on the action to keep it from callers who may not finish it. |
 | `run_action` | Invokes an action by name with `{ recordId, params }`. Invocation is gated (author opt-in + capabilities); the action body then runs the app's registered logic as trusted code. |
 | `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`; an agent acting for a user through OAuth resumes only a run it started for that user. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
 
@@ -76,6 +79,12 @@ client (Claude Code, Cursor, …) can trigger real business logic — "complete 
 task", "convert this lead". Note the body itself runs trusted (see the warning
 above); the caller context bounds *whether* the action fires and what record it
 loads, not what the handler does internally.
+
+When an action declares a `visible` or `disabled` condition, its row in
+`list_actions` carries `displayOnlyConditions`, for example
+`displayOnlyConditions: ['visible']`. Such a condition only hides or greys the
+button and `run_action` does not check it, so an agent should read the record,
+or ask its user, before running the action on it.
 
 ### Describing an action for the LLM
 
@@ -102,13 +111,16 @@ export const triageCaseAction = {
 ```
 
 <Callout type="info">
-The `ai.exposed` flag is a governance gate for the **whole AI surface**. Both
-the open MCP path (`list_actions` / `run_action`) and the ObjectOS in-product
-chat runtime register an action as an AI tool **only** when `ai.exposed === true`
-(and then `ai.description` is required, ≥ 40 chars). An action left un-exposed is
+The `ai.exposed` flag is the author's opt-in for the action itself. The open MCP
+path (`list_actions` / `run_action`) serves an action, and the ObjectOS
+in-product chat runtime generates a tool from it, **only** when
+`ai.exposed === true` (and then `ai.description` is required, ≥ 40 chars). In the
+ObjectOS assistant, and only there, a [tool record](/docs/ai/tools) bound to the
+action is an opt-in too, and it needs no flag, unless the action is on a system
+object (`sys_*`). An action with neither is
 invisible to agents and fail-closed at invocation, even for a caller who holds
 every required capability — because the body runs trusted, author opt-in, not a
-data-layer backstop, is the boundary (#2849).
+data-layer backstop, is the boundary.
 </Callout>
 
 ## What gets exposed
@@ -121,7 +133,7 @@ not edit, is listed with `unavailable`, as above; a refusal that depends on the
 record is answered by the run). An action on a system object
 (`sys_*`) is offered only on its own `ai.exposed: true` — the object's name is
 not a second opt-in to clear, and no deployment switch opens one that is not
-flagged — and then runs behind every gate below, as on any other object (#27681).
+flagged — and then runs behind every gate below, as on any other object.
 The stored-metadata tables (`sys_metadata`, `sys_metadata_history`) are the one
 exception: their actions stay refused even when flagged; read and change those
 through the metadata API.
@@ -135,8 +147,8 @@ through the metadata API.
 Console-only types (`url`, `modal`, `form`) are always skipped.
 
 Two gates are single-sourced with the REST route and applied at invoke time: the
-`ai.exposed` opt-in (#2849) and an action's declared `requiredPermissions`
-(ADR-0066), enforced as the caller — so `list_actions` hides, and `run_action`
+`ai.exposed` opt-in and an action's declared `requiredPermissions`,
+enforced as the caller — so `list_actions` hides, and `run_action`
 refuses, anything the author did not expose to AI or the user could not invoke
 through the API. Destructive actions (`mode: 'delete'` or `variant: 'danger'`,
 or `ai.requiresConfirmation: true`) are reported with
@@ -183,11 +195,11 @@ the user for the invoke-time gates and the subject-record load. (Flow bodies the
 honour `runAs`; `script`/`body` handlers run trusted — see the warning above.)
 
 <Callout type="info">
-**ObjectOS** — the in-product runtime wires actions through its own bridge
+**ObjectOS Cloud and Enterprise** — the in-product runtime wires actions through its own bridge
 (including `type:'api'` dispatch), and reports per-action registration results
 with reasons like `"not AI-exposed"` or `"requires confirmation … wire HITL
 approval"` so authors can see whether an action is LLM-callable. See the
-[ObjectOS docs](https://docs.objectos.app/docs/ai) for its configuration.
+[ObjectOS docs](https://docs.objectos.ai/docs/configure/ai) for its configuration.
 </Callout>
 
 ### Example
@@ -219,7 +231,9 @@ the form it is waiting for:
 ```
 
 `resume_run` submits the screen's values, keyed by the names in `screen.fields`,
-and the run continues from that screen:
+and the run continues from that screen. A screen with no fields (a title or a
+text the flow shows for confirmation) comes back with `fields: []`, and
+`values: {}` continues it:
 
 ```jsonc
 // tools/call → resume_run
@@ -284,7 +298,7 @@ host that registers no such service refuses an MCP call it cannot elicit `428`
 `'no_confirmation_service'`; the open build registers none.
 
 <Callout type="info">
-**ObjectOS** — the in-product chat runtime hands a gated call from its own
+**ObjectOS Cloud and Enterprise** — the in-product chat runtime hands a gated call from its own
 action tools to that same service: the tool answers the model
 `status: 'pending_confirmation'` with the item's `pendingId` instead of
 executing, and the person sees the item as a pending card in the conversation
@@ -293,7 +307,7 @@ confirmation is not turned on for the assistant, the assistant does not offer a
 declared-gated action as a tool at all. Conversations stored before the
 assistant moved to this service carry the retired answer `{ status: 'pending_approval', pendingActionId }`; the
 chat still reads it, through the same reader, taking `pendingActionId` as the
-`pendingId`. See the [ObjectOS docs](https://docs.objectos.app/docs/ai) for
+`pendingId`. See the [ObjectOS docs](https://docs.objectos.ai/docs/configure/ai) for
 configuration.
 </Callout>
 
@@ -308,7 +322,7 @@ Two different boundaries apply, and it matters which:
   and needs no separate "agent permission" surface.
 - **Business actions** are gated at **invoke time**, then run trusted. The
   caller context decides *whether* an action fires and which record it loads, but
-  a `script`/`body` handler's own reads/writes are **not** RLS-bounded (#2849).
+  a `script`/`body` handler's own reads/writes are **not** RLS-bounded.
 
 On the open MCP path the action gate works like this:
 
@@ -334,7 +348,7 @@ action into AI only when its logic is safe to run on behalf of anyone the
 capability gate admits.
 
 <Callout type="info">
-**ObjectOS** — the in-product chat route, `/api/v1/ai/agents/:agentName/chat`,
+**ObjectOS Cloud and Enterprise** — the in-product chat route, `/api/v1/ai/agents/:agentName/chat`,
 resolves the authenticated principal from `req.user` — both cookie session
 (`better-auth.session_token`) and Bearer token are handled — and forwards it to
 `aiService.chatWithTools(...)` as
@@ -343,7 +357,7 @@ same RLS context through the runtime's built-in data tools and its
 action tools. From a custom server route you pass the actor explicitly.
 Omitting `toolExecutionContext` (or its `actor`) is **not** a system fallback:
 the contract fails closed and data tools run as an unauthenticated, RLS-on
-principal that sees nothing (#2991). Trusted internal callers (cron jobs,
+principal that sees nothing. Trusted internal callers (cron jobs,
 migrations) that genuinely need full authority opt in explicitly with
 `toolExecutionContext: { isSystem: true }` — a deliberate, greppable elevation,
 never the consequence of a forgotten field.

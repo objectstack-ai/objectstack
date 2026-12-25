@@ -4,11 +4,11 @@
  * objectstack#43758 — one height for every bar at the top of a console page,
  * from 768 px up: `PAGE_BAR_HEIGHT` in `@object-ui/components`.
  *
- * Drawn here with the real components: a list page's and a column page's
- * header, both forms of the record bar, the two comments panels and the list
- * skeleton. Each carries the constant and no other height for that width, so
- * a bar that goes its own way again fails by name. The sidebar's first row is
- * held to it in `UnifiedSidebar.footerSlot-36739.test.tsx`, which mounts the
+ * Drawn here with the real components: a list page's, a column page's and
+ * every other console page's header (objectstack#43766), both forms of the
+ * record bar, the two comments panels and the list skeleton. Each carries the
+ * constant and no other height for that width, so a bar that goes its own way
+ * again fails by name. The sidebar's first row is held to it in `UnifiedSidebar.footerSlot-36739.test.tsx`, which mounts the
  * real sidebar; the pixels are `e2e/list-frame-geometry-35548.spec.ts`'s and
  * the boot frame's `e2e/console-boot-frame-geometry.spec.ts`.
  */
@@ -28,9 +28,10 @@ afterEach(() => cleanup());
 
 const noop = () => {};
 
-const BARS: Array<{ name: string; draw: React.ReactElement; bar: string; phone: string }> = [
+const BARS: Array<{ name: string; draw: React.ReactElement; bar: string; phone: string | null }> = [
   { name: 'a list page\'s header', draw: <PageHeader posture="list" title="Tasks" />, bar: '[data-testid="page-header"]', phone: 'h-11' },
   { name: 'a column page\'s header', draw: <PageHeader posture="column" title="Settings" />, bar: '[data-testid="page-header"]', phone: 'h-11' },
+  { name: 'a dashboard\'s, a report\'s and the approvals inbox\'s header', draw: <PageHeader title="Sales" />, bar: '[data-testid="page-header"]', phone: null },
   { name: 'a record page\'s first row', draw: <RecordTopBar record={<span>Acme</span>} />, bar: '[data-record-top-bar-nav]', phone: 'min-h-10' },
   { name: 'the one-row record bar', draw: <RecordTopBar />, bar: '[data-record-top-bar]', phone: 'min-h-11' },
   {
@@ -73,7 +74,8 @@ describe('one page bar height from 768 px up (objectstack#43758)', () => {
     const el = container.querySelector(bar)!;
     expect(el, `no element at ${bar}`).not.toBeNull();
     const classes = el.className.split(/\s+/);
-    expect(classes).toContain(phone);
+    // `null`: as tall as what it holds, with no height of its own.
+    if (phone) expect(classes).toContain(phone);
     expect(classes.filter((c) => /^(md|lg|xl):(min-|max-)?h-/.test(c))).toEqual([PAGE_BAR_HEIGHT]);
   });
 });

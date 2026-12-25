@@ -11,11 +11,16 @@ export type { SchemaRendererProps } from './SchemaRenderer.js';
 // A code-split chunk that failed to load: the boundaries offer a page reload
 // for it instead of Retry (objectstack#43262).
 export { isChunkFetchError } from './chunkFetchError.js';
+// A save answered "environment starting, not executed" (objectstack#43218): the
+// one predicate and the one sentence every form and inline editor asks.
+export { isNotExecutedAnswer, notExecutedSaveMessage } from './utils/notExecutedAnswer.js';
 export * from './schema-input.js';
 export * from './hooks/index.js'; // will be empty for now
 export * from './context/index.js'; // will be empty for now
 export * from './LazyPluginLoader.js';
 export * from './data-invalidation.js';
+export * from './useRereadAsked.js';
+export * from './openRowEdits.js';
 // A record save's one toast: the claim the write-warning channel parks a save
 // surface's answer warnings on (objectstack-ai/objectstack#28216).
 export * from './record-save-feedback.js';

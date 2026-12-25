@@ -201,3 +201,40 @@ describe('RichTextField mobile fullscreen — no second carrier', () => {
     }
   });
 });
+
+describe('RichTextField keeps room for what stands at the end of the box (objectstack#39768)', () => {
+  // `pe-*` is the end side: the right, and the left in a right-to-left page.
+  const roomOf = (extra: Record<string, unknown>) => {
+    const { container, unmount } = render(
+      <RichTextField value="hello" onChange={() => {}} field={fieldMeta(extra)} />,
+    );
+    const classes = container.querySelector('textarea')!.className.split(/\s+/);
+    unmount();
+    return classes.filter((c) => /^p[erlx]-/.test(c));
+  };
+
+  it('a full line stops before the full-screen button', () => {
+    expect(roomOf({ mobile_fullscreen: true })).toContain('pe-10');
+  });
+
+  it.each([
+    [99, 'pe-12'],
+    [500, 'pe-16'],
+    [5000, 'pe-20'],
+    [32000, 'pe-24'],
+    [131072, 'pe-28'],
+  ])('with a limit of %i the room clears the character counter too', (maxLength, room) => {
+    expect(roomOf({ mobile_fullscreen: true, maxLength })).toContain(room);
+  });
+
+  it('CONTROL: with no button nothing is reserved', () => {
+    expect(roomOf({})).toEqual(['px-3']);
+    expect(roomOf({ maxLength: 500 })).toEqual(['px-3']);
+  });
+
+  it('the dialog has no button over its text, so its box reserves nothing', () => {
+    render(<RichTextField value="hello" onChange={() => {}} field={fieldMeta({ mobile_fullscreen: true })} />);
+    fireEvent.click(screen.getByTestId('richtext-fullscreen-toggle'));
+    expect(screen.getByTestId('richtext-fullscreen-input').className).not.toMatch(/\bpe-/);
+  });
+});

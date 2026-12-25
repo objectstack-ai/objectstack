@@ -51,9 +51,11 @@
  * The rule `AssignedUsersSection` gives a permission set (objectstack#34741),
  * read off the same `my-delegable-scope` report: where it names delegated
  * scopes and the position is not among its `assignablePositions`, the server's
- * delegated-administration gate refuses every Add and Remove of the position
- * (`DELEGATION_SCOPE_VIOLATION`), so neither is offered — the holders are
- * still listed ({@link outsideDelegatedPositionScope}). No report (in flight,
+ * delegated-administration gate refuses every Add of the position
+ * (`DELEGATION_SCOPE_VIOLATION`). Remove is not offered either, though the gate
+ * may admit one where a scope's unit is switched off: the report lists what the
+ * caller may give, not where they may still take away. The holders are still
+ * listed ({@link outsideDelegatedPositionScope}). No report (in flight,
  * not served, or failed), a tenant-level administrator and a caller holding no
  * delegated scope keep the controls as the affordance gate draws them; the
  * server decides. No client copy of the server's rule beyond that list.

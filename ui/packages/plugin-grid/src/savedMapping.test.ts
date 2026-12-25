@@ -90,6 +90,31 @@ describe('savedMappingRequestHeaders', () => {
   });
 });
 
+describe('a header the import template marked as required (objectstack#44464)', () => {
+  const of = (...sources: string[]): SavedMapping => ({
+    ...M, fieldMapping: sources.map((source, i) => ({ source, target: `f${i}` })),
+  });
+
+  it('is the mapping’s column of the name without the mark, in any letter case, and travels under that name', () => {
+    expect(savedMappingRequestHeaders(of('Code', '名称', 'brand'), ['Code *', '名称 *', 'Brand *'])).toEqual(['Code', '名称', 'brand']);
+    expect(savedMappingCoverage(of('Code'), ['Code *'])).toEqual({ missing: [], lostTargets: new Set(), readsFile: true });
+    expect(savedMappingToDisplayIndexMap(of('Code'), ['Extra', 'Code *'])).toEqual({ 1: 'f0' });
+  });
+
+  it('gives way to the name without the mark, wherever the column stands', () => {
+    expect(savedMappingRequestHeaders(of('Code'), ['Code *', 'Code'])).toEqual(['Code *', 'Code']);
+    expect(savedMappingRequestHeaders(of('Code'), ['code', 'Code *'])).toEqual(['Code', 'Code *']);
+  });
+
+  it('stays the column of a source that itself ends in the mark', () => {
+    expect(savedMappingRequestHeaders(of('Code *'), ['Code *'])).toEqual(['Code *']);
+    expect(savedMappingCoverage(of('Code', 'Code *'), ['Code *']).missing).toEqual(['Code']);
+    // One column, two sources that could read it: the closer spelling has it.
+    expect(savedMappingRequestHeaders(of('Code', 'CODE *'), ['Code *'])).toEqual(['CODE *']);
+    expect(savedMappingCoverage(of('Code', 'CODE *'), ['Code *']).missing).toEqual(['Code']);
+  });
+});
+
 describe('savedMappingCoverage', () => {
   const lost = (c: ReturnType<typeof savedMappingCoverage>) => [...c.lostTargets];
 

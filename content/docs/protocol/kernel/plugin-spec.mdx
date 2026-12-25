@@ -101,7 +101,7 @@ export default definePlugin({
   
   // NOTE: there is no `lifecycle` file-map. Earlier revisions of this page
   // showed one (`onInstall: 'src/lifecycle/install.ts'`, …) — ManifestSchema
-  // never declared it and nothing ever loaded those files (#4212). Runtime
+  // never declared it and nothing ever loaded those files. Runtime
   // behaviour lives on the plugin class (`init`/`start`/`destroy`, below).
 
   // PERMISSIONS — proposed shape only. The real block has no `system` or
@@ -171,7 +171,7 @@ required; the optional fields are `namespace`, `defaultDatasource`, `scope`,
 `description`, `permissions`, `objects`, `datasources`, `dependencies`,
 `contributes`, `data`, `navigationContributions`, `engine`, `engines`, `runtime`,
 `packaging`, `main` and `integrity`. The `configuration`, `capabilities`, `extensions` and
-`loading` keys are **retired tombstones** (ADR-0049 enforce-or-remove): nothing ever
+`loading` keys are **retired tombstones**: nothing ever
 read any of them, so authoring one is now a compile error and a parse error carrying
 the migration prescription. Any other key is refused at parse — the schema is closed
 against unknown keys at the manifest root, inside `contributes`, inside each entry of
@@ -233,7 +233,7 @@ A well-organized plugin follows this **standard structure**:
 │   │
 │   └── config.schema.ts        # Configuration schema (Zod)
 │                               # (no src/lifecycle/ — the install/boot/upgrade
-│                               #  hook family was retired, #4212)
+│                               #  hook family was retired)
 │
 ├── i18n/                       # Translations
 │   ├── en.json
@@ -475,12 +475,11 @@ does.** `manifest.dependencies` has five consumers. Four read the ids only, neve
 `resolvePluginOrder` as `optionalDependencies`, so an id naming a sibling package in the same
 artifact orders ahead of it and an id naming anything else is skipped;
 `resolveWritePackageScope` (`packages/metadata-protocol/src/protocol.ts`) walks the ids
-transitively for the write-scope gate; the install gate (`SchemaRegistry.installPackage`,
-ADR-0141 D5) admits a package that declares an installed app into that app's namespace, and
+transitively for the write-scope gate; the install gate (`SchemaRegistry.installPackage`) admits a package that declares an installed app into that app's namespace, and
 two packages declaring one such app into it beside each other; and both boot hydrates sort
 their batch with the same optional edges (`orderHydrationBatch`,
 `packages/core/src/hydration-order.ts`). The fifth is the pre-install dependency check every
-install door runs (ADR-0141 D2): each entry must name a package installed inside its range,
+install door runs: each entry must name a package installed inside its range,
 or one the same artifact delivers, or the install is refused `422 DEPENDENCY_MISSING`. That
 check reads ranges with `rangeAdmitsVersion` (`packages/metadata-core/src/protocol-handshake.ts`),
 whose grammar is on [App dependencies](/docs/deployment/app-dependencies) — not with
@@ -613,7 +612,7 @@ During **shutdown**:
 During **installation / uninstallation / upgrade** — no plugin code runs.
 A package is metadata: install validates the manifest and signature, records
 the package (`registry.installPackage()` → `sys_packages`), hot-registers
-metadata and syncs schemas; upgrade applies metadata migrations (ADR-0087);
+metadata and syncs schemas; upgrade applies metadata migrations;
 uninstall removes the registration. The one authored-code seam an app bundle
 has is its module-level `onEnable` export, invoked by `AppPlugin.start()` at
 boot — not at install.
@@ -629,8 +628,7 @@ written against them silently never ran. `PluginLifecycleSchema`
 nothing calls them; `onBoot` appears nowhere in the implementation at all. The
 single live exception is the **module-level** `onEnable` export of an app bundle
 described above, which `AppPlugin.start()` calls at boot — that is a stack-entry
-export, not a manifest hook. The family was retired from the protocol
-(#4212, ADR-0049 enforce-or-remove).
+export, not a manifest hook. The family was retired from the protocol.
 </Callout>
 
 ## Permissions
@@ -877,6 +875,22 @@ envelope (`code`, `status`, `details`), which `isVerifyRefusal(e)` recognises.
 
 `as` is always a bearer token from `signIn()` or `signUp()` on the same stack.
 
+### Several users at once
+
+The in-memory database runs writers one after another, so a test for overselling
+passes on it whether the app is right or wrong. Boot such a test on PostgreSQL:
+
+```typescript
+const stack = await bootStack(config, {
+  databaseDriver: 'postgres',
+  databaseUrl: 'postgres://postgres:test@localhost:5433/app_tests',
+});
+```
+
+`databaseUrl` must name an empty database: one that holds a table is refused. The
+stack creates a schema of its own there, and `stop()` drops it. The handle is the
+same one.
+
 ### A runtime plugin
 
 A plugin class (see [Runtime Contract](#runtime-contract)) boots with the stack
@@ -981,7 +995,7 @@ Always include migration guide in CHANGELOG.md for major versions.
 - `account.owner` field (use `account.owner_id` instead)
 
 ### Migration
-Ship a metadata migration with the upgrade (ADR-0087) that renames the field on
+Ship a metadata migration with the upgrade that renames the field on
 existing records. There is no `onUpgrade` hook to hang this on: the schema
 declares one (`PluginLifecycleSchema`) but nothing in the kernel calls it.
 ```

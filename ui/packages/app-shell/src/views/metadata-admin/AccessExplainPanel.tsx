@@ -43,7 +43,6 @@ import {
 } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
-import { createAuthenticatedFetch } from '@object-ui/auth';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -56,6 +55,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { t, tFormat, useMetadataLocale } from './i18n.js';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import { useMetadataClient } from './useMetadata.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { DisabledControlReason } from './inspectors/_shared.js';
@@ -294,7 +294,8 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
   const userValueId = React.useId();
   const adapter = useAdapter() as any;
   const client = useMetadataClient();
-  const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  // Shared for the whole session. The question is a listed read, so it waits for a starting system.
+  const authFetch = consoleApiFetch();
 
   // objectui#2600 B2 — package object list backing the object dropdown. `null`
   // until loaded (or when unscoped / load fails), which keeps the free-text
@@ -520,7 +521,7 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
                 type="button"
                 onClick={() => setPickerOpen(true)}
                 aria-labelledby={`${userLabelId} ${userValueId}`}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-left text-xs hover:bg-muted/60"
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-start text-xs hover:bg-muted/60"
               >
                 <UserIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span id={userValueId} className="min-w-0 flex-1 truncate">

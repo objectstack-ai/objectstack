@@ -88,7 +88,7 @@ export type { RowRef, SeedRowGuardEngine } from './marketplace-install-local-pur
 // this runtime serves them: a host that installs packages without the
 // install-local ledger lists them with the rule the install answer uses.
 export { openAddressesOfPackages } from './marketplace-install-local-open-addresses.js';
-export type { AnsweredOpenAddress, InstalledOpenAddress } from './marketplace-install-local-open-addresses.js';
+export type { AnsweredOpenAddress, InstalledOpenAddress, PublicFormServices } from './marketplace-install-local-open-addresses.js';
 // cloud ADR-0007 step ⑤ — the local desired-state ledger, exported as a first-class
 // seam so hosts/reconcilers can read the same ledger without going through HTTP.
 export {
@@ -111,6 +111,8 @@ export type {
     InstalledManifestLookup,
     SkippedManifestEntry,
 } from './local-manifest-source.js';
+// [#44895] What a boot that only reads the deployment registered of the ledger, and what it could not.
+export type { InstalledPackageNotRead, InstalledPackagesReading } from './installed-packages-reading.js';
 export { CloudConnectionPlugin, createCloudConnectionPlugin } from './cloud-connection-plugin.js';
 export type { CloudConnectionPluginConfig } from './cloud-connection-plugin.js';
 export { RuntimeConfigPlugin } from './runtime-config-plugin.js';

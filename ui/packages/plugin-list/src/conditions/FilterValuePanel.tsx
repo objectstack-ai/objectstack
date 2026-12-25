@@ -39,6 +39,7 @@ import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe'
 import type { DateRangePreset } from '@objectstack/spec/data';
 import {
   isValuelessOperator,
+  leavesOutEmptyLookup,
   quickFilterFamily,
   quickFilterOperators,
   seedValueFor,
@@ -49,6 +50,13 @@ import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation }
 /** The relative windows the date quick filter offers: four of the spec's presets. */
 export const QUICK_DATE_WINDOWS = ['today', 'this_week', 'this_month', 'last_30_days'] as const satisfies readonly DateRangePreset[];
 type QuickDateWindow = (typeof QUICK_DATE_WINDOWS)[number];
+
+/**
+ * The panel's controls: 32 px, and 44 px below `sm` (WCAG 2.5.5), the height of
+ * the buttons around the panel on a phone (objectstack#43935).
+ */
+const INPUT_CLASS = 'h-8 text-sm max-sm:h-11';
+const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent max-sm:h-11';
 
 export interface FilterValuePanelProps {
   field: ConditionField;
@@ -89,6 +97,16 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
   const operators = offered.includes(row.operator) ? offered : [row.operator, ...offered];
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
 
+  // Nothing to edit in a condition no field answers for: it can only be removed.
+  if (field.related?.gone) {
+    return (
+      <div className="flex w-72 max-w-full flex-col gap-1 p-3" role="status" data-testid={testId} data-field={field.value}>
+        <p className="text-sm font-medium">{field.label}</p>
+        <p className="text-xs text-muted-foreground">{t('listConditions.related.goneHint')}</p>
+      </div>
+    );
+  }
+
   const setOperator = (operator: string) =>
     onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
   const setValue = (value: FilterBuilderRow['value']) => onChange({ ...row, value });
@@ -101,7 +119,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 w-6 shrink-0 p-0"
+            className="h-6 w-6 shrink-0 p-0 max-sm:h-11 max-sm:w-11"
             onClick={onBack}
             aria-label={t('listConditions.filter.back')}
             data-testid={`${testId}-back`}
@@ -112,7 +130,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
         <span className="truncate text-sm font-medium">{field.label}</span>
         <Select value={row.operator} onValueChange={setOperator}>
           <SelectTrigger
-            className="ml-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none"
+            className="ml-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
             aria-label={t('listConditions.filter.operator')}
             data-testid={`${testId}-operator`}
           >
@@ -130,6 +148,21 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
       {!isValuelessOperator(row.operator) && (
         <div className="p-1.5">
           <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+        </div>
+      )}
+      {field.related && leavesOutEmptyLookup(row.operator) && (
+        <div className="space-y-1.5 border-t px-2 py-2 text-xs text-muted-foreground" data-testid={`${testId}-no-related`}>
+          <p>{t('listConditions.related.leavesOutEmpty', { lookup: field.related.lookupLabel })}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-7 w-full whitespace-normal px-2 py-1 text-xs max-sm:min-h-11"
+            onClick={() => onChange({ ...row, field: field.related!.lookup, operator: 'is_empty', value: undefined })}
+            data-testid={`${testId}-only-no-related`}
+          >
+            {t('listConditions.related.onlyEmpty', { lookup: field.related.lookupLabel })}
+          </Button>
         </div>
       )}
     </div>
@@ -220,7 +253,7 @@ function OptionValues({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('listConditions.filter.searchOptions')}
           aria-label={t('listConditions.filter.searchOptions')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-option-search`}
         />
       )}
@@ -232,7 +265,7 @@ function OptionValues({
           return (
             <li key={key}>
               <label
-                className="flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent"
+                className={cn(CHOICE_CLASS, 'cursor-pointer gap-2')}
                 data-testid={`${testId}-option-${key}`}
                 data-checked={checked || undefined}
               >
@@ -284,7 +317,7 @@ function TextValue({
       }}
       placeholder={t('listConditions.filter.textPlaceholder')}
       aria-label={t('listConditions.filter.textPlaceholder')}
-      className="h-8 text-sm"
+      className={INPUT_CLASS}
       data-testid={`${testId}-text`}
     />
   );
@@ -321,7 +354,7 @@ function NumberValues({
           onChange={(e) => set(0, e.target.value)}
           aria-label={t('listConditions.filter.from')}
           placeholder={t('listConditions.filter.from')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-number-from`}
         />
         <Input
@@ -330,7 +363,7 @@ function NumberValues({
           onChange={(e) => set(1, e.target.value)}
           aria-label={t('listConditions.filter.to')}
           placeholder={t('listConditions.filter.to')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-number-to`}
         />
       </div>
@@ -344,7 +377,7 @@ function NumberValues({
       onChange={(e) => setValue(toNumber(e.target.value))}
       placeholder={t('listConditions.filter.numberPlaceholder')}
       aria-label={t('listConditions.filter.numberPlaceholder')}
-      className="h-8 text-sm"
+      className={INPUT_CLASS}
       data-testid={`${testId}-number`}
     />
   );
@@ -389,7 +422,7 @@ function DateValues({
         type={inputType}
         value={typeof row.value === 'string' ? toInput(row.value) : ''}
         onChange={(e) => setValue(fromInput(e.target.value))}
-        className="h-8 text-sm"
+        className={INPUT_CLASS}
         aria-label={field.label}
         data-testid={`${testId}-date`}
       />
@@ -413,7 +446,7 @@ function DateValues({
           aria-checked={current === w}
           onClick={() => setValue(quickDateWindowValue(w))}
           className={cn(
-            'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent',
+            CHOICE_CLASS,
             current === w && 'bg-accent font-medium',
           )}
           data-testid={`${testId}-window-${w}`}
@@ -434,7 +467,7 @@ function DateValues({
             value={custom ? toInput(pair[0]) : ''}
             onChange={(e) => setValue([fromInput(e.target.value), String(pair[1] ?? '')])}
             aria-label={t('listConditions.filter.from')}
-            className="h-8 w-auto min-w-0 flex-auto text-sm"
+            className={cn(INPUT_CLASS, 'w-auto min-w-0 flex-auto')}
             data-testid={`${testId}-date-from`}
           />
           <Input
@@ -442,7 +475,7 @@ function DateValues({
             value={custom ? toInput(pair[1]) : ''}
             onChange={(e) => setValue([String(pair[0] ?? ''), fromInput(e.target.value)])}
             aria-label={t('listConditions.filter.to')}
-            className="h-8 w-auto min-w-0 flex-auto text-sm"
+            className={cn(INPUT_CLASS, 'w-auto min-w-0 flex-auto')}
             data-testid={`${testId}-date-to`}
           />
         </div>
@@ -475,7 +508,7 @@ function BooleanValues({
           aria-checked={row.value === choice.value}
           onClick={() => setValue(choice.value)}
           className={cn(
-            'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent',
+            CHOICE_CLASS,
             row.value === choice.value && 'bg-accent font-medium',
           )}
           data-testid={`${testId}-boolean-${choice.value}`}

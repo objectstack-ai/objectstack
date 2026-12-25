@@ -38,8 +38,8 @@
 - 卡线程或 L1 线程隔离子代理照上落现 head 记录并贴简报 ⇒ 席核简报、`Scope:` 与独立性对后采纳,ACCEPT 点名其评论 id;`Scope:` 窄于 `hits` 不采纳;席的补缺记录只管缺口,⛔ 不单充 head 记录。
 - 轮次报告 L2 清单专节与呈裁清单同为强制审计。
 - 请审/求批与落地前检,过则 S 入队、H 等人批:① 现 head 末条同形达档 PASS,无未闭前两级。
-- ① 之 head 后移例外见上;余移或现 head 落 FAIL 而已挂 auto-merge ⇒ 派发席读到即照 AGENTS.md disarm 句撤挂,FAIL 记录点名欠撤挂;重挂照 ①。
-- ② PR check 全绿(draft 缺 `Test Core`/`Test UI`),⛔ 非 required 子集;例外:merge-base 同签名的红不计、按设计而红见 SKILL.md。
+- 非例外 head 移或现 head 落 FAIL 而已挂 auto-merge ⇒ 派发席读到即照 AGENTS.md 指令 14 撤挂,FAIL 记录点名欠撤挂;重挂照 ①。
+- ② PR check 全绿(draft 缺 `Test Core`/`Test UI`,H 请审照 SKILL.md ③),⛔ 非 required 子集;例外:merge-base 同签名红不计、按设计而红见 SKILL.md。
 - 签名 = 失败步 + 首错行,读 base check runs ⛔ 不凭口述。
 - 落地时仍欠 L2 的 PR 在落地 head 补审,L2 席或车道席按 (a)(b)(c) 接;FAIL ⛔ 不修已关 PR。
 - 每条 must-fix 引该记录立卡、按发现定级;回退仅限主干红(p0,main-red 约定①)或安全边界。

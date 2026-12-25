@@ -287,7 +287,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Почта руководителя",
-            helpText: "Необязательно. Адрес электронной почты руководителя этого человека — пользователя этой среды."
+            helpText: "Необязательно. Адрес электронной почты руководителя этого человека — пользователя этой системы."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Покинуть организацию",
-        confirmText: "Покинуть эту организацию? Вы потеряете доступ к её средам и участникам.",
+        confirmText: "Покинуть эту организацию? Вы потеряете доступ к её системе и участникам. Ваши API-ключи, ссылки на календарь и подключённые приложения для этой организации навсегда перестанут работать: если вы вступите снова, вам придётся настроить их заново.",
         successMessage: "Вы покинули организацию"
       }
     },
@@ -982,7 +982,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Удалить участника",
-        confirmText: "Удалить этого участника из организации? Он потеряет доступ ко всем ресурсам организации.",
+        confirmText: "Удалить этого участника из организации? Он потеряет доступ ко всем ресурсам организации. Его API-ключи, ссылки на календарь и подключённые приложения для этой организации навсегда перестанут работать: если его добавят снова, ему придётся настроить их заново.",
         successMessage: "Участник удалён"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Активно",
-        help: "Отключите, чтобы вывести подразделение из употребления: общий доступ и иной доступ, выданный этому подразделению или вышестоящему, перестаёт распространяться на его участников и подчинённые подразделения."
+        help: "Отключите, чтобы вывести подразделение из употребления: общий доступ и иной доступ, выданный этому подразделению или вышестоящему, перестаёт распространяться на его участников и подчинённые подразделения. Сотрудники вышестоящих подразделений с доступом к записям по подразделению по-прежнему видят записи его участников. Сотрудники, назначенные на должность в этом подразделении, сохраняют разрешения этой должности: чтобы прекратить их, укажите в назначении «Действует до» или удалите назначение."
       },
       effective_from: {
         label: "Действует с",
@@ -1398,13 +1398,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Основное назначение",
-        help: "Если пользователь входит в несколько бизнес-подразделений, отмечает основное для отчётности."
+        help: "Основное бизнес-подразделение сотрудника; в каждой организации оно может быть только одно. Первое подразделение, в которое сотрудник вошёл в организации, становится основным. Если включить здесь, в других подразделениях сотрудника в этой организации оно выключится."
       },
       effective_from: {
-        label: "Действует с"
+        label: "Действует с",
+        help: "С какого момента это членство действует. До этой даты оно не даёт ничего: ни доступа к записям по подразделению, ни записей, открытых подразделению, ни места в очередях и шагах согласования подразделения. Оставьте пустым, если оно уже действует."
       },
       effective_to: {
-        label: "Действует до"
+        label: "Действует до",
+        help: "С какого момента это членство не действует. С этого времени оно не даёт ничего: ни доступа к записям по подразделению, ни записей, открытых подразделению, ни места в очередях и новых запросах на согласование подразделения. Записи, открытые правилом, закрываются в течение нескольких минут, а уже открытый запрос остаётся у своего согласующего. Сначала передайте записи сотрудника: они перестают относиться к подразделению."
       },
       created_at: {
         label: "Создано"
@@ -1767,7 +1769,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "Подписка на календарь",
     pluralLabel: "Подписки на календарь",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "Личные ссылки для подписки на календарь. Каждая ссылка показывает одно представление календаря в приложении-календаре с правами доступа её владельца.",
     fields: {
       id: {
         label: "ID подписки на календарь"
@@ -1780,19 +1782,19 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Владелец",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "Человек, которому принадлежит эта ссылка. Ссылка читает данные с его правами доступа."
       },
       label: {
         label: "Название",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "Название представления календаря на языке человека, которому принадлежит эта ссылка; приложения-календари показывают его как название календаря."
       },
       object_name: {
         label: "Объект",
-        help: "The object the calendar view lists (its machine name)."
+        help: "Объект, записи которого показывает представление календаря (его системное имя)."
       },
       view_source: {
         label: "Источник представления",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "Что открывает ссылка: представление календаря объекта или одно из собственных представлений владельца.",
         options: {
           package: "Представление календаря",
           personal: "Моё представление"
@@ -1800,23 +1802,23 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "Представление",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "Представление календаря, которое открывает ссылка: имя представления для представления календаря или ID представления для одного из «Моих представлений»."
       },
       record_url_base: {
         label: "Адрес записи",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "Адрес консоли, с которого начинается ссылка «Открыть в платформе» каждого события; сохраняется при создании ссылки."
       },
       token_prefix: {
         label: "Префикс ссылки",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "Начало секрета ссылки, чтобы различать ссылки. Остальная часть секрета никогда не сохраняется."
       },
       token_hash: {
         label: "Хеш секрета ссылки",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "Хеш секрета ссылки — никогда не передаётся клиентам."
       },
       last_used_at: {
         label: "Последнее использование",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "Когда приложение-календарь в последний раз читало эту ссылку; записывается не чаще раза в час."
       }
     },
     _views: {
@@ -2449,7 +2451,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "Выходить и из корпоративного входа",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "Когда пользователь выходит, завершать и его сеанс у поставщика удостоверений, чтобы при следующем входе через него снова запрашивались учётные данные (для общих компьютеров). SAML: единый выход, для которого нужен URL выхода IdP; сообщения о выходе от поставщика удостоверений принимаются, только если они подписаны. OIDC: конечная точка завершения сеанса поставщика удостоверений, указанная в его документе обнаружения. По умолчанию выключено: выход завершает только сеанс этой системы. Изменяется через «Изменить параметры входа»."
       },
       user_id: {
         label: "Кем зарегистрирован",
@@ -2505,15 +2507,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "URL авторизации",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "Необязательно. URL конечной точки авторизации OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост авторизации, которому сервер не доверяет."
           },
           tokenEndpoint: {
             label: "URL токена",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "Необязательно. URL конечной точки токена OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост токена, которому сервер не доверяет. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "URL JWKS",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "Необязательно. URL набора ключей подписи IdP (JWKS, https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост набора ключей, которому сервер не доверяет. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "URL userinfo",
@@ -2575,7 +2577,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "URL выхода IdP",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "Необязательно. Конечная точка единого выхода SAML (перенаправление) IdP. Нужна, только чтобы включить «Выходить и из корпоративного входа» в разделе «Изменить параметры входа»."
           },
           mapEmail: {
             label: "Сопоставление: атрибут эл. почты",
@@ -2604,7 +2606,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "Сопоставление: атрибут ключа учётной записи",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "Необязательно. Атрибут утверждения SAML с одним постоянным значением для каждого человека, которое задаёт IdP и которое пользователь не может изменить (ID объекта в Entra ID, ID пользователя в Okta; никогда не эл. почта, имя или другой атрибут, который пользователь может изменить). Используется как ключ учётной записи вместо NameID, поэтому вход с вашей страницы входа и вход с портала приложений IdP ведут в одну и ту же учётную запись, а смена эл. почты её сохраняет. Оставьте пустым, чтобы использовать значение по умолчанию: Microsoft Entra ID (ID сущности IdP на sts.windows.net или login.microsoftonline.com) использует http://schemas.microsoft.com/identity/claims/objectidentifier, любой другой IdP — NameID. Задайте его при регистрации поставщика: уже созданные учётные записи сохраняют ключ, с которым они были созданы.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2674,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "URL выхода IdP",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "Конечная точка единого выхода SAML (перенаправление) IdP; используется, когда включено «Выходить и из корпоративного входа». Оставьте пустым, чтобы сохранить текущее значение."
           }
         },
         resultDialog: {
@@ -3617,6 +3619,92 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Письмо учётной записи",
+    pluralLabel: "Письма учётных записей",
+    description: "Журнал исходящих писем учётных записей: письма о подтверждении, сбросе пароля и входе, которые касаются человека, а не организации",
+    fields: {
+      id: {
+        label: "ID письма"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID по RFC 5322, назначенный транспортом"
+      },
+      from_address: {
+        label: "От"
+      },
+      to_addresses: {
+        label: "Кому",
+        help: "Адреса получателей через запятую"
+      },
+      cc_addresses: {
+        label: "Копия"
+      },
+      bcc_addresses: {
+        label: "Скрытая копия"
+      },
+      reply_to: {
+        label: "Адрес для ответа"
+      },
+      subject: {
+        label: "Тема"
+      },
+      body_text: {
+        label: "Текст (обычный)"
+      },
+      body_html: {
+        label: "Текст (HTML)"
+      },
+      headers_json: {
+        label: "Заголовки (JSON)",
+        help: "Пользовательские заголовки, переданные с письмом при отправке, в виде JSON-объекта «имя → значение». Записываются в обоих режимах доставки (это не только входные данные доставки, но и свидетельство для аудита). Отсутствуют в строках, записанных до появления этого столбца, — они читаются как «без пользовательских заголовков». Никогда не возвращаются через общий путь данных — заголовки обычно и содержат учётные данные; пути доставки получают их через привилегированный механизм доступа движка."
+      },
+      attachments_json: {
+        label: "Вложения (JSON)",
+        help: "Вложения в виде JSON-массива { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Содержимое в пределах бюджета plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 КиБ сырых данных в сумме — в худшем случае ~350 КБ base64) хранится в base64 в `inline`; более крупное содержимое уходит в возможность файлового хранилища, и элемент вместо этого содержит `storageKey`, так что строка в любом случае остаётся ограниченной. filename/contentType/size/hash — ПОСТОЯННОЕ свидетельство для аудита; содержимое вне строки — артефакт доставки и удаляется через льготный период после того, как строка достигнет конечного состояния, и тогда `storageKey` заменяется на `contentReclaimedAt`."
+      },
+      status: {
+        label: "Статус",
+        help: "Состояние жизненного цикла — queued, когда письмо передано на отправку, до первой попытки доставки",
+        options: {
+          queued: "в очереди",
+          sent: "отправлено",
+          logged: "только в журнале (не доставлено)",
+          failed: "ошибка"
+        }
+      },
+      error: {
+        label: "Ошибка",
+        help: "Почему письмо не отправлено — ошибка транспорта или проверка, отклонившая его до доставки."
+      },
+      attempt_count: {
+        label: "Попытки",
+        help: "Число попыток доставки, выполненных сервисом"
+      },
+      sent_at: {
+        label: "Отправлено",
+        help: "Задаётся, когда статус переходит в \"sent\""
+      },
+      related_object: {
+        label: "Связанный объект",
+        help: "Имя объекта связанной записи (например, lead, opportunity)"
+      },
+      related_id: {
+        label: "Связанная запись",
+        help: "ID записи в related_object"
+      },
+      sent_by: {
+        label: "Кем отправлено"
+      },
+      created_at: {
+        label: "Создано"
+      },
+      updated_at: {
+        label: "Обновлено"
+      }
+    }
+  },
   sys_email_template: {
     label: "Шаблон письма",
     pluralLabel: "Шаблоны писем",
@@ -3631,7 +3719,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Пакет",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "Приложение, из которого взят шаблон. Заполняется платформой; пусто у шаблонов, созданных здесь."
       },
       label: {
         label: "Метка",
@@ -3962,6 +4050,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Причина сбоя"
       },
+      error_code: {
+        label: "Код сбоя",
+        help: "Код рядом с причиной сбоя; задаётся, если импорт был прерван (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Результаты по строкам (выборка)",
         help: "Ограниченная выборка результатов по строкам (сначала сбои) для интерфейса"
@@ -4233,7 +4325,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "Коммит метаданных",
     pluralLabel: "Коммиты метаданных",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "Журнал коммитов по пакетам, объединяющий изменения метаданных за один ход.",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4342,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "Сообщение",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "Краткое описание изменения; для ходов ИИ — указание пользователя, по которому оно сделано."
       },
       actor: {
         label: "Инициатор"
@@ -4269,7 +4361,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Элементы",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — план отката."
       },
       item_count: {
         label: "Количество элементов"
@@ -4659,6 +4751,274 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "Запись журнала миграций",
+    pluralLabel: "Журнал миграций",
+    description: "Журнал запусков миграций, доступный только для добавления: какие блоки зафиксированы, какие компенсированы и где остановился прерванный запуск.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID запуска",
+        help: "Определяет один запуск одного плана. Каждая строка уникальна по (run_id, seq)."
+      },
+      seq: {
+        label: "Порядковый номер",
+        help: "Возрастающий номер в пределах запуска, начиная с 0. Порядок определяет именно он: created_at может совпадать при низкой точности часов и отклоняться, поэтому при восстановлении по нему никогда не сортируют."
+      },
+      kind: {
+        label: "Тип",
+        help: "Вид события. См. MIGRATION_JOURNAL_KINDS в @objectstack/spec/system.",
+        options: {
+          run_started: "Запуск начат",
+          chunk_started: "Блок начат",
+          chunk_done: "Блок завершён",
+          compensated: "Компенсировано",
+          run_done: "Запуск завершён",
+          run_failed: "Сбой запуска"
+        }
+      },
+      migration_id: {
+        label: "ID миграции",
+        help: "Именованная миграция, к которой относится запуск, если она есть; связана с sys_migration.id."
+      },
+      plan_hash: {
+        label: "Хеш плана",
+        help: "Для события «Запуск начат»: хеш структуры плана. Возобновление с другим хешем плана отклоняется: изменённый план со старым журналом применил бы границы блоков, которых в журнале никогда не было."
+      },
+      chunk_index: {
+        label: "Номер блока",
+        help: "Для событий «Блок начат», «Блок завершён» и «Компенсировано»: номер блока в пределах всего запуска."
+      },
+      attempt: {
+        label: "Попытка",
+        help: "Попытка, в которой возникло это событие. Значение больше 1 означает, что предыдущий результат был неизвестен и функцию обратного вызова попросили проверить данные по естественному ключу перед повторной записью."
+      },
+      detail: {
+        label: "Подробности (JSON)",
+        help: "Данные JSON: план блоков для события «Запуск начат», ошибка для события «Сбой запуска» или неудачной компенсации."
+      },
+      created_at: {
+        label: "Создано",
+        help: "Время по часам для тех, кто читает журнал. Порядок определяет не оно, а seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Недавние"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Активация метаданных",
+    pluralLabel: "Активации метаданных",
+    description: "Реестр активации элементов метаданных: по одной строке на элемент, активность которого изменили относительно значения по умолчанию. Нет строки — действует значение по умолчанию: активен. Здесь учитываются и элементы из пакетов, и должности и наборы разрешений, созданные в этой системе.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Тип метаданных",
+        help: "Тип элемента в реестре ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Имя",
+        help: "Системное имя элемента."
+      },
+      package_id: {
+        label: "Пакет",
+        help: "Пакет, который поставляет элемент. Пусто, если его не поставляет ни один пакет, то есть элемент создан в этой системе."
+      },
+      active: {
+        label: "Активен",
+        help: "Активен ли элемент в этой области."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Доверенный ключ",
+    pluralLabel: "Доверенные ключи",
+    description: "Открытые ключи издателей, подпись которых на артефактах плагинов принимает эта среда. Только открытые ключи; их записывает `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID ключа",
+        help: "ID ключа, указанный в подписи (`ed25519:KEYID:SIG`, задаётся через `os plugin sign --key-id`). Уникален в среде и никогда не используется повторно, включая отозванные строки."
+      },
+      public_key: {
+        label: "Открытый ключ",
+        help: "Открытый ключ Ed25519 в формате SPKI PEM. Закрытый ключ здесь никогда не хранится."
+      },
+      fingerprint: {
+        label: "Отпечаток",
+        help: "sha256 байтов SPKI DER ключа: `sha256:` и 64 шестнадцатеричные цифры в нижнем регистре."
+      },
+      source: {
+        label: "Источник",
+        help: "Откуда получен ключ. `local`: добавлен на этом узле командой `os plugin trust add`. `platform` и `cloud` зарезервированы для ключей, кешируемых из цепочки подписей маркетплейса; пока их ничто не записывает.",
+        options: {
+          local: "Локальный",
+          platform: "Платформа",
+          cloud: "Облако"
+        }
+      },
+      status: {
+        label: "Статус",
+        help: "Активные ключи (`active`) проверяют подписи плагинов; отозванный ключ (`revoked`) отклоняется по имени и никогда не активируется снова.",
+        options: {
+          active: "Активен",
+          revoked: "Отозван"
+        }
+      },
+      added_by: {
+        label: "Кто добавил",
+        help: "Кто добавил ключ: для ключа `local` это учётная запись операционной системы, от имени которой выполнена команда `os plugin trust add`."
+      },
+      added_at: {
+        label: "Добавлен",
+        help: "Когда ключ добавлен в эту среду."
+      },
+      created_at: {
+        label: "Создано"
+      },
+      updated_at: {
+        label: "Обновлено"
+      }
+    },
+    _views: {
+      all: {
+        label: "Все доверенные ключи"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Состояние жизненного цикла",
+    pluralLabel: "Состояния жизненного цикла",
+    description: "Состояние часов периодических проходов: до какого момента каждый из них выполнил свою работу в этом хранилище данных. Одна строка на каждые часы.",
+    fields: {
+      id: {
+        label: "ID часов",
+        help: "Установленный ID часов. `lifecycle` — очистка жизненного цикла ObjectQL, `sharing_passed_dates` — проход, который применяет даты членства в подразделениях и назначений на должности, когда они наступают. Одна строка на каждые часы."
+      },
+      last_swept_at: {
+        label: "Последняя очистка",
+        help: "`lifecycle`: когда очистка последний раз завершилась в этом хранилище данных без ошибок политик; если процесс создал хранилище пустым, это время, когда оно было найдено пустым, поскольку более старых строк в нём быть не может. `sharing_passed_dates`: момент, до которого применены все наступившие даты."
+      },
+      created_at: {
+        label: "Создано"
+      },
+      updated_at: {
+        label: "Обновлено"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Запись корзины",
+    pluralLabel: "Корзина",
+    description: "Одна запись на каждую операцию удаления: удалённые строки хранятся до срока окончательного удаления, чтобы их можно было восстановить с исходными ID.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID записи. Одна запись на каждую операцию удаления."
+      },
+      object_name: {
+        label: "Объект",
+        help: "Объект, на который была направлена операция удаления: объект главной записи каскадного набора."
+      },
+      record_id: {
+        label: "ID записи объекта",
+        help: "ID записи, на которую была направлена операция удаления; при восстановлении не меняется."
+      },
+      record_count: {
+        label: "Строки",
+        help: "Сколько строк содержит снимок: главная запись и её подчинённые записи, удалённые каскадно."
+      },
+      snapshot: {
+        label: "Снимок",
+        help: "Каскадный набор на момент удаления: сначала главная запись, затем подчинённые в порядке каскада, а также ссылки set_null, очищенные удалением. Ссылки канала секретов не включаются."
+      },
+      deleted_by: {
+        label: "Кто удалил",
+        help: "Кто удалил строки. Каждый восстанавливает записи, которые удалил сам."
+      },
+      deleted_at: {
+        label: "Удалено",
+        help: "Когда началась операция удаления, до обхода каскада: момент начала захвата данных, а не момент записи в корзину."
+      },
+      retention_days: {
+        label: "Срок хранения (дней)",
+        help: "Срок хранения в днях, определённый при удалении, иначе настроенное значение по умолчанию: положительное целое число."
+      },
+      purge_after: {
+        label: "Окончательно удалить после",
+        help: "Срок окончательного удаления: при удалении записывается как deleted_at плюс retention_days. Раньше этого срока записи окончательно не удаляются."
+      },
+      organization_id: {
+        label: "Организация",
+        help: "Организация, запись которой хранится в корзине. При удалении организации удаляются и её записи."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Загруженный ключ начального заполнения",
+    pluralLabel: "Загруженные ключи начального заполнения",
+    description: "Какие объявленные строки начального заполнения загружены в эту организацию, по одной строке на ключ: при повторном заполнении учтённый ключ не вставляется снова, если его строки больше нет.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Объект",
+        help: "Заполняемый объект, к которому относится ключ."
+      },
+      seed_key: {
+        label: "Ключ начального заполнения",
+        help: "Естественный ключ строки начального заполнения: имена полей externalId её набора данных и значения, по которым строка была сопоставлена, в формате JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Организация",
+        help: "Организация, в которую загружена строка начального заполнения. При удалении организации удаляются и её строки."
+      },
+      created_at: {
+        label: "Загружен",
+        help: "Когда загрузчик начального заполнения впервые записал этот ключ в этой организации."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Квитанция о сохранении",
+    pluralLabel: "Квитанции о сохранении",
+    description: "Было ли сохранение записано, по одной строке на сохранение: повторно отправленное с тем же ключом сохранение получает ответ отсюда и не записывается дважды. Пользователь в ключе — тот, от чьего имени разрешена запись: владелец ключа API или человек, за которого действует агент.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Хеш организации, пользователя и ключа сохранения."
+      },
+      state: {
+        label: "Состояние",
+        help: "Было ли сохранение записано.",
+        options: {
+          done: "Записано",
+          void: "Не записано"
+        }
+      },
+      fingerprint: {
+        label: "Отпечаток",
+        help: "Хеш отправленного содержимого. Тот же ключ с другим содержимым отклоняется."
+      },
+      result: {
+        label: "Результат",
+        help: "Записанные записи по объекту, ID и действию в формате JSON. Без значений полей."
+      },
+      created_at: {
+        label: "Создано",
+        help: "Когда началось сохранение."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Курс валюты",
     pluralLabel: "Курсы валют",
@@ -4703,22 +5063,22 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Единица измерения",
     pluralLabel: "Единицы измерения",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "Собственные единицы измерения организации в дополнение к стандартным, которые есть у каждой организации, — по одной строке на единицу, обозначенную кодом в пространстве имён организации.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Код",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "Код, который хранится в количестве, строго в верхнем регистре: буквы, цифры и подчёркивания, не менее 4 символов или с подчёркиванием (BOX_12, JIN1). Стандартные коды, такие как KGM и H87, доступны каждой организации и здесь не добавляются. После создания единицы код изменить нельзя."
       },
       label: {
         label: "Название",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "Название, которое показывается рядом с количеством в этой единице, на языке организации."
       },
       dimension: {
         label: "Величина",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "Что измеряет единица. У единицы упаковки (коробка, мешок) нет постоянного коэффициента. После создания единицы величину изменить нельзя.",
         options: {
           mass: "Масса",
           length: "Длина",
@@ -4731,21 +5091,21 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "Коэффициент",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет. Изменение коэффициента влияет только на записи, сохранённые после него; уже сохранённые записи остаются с тем количеством и пересчётом, с которыми были сохранены. Изменившаяся спецификация — это новая единица, а не исправленный коэффициент."
       },
       decimal_places: {
         label: "Десятичные знаки",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется."
       },
       retired: {
         label: "Выведена из употребления",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "Выведенная из употребления единица остаётся в системе, чтобы её код нельзя было использовать повторно, и записи, которые её уже используют, продолжают её показывать. В новых записях такую единицу использовать нельзя. Вывод из употребления необратим."
       }
     },
     _views: {
       all_units: {
         label: "Все",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет.",
         emptyState: {
           title: "Единиц измерения пока нет",
           message: "Стандартные единицы, такие как килограмм (KGM) и штука (H87), уже доступны. Добавляйте единицу здесь, только если вашей организации нужна такая, которой среди них нет."
@@ -4776,24 +5136,24 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Настройка стандартной единицы",
     pluralLabel: "Настройки стандартных единиц",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "Сколько десятичных знаков показывать в этой организации у количества в стандартной единице измерения (KGM, H87, …) — по одной строке на каждую стандартную единицу, настроенную организацией.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Стандартная единица",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "Код стандартной единицы (Рекомендация № 20 UN/ECE) строго в верхнем регистре, например KGM — килограмм, GRM — грамм, H87 — штука. У собственных единиц организации десятичные знаки задаются в самой единице, в разделе «Единицы измерения». После создания настройки код изменить нельзя."
       },
       decimal_places: {
         label: "Десятичные знаки",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается. Чтобы сбросить настройку, удалите её."
       }
     },
     _views: {
       all_settings: {
         label: "Все",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "Десятичные знаки, с которыми в этой организации показывается количество в стандартной единице. Собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается.",
         emptyState: {
           title: "Настроек стандартных единиц пока нет",
           message: "Стандартные единицы показываются с десятичными знаками поля, в котором хранится количество. Добавьте настройку, чтобы задать стандартной единице, например граммам или килограммам, собственное число десятичных знаков."

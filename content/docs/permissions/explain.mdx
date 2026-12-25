@@ -1,12 +1,12 @@
 ---
 title: Explain engine — why access was denied
 navTitle: Explain Engine
-description: Ask the runtime why a decision came out the way it did — every pipeline layer, with contributor attribution, over the kernel service or REST (ADR-0090 D6).
+description: Ask the runtime why a decision came out the way it did — every pipeline layer, with contributor attribution, over the kernel service or REST.
 ---
 
 Authorization here is a nine-layer pipeline, and a nine-layer pipeline nobody
 can interrogate is a support ticket generator. The explain engine
-(ADR-0090 D6) is the first-class answer to *"why can 张三 PATCH 李四's
+is the first-class answer to *"why can 张三 PATCH 李四's
 leave_request?"* — it walks the **same code paths the enforcement middleware
 runs** (shared permission-set resolution, evaluator, FLS mask, RLS
 composition), so the report is *explained by construction*, never a parallel
@@ -72,7 +72,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 `operation` is one of `read | create | update | delete | transfer | restore |
 purge | export` (defaults to `read`); omit `userId` to explain **yourself**.
 An empty `userId` (`"userId": ""`, or `?userId=` with no value) names nobody, so
-it is refused `400 VALIDATION_FAILED` rather than read as "yourself".
+it is refused `400 VALIDATION_FAILED` rather than read as "yourself". An empty
+`recordId` is refused the same way, and so is any key other than `object`,
+`operation`, `recordId`, `recordIds` and `userId`.
 
 `export` is the one operation whose answer you cannot infer from `read`. Since
 the [export axis](/docs/permissions/permission-sets#allowexport--the-export-axis)
@@ -98,13 +100,13 @@ assign it to someone else, but it transfers no existing record. The
 
 The endpoint is **authenticated-only** (an access report is sensitive even
 about oneself; since v17 anonymous access to object data is always denied
-anyway — the `requireAuth: false` opt-out was retired, #3963). Beyond that,
+anyway — the `requireAuth: false` opt-out was retired). Beyond that,
 authorization lives in the *service*, so REST and in-process callers share one
 rule:
 
 - **Yourself** — always allowed.
 - **Another user** — requires the `manage_users` capability **or** a delegated
-  `adminScope` whose business-unit subtree covers that user (ADR-0090 D12):
+  `adminScope` whose business-unit subtree covers that user:
   an administrator who can rewire a user's grants may read why they resolve
   the way they do — and *only* a covering administrator. Anything else → 403.
 - **A `userId` no user has** — once the caller may explain that user, an id

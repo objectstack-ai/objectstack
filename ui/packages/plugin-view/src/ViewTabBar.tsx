@@ -567,7 +567,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
      *
      * Before objectui#10209 each separator stated its own condition instead of
      * "did anything render above me", so a read-only tab's dropdown opened on
-     * a leading rule above "Manage all views…"; and the trigger asked whether
+     * a leading rule above "Manage shared views…"; and the trigger asked whether
      * a CALLBACK was wired rather than whether an ENTRY would render, so a
      * read-only tab with no `onManageViews` opened an empty dropdown.
      */
@@ -615,13 +615,13 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
      */
     const defaultEntryFace = (
       <>
-        <Star className={cn('h-4 w-4 mr-2', view.isDefault && 'fill-amber-500 text-amber-500')} />
+        <Star className={cn('h-4 w-4 me-2', view.isDefault && 'fill-amber-500 text-amber-500')} />
         {viewTabLabel('view.setAsDefault', 'Set as default')}
         {view.isDefault && (
           <Check
             aria-hidden="true"
             data-testid={`view-tab-default-check-${view.id}`}
-            className="ml-auto pl-2 h-4 w-6 shrink-0"
+            className="ms-auto ps-2 h-4 w-6 shrink-0"
           />
         )}
       </>
@@ -686,8 +686,8 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
       </>
     );
 
-    // `ml-2` = the face's `gap-1.5` plus the `ml-0.5` this trigger had when it
-    // sat inside the tab, and `mr-3` the tab's own right padding, so the
+    // `ms-2` = the face's `gap-1.5` plus the `ml-0.5` this trigger had when it
+    // sat inside the tab, and `me-3` the tab's own right padding, so the
     // active tab keeps its measure now that the trigger is the frame's.
     const buildActionsMenu = () => (
           <DropdownMenu>
@@ -695,7 +695,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
               <button
                 type="button"
                 data-testid={`view-tab-actions-${view.id}`}
-                className="ml-2 mr-3 h-4 w-4 flex items-center justify-center rounded hover:bg-accent shrink-0 opacity-70 hover:opacity-100 transition-opacity"
+                className="ms-2 me-3 h-4 w-4 flex items-center justify-center rounded hover:bg-accent shrink-0 opacity-70 hover:opacity-100 transition-opacity"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
@@ -728,7 +728,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`view-tab-menu-config-${view.id}`}
                   onClick={() => configAction(view.id)}
                 >
-                  <Settings2 className="h-4 w-4 mr-2" /> {viewTabLabel('view.editViewConfig', 'Edit view config')}
+                  <Settings2 className="h-4 w-4 me-2" /> {viewTabLabel('view.editViewConfig', 'Edit view config')}
                 </DropdownMenuItem>
               )}
               {renameAction && (
@@ -736,7 +736,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`view-tab-menu-rename-${view.id}`}
                   onClick={() => renameAction(view.id)}
                 >
-                  <Pencil className="h-4 w-4 mr-2" /> {viewTabLabel('view.rename', 'Rename')}
+                  <Pencil className="h-4 w-4 me-2" /> {viewTabLabel('view.rename', 'Rename')}
                 </DropdownMenuItem>
               )}
               {duplicateAction && (
@@ -744,7 +744,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`view-tab-menu-duplicate-${view.id}`}
                   onClick={() => duplicateAction(view.id)}
                 >
-                  <Copy className="h-4 w-4 mr-2" /> {viewTabLabel('view.duplicateView', 'Duplicate view')}
+                  <Copy className="h-4 w-4 me-2" /> {viewTabLabel('view.duplicateView', 'Duplicate view')}
                 </DropdownMenuItem>
               )}
               {shareAction && (
@@ -752,7 +752,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`view-tab-menu-share-${view.id}`}
                   onClick={() => shareAction(view.id)}
                 >
-                  <Share2 className="h-4 w-4 mr-2" /> {viewTabLabel('view.shareView', 'Share view')}
+                  <Share2 className="h-4 w-4 me-2" /> {viewTabLabel('view.shareView', 'Share view')}
                 </DropdownMenuItem>
               )}
               {setDefaultAction && (
@@ -770,14 +770,14 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   onClick={() => pinAction(view.id, !view.isPinned)}
                 >
                   {view.isPinned
-                    ? <><PinOff className="h-4 w-4 mr-2" /> {viewTabLabel('view.unpinView', 'Unpin view')}</>
-                    : <><Pin className="h-4 w-4 mr-2" /> {viewTabLabel('view.pinView', 'Pin view')}</>}
+                    ? <><PinOff className="h-4 w-4 me-2" /> {viewTabLabel('view.unpinView', 'Unpin view')}</>
+                    : <><Pin className="h-4 w-4 me-2" /> {viewTabLabel('view.pinView', 'Pin view')}</>}
                 </DropdownMenuItem>
               )}
               {changeType && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger data-testid={`view-tab-menu-change-type-${view.id}`}>
-                    <LayoutGrid className="h-4 w-4 mr-2" /> {viewTabLabel('view.changeViewType', 'Change view type')}
+                    <LayoutGrid className="h-4 w-4 me-2" /> {viewTabLabel('view.changeViewType', 'Change view type')}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     {changeType.types.map((vt) => {
@@ -789,7 +789,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                           disabled={vt.type === view.type}
                           onClick={() => changeType.run(view.id, vt.type)}
                         >
-                          <TypeIcon className="h-4 w-4 mr-2" />
+                          <TypeIcon className="h-4 w-4 me-2" />
                           <span>{vt.label}</span>
                         </DropdownMenuItem>
                       );
@@ -805,7 +805,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     onClick={() => deleteAction(view.id)}
                     className="text-destructive focus:text-destructive"
                   >
-                    <Trash2 className="h-4 w-4 mr-2" /> {viewTabLabel('view.deleteView', 'Delete view')}
+                    <Trash2 className="h-4 w-4 me-2" /> {viewTabLabel('view.deleteView', 'Delete view')}
                   </DropdownMenuItem>
                 </>
               )}
@@ -816,7 +816,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     data-testid={`view-tab-menu-manage-${view.id}`}
                     onClick={manageAction}
                   >
-                    <ListOrdered className="h-4 w-4 mr-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                   </DropdownMenuItem>
                 </>
               )}
@@ -850,7 +850,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
         )}
       >
         {isRenaming ? (
-          <div className={cn('inline-flex items-center gap-1.5 py-2 pl-3', hasActionsMenu ? 'pr-0' : 'pr-3')}>
+          <div className={cn('inline-flex items-center gap-1.5 py-2 ps-3', hasActionsMenu ? 'pe-0' : 'pe-3')}>
             {buildTabFace(dragHandleProps)}
           </div>
         ) : (
@@ -865,8 +865,8 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
             {...(dragHandleProps?.listeners ?? {})}
             {...(dragHandleProps?.attributes ?? {})}
             className={cn(
-              'inline-flex items-center gap-1.5 py-2 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              hasActionsMenu ? 'pr-0' : 'pr-3',
+              'inline-flex items-center gap-1.5 py-2 ps-3 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              hasActionsMenu ? 'pe-0' : 'pe-3',
               dragHandleProps?.isDragging ? 'cursor-grabbing' : 'cursor-pointer',
             )}
           >
@@ -891,7 +891,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                 data-testid={`context-menu-rename-${view.id}`}
                 onClick={() => renameAction(view.id)}
               >
-                <Pencil className="h-4 w-4 mr-2" /> {viewTabLabel('view.rename', 'Rename')}
+                <Pencil className="h-4 w-4 me-2" /> {viewTabLabel('view.rename', 'Rename')}
               </ContextMenuItem>
             )}
             {duplicateAction && (
@@ -899,7 +899,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                 data-testid={`context-menu-duplicate-${view.id}`}
                 onClick={() => duplicateAction(view.id)}
               >
-                <Copy className="h-4 w-4 mr-2" /> {viewTabLabel('view.duplicateView', 'Duplicate view')}
+                <Copy className="h-4 w-4 me-2" /> {viewTabLabel('view.duplicateView', 'Duplicate view')}
               </ContextMenuItem>
             )}
             {shareAction && (
@@ -907,7 +907,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                 data-testid={`context-menu-share-${view.id}`}
                 onClick={() => shareAction(view.id)}
               >
-                <Share2 className="h-4 w-4 mr-2" /> {viewTabLabel('view.shareView', 'Share view')}
+                <Share2 className="h-4 w-4 me-2" /> {viewTabLabel('view.shareView', 'Share view')}
               </ContextMenuItem>
             )}
             {setDefaultAction && (
@@ -925,8 +925,8 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                 onClick={() => pinAction(view.id, !view.isPinned)}
               >
                 {view.isPinned
-                  ? <><PinOff className="h-4 w-4 mr-2" /> {viewTabLabel('view.unpinView', 'Unpin view')}</>
-                  : <><Pin className="h-4 w-4 mr-2" /> {viewTabLabel('view.pinView', 'Pin view')}</>
+                  ? <><PinOff className="h-4 w-4 me-2" /> {viewTabLabel('view.unpinView', 'Unpin view')}</>
+                  : <><Pin className="h-4 w-4 me-2" /> {viewTabLabel('view.pinView', 'Pin view')}</>
                 }
               </ContextMenuItem>
             )}
@@ -935,7 +935,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                 {hasCommonEntry && <ContextMenuSeparator />}
                 <ContextMenuSub>
                   <ContextMenuSubTrigger data-testid={`context-menu-change-type-${view.id}`}>
-                    <LayoutGrid className="h-4 w-4 mr-2" /> {viewTabLabel('view.changeViewType', 'Change view type')}
+                    <LayoutGrid className="h-4 w-4 me-2" /> {viewTabLabel('view.changeViewType', 'Change view type')}
                   </ContextMenuSubTrigger>
                   <ContextMenuSubContent data-testid={`context-menu-type-submenu-${view.id}`}>
                     {changeType.types.map((vt) => {
@@ -947,7 +947,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                           disabled={vt.type === view.type}
                           onClick={() => changeType.run(view.id, vt.type)}
                         >
-                          <TypeIcon className="h-4 w-4 mr-2" />
+                          <TypeIcon className="h-4 w-4 me-2" />
                           <div className="flex flex-col">
                             <span>{vt.label}</span>
                             {vt.description && (
@@ -969,7 +969,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   onClick={() => deleteAction(view.id)}
                   className="text-destructive focus:text-destructive"
                 >
-                  <Trash2 className="h-4 w-4 mr-2" /> {viewTabLabel('view.deleteView', 'Delete view')}
+                  <Trash2 className="h-4 w-4 me-2" /> {viewTabLabel('view.deleteView', 'Delete view')}
                 </ContextMenuItem>
               </>
             )}
@@ -980,7 +980,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`context-menu-manage-${view.id}`}
                   onClick={manageAction}
                 >
-                  <ListOrdered className="h-4 w-4 mr-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                  <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                 </ContextMenuItem>
               </>
             )}
@@ -1079,7 +1079,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     onClick={onManageViews}
                     className="font-medium"
                   >
-                    <ListOrdered className="h-4 w-4 mr-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
@@ -1092,8 +1092,8 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     data-testid={`view-tab-overflow-${view.id}`}
                     onClick={() => onViewChange(view.id)}
                   >
-                    {view.isPinned && <Pin className="h-3 w-3 mr-1 text-primary shrink-0" />}
-                    <ViewIcon className="h-4 w-4 mr-2" />
+                    {view.isPinned && <Pin className="h-3 w-3 me-1 text-primary shrink-0" />}
+                    <ViewIcon className="h-4 w-4 me-2" />
                     {view.label}
                   </DropdownMenuItem>
                 );
@@ -1125,7 +1125,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
         {showSaveAsView && hasUnsavedChanges && (
           <div
             data-testid="view-tab-save-as"
-            className="flex shrink-0 items-center gap-1 ml-2 text-xs text-amber-600 dark:text-amber-400"
+            className="flex shrink-0 items-center gap-1 ms-2 text-xs text-amber-600 dark:text-amber-400"
           >
             <Save className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Unsaved changes</span>

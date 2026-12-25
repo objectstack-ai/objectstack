@@ -9,6 +9,8 @@
  *
  * - **Add variable** appends a uniquely named `text` variable;
  * - each row edits its name, type, default value, input and output flags;
+ * - the name box takes only characters a `{{ }}` hole reads, and an unreadable
+ *   name already stored is shown with the reason (`FlowVariableNameInput`);
  * - a name the spec refuses (blank, `$`-led — the engine's own namespace, see
  *   `flowBoundVariableNameSchema('variableName')` — or one another variable
  *   already holds) is held on screen with a note and not written;
@@ -27,8 +29,19 @@
 
 import * as React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Button, EmptyDescription, Input, cn } from '@object-ui/components';
+import {
+  Button,
+  EmptyDescription,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from '@object-ui/components';
 import { t as tr, tFormat, tOptional } from '../i18n.js';
+import { FlowVariableNameInput, FlowVariableNameNote } from '../inspectors/FlowVariableNameInput.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
 
 export interface FlowVariableRow {
@@ -255,6 +268,7 @@ function VariableRow({ index, variable: v, variables, nodes, edges, flowText, wr
   const [nameText, setNameText] = React.useState(v.name ?? '');
   const [defaultText, setDefaultText] = React.useState(formatDefault(v.defaultValue));
   const [note, setNote] = React.useState<string | null>(null);
+  const nameNoteId = React.useId();
   const label = (key: string) => tr(key, locale);
   const typeLabel = (type: string) => tOptional(`engine.flowPreview.vars.type.${type}`, locale) ?? type;
   // A write from elsewhere (undo, a reload) re-seeds the row's text.
@@ -270,12 +284,12 @@ function VariableRow({ index, variable: v, variables, nodes, edges, flowText, wr
   const readersNote = (key: string) => tFormat(key, locale, { name: v.name ?? '', steps: readers().join(tr('engine.flowPreview.vars.listSep', locale)) });
 
   const commitName = () => {
-    const name = nameText.trim();
-    if (name === v.name) {
-      setNameText(name);
+    // Judged before the trim: leaving the box of a stored ` a` renames nothing.
+    if (nameText === (v.name ?? '')) {
       setNote(null);
       return;
     }
+    const name = nameText.trim();
     const refusal = nameRefusal(name, index, variables, locale);
     if (refusal) {
       setNote(refusal);
@@ -345,29 +359,29 @@ function VariableRow({ index, variable: v, variables, nodes, edges, flowText, wr
   return (
     <li className="space-y-1.5 rounded border bg-background p-2" data-testid="flow-variable-row" data-variable={v.name}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Input
+        <FlowVariableNameInput
           aria-label={label('engine.flowPreview.vars.name')}
+          aria-describedby={nameNoteId}
           value={nameText}
-          onChange={(e) => setNameText(e.target.value)}
+          onValueChange={setNameText}
           onBlur={commitName}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commitName();
           }}
           className={cn('h-7 min-w-0 flex-1 basis-32 font-mono text-xs', note && 'border-destructive')}
         />
-        <select
-          aria-label={label('engine.flowPreview.vars.type')}
-          value={v.type ?? ''}
-          onChange={(e) => changeType(e.target.value)}
-          className="h-7 rounded-md border bg-background px-1.5 text-xs"
-        >
-          {!v.type && <option value="">—</option>}
-          {types.map((type) => (
-            <option key={type} value={type}>
-              {typeLabel(type)}
-            </option>
-          ))}
-        </select>
+        <Select value={v.type ?? ''} onValueChange={changeType}>
+          <SelectTrigger aria-label={label('engine.flowPreview.vars.type')} className="h-7 w-24 shrink-0 px-2 text-xs">
+            <SelectValue placeholder="—" />
+          </SelectTrigger>
+          <SelectContent>
+            {types.map((type) => (
+              <SelectItem key={type} value={type}>
+                {typeLabel(type)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           type="button"
           size="icon"
@@ -379,6 +393,7 @@ function VariableRow({ index, variable: v, variables, nodes, edges, flowText, wr
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
+      <FlowVariableNameNote id={nameNoteId} name={nameText} locale={locale} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Input
           aria-label={label('engine.flowPreview.vars.default')}

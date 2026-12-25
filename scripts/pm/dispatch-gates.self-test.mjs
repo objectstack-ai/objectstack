@@ -303,6 +303,8 @@ import {
   SPEC_EXPORT_ORIGINS_PIN_ROOTS,
   packageTestSubsetFile,
   changesServedKeySet,
+  changesServedRow,
+  declaredLiteralSpan,
   servedKeySetPinGaps,
   declaredKeySet,
   declaredChainLinks,
@@ -356,6 +358,7 @@ import {
   TIER_FLOOR,
   CHANGE_KIND_ROWS,
 } from './dispatch-gates.data.mjs';
+import { TOMBSTONE_SET_DECLARATIONS, tombstonedMembers } from './dispatch-gates.tombstone-sets.mjs';
 
 /**
  * The battery. `tier` is `'full'` (both tiers, the default) or `'fast'`; it returns
@@ -6500,6 +6503,61 @@ export function selfTest({ tier = 'full' } = {}) {
     liveSet('PageComponentSchema').length > 5 && JSON.stringify(liveSet('PageComponentSchema')) === JSON.stringify(liveComponentColumns)
       && componentCount === liveSet('PageComponentSchema').length
       && liveSet('DashboardWidgetSchema').length > 5 && JSON.stringify(liveSet('DashboardWidgetSchema')) === JSON.stringify(quoted(ROWS_PIN, 'LIVE_WIDGET_COLUMNS')));
+  // The TOMBSTONE sets the same test holds: a key retired in place moves no key set, so a second reader asks
+  // (`dispatch-gates.tombstone-sets.mjs`). Driven on the live declarations, one edit at a time.
+  const TS_DASH = 'packages/spec/src/ui/dashboard.zod.ts';
+  const TS_CHART = 'packages/spec/src/ui/chart.zod.ts';
+  const TS_VIEW = 'packages/spec/src/ui/view.zod.ts';
+  const TS_PROTECTION = 'packages/spec/src/shared/protection.zod.ts';
+  const TS_OVERRIDE = 'packages/spec/src/kernel/override-declaration.zod.ts';
+  const tsLive = Object.fromEntries([...new Set(TOMBSTONE_SET_DECLARATIONS.map((d) => d.path))].map((p) => [p, readFileSync(nodePath.join(ROOT, p), 'utf8')]));
+  const tsRead = (declares) => tombstonedMembers(tsLive[TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares).path], TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares), declaredLiteralSpan);
+  const TS_EDITS = [
+    ['a dashboard key retired in place', TS_DASH, /^  gap: z\.number\(\)/m, "  gap: retiredKey('gone') ?? z.number()", true],
+    ['a widget key retired in place', TS_DASH, /^  requiresObject: /m, "  requiresObject: retiredKey('gone') ?? ", true],
+    ['a key retired in place inside an inline nested object', TS_DASH, /^    allowCustomRange: /m, "    allowCustomRange: retiredKey('gone') ?? ", true],
+    ['a chart config key retired in place', TS_CHART, /^  height: /m, "  height: retiredKey('gone') ?? ", true],
+    ['an empty-state key retired in place, served from view.zod.ts', TS_VIEW, /^  icon: (?=z\.string\(\)\.optional\(\)\n    \.describe\('Icon name drawn above the heading)/m, "  icon: retiredKey('gone') ?? ", true],
+    ['an empty-state LINK key retired in place, declared by a function', TS_VIEW, /^  label: (?=I18nLabelSchema\n    \.describe\('Text of the link)/m, "  label: retiredKey('gone') ?? ", true],
+    ['a protection key retired in place', TS_PROTECTION, /^(\s+)docsUrl: /m, "$1docsUrl: retiredKey('gone') ?? ", true],
+    ['an override key retired in place', TS_OVERRIDE, /^  package: /m, "  package: retiredKey('gone') ?? ", true],
+    ['a list-view key retired in place in the same file, which no dashboard payload serves', TS_VIEW, /^  searchableFields: /m, "  searchableFields: retiredKey('gone') ?? ", false],
+    ['a tombstone restored to a live key', TS_DASH, /^  refreshInterval: retiredKey\(/m, '  refreshInterval: z.string(', true],
+    ['the guidance inside a tombstone reworded', TS_DASH, /was renamed to `refreshIntervalSeconds`/, 'is now `refreshIntervalSeconds`', false],
+    ['a comment that spells a retired member', TS_DASH, /^  gap: z\.number\(\)/m, "  // colour: retiredKey('gone')\n  gap: z.number()", false],
+    ['a chart AXIS key retired in place, which no dashboard payload serves', TS_CHART, /^    field: z\.string\(\)\.describe\('Data field key'\)/m, "    field: retiredKey('gone')", false],
+  ];
+  for (const [edit, path, from, to, owed] of TS_EDITS) {
+    const io = { readHead: () => tsLive[path].replace(from, to), readBase: () => tsLive[path] };
+    t(`${owed ? '⭐ ' : 'CONTROL: '}tombstones: ${edit} ${owed ? 'derives the row pin' : 'derives nothing'}`,
+      io.readHead() !== tsLive[path] && changesServedRow(path, io) === owed);
+  }
+  t('⭐ …and the key-set reader alone derives nothing for a key retired in place: the ablation this reader exists for',
+    !changesServedKeySet(TS_DASH, PIN['served-row-key-set'], { readHead: () => tsLive[TS_DASH].replace(TS_EDITS[1][2], TS_EDITS[1][3]), readBase: () => tsLive[TS_DASH] }));
+  t('tombstones: a file created or deleted, or a declaration out of the reader\'s reach, reads wide; an unchanged one and a file no row reads derive nothing', [
+    changesServedRow(TS_CHART, { readHead: () => null, readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(TS_CHART, { readHead: () => tsLive[TS_CHART].replace('export const ChartInteractionSchema =', 'export const ChartInteractionShape ='), readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(TS_CHART, { readHead: () => tsLive[TS_CHART], readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(KS_NO_ROW_PATH, { readHead: () => "a: retiredKey('x')", readBase: () => '' }),
+  ].join() === 'true,true,false,false');
+  t('⭐ LIVE census: every tombstone row is found where it says, and the component row reads the pin\'s RETIRED_COMPONENT_COLUMNS',
+    TOMBSTONE_SET_DECLARATIONS.every((d) => tsRead(d.declares) !== null)
+      && quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').length > 0 && tsRead('PageComponentSchema').join() === quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').join());
+  const tsInFile = (p) => [...maskCommentsAndLiterals(tsLive[p]).matchAll(/:\s*retiredKey\s*\(/g)].length;
+  const tsInRows = (p) => TOMBSTONE_SET_DECLARATIONS.filter((d) => d.path === p).flatMap((d) => tsRead(d.declares)).length;
+  const TS_WHOLE = [TS_DASH, TS_CHART, TS_PROTECTION, TS_OVERRIDE, 'packages/spec/src/kernel/metadata-protection.zod.ts'];
+  t(`⭐ LIVE census: the rows read every tombstone declared in the files dashboard serves whole (${TS_WHOLE.map((p) => `${nodePath.basename(p)} ${tsInFile(p)}`).join(', ')}): one more, in a shape no row names, owes a row`,
+    tsInFile(TS_DASH) > 0 && TS_WHOLE.every((p) => tsInRows(p) === tsInFile(p)));
+  // The other direction: a shape served from ANY file owes a row the day a `dashboard` row names it. The leaves carry no
+  // object key of their own, but for the chart axis and series, which the widget's chart config retires whole.
+  const tsNamed = new Set(TOMBSTONE_SET_DECLARATIONS.filter((d) => d.declares !== 'PageComponentSchema').flatMap((d) => {
+    const masked = maskCommentsAndLiterals(tsLive[d.path]);
+    const span = declaredLiteralSpan(masked, d);
+    return [...masked.slice(span.open, span.close).matchAll(/\b\w+(?:Schema|Fields)\b/g)].map((m) => m[0]);
+  }));
+  const tsUnrowed = [...tsNamed].filter((name) => !TOMBSTONE_SET_DECLARATIONS.some((d) => d.declares === name)).sort();
+  t(`⭐ LIVE census: every schema a dashboard row names is a row itself or a named leaf (${tsUnrowed.join(', ')})`,
+    tsUnrowed.join() === 'ChartAxisSchema,ChartSeriesSchema,ChartTypeSchema,I18nLabelSchema,MetadataLockSchema,MetadataLockSourceSchema,MetadataProvenanceSchema,SnakeCaseIdentifierSchema,WidgetActionTypeSchema,WidgetColorVariantSchema');
   const CENSUS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts'), 'utf8'));
   t('⭐ LIVE: the ui census still enumerates DashboardWidgetOptionsSchema\'s shape whole, and the reader sees a non-empty set',
     /Object\.keys\(DashboardWidgetOptionsSchema\.shape\)/.test(CENSUS_PIN) && liveSet('DashboardWidgetOptionsSchema').length > 0);
@@ -6608,7 +6666,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'chart-type-routing-value-set': /const SPEC_FAMILIES: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*for \(const family of SPEC_FAMILIES\) expect\(routedForm\(family\), family\)\.not\.toBe\('advanced-chart-unknown-type'\)/,
     'field-type-inline-edit-value-set': /const specTypes: string\[\] = enumOptions\(FieldType\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)/,
     'notification-surfaces-value-set': /enumOptions\(NotificationTypeSchema\)[\s\S]*expect\(\[\.\.\.spec\]\.sort\(\)\)\.toEqual\(Object\.keys\(NOTIFICATION_PRESENTATIONS\)\.sort\(\)\)/,
-    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.specTypes\]\.sort\(\)\)/,
+    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*const offeredTypes = specTypes\.filter\([\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.offeredTypes\]\.sort\(\)\)/,
     'notification-hook-value-set': /specNames\.filter\(\(name\) => !implemented\.has\(name\)\)[\s\S]*assertParity\(enumOptions\(NotificationTypeSchema\)[\s\S]*assertParity\(enumOptions\(NotificationPositionSchema\)/,
   'script-body-key-set': /HookBodySchema\.options\.map\(\(shape\) => \[shape\.shape\.language\.value, Object\.keys\(shape\.shape\)\.sort\(\)\]\)[\s\S]*expect\(\[\.\.\.BODY_KEYS_BY_LANGUAGE\.keys\(\)\]\.sort\(\)\)\.toEqual\(\[\.\.\.specKeys\.keys\(\)\]\.sort\(\)\)/,
   'end-message-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
@@ -9697,7 +9755,8 @@ export function selfTest({ tier = 'full' } = {}) {
       // 753 -> 755 (the FieldSchema key-set row): the data import and its re-export each gained FIELD_SCHEMA_KEY_DECLARATIONS.
       // 755 -> 757 (the served key-set rows): that name became SERVED_KEY_SET_DECLARATIONS and SERVED_KEY_SET_PINS, in both.
       // 757 -> 759 (the spec export-origins row): the data import and its re-export each gained SPEC_EXPORT_ORIGINS_PIN_ROOTS.
-      'scripts/pm/dispatch-gates.mjs:760 inherited-population',
+      // 760 -> 762 (the tombstone sets): the sibling module's import and its comment.
+      'scripts/pm/dispatch-gates.mjs:762 inherited-population',
       // Ninth row, added with the declaration it names: the recogniser's mailbox
       // doorbell battery pins the seven key templates verbatim in the pm-dispatch
       // references' project-forms.md, a population claim on a governed file, so

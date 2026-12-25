@@ -56,7 +56,7 @@ import {
   type BodyTableEditHandle,
   type RecordEditSession,
 } from '@object-ui/plugin-form';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { UploadInFlightNotice, isUntouchedNewRow } from '@object-ui/fields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,8 +68,16 @@ import {
   AlertDialogTitle,
   toast,
 } from '@object-ui/components';
-import { useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
-import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
+import {
+  notExecutedSaveMessage,
+  useDroppableRecordChanges,
+  useInlineEdit,
+  useRecordContext,
+  useReportRecordChanges,
+  type RelatedRecordActionsValue,
+} from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { RecordBodyTableEditorSlotContext, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
@@ -155,9 +163,22 @@ export interface RecordEditStateControl {
  * session it enters; with an inline session holding no changes it ends that
  * session and enters; with unsaved inline changes it asks first — discard
  * them and enter, or keep editing inline and save them through the save bar.
+ * Changes a block of the page keeps to itself (typed lines of a
+ * `record:line_items`) are asked about the same way (objectstack#44855).
  */
 export interface RecordEditStateEntry {
   requestEnter: () => void;
+  /** Edit on a page with no edit state: opens the record form, after the same question. */
+  requestForm: (open: () => void) => void;
+}
+
+/** Why the header's Edit is off: an upload runs while the page is out of its edit state. */
+export interface RecordEditHold {
+  /**
+   * The upload belongs to an edit that was cancelled, so no open editor says
+   * why and the page does ({@link RecordEditUploadNotice}).
+   */
+  cancelled: boolean;
 }
 
 export interface RecordEditStateControllerProps {
@@ -178,6 +199,17 @@ export interface RecordEditStateControllerProps {
   keepEditingLabel: string;
   /** A save started or settled — the header greys its two buttons meanwhile. */
   onSavingChange: (saving: boolean) => void;
+  /**
+   * A file of the edit state started or finished uploading: the Save label
+   * meanwhile, or `null`. The header disables its Save on it (objectstack#44729).
+   */
+  onUploadingChange: (busyLabel: string | null) => void;
+  /**
+   * Out of the edit state, an upload started or finished: the header's Edit is
+   * off meanwhile, because entering would drop the file or let it land in the
+   * new edit (objectstack#44729).
+   */
+  onEditHeldChange: (held: RecordEditHold | null) => void;
   dataSource: any;
   objectName: string | undefined;
   recordId: string | number | null | undefined;
@@ -201,6 +233,27 @@ export interface RecordEditStateControllerProps {
   children: React.ReactNode;
 }
 
+/**
+ * Why the edit state's Save is off while a file uploads (objectstack#44729).
+ * The page draws it where that Save is: before the header's buttons (`row`),
+ * or on its own line above them in a phone's bottom bar (`bar`).
+ * `reason`: the sentence for an Edit that is off instead.
+ */
+export function RecordEditUploadNotice({ face, reason }: { face: 'row' | 'bar'; reason?: string }): React.ReactElement | null {
+  const gate = useInlineEditUploadGate();
+  if (!gate?.uploading) return null;
+  return (
+    <div
+      // `bar`: the header portals its buttons into the same bar, so the DOM
+      // order is not the drawn order. `row`: a narrow header wraps the sentence.
+      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
+      data-record-edit-upload-notice={face}
+    >
+      <UploadInFlightNotice gate={reason ? { ...gate, reason } : gate} />
+    </div>
+  );
+}
+
 export const RecordEditStateController: React.FC<RecordEditStateControllerProps> = ({
   active,
   onExit,
@@ -212,6 +265,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   discardLabel,
   keepEditingLabel,
   onSavingChange,
+  onUploadingChange,
+  onEditHeldChange,
   dataSource,
   objectName,
   recordId,
@@ -225,6 +280,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   children,
 }) => {
   const inline = useInlineEdit();
+  // objectstack#44729 — a file still uploading, on the record or in a line, is
+  // in neither the draft nor the table yet.
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
+  const uploadingLabel = active && uploading ? uploadGate?.busyLabel ?? null : null;
   const pageRecord = useRecordContext();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
@@ -233,6 +293,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const tablesRef = useRef(new Map<string, BodyTableEditHandle>());
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const { t } = useObjectTranslation();
+  // The "not submitted, the environment is starting" line, held beside the
+  // session's `error` it was put in: the notice is drawn as a warning only
+  // while the two are still the same text, so every clear of `error` retires it.
+  const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
   // Stable by construction (a `useState` initializer), never a memo's identity
   // (ui AGENTS.md #10): the editors key their registration effect on these.
   const [api] = useState(() => ({
@@ -297,10 +362,26 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [active]);
 
   useEffect(() => { onSavingChange(saving); }, [saving, onSavingChange]);
+  useEffect(() => { onUploadingChange(uploadingLabel); }, [uploadingLabel, onUploadingChange]);
+  // An upload outlives the edit it was started in. One started in a field's
+  // in-place editor never had this page's session open: that editor says why.
+  const sessionOpen = active || editing;
+  const uploadOfSessionRef = useRef(false);
+  useEffect(() => {
+    if (!uploading) uploadOfSessionRef.current = false;
+    else if (sessionOpen) uploadOfSessionRef.current = true;
+    onEditHeldChange(uploading && !active
+      ? { cancelled: uploadOfSessionRef.current && !sessionOpen }
+      : null);
+  }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
+  // objectstack#44855 — the edited lines, and the save until the page has read
+  // the record again; the field draft is reported by the session itself.
+  useReportRecordChanges({ unsaved: active && dirtyTables.size > 0, saving });
+  const { droppable, discard } = useDroppableRecordChanges();
 
   // objectstack#43692 — the record the field draft was typed over, whose version
   // the save sends. While no field is changed it follows the page's reads (all
@@ -327,7 +408,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [inline, onExit, refresh]);
 
   const save = useCallback(async () => {
-    if (!inline || saving || !dataSource || !objectName || recordId == null) return;
+    if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
     const draft = inline.draft;
     const handles = [...tablesRef.current.values()];
     inline.setError(null);
@@ -360,6 +441,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     }
     setSaving(true);
     inline.setSaving(true);
+    let landed = false;
     try {
       const baseRecord = baseRecordRef.current;
       const outcome = tables.length === 0
@@ -380,9 +462,20 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
         outdatedRef.current = true;
         return;
       }
+      landed = true;
       await finish();
       sayWhatWasSkipped();
     } catch (err) {
+      // The environment was still starting and executed nothing: every edit
+      // stays and the notice says the save was not submitted
+      // (objectstack#43218). Only the write is asked about: once it landed, a
+      // refused re-read says nothing about the save.
+      const notExecuted = landed ? null : notExecutedSaveMessage(err, t);
+      setNotExecutedNotice(notExecuted);
+      if (notExecuted) {
+        inline.setError(notExecuted);
+        return;
+      }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
       inline.setFieldErrors(refusal.fieldErrors);
       inline.setError(refusal.message);
@@ -393,7 +486,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
@@ -413,6 +506,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // a confirm when it holds changes. `wasEditingRef` is cleared before the
   // session ends, so ending it is not read as leaving the edit state.
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** What Discard opens in place of the edit state: the record form. */
+  const openFormRef = useRef<(() => void) | null>(null);
   const enterNow = () => {
     if (inline?.editing) {
       wasEditingRef.current = false;
@@ -424,8 +519,17 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     ? null
     : {
         requestEnter: () => {
-          if (inline?.editing && Object.keys(inline.draft).length > 0) setConfirmDiscard(true);
+          // Entering would drop a file still uploading, or let it land in the
+          // new edit; the header's Edit is off and says so (objectstack#44729).
+          if (uploading) return;
+          openFormRef.current = null;
+          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
           else enterNow();
+        },
+        requestForm: (open) => {
+          openFormRef.current = open;
+          if (droppable) setConfirmDiscard(true);
+          else open();
         },
       };
 
@@ -446,7 +550,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
             <AlertDialogAction
               onClick={() => {
                 setConfirmDiscard(false);
-                enterNow();
+                discard();
+                (openFormRef.current ?? enterNow)();
               }}
             >
               {discardLabel}
@@ -456,7 +561,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       </AlertDialog>
       {active && (inline?.error || bodyTablesReadOnly) && (
         <div
-          className="sticky bottom-0 z-30 mt-4 space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
+          className="sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
           data-record-edit-state=""
           data-fab-yield=""
         >
@@ -464,7 +569,15 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
           )}
           {inline?.error && (
-            <p role="alert" className="text-destructive" data-record-edit-error="">{inline.error}</p>
+            <p
+              role="alert"
+              className={inline.error === notExecutedNotice
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive'}
+              data-record-edit-error=""
+            >
+              {inline.error}
+            </p>
           )}
         </div>
       )}

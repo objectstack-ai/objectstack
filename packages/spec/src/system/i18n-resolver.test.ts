@@ -21,6 +21,7 @@ import {
   resolveBundleLocale,
   resolveLocaleAmong,
 } from './i18n-resolver';
+import { PLATFORM_LOCALE_TAGS } from './platform-locales';
 // #14253 — the dataset fixture is PARSED by the authoring schema rather than
 // hand-shaped, so a translator addressing a member name the schema does not
 // carry cannot pass here.
@@ -1760,6 +1761,73 @@ describe('translateDashboard — the catalog loses to an explicit override (ADR-
     translateDashboard(doc, BUNDLE, { locale: 'zh-CN', packagedBase: PACKAGED });
     expect(doc.widgets[0].title).toBe('Total Users (edited)');
     expect(PACKAGED.widgets[0].title).toBe('Total Users');
+  });
+
+  describe("a widget's `emptyState` texts (#44680)", () => {
+    const AUTHORED = {
+      name: 'counting',
+      label: 'Counting',
+      widgets: [{
+        id: 'count_again',
+        title: 'To Be Counted Again',
+        emptyState: {
+          title: 'Nothing has to be counted again',
+          message: 'Every count agrees.',
+          icon: 'circle-check',
+          link: { label: 'History', url: '/apps/erp/counts' },
+        },
+      }],
+    };
+    const COUNTING: TranslationBundle = {
+      'zh-CN': {
+        dashboards: {
+          counting: {
+            widgets: {
+              count_again: {
+                title: '需要重盘',
+                emptyState: { title: '没有需要重盘的物料', message: '每次盘点都一致。', link: { label: '盘点历史' } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const emptyStateOf = (doc: unknown, base?: unknown) =>
+      (translateDashboard(doc as any, COUNTING, { locale: 'zh-CN', packagedBase: base as any }) as any).widgets[0].emptyState;
+
+    it('translates title, message and link label, and carries icon and url through', () => {
+      const expected = {
+        title: '没有需要重盘的物料',
+        message: '每次盘点都一致。',
+        icon: 'circle-check',
+        link: { label: '盘点历史', url: '/apps/erp/counts' },
+      };
+      expect(emptyStateOf(AUTHORED)).toEqual(expected);
+      expect(emptyStateOf(clone(AUTHORED), AUTHORED)).toEqual(expected);
+    });
+
+    it('judges each text separately against the packaged one', () => {
+      const doc = clone(AUTHORED);
+      doc.widgets[0].emptyState.title = 'All clear';
+      doc.widgets[0].emptyState.link.label = 'Older counts';
+      expect(emptyStateOf(doc, AUTHORED)).toMatchObject({
+        title: 'All clear', message: '每次盘点都一致。', link: { label: 'Older counts' },
+      });
+    });
+
+    it('never adds a text the document does not carry', () => {
+      const doc: any = clone(AUTHORED);
+      doc.widgets[0].emptyState = { title: 'Nothing has to be counted again' };
+      expect(emptyStateOf(doc)).toEqual({ title: '没有需要重盘的物料' });
+      delete doc.widgets[0].emptyState;
+      expect(emptyStateOf(doc)).toBeUndefined();
+    });
+
+    it('an `emptyState` added after the package shipped keeps its own words', () => {
+      const base: any = clone(AUTHORED);
+      delete base.widgets[0].emptyState;
+      expect(emptyStateOf(AUTHORED, base)).toEqual(AUTHORED.widgets[0].emptyState);
+    });
   });
 
   it('reaches the generic dispatcher — translateMetadataDocument carries the base for a dashboard', () => {
@@ -6330,12 +6398,51 @@ describe('a declared fallback chain, not a literal `en`, at the resolver', () =>
     // ...and the reverse: a default written as the table tag names a zh-CN request.
     const legacyRequest = { locale: 'zh-CN', fallbackChain: ['en'], defaultLocale: 'zh-Hans' };
     expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, legacyRequest))).toEqual(AUTHORED);
-    // Control — another table language is another locale (zh-Hant is not zh-Hans),
-    // and a code outside the table compares as written (fr-CA is not fr).
-    const hant = { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' };
-    expect(translateMetadataDocument('object', SHEET, EN_ONLY, hant).label).toBe('Entry Sheet');
-    const offTable = { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' };
-    expect(translateMetadataDocument('object', SHEET, EN_ONLY, offTable).label).toBe('Entry Sheet');
+  });
+
+  // -------------------------------------------------------------------------
+  // #43803 — the authored text of the reader's own language, another script or region
+  // -------------------------------------------------------------------------
+
+  it.each([
+    ['zh-TW', 'zh-CN'],
+    ['zh-Hant', 'zh-Hans'],
+    ['zh-HK', 'zh'],
+    ['zh-CN', 'zh-TW'],
+    ['pt-PT', 'pt-BR'],
+    ['es-MX', 'es'],
+    ['fr-CA', 'fr'],
+    ['de-AT', 'de'],
+  ])('a %s reader of an app authored in %s reads the authored text before the declared en', (locale, defaultLocale) => {
+    const opts = { locale, fallbackChain: ['en'], defaultLocale };
+    expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, opts))).toEqual(AUTHORED);
+    expect(translateMetadataDocument('app', KPI_APP, EN_ONLY, opts).label).toBe('KPI 考核管理');
+  });
+
+  it('no two other languages of the platform table share a base, so between table tags only Chinese changes', () => {
+    const walksToEnglish = (locale: string, defaultLocale: string) =>
+      translateMetadataDocument('object', SHEET, { 'x-fallback': EN_ONLY.en }, { locale, fallbackChain: ['x-fallback'], defaultLocale }).label === 'Entry Sheet';
+    const readable = PLATFORM_LOCALE_TAGS.flatMap((locale) =>
+      PLATFORM_LOCALE_TAGS.filter((authored) => authored !== locale && !walksToEnglish(locale, authored)).map((authored) => `${locale} reads ${authored}`));
+    expect(readable).toEqual(['zh-Hans reads zh-Hant', 'zh-Hant reads zh-Hans']);
+  });
+
+  it("a zh-TW bundle still wins, and what it leaves out reads the authored text, never en", () => {
+    const withHant: TranslationBundle = { ...EN_ONLY, 'zh-TW': { objects: { kpi_entry_sheet: { label: '填報單' } } } };
+    const out = translateMetadataDocument('object', SHEET, withHant, { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' });
+    expect(out.label).toBe('填報單');
+    expect(out.fields.name.label).toBe('填报单名称');
+  });
+
+  it('a fallback in the same language is still walked: the zh-CN bundle before the authored text', () => {
+    // A stack that declares only `defaultLocale: 'zh-CN'` falls back to it.
+    const bundle: TranslationBundle = {
+      ...EN_ONLY,
+      'zh-CN': { objects: { kpi_entry_sheet: { label: '填报单（bundle）' } } },
+      'zh-TW': { objects: {} },
+    };
+    const opts = { locale: 'zh-TW', fallbackChain: ['en', 'zh-CN'], defaultLocale: 'zh-CN' };
+    expect(translateMetadataDocument('object', SHEET, bundle, opts).label).toBe('填报单（bundle）');
   });
 
   it("a caller that declares NO chain gets 'requested locale, then the authored label' — no literal en", () => {

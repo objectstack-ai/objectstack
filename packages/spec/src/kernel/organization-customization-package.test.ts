@@ -13,7 +13,9 @@ import {
   ORGANIZATION_CUSTOMIZATION_NAMESPACE,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+  isCustomerLayerPackage,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from './organization-customization-package';
 import * as kernel from './index';
@@ -72,17 +74,18 @@ describe('organization customization package — identity (merge question 17)', 
 });
 
 describe('organization customization package — the types it takes (merge question 18)', () => {
-  it('takes positions and permission sets, and no other type', () => {
-    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission']);
+  it('takes positions, permission sets, views and object extensions, and no other type', () => {
+    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission', 'view', 'object_extension']);
     expect(Object.isFrozen(ORGANIZATION_CUSTOMIZATION_METADATA_TYPES)).toBe(true);
   });
 
-  it('each type is a registered, runtime-creatable security-catalog type', () => {
+  it('each type is registered and runtime-creatable; a position and a permission set are security-catalog types, a view is an ordinary one, an extension extends', () => {
+    const basis = { position: 'adr_0146_d6_security_catalog', permission: 'adr_0146_d6_security_catalog', view: 'adr_0146_d2_listed', object_extension: 'adr_0146_d10_extended' };
     for (const type of ORGANIZATION_CUSTOMIZATION_METADATA_TYPES) {
       const row = DEFAULT_METADATA_TYPE_REGISTRY.find((entry) => entry.type === type);
       expect(row, type).toBeDefined();
       expect(row?.allowRuntimeCreate, type).toBe(true);
-      expect(OVERRIDE_TYPE_CLASSIFICATION[type].basis, type).toBe('adr_0146_d6_security_catalog');
+      expect(OVERRIDE_TYPE_CLASSIFICATION[type].basis, type).toBe(basis[type]);
     }
   });
 
@@ -93,10 +96,40 @@ describe('organization customization package — the types it takes (merge quest
     ['capability', false],
     ['sharing_rule', false],
     ['queue', false],
-    ['view', false],
+    ['view', true],
+    ['views', false],
+    ['object_extension', true],
+    ['picklist_extension', false],
+    ['report', false],
+    ['dataset', false],
+    ['mapping', false],
+    ['form', false],
+    ['page', false],
+    ['flow', false],
     [undefined, false],
     [42, false],
   ])('isOrganizationCustomizationMetadataType(%s) is %s', (type, expected) => {
     expect(isOrganizationCustomizationMetadataType(type)).toBe(expected);
+  });
+
+  it.each([
+    ['position', true],
+    ['permission', true],
+    ['view', false],
+    ['object_extension', false],
+    ['dashboard', false],
+    [undefined, false],
+    [42, false],
+  ])('[merge question 25] isOrganizationCustomizationNamedFirst(%s) is %s', (type, expected) => {
+    expect(isOrganizationCustomizationNamedFirst(type)).toBe(expected);
+  });
+
+  it.each([
+    [ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, true],
+    ['com.example.crm.custom', true],
+    ['com.example.crm', false],
+    [undefined, false],
+  ])('isCustomerLayerPackage(%s) is %s: a pair or this package', (id, expected) => {
+    expect(isCustomerLayerPackage(id)).toBe(expected);
   });
 });

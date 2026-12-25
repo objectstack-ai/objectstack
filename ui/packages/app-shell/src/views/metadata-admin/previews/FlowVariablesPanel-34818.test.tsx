@@ -5,16 +5,16 @@
  *
  * The panel replaces the read-only list. Every write is the whole
  * `variables` array, parsed here with the spec's own `FlowVariableSchema`.
- * A name the spec refuses (blank, `$`-led) or one another variable holds is
- * held with a note; renaming or removing a variable a step still reads is
+ * A blank name or one another variable holds is held with a note; renaming or removing a variable a step still reads is
  * refused with a note naming the steps. Control: without `onPatch` the panel
  * is the read-only list, with no add button.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { FlowVariableSchema } from '@objectstack/spec/automation';
 import { FlowVariablesPanel, flowVariableReaders, nextFlowVariableName, type FlowVariableRow } from './FlowVariablesPanel';
 import { t, tFormat } from '../i18n';
@@ -22,6 +22,10 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
 await loadStudioCatalogue('zh');
 
+beforeAll(() => {
+  // Radix Select probes pointer-capture and scroll APIs the test DOM lacks.
+  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => {}, releasePointerCapture: () => {}, scrollIntoView: () => {} });
+});
 afterEach(cleanup);
 
 const en = (key: string) => t(key, 'en');
@@ -79,12 +83,18 @@ describe('the Variables panel adds and edits variables (#34818 item 7)', () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it('edits name, type, default, input and output into one spec-shaped row', () => {
+  it('edits name, type, default, input and output into one spec-shaped row', async () => {
+    const user = userEvent.setup();
     const onWrite = vi.fn();
     render(<Host initial={[{ name: 'variable_1', type: 'text' }]} onWrite={onWrite} />);
     const [row] = rows();
     rename(row, 'discount');
-    fireEvent.change(within(row).getByRole('combobox', { name: en('engine.flowPreview.vars.type') }), { target: { value: 'number' } });
+    // objectstack#44784: the design system's select, not the browser's.
+    const type = within(row).getByRole('combobox', { name: en('engine.flowPreview.vars.type') });
+    expect(type.tagName).toBe('BUTTON');
+    expect(type).toHaveTextContent(en('engine.flowPreview.vars.type.text'));
+    await user.click(type);
+    await user.click(screen.getByRole('option', { name: en('engine.flowPreview.vars.type.number') }));
     const def = within(row).getByRole('textbox', { name: en('engine.flowPreview.vars.default') });
     fireEvent.change(def, { target: { value: '15' } });
     fireEvent.blur(def);
@@ -107,20 +117,23 @@ describe('the Variables panel adds and edits variables (#34818 item 7)', () => {
     expect(onWrite).not.toHaveBeenCalled();
   });
 
-  it('refuses a $ name, a blank name and a duplicate, holding the text and writing nothing', () => {
+  it('refuses a blank name and a duplicate, holding the text and writing nothing', () => {
     const onWrite = vi.fn();
     render(<Host initial={[{ name: 'a', type: 'text' }, { name: 'b', type: 'text' }]} onWrite={onWrite} />);
     const second = rows()[1];
-    rename(second, '$record');
-    expect(note(second)).toHaveTextContent(en('engine.flowPreview.vars.nameDollar'));
-    expect(nameBox(second)).toHaveValue('$record');
-    rename(second, '   ');
+    rename(second, '');
     expect(note(second)).toHaveTextContent(en('engine.flowPreview.vars.nameBlank'));
     rename(second, 'a');
     expect(note(second)).toHaveTextContent(tFormat('engine.flowPreview.vars.nameTaken', 'en', { name: 'a' }));
     expect(onWrite).not.toHaveBeenCalled();
-    // The spec agrees on the $ name.
-    expect(() => FlowVariableSchema.parse({ name: '$record', type: 'text' })).toThrow();
+  });
+
+  it('a $ does not enter the name box: the spec refuses a name it leads (objectstack#43647)', () => {
+    const onWrite = vi.fn();
+    render(<Host initial={[{ name: 'b', type: 'text' }]} onWrite={onWrite} />);
+    rename(rows()[0], '$total');
+    expect(onWrite).toHaveBeenLastCalledWith([{ name: 'total', type: 'text' }]);
+    expect(() => FlowVariableSchema.parse({ name: '$total', type: 'text' })).toThrow();
   });
 
   it('refuses to rename or remove a variable a step still reads, naming the steps', () => {

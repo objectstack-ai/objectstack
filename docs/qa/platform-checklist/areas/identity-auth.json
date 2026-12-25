@@ -1580,7 +1580,7 @@
       "title": "Admin CSV identity import: password-policy auto/temporary drive per-row credentials, imported users sign in, non-admins denied",
       "since": "v17",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["platform admin (running the import)", "an imported user (signing in afterwards)", "a non-admin (forger)"],
@@ -1603,7 +1603,8 @@
         "sign in as an imported user: for a `temporary` (or auto-fallback) row use the revealed one-time password; for an `auto` invite row, follow the invitation to set a password; confirm email+password sign-in then works",
         "idempotency: re-run the SAME CSV in upsert mode (matchBy email): the wizard defaults to 'Always create new', so pick 'Update if matched, else create' and Match on Email, which the Import button waits for (ui/packages/plugin-grid/src/ImportWizard.tsx) and confirm it upserts (updates) rather than duplicating — the endpoint matches on email/phone",
         "confirm one-time passwords are NOT persisted anywhere: they appear only in the import response/result step, never in a later read of the user or any audit row",
-        "both-sides gate: as a NON-admin, POST /api/v1/auth/admin/import-users directly and capture the refusal (the endpoint is platform-admin-gated)"
+        "both-sides gate: as a NON-admin, POST /api/v1/auth/admin/import-users directly and capture the refusal (the endpoint is platform-admin-gated)",
+        "the showcase adds showcase_employee_number to sys_user in code. As the admin, import three new and two existing people over the API with that column and an unknown column (format json, mode upsert, matchBy email); then map the same column in the Import Wizard, giving one row a number another person holds. Then lock the field for the admin (accept the suggested set showcase_employee_number_lock, POST /api/v1/security/suggested-bindings/ID/confirm, and hold no set that keeps it) and import again over the API"
       ],
       "acceptance": [
         {
@@ -1641,13 +1642,20 @@
           "oracle": "api",
           "verify": "the forged non-admin request returns non-2xx and no users are created",
           "evidence": "the refusal + the unchanged sys_user read"
+        },
+        {
+          "clause": "a field an installed package adds to sys_user is saved on new and existing users under the importer's own field permissions, and a column the import does not take is named",
+          "oracle": "api",
+          "verify": "a read of all five users shows the value; summary.addedFields counts them saved; summary.ignoredColumns names the unknown column with its row count. The wizard's mapping step offers the field, and its result step names the user whose number was taken, with the field (ui/packages/app-shell/src/views/IdentityImportPanels.tsx). With the field locked for the importer the value is not stored, rows[].addedFields reports it refused with PERMISSION_DENIED, and the users still land; the wizard then no longer offers the field, so score the refused half over the API",
+          "evidence": "the import responses + the sys_user reads + the mapping and result screenshots"
         }
       ],
       "negative": [
         "a `temporary` import that leaves any row WITHOUT a one-time credential (so the user can never sign in) is a FAIL",
         "a one-time password persisted anywhere server-side (user row, audit log) is a security FAIL — it is response-only",
         "a re-import that DUPLICATES users instead of upserting on the match key is a FAIL",
-        "a non-admin succeeding at import-users is a privilege FAIL — apply RUNNER rule 7"
+        "a non-admin succeeding at import-users is a privilege FAIL — apply RUNNER rule 7",
+        "an added field stored although the importer's field permission locks it is a privilege FAIL; a value dropped with nothing in the answer naming it is a FAIL"
       ],
       "variants": [
         "auto (default: invite reachable, one-time-password fallback for unreachable)",
@@ -1659,14 +1667,17 @@
       "source": [
         "objectui packages/app-shell/src/views/identityImport.ts (IdentityPasswordPolicy 'auto'|'none'|'invite'|'temporary'; wraps ImportWizard onto POST /api/v1/auth/admin/import-users; ≤500-row batches; one-time passwords response-only, never persisted; upsert idempotent on email/phone)",
         "packages/plugins/plugin-auth/src/admin-user-endpoints.ts#explicit (POST /api/v1/auth/admin/import-users — platform-admin-gated login-capable account creation; explicit-password/generatePassword resolution)",
-        "packages/plugins/plugin-auth/src/admin-import-users.ts#plan (the `auto` per-row plan: invite where email- or SMS-deliverable, temporary only otherwise) + packages/plugins/plugin-auth/src/auth-manager.ts#isEmailServiceAvailable + packages/plugins/plugin-auth/src/auth-manager.ts#isPhoneOtpDeliverable (the two gates that decide it)"
+        "packages/plugins/plugin-auth/src/admin-import-users.ts#plan (the `auto` per-row plan: invite where email- or SMS-deliverable, temporary only otherwise) + packages/plugins/plugin-auth/src/auth-manager.ts#isEmailServiceAvailable + packages/plugins/plugin-auth/src/auth-manager.ts#isPhoneOtpDeliverable (the two gates that decide it)",
+        "packages/plugins/plugin-auth/src/admin-import-users-added-fields.ts#addedFieldsPass (package-added fields saved under the importer's own access) + packages/plugins/plugin-auth/src/admin-import-users-added-fields.ts#ignoredColumns (the columns nothing took)",
+        "examples/app-showcase/src/data/extensions/user.extension.ts#UserExtension (the added field) + examples/app-showcase/src/security/permission-sets.ts#EmployeeNumberLockPermissionSet (its lock)"
       ],
       "history": [
         { "revision": 1, "date": "2026-08-08", "change": "new item: admin CSV identity import with password-policy matrix (auto/temporary/invite/none), imported-user sign-in, upsert idempotency, response-only one-time passwords, non-admin denied, grounded in objectui identityImport.ts + admin-user-endpoints.ts (PENDING-GAPS §G)", "ref": "claude/platform-test-checklist-ocwugl" },
         { "revision": 2, "date": "2026-08-11", "change": "from run #7663: recorded the fixture note that the `auto` policy's temporary-fallback branch cannot occur on `objectstack dev` — both transports always register (log fallback) and dev pins NODE_ENV='development', so neither deliverability gate can be made false and every row takes the invite path. The clause now says score the invite half and record the fallback half as not-exercised-by-fixture rather than as a defect, and names the boot that WOULD exercise it. Recorded so the next sweep does not re-derive it", "ref": "#7740" },
         { "revision": 3, "date": "2026-10-20", "change": "line citations re-pointed — the comma-range spelling that round 7 of wave anchor #24579 named (18.0 sweep; round 7's report 6281433885, out_of_scope_findings[1]). fixtures.knownGaps[1] cited line 169 of sms-plugin.ts and source[2] line 4074 of auth-manager.ts in the comma-range spelling (authored in 3bb9340974 as the lists 149 and 169, and 4054 and 4074). At that commit 149 and 169 were the LogSmsTransport fallback in resolveInitialTransport and its 'no provider configured' log in init, and 4054 and 4074 were isEmailServiceAvailable and isPhoneOtpDeliverable; at this base all four have moved. knownGaps[1] now anchors sms-plugin.ts#resolveInitialTransport, and source[2] anchors auth-manager.ts#isEmailServiceAvailable and #isPhoneOtpDeliverable, the two gates its words already name. The spelling is what #13786's strip left when it removed only the first range of a ':A,B' list, and the line-citation limb reads only the colon spellings, so no gate caught it. Where the surrounding words still describe the range the strip removed, the new citation names that code too. No clause's assertion changed", "ref": "#24752" },
         { "revision": 4, "date": "2026-11-14", "change": "fixtures.requires[2], knownGaps[0], steps[4] and acceptance[0].clause re-pointed (stale spec, QA runs #33058 and #33093, comments 6846283471 and 6850899929; ledger row 169 of #32908). The result step draws the one-time passwords only (IdentityImportPanels.tsx), so the clause no longer promises a UI for the invite outcome; its api oracle is unchanged. LogTransport logs no link (email-service.ts). The wizard defaults to insert, so the upsert step names the match mode to pick (ImportWizard.tsx). Read at base 82838e83", "ref": "#33328" },
-        { "revision": 5, "date": "2026-12-22", "change": "acceptance[0].verify, fixtures.knownGaps: the import decides a row's channel by whether the wired email service delivers, not by whether one is wired (packages/plugins/plugin-auth/src/admin-import-users.ts, auth-manager.ts isEmailDeliveryLive), so on a stock dev boot the fallback half is what auto shows and the invite half needs an SMTP sink. QA record #42782 read it. Not re-run", "ref": "#42853" }
+        { "revision": 5, "date": "2026-12-22", "change": "acceptance[0].verify, fixtures.knownGaps: the import decides a row's channel by whether the wired email service delivers, not by whether one is wired (packages/plugins/plugin-auth/src/admin-import-users.ts, auth-manager.ts isEmailDeliveryLive), so on a stock dev boot the fallback half is what auto shows and the invite half needs an SMTP sink. QA record #42782 read it. Not re-run", "ref": "#42853" },
+        { "revision": 6, "date": "2026-12-23", "change": "the import saves the fields a code package adds to sys_user, under the importer's own field permissions, and names the columns it does not take: one step, one acceptance clause, one negative and two sources added. Run once on the showcase, which now ships such a field", "ref": "#42796" }
       ]
     },
     {
@@ -4042,6 +4053,249 @@
           "date": "2026-12-22",
           "change": "steps[2], steps[3], acceptance[4].verify and personas[1]: on a cloud-managed environment request-password-reset itself answers 409, so there is no token to read and /reset-password is not reached; the CSV columns are permission_sets and manager_id; the non-admin member is made on an unmanaged boot of the same database, because the managed one refuses create-user. QA record #42815 read it. Not re-run",
           "ref": "#42853"
+        }
+      ]
+    },
+    {
+      "id": "identity-auth.package-added-user-organization-fields",
+      "title": "Fields a code package adds to Users and Organizations: they show and save on both record pages and in a list of the app's own, a person edits only their own user record, an organization only by a platform administrator, and signing up, signing in, invitations and the first administrator work with the package installed",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "the seeded platform administrator (admin@objectos.ai)",
+        "a plain member of the Default Organization, invited and signed up during the run",
+        "the first administrator of an empty database"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a stock showcase boot: the app adds showcase_employee_number to sys_user and showcase_cost_center to sys_organization (examples/app-showcase/src/data/extensions/), and its Employees page lists the first",
+          "for the invitation: an SMTP sink, as in identity-auth.email-verification-loop, because an invited person verifies the address before accepting",
+          "for the first administrator: a second boot on an empty database with --no-seed-admin. The same boot with OS_AUTH_AUDIENCE_POSTURE=open, OS_AUTH_AUDIENCE_SELF_REGISTRATION_PERMISSION_SET=showcase_contributor and OS_AUTH_REQUIRE_EMAIL_VERIFICATION=false carries the self sign-up"
+        ]
+      },
+      "steps": [
+        "as the administrator, invite a person from the organization's record page (Setup → Organization → Invite User); in a fresh browser context open the invitation mail's link, create the account, follow the verification mail and accept",
+        "as the administrator, open that person's record in Setup → Users → Edit, fill in Employee Number, save; open Setup → Organization → Edit, fill in Cost Center, save; read both rows back over the data API",
+        "open Employees in the showcase app and read the number there; repeat the two record pages and the list in zh-CN",
+        "as the member, open their own user record from Employees, change their number and save; then PATCH another person's sys_user row and the organization's row with the added field over the data API",
+        "on the empty database: open /_console/setup, create the first administrator, land in Setup and save their own number; then sign up a second person at /_console/register and sign in as them"
+      ],
+      "acceptance": [
+        {
+          "clause": "the user page shows the added field under Other in the Details tab, and its edit form saves it",
+          "oracle": "api",
+          "verify": "after the UI save GET /api/v1/data/sys_user/ID carries the value and the page draws it under Other (packages/platform-objects/src/pages/sys-user.page.ts)",
+          "evidence": "the PATCH and the read, with the page described in one line"
+        },
+        {
+          "clause": "the organization page shows the added field above the tabs, in the group the package placed it in, and its edit form saves it",
+          "oracle": "api",
+          "verify": "after the UI save GET /api/v1/data/sys_organization/ID carries the value and the page draws it under Finance, above Members (packages/platform-objects/src/pages/sys-organization.page.ts)",
+          "evidence": "the PATCH and the read, with the page described in one line"
+        },
+        {
+          "clause": "the app's own list shows the added field, and field, group and page read in the reader's language",
+          "oracle": "dom",
+          "verify": "the Employees page has an Employee Number column holding the saved value; in zh-CN the labels read 工号, 财务, 成本中心 and 员工",
+          "evidence": "the column and label texts in both languages"
+        },
+        {
+          "clause": "a member saves the field on their own record, and on nobody else's",
+          "oracle": "api",
+          "verify": "the own PATCH answers 200 and is stored; the PATCH of another person's row is refused 403 or 404 and the PATCH of the organization 403 PERMISSION_DENIED, both rows unchanged",
+          "evidence": "the three answers and the reads"
+        },
+        {
+          "clause": "with the package installed a person can be invited, sign up, sign in and accept, and the first administrator can be created on an empty database",
+          "oracle": "api",
+          "verify": "POST /api/v1/auth/sign-up/email answers 200 for the invited person, the self sign-up and the first administrator; sign-in answers 200; sys_member carries the invited person as member after the accept",
+          "evidence": "the answers and the sys_member read"
+        }
+      ],
+      "negative": [
+        "a member's write of the added field landing on another person's record or on the organization is a privilege FAIL",
+        "an added field that no page draws, or one that is drawn twice, is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "first-boot-cold-start"
+      ],
+      "automated": {
+        "kind": "integration",
+        "ref": "packages/qa/dogfood/test/showcase-user-organization-fields.dogfood.test.ts + packages/qa/dogfood/test/package-added-identity-fields.dogfood.test.ts. Both over HTTP on a booted showcase; the pages, the invitation and the first administrator are the browser lane's"
+      },
+      "source": [
+        "examples/app-showcase/src/data/extensions/user.extension.ts#UserExtension",
+        "examples/app-showcase/src/data/extensions/organization.extension.ts#OrganizationExtension",
+        "examples/app-showcase/src/ui/pages/employees.page.ts#EmployeesPage",
+        "packages/plugins/plugin-auth/src/identity-write-guard.ts#registerIdentityWriteGuard",
+        "packages/platform-objects/src/pages/sys-user.page.ts",
+        "packages/platform-objects/src/pages/sys-organization.page.ts",
+        "content/docs/data-modeling/object-extensions.mdx, Fields on Users and Organizations",
+        "ADR-0092 D2 Amendment of 2026-12-22"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-23",
+          "change": "initial: the developer stage of #38172, which no item covered. Run once on the showcase before it was written as active",
+          "ref": "#42796"
+        }
+      ]
+    },
+    {
+      "id": "identity-auth.extension-stops-sign-up-refused",
+      "title": "An extension of the sign-in tables that would stop people from signing up is refused by os validate, os build and the install door, naming the field and the fix; the same field with a default installs and people sign up",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "a developer at the CLI",
+        "the seeded platform administrator (installs the package)",
+        "a person signing up"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a scratch stack that defines no object and extends sys_user with one text field that is required: true and has no default; make it beside the showcase so that @objectstack/spec resolves, and remove it afterwards",
+          "a stock showcase boot; the install door is POST /api/v1/marketplace/install-local with the same stack as {manifest}, engines.protocol naming the running major"
+        ]
+      },
+      "steps": [
+        "in the scratch stack run objectstack validate, then objectstack build; add defaultValue: 'unset' and run both again; then add a validation rule of type script whose condition is record.FIELD == 'unset' and run validate once more",
+        "as the administrator POST the manifest without the default to /api/v1/marketplace/install-local; read /api/v1/meta/object/sys_user",
+        "POST it again with the default; invite a person, sign them up with the invitation's id, and read their sys_user row",
+        "run the pins for the start-up half"
+      ],
+      "acceptance": [
+        {
+          "clause": "validate and build refuse the field without a default, and accept it with one",
+          "oracle": "build",
+          "verify": "exit 1 with one [VALIDATION_ERROR] line that names objectExtensions[0].fields.FIELD, the package and the fix; exit 0 once the default is there (packages/cli/src/utils/extension-sign-up-refusals.ts#findExtensionSignUpRefusals)",
+          "evidence": "the four exit codes and the refusal line"
+        },
+        {
+          "clause": "validate refuses a validation rule that refuses every new person",
+          "oracle": "build",
+          "verify": "exit 1 with one [VALIDATION_ERROR] line that names objectExtensions[0].validations[0], the rule, its message and the fix",
+          "evidence": "the exit code and the refusal line"
+        },
+        {
+          "clause": "the install door refuses it and nothing is installed",
+          "oracle": "api",
+          "verify": "422 VALIDATION_ERROR whose message names the field and the fix; the served sys_user has no such field (packages/metadata-protocol/src/protocol-extension-sign-up-refusal.ts#judgeExtensionSignUp)",
+          "evidence": "the answer and the metadata read"
+        },
+        {
+          "clause": "with the default it installs and a new person signs up",
+          "oracle": "api",
+          "verify": "the install answers 200, the sign-up 200, and the new sys_user row carries the default",
+          "evidence": "the two answers and the row read"
+        },
+        {
+          "clause": "a server that already holds such a package starts, people sign up, and only the offending setting or a field without a column is left out",
+          "oracle": "test",
+          "verify": "the pins in automated.ref report 1 test or more each and 0 failed",
+          "evidence": "the vitest summary line per file, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a package that installs and then makes every sign-up fail is a FAIL",
+        "a server that refuses to start because of such a package is a FAIL"
+      ],
+      "traps": [
+        "stale-dist",
+        "dispatcher-vs-hono-route"
+      ],
+      "automated": {
+        "kind": "integration",
+        "ref": "packages/qa/dogfood/test/extension-sign-up-refusal.dogfood.test.ts + packages/qa/dogfood/test/extension-sign-up-boot.dogfood.test.ts"
+      },
+      "source": [
+        "packages/metadata-protocol/src/protocol-extension-sign-up-refusal.ts#judgeExtensionSignUp",
+        "packages/cli/src/utils/extension-sign-up-refusals.ts#findExtensionSignUpRefusals",
+        "packages/objectql/src/extension-sign-up-boot.ts",
+        "content/docs/data-modeling/object-extensions.mdx, Fields on the sign-in tables",
+        "#42788 (PRs #43099 and #43626)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-23",
+          "change": "initial: #42788's refusal had no item. Validate, build and install driven live once; the start-up half scored from its pins",
+          "ref": "#42796"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-24",
+          "change": "the doors now judge the validation rules an extension adds too: one step and one clause added",
+          "ref": "#44447"
+        }
+      ]
+    },
+    {
+      "id": "identity-auth.pending-person-removed-loses-added-fields",
+      "title": "A pending single-sign-on person who is removed and added again is a new record: the values of fields a package added to Users are gone, while adding them again without removing keeps them",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "the seeded platform administrator (admin@objectos.ai)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a boot with OS_CLOUD_MANAGED=1 and OS_AUTH_ADMIN=false, as in identity-auth.pending-sso-users-managed; the showcase adds showcase_employee_number to sys_user"
+        ],
+        "knownGaps": [
+          "no host is wired on a local boot, so the removal answers host {notified: false, reason: 'no_host'}; the host's part is identity-auth.pending-sso-users-managed's"
+        ]
+      },
+      "steps": [
+        "POST /api/v1/auth/admin/add-sso-user {email, name}; PATCH the new sys_user row with a showcase_employee_number; read it",
+        "POST the same add-sso-user again and read the row",
+        "POST /api/v1/auth/admin/remove-sso-user {userId}; look for the email in sys_user",
+        "POST the same add-sso-user a third time and read the row"
+      ],
+      "acceptance": [
+        {
+          "clause": "an added field saves on a pending person, and adding them again while they are pending keeps it",
+          "oracle": "api",
+          "verify": "the PATCH answers 200; the second add answers 200 alreadyPending true with the same userId, and the row still carries the value",
+          "evidence": "the answers and the read"
+        },
+        {
+          "clause": "removing deletes the record, and the next add creates another with the added field empty",
+          "oracle": "api",
+          "verify": "the removal answers 200 removed true and no sys_user row holds the email; the third add answers 201 with a different userId and showcase_employee_number null (packages/plugins/plugin-auth/src/pending-sso-users.ts#runRemoveSsoUser). This is documented behaviour, not a defect",
+          "evidence": "the answers and both reads"
+        }
+      ],
+      "negative": [
+        "the earlier value appearing on the new record is a FAIL: a removed person's data must not come back"
+      ],
+      "traps": [
+        "wrong-persona"
+      ],
+      "source": [
+        "packages/plugins/plugin-auth/src/pending-sso-users.ts#runRemoveSsoUser",
+        "packages/plugins/plugin-auth/src/pending-sso-users.ts#runAddSsoUser",
+        "content/docs/data-modeling/object-extensions.mdx, Fields on Users and Organizations"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-23",
+          "change": "initial: the lost values are settled as documented behaviour for the developer stage (ruling record 7942120532 on #42783), and no item said so. Run once",
+          "ref": "#42796"
         }
       ]
     }

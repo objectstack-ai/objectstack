@@ -5,7 +5,7 @@ description: "Hand out scoped admin rights: a business-unit subtree, an action s
 ---
 
 A group with fifty subsidiaries cannot manage every grant from headquarters —
-but handing each subsidiary a full admin is worse. ADR-0090 D12's answer:
+but handing each subsidiary a full admin is worse. The answer:
 **administration itself becomes a scoped capability**. A delegate can onboard
 their own staff and reshuffle their own positions, but can never grant
 anything outside an explicit allowlist — *including to themselves* — and can
@@ -41,9 +41,17 @@ export const FieldOpsDelegate = definePermissionSet({
 });
 ```
 
-`businessUnit` names the subtree root by `sys_business_unit.name`; a
-misconfigured name resolves to an empty subtree and **approves nothing**
-(fail-closed).
+`businessUnit` names the subtree root by `sys_business_unit.name`. The name must
+belong to exactly one business unit of the active organization, inactive units
+included. When no unit has it, or two or more units have it, the scope covers no
+unit and **approves nothing** (fail-closed): its delegates are refused
+`403 DELEGATION_SCOPE_VIOLATION`, and the message names the business unit to fix.
+Units of the same name in other organizations do not matter. When the unit is
+switched off, the scope gives nothing until it is on again
+([below](#a-unit-that-is-switched-off)).
+
+To repair such a scope, give each unit its own name, then write the name of the
+unit the delegate administers in `businessUnit`.
 
 The scope says *what* a delegate may administer; it does not let them in. Five
 companion grants do that, and the example carries all of them: the
@@ -63,26 +71,26 @@ delegate can pick any unit of its organization, the units above and beside its
 scope included. Reading a unit is not administering it: the gate below still
 refuses an assignment outside the scope. Where the baseline does not answer (a
 deployment that composes no platform baseline, or an external delegate), the
-scope itself grants read on the business units inside its subtree, and on no
-unit outside it. A `sys_business_unit` read grant the delegate holds reads as
+scope itself grants read on the business units inside its subtree, switched-off
+ones included, and on no unit outside it. A `sys_business_unit` read grant the delegate holds reads as
 that grant says, as before.
 
 ## What the runtime gate enforces
 
 Writes to the governed tables (`sys_user_position`, `sys_user_permission_set`,
 `sys_member`) pass through the `DelegatedAdminGate`. Positions and permission
-sets themselves are catalog definitions, not rows (ADR-0131 D3), so the set
+sets themselves are catalog definitions, not rows, so the set
 above grants no object permission for them: an assignment names a position or
 set, and the gate resolves the name in the security catalog. The gate's rules:
 
 | Rule | Effect |
 |---|---|
 | Tenant admins pass through | The superuser wildcard reaches the ordinary CRUD/RLS checks — delegation constrains *delegates*, not HQ |
-| Subtree anchoring | Assignments a delegate creates must be anchored (`sys_user_position.business_unit_id`) inside their subtree, and the target user must be one the delegate can read and must sit inside it, through one of the user's own business units. Editing an assignment is judged on both as well, and an edit that moves it to another user on both users; removing one is judged on its anchor alone. A direct grant's holder must too, at both ends of an edit that moves the grant to another user: a delegate can neither capture nor evict a direct grant beyond its subtree |
+| Subtree anchoring | Assignments a delegate creates must be anchored (`sys_user_position.business_unit_id`) inside their subtree, and the target user must be one the delegate can read and must sit inside it, through one of the user's own business units. Editing an assignment is judged on both as well, and an edit that moves it to another user on both users; removing one is judged on its anchor alone. A direct grant's holder must too, at both ends of an edit that moves the grant to another user: a delegate can neither capture nor evict a direct grant beyond its subtree. A unit membership puts the user inside only within its dates; [what takes away is judged on ended memberships too](#a-membership-that-ended). A unit that is switched off, or that lies in the subtree only below one that is, is outside for whatever the delegate gives; [what takes away is judged on it as before](#a-unit-that-is-switched-off) |
 | Allowlist, no self-escalation | Every set reached by the write — bound to the assigned position, or granted directly — must be on `assignablePermissionSets`. Granting an un-allowlisted set is refused **for anyone, including the delegate themselves**. An edit that re-names a stored direct grant is judged on the set it takes away as well, exactly as removing that grant is: a delegate can neither capture nor evict a direct grant beyond its scope. An edit that changes the position of a stored assignment is judged on both positions, the stored one as removing that assignment is |
 | A position that carries no permission set | Outside every delegated scope: the allowlist names permission sets, so it covers no such position. A delegate neither assigns it, nor edits its assignments, nor removes its holders, and the refusal is `403 DELEGATION_SCOPE_VIOLATION`. A tenant admin staffs it, or an organization administrator. Such a position still decides things, an approval step that routes to its holders for one |
-| Action flag | `manageAssignments` gates the assignment rows — `sys_user_position`, and direct `sys_user_permission_set` grants — and is the scope's only action right. A position's sets are part of its definition and a permission set is a definition: both are written through the metadata door, which admits a `manage_metadata` holder (the platform operator under `group` or `isolated`) and reads no `adminScope` (ADR-0131 D3). The scope's former `manageBindings` and `authorEnvironmentSets` named the retired `sys_position_permission_set` and `sys_permission_set` rows, admitted no write once those objects were gone, and are retired: the schema refuses both with the fix |
-| Strict containment | Granting a set that itself carries an `adminScope` — assigning a position that distributes it, or granting it directly — requires a held scope that **strictly contains** it: the same root, no wider subtree, `manageAssignments` only if yours has it, an allowlist inside yours, and smaller on at least one of those. Handing your own exact scope to a peer is refused (no lateral propagation) |
+| Action flag | `manageAssignments` gates the assignment rows — `sys_user_position`, and direct `sys_user_permission_set` grants — and is the scope's only action right. A position's sets are part of its definition and a permission set is a definition: both are written through the metadata door, which admits a `manage_metadata` holder (the platform operator under `group` or `isolated`) and reads no `adminScope`. The scope's former `manageBindings` and `authorEnvironmentSets` named the retired `sys_position_permission_set` and `sys_permission_set` rows, admitted no write once those objects were gone, and are retired: the schema refuses both with the fix |
+| Strict containment | Granting a set that itself carries an `adminScope` — assigning a position that distributes it, or granting it directly — requires a held scope whose unit is switched on and that **strictly contains** it: the same root, no wider subtree, `manageAssignments` only if yours has it, an allowlist inside yours, and smaller on at least one of those. Handing your own exact scope to a peer is refused (no lateral propagation) |
 | Single-row writes | Delegates write single rows by id only — a broad filter-write cannot be boundary-checked |
 | Audit stamp | Every assignment a delegate creates is `granted_by`-stamped automatically |
 | Tenant-level assets stay tenant-level | The `everyone`/`guest` audience anchors and security-domain publishes are untouchable from any delegated scope |
@@ -90,8 +98,7 @@ set, and the gate resolves the name in the security catalog. The gate's rules:
 | No scope, no admin | Holders of plain CRUD on the RBAC tables with **no** scope are refused: administration is a scoped capability now, not a side effect of table access |
 | Organization administrators assign inside the boundary | A holder of `organization_admin` or `organization_admin_no_bypass` for the organization creates and removes its own members' assignment rows — never edits one in place — when every set the row distributes is inside the [organization boundary](#separation-of-duties-the-three-officer-split); outside it, a scope it also holds judges the write as for any delegate |
 
-The showcase permission zoo exercises the gate end-to-end
-(`packages/qa/dogfood/test/showcase-permission-zoo.dogfood.test.ts`): the
+The showcase permission zoo exercises the gate end-to-end: the
 in-subtree allowlisted assignment passes with a `granted_by` stamp; the
 out-of-subtree anchor and the off-allowlist grant (to self) are each
 refused.
@@ -110,7 +117,7 @@ set.
 That allowlist bounds the delegated path only. An **organization
 administrator** — a holder of `organization_admin` or
 `organization_admin_no_bypass` for the organization, which an owner- or
-admin-grade membership confers — has a right of its own (ADR-0090 D12, as
+admin-grade membership confers — has a right of its own (as
 amended): it creates and removes its organization's assignment rows for any
 set inside the **organization boundary**. A set is inside when all four hold:
 
@@ -208,6 +215,55 @@ The [explain engine](/docs/permissions/explain) closes the loop twice:
 - contributor attribution plus the `granted_by` stamp answer both *who
   granted this* and *who could have*.
 
+### A membership that ended
+
+A business unit membership counts
+[within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates).
+For a delegated scope that means:
+
+- **Giving.** A person whose membership in the subtree has ended or has not begun
+  is outside the scope: the delegate gives them no position and no permission
+  set, and moves nobody else's assignment or grant to them. Their primary unit
+  does not stand in for the membership.
+- **Taking away.** The delegate who could remove the person's assignments and
+  direct grants while the membership counted still can, and can move them to
+  somebody inside the subtree. An edit that leaves the person as the holder is
+  giving: remove the row instead.
+- **Delegating your own position.** A position you hold without a unit is
+  delegated in the units you belong to today. A membership of yours that ended
+  gives no range.
+
+### A unit that is switched off
+
+A business unit with **Active** off is
+[switched off](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units).
+A delegated scope does not reach into it, nor through it to the units below:
+
+- **Giving.** In a unit that is off, and in a unit that lies in the delegate's
+  subtree only below such a unit, the delegate assigns no position, grants no
+  permission set to its people and invites nobody. They cannot explain its
+  people's access either. A person who also belongs to a unit that counts is
+  reached through that one.
+- **Taking away.** The delegate still removes the assignments and direct grants
+  in those units, still reads the units, and can move a row out to a unit and a
+  person that count. An edit that leaves the row there is giving: remove the row
+  instead. This is what the API admits. The console's members tab offers Remove
+  and Move only for a row in a unit that
+  [the scope report](#reading-your-own-scope) lists, so it offers neither here.
+- **When the scope's own unit is off,** the scope gives nothing at all, whatever
+  the units below it say: the refusal is `403 DELEGATION_SCOPE_VIOLATION` and
+  says which unit is switched off. The delegate can still remove, and cannot
+  move, since a move gives. A scope that names a unit which is itself on gives as
+  usual, also when a unit above it is off.
+- **Handing out administration.** A set that carries an `adminScope` is given only
+  through a held scope whose own unit is on.
+- **Delegating your own position.** A position you hold in a unit that is off, or
+  hold without a unit while your units are off, gives no range.
+
+Switch the unit on again and the scope gives as before. Tenant and organization
+administrators assign in a unit that is off at any time, and what was assigned
+there earlier stays until somebody removes it.
+
 ## Reading your own scope
 
 The gate also answers the *read* question — **what may I delegate?** — so an
@@ -234,7 +290,7 @@ const scope = await client.security.describeDelegableScope();
 }
 ```
 
-Four properties worth knowing:
+Six properties worth knowing:
 
 - **It narrows; it does not decide.** The lists are computed by the same
   helpers the write gate enforces with, so an option here is one the gate
@@ -251,12 +307,23 @@ Four properties worth knowing:
   admin comes back `isTenantAdmin: true` with every unit of its active
   organization enumerated, so consumers render one uniform picker rather than
   special-casing.
+- **No single unit, no units.** A scope whose `businessUnit` is not the name of
+  exactly one unit of the active organization is listed with an empty
+  `businessUnitIds`, and adds no unit and no position to the lists.
+- **It lists where you may give.** A unit that is switched off, and one that
+  lies in the subtree only below it, is not listed. A scope whose own unit is off
+  is listed with an empty `businessUnitIds` and adds nothing to the lists. The
+  report does not say where you may still
+  [take away](#a-unit-that-is-switched-off): the write gate admits that in every
+  recorded unit of the subtree, while the console's members tab offers Remove and
+  Move only from these lists. It offers neither in a unit left out here, and none
+  at all while no scope you hold has its own unit on.
 - **No active organization, no units.** Business units belong to one
   organization, so a caller whose context names no organization is offered
   no placeable unit — a tenant-level admin included — and a delegated scope
   it holds covers nothing.
 
-Scoped invitations (ADR-0105 D8) are the first consumer: the invitation form
+Scoped invitations are the first consumer: the invitation form
 narrows its unit/position pickers with this, and the invitation's placement
 intent is then authorized against the *issuer's* scope at issuance time.
 
@@ -300,7 +367,7 @@ issuance:
   `current_user.positions`, so any tier above plain member is a capability
   channel too. A delegate's channel for capability is the invitation's
   **placement** intent, which this gate allowlists position-by-position — and
-  since ADR-0108 that is the *only* way capability travels on an invitation,
+  that is the *only* way capability travels on an invitation,
   because the tier vocabulary is closed to four framework-owned names;
 - an issuer whose membership cannot be read confers nothing above a plain
   member (fail-closed).
@@ -314,8 +381,7 @@ as the system (`isSystem`), and the security middleware passes a system write
 through before the gate runs. So the cap — judged at issuance, while the
 inviter is still the actor — is the defense on that path.
 
-Both halves are pinned end-to-end over the real HTTP route by
-`packages/qa/dogfood/test/delegated-admin-invite.dogfood.test.ts`: a
+Both halves are tested end-to-end over the real HTTP route: a
 `delegated_admin` issues a `member` invitation successfully, the same principal
 issuing `admin` is refused with no invitation row left behind, and a plain
 member still cannot invite at all — so it is demonstrably the role, not some

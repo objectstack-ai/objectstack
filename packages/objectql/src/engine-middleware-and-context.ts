@@ -46,6 +46,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
 import { isFederatedObject } from './federated-object.js';
 import { cascadeBatchIdsOf } from './engine-top-level.js';
+import { filterNamesADay, withContextTimezone, withOperationTimezone, withoutZoneWait } from './context-timezone.js';
 import type { EngineMiddleware, EngineMiddlewareOptions, OperationContext } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 
@@ -62,6 +63,8 @@ export interface MiddlewareAndContextHost {
   authzInvalidationDetach: ObjectQL['authzInvalidationDetach'];
   readonly cascadeIssuedDeletes: ObjectQL['cascadeIssuedDeletes'];
   detachAuthzInvalidationPubSub: ObjectQL['detachAuthzInvalidationPubSub'];
+  /** The engine itself, for the slots it carries. */
+  readonly facade: ObjectQL;
   find: ObjectQL['find'];
   getDriver: ObjectQL['getDriver'];
   readonly logger: ObjectQL['logger'];
@@ -69,6 +72,7 @@ export interface MiddlewareAndContextHost {
   organizationProbeMemo: ObjectQL['organizationProbeMemo'];
   probeInstallOrganizations: ObjectQL['probeInstallOrganizations'];
   resolveEnginePosture: ObjectQL['resolveEnginePosture'];
+  readonly summaryBatchStore: ObjectQL['summaryBatchStore'];
   readonly txStore: ObjectQL['txStore'];
   readonly writeEpoch: ObjectQL['writeEpoch'];
 }
@@ -120,7 +124,7 @@ export class MiddlewareAndContextFacet {
   /**
    * Execute an operation through the middleware chain
    */
-  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
+  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'summaryBatchStore' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
     // [#11968] Advance the write epoch FIRST — ahead of every middleware, and
     // so ahead of any `isSystem` bypass one of them applies. The writes most
     // likely to change what a caller may see are system ones: the platform
@@ -150,7 +154,9 @@ export class MiddlewareAndContextFacet {
         await mw.fn(ctx, next);
       } else {
         try {
-          ctx.result = await executor();
+          // [#44239] Inside a roll-up batch scope, what is pending may have to run first.
+          const batch = this.summaryBatchStore.getStore();
+          ctx.result = await (batch && !batch.closed ? batch.around(ctx, executor) : executor());
         } catch (e) {
           // [#21274] The engine BOUNDARY for every operation this seam runs
           // (find, findOne, count, aggregate, insert, update, delete): a driver
@@ -169,30 +175,32 @@ export class MiddlewareAndContextFacet {
     const chain = isWriteEpochOperation(ctx.operation)
       ? () => READABLE_IDS_WRITE_IN_FLIGHT.run(true, next)
       : next;
-    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, chain);
+    // [ADR-0053 D-D1 items 11-18] A context built without a zone is completed
+    // before the first middleware, so every rule of the chain, and all that
+    // reads `ctx.context` after it, has the organization's day. A system
+    // operation meets no rule: it is completed where its object names a day (a
+    // default, a formula, a dated autonumber, a validation rule, a hook's
+    // condition) and is left as it came elsewhere.
+    const settled = async (): Promise<void> => {
+      ctx.context = await withOperationTimezone(this.facade, ctx);
+      await chain();
+    };
+    await withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
     return ctx.result;
   }
 
   /**
-   * [commit 34ce8e7db] Build the declared `HookContext.referentialFieldClear` marker —
-   * the read-only hook-context projection of the operation-private
-   * `__referentialFieldClear` that {@link ObjectQL.cascadeDeleteRelations}
-   * stamps on the cleanup write's ExecutionContext (#3023).
+   * Was this execution context made by {@link ObjectQL.cascadeDeleteRelations}
+   * for a reference cleanup — the operation-private `__referentialFieldClear`
+   * it stamps on the cleanup write's ExecutionContext (#3023)?
    *
-   * `true | undefined`, never `false`: the key is ABSENT from every dispatch
-   * whose envelope does not carry the marker, so a handler reads it as
-   * `ctx.referentialFieldClear === true` and an absent key keeps meaning "not
-   * a referential cleanup" — the same back-compatible direction as `dispatch`.
-   *
-   * Why a projection of the ENVELOPE rather than a fresh per-call-site signal:
-   * the `__` key's semantics have always been operation-scoped — the cleanup
-   * context is `{ ...callerContext, transaction, __referentialFieldClear: true }`,
-   * plugin-security's ownership-anchor exemption keys on the envelope, and a
-   * write a hook issues through `ctx.api` during a cleanup dispatch inherits
-   * it — so the declared face projects the fact faithfully instead of quietly
-   * re-scoping it. Consumed by `update()`'s hook-context assembly only: every
-   * reference-cleanup write the engine issues is an update, and the per-row /
-   * after-phase contexts ride the batch context's spread.
+   * It says so of the CONTEXT, which a write a hook issues through `ctx.api`
+   * during the cleanup inherits, so it never says that a given write IS the
+   * cleanup, and nothing may be allowed on it. Its one reader is
+   * `resolvePredicateRelated`, which resolves nothing where it holds. What
+   * says that a write is the engine's clear is the option the walk puts on that
+   * write: `update()` reads the declared `HookContext.referentialFieldClear`
+   * and `OperationContext.referentialClear` from there.
    */
   static buildReferentialFieldClear(execCtx?: ExecutionContext): true | undefined {
     return (execCtx as any)?.__referentialFieldClear === true ? true : undefined;
@@ -478,7 +486,7 @@ export class MiddlewareAndContextFacet {
  * operation settles, as `runOpenedUnit` empties its entry, so work the
  * operation started and did not await keeps no hold on the handle.
  */
-function publishTrioHandleFor(
+export function publishTrioHandleFor(
   txStore: MiddlewareAndContextHost['txStore'],
   explicit: unknown,
   chain: () => Promise<void>,
@@ -489,4 +497,24 @@ function publishTrioHandleFor(
   const entry: { transaction: unknown; scope?: typeof scope; commitQueue?: typeof commitQueue } =
     { transaction: explicit, scope, ...(commitQueue ? { commitQueue } : {}) };
   return txStore.run(entry, chain).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+}
+
+/**
+ * [ADR-0053 D-D1 items 11-18] The context one filter is read in: the caller's,
+ * with the organization's zone when it carries none and the filter names a day
+ * ({@link filterNamesADay}). Any other filter keeps the context and reads no
+ * setting. The read rides the operation's transaction
+ * ({@link publishTrioHandleFor}), as the middleware chain's own reads do.
+ */
+export async function completeFilterContext(
+  engine: ObjectQL,
+  filter: unknown,
+  execCtx: ExecutionContext | undefined,
+): Promise<ExecutionContext | undefined> {
+  if (!execCtx || execCtx.timezone || !filterNamesADay(filter)) return execCtx;
+  let completed: ExecutionContext | undefined = execCtx;
+  await publishTrioHandleFor((engine as unknown as Pick<MiddlewareAndContextHost, 'txStore'>).txStore, execCtx.transaction, async () => {
+    completed = await withContextTimezone(engine, execCtx);
+  });
+  return completed;
 }

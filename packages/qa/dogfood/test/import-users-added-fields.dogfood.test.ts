@@ -117,7 +117,8 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     // A field added here has to be named there too.
     const { body } = await call(admin, 'GET', '/meta/object/sys_user');
     const writable = Object.entries<any>(body.item.fields).filter(([, field]) => !field.readonly).map(([name]) => name);
-    expect(writable.sort()).toEqual(['image', 'locale', 'name']);
+    // The showcase itself adds one writable field to Users.
+    expect(writable.sort()).toEqual(['image', 'locale', 'name', 'showcase_employee_number']);
   });
 
   it('three new and two existing people all get the value, and the unknown column is named', async () => {

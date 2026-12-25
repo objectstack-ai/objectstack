@@ -877,7 +877,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             >
               {uploading ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 me-1 animate-spin" />
                   {t('detail.attachmentsUploading', {
                     count: uploadQueue.activeCount,
                     defaultValue: 'Uploading {{count}} files',
@@ -885,7 +885,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 </>
               ) : (
                 <>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  <Plus className="h-3.5 w-3.5 me-1" />
                   {t('detail.uploadAttachment', { defaultValue: 'Upload' })}
                 </>
               )}
@@ -991,7 +991,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             })}
           </div>
           <Button variant="outline" size="sm" onClick={() => void refresh()}>
-            <RefreshCw className="h-4 w-4 mr-1" />
+            <RefreshCw className="h-4 w-4 me-1" />
             {t('detail.retryLoadAttachments', { defaultValue: 'Retry' })}
           </Button>
         </div>
@@ -1042,14 +1042,14 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:underline focus-visible:outline-none"
+                  className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"
                   title={name}
                   onClick={() => setPreviewIndex(index)}
                   data-attachment-preview=""
                 >
                   {name}
                 </button>
-                <span className="hidden w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums @md:inline">
+                <span className="hidden w-16 shrink-0 text-end text-xs text-muted-foreground tabular-nums @md:inline">
                   {formatSize(row.size)}
                 </span>
                 <span className="hidden max-w-[8rem] shrink-0 truncate text-xs text-muted-foreground @lg:inline" title={uploader || undefined}>
@@ -1085,7 +1085,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="mr-2 h-4 w-4" />
+                      <Download className="me-2 h-4 w-4" />
                       {t('detail.downloadAttachment', { defaultValue: 'Download' })}
                     </DropdownMenuItem>
                     {canRename(row) && (
@@ -1095,7 +1095,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                           setRenaming(row);
                         }}
                       >
-                        <Pencil className="mr-2 h-4 w-4" />
+                        <Pencil className="me-2 h-4 w-4" />
                         {t('detail.renameAttachment', { defaultValue: 'Rename' })}
                       </DropdownMenuItem>
                     )}
@@ -1104,7 +1104,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                         className="text-destructive focus:text-destructive"
                         onSelect={() => void handleDelete(row)}
                       >
-                        <Trash2 className="mr-2 h-4 w-4" />
+                        <Trash2 className="me-2 h-4 w-4" />
                         {t('detail.deleteAttachment', { defaultValue: 'Delete attachment' })}
                       </DropdownMenuItem>
                     )}

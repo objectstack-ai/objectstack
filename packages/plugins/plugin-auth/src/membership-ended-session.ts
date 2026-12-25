@@ -3,7 +3,9 @@
 /**
  * [#15784] When a membership ends, the session's claim on that organization
  * ends with it — the COURTESY half of #15409's ruling. The same event revokes
- * the person's API keys of that organization (see "The keys" below).
+ * the person's API keys of that organization (see "The keys" below), and ends
+ * their calendar links and AI client connections there
+ * (`membership-ended-access-revocation.ts`).
  *
  * ## ⛔ This is not the enforcement, and must never be treated as one
  *
@@ -112,8 +114,11 @@
  */
 
 import { SystemObjectName } from '@objectstack/spec/system';
+import { storedHookRow } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import { walkByKey } from './forced-reset-revocation.js';
+import { movedMembershipOf } from './moved-membership.js';
+import { endLinksAndConnectionsOfEndedMembership } from './membership-ended-access-revocation.js';
 
 /**
  * The `revoke_reason` a session ended by a membership removal records.
@@ -161,6 +166,12 @@ type LoggerLike = {
 export interface MembershipEndedSessionEngine {
   find(object: string, query: unknown, options?: unknown): Promise<unknown>;
   update(object: string, data: unknown, options?: unknown): Promise<unknown>;
+  /**
+   * Deletes the calendar links and connected apps that end with a membership.
+   * An engine without it ends neither: a removal that finds one still succeeds,
+   * and logs at `error` what to end by hand.
+   */
+  delete?(object: string, options?: unknown): Promise<unknown>;
   registerHook(event: string, handler: (ctx: any) => unknown, options?: unknown): void;
   unregisterHooksByPackage?(packageId: string): void;
 }
@@ -467,7 +478,8 @@ export async function revokeApiKeysOfEndedMembership(
 
 /**
  * Bind the trigger to an ObjectQL engine: each ended membership revokes the
- * person's API keys of that organization, then ends their sessions' claim on it.
+ * person's API keys of that organization, ends their calendar links and AI
+ * client connections there, then ends their sessions' claim on it.
  *
  * TWO hooks, because the census measured two ways a membership ends:
  *
@@ -480,7 +492,10 @@ export async function revokeApiKeysOfEndedMembership(
  *
  * Both are AFTER hooks on purpose: a membership the platform refused to remove
  * (`last-admin-guard`'s `beforeDelete` at priority 20) must not have its
- * sessions or keys touched.
+ * sessions, keys, links or connections touched.
+ *
+ * Both read the membership as stored and its pre-image as the engine read it
+ * (`storedHookRow`), whatever an app's hook did to the write's context.
  *
  * Idempotent per package, like the sibling guards: a caller re-binding after a
  * hot reload runs `unregisterHooksByPackage(packageId)` first.
@@ -494,6 +509,7 @@ export function registerMembershipEndedSessionTrigger(
 
   const onEnded = async (ended: EndedMembership): Promise<void> => {
     await revokeApiKeysOfEndedMembership(engine, ended, { logger });
+    await endLinksAndConnectionsOfEndedMembership(engine, ended, { logger });
     await endSessionClaimsForEndedMembership(engine, ended, { logger, maxSessionScan });
   };
 
@@ -501,29 +517,23 @@ export function registerMembershipEndedSessionTrigger(
     if (ctx?.object !== SystemObjectName.MEMBER) return;
     // A delete carries no payload, so `previous` is the only source for WHO and
     // WHERE — the engine binds it for `afterDelete` precisely for this.
-    const previous = ctx?.previous;
+    const previous = storedHookRow(ctx).previous as Record<string, any> | null | undefined;
     const userId = idOf(previous?.user_id);
     if (!userId) return;
     await onEnded({
       userId,
       organizationId: idOf(previous?.organization_id),
-      memberRowId: idOf(ctx?.input?.id) ?? undefined,
+      memberRowId: idOf(previous?.id) ?? idOf(ctx?.input?.id) ?? undefined,
     });
   };
 
   const onUpdate = async (ctx: any): Promise<void> => {
     if (ctx?.object !== SystemObjectName.MEMBER) return;
-    const data = ctx?.input?.data as Record<string, unknown> | undefined;
     // Only a write that MOVED the organization ends a membership. A role
     // change does not — the person is still in the room.
-    if (!data || !('organization_id' in data)) return;
-    const previous = ctx?.previous;
-    const before = idOf(previous?.organization_id);
-    const after = idOf(data.organization_id);
-    if (before === after) return;
-    const userId = idOf(previous?.user_id) ?? idOf((data as any).user_id);
-    if (!userId) return;
-    await onEnded({ userId, organizationId: before, memberRowId: idOf(ctx?.input?.id) ?? undefined });
+    const moved = movedMembershipOf(ctx);
+    if (!moved || moved.before === moved.after || !moved.userId) return;
+    await onEnded({ userId: moved.userId, organizationId: moved.before, memberRowId: moved.memberRowId });
   };
 
   if (packageId && typeof engine.unregisterHooksByPackage === 'function') {
@@ -541,7 +551,7 @@ export function registerMembershipEndedSessionTrigger(
 
   logger?.info?.(
     '[MembershipEndedSession] membership-ended session trigger registered on sys_member '
-      + '(delete + organization re-point): it revokes the API keys of the organization and ends the '
-      + 'sessions\' claim on it. The per-request membership check remains the enforcement.',
+      + '(delete + organization re-point): it revokes the API keys of the organization, ends the '
+      + 'calendar links and AI client connections made in it, and ends the sessions\' claim on it. The per-request membership check remains the enforcement.',
   );
 }

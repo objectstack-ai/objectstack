@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   canServeApiOperation, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
@@ -105,11 +106,12 @@ export interface ImportRowResult {
    */
   errors?: ValidateDataIssue[];
   /**
-   * Findings this deployment ADMITS rather than rejects — today, ADR-0104
-   * value shapes under a warn-first posture (#4633). The row is `ok`: the
-   * write stores it and logs the same complaint. Present on dry-run rows,
-   * where they are the difference between "this row is fine" and "this row is
-   * fine HERE"; a real write has no equivalent channel to report them on.
+   * Findings that do not refuse the row: ADR-0104 value shapes a warn-first
+   * deployment admits (#4633), where the write stores the row and logs the same
+   * complaint; a blank a hook of the app may still fill (#44465), where the
+   * write stores the row only if the hook fills it; and the hits of advisory
+   * validation rules. Present on dry-run rows, which are `ok`; a real write has
+   * no equivalent channel to report them on.
    */
   warnings?: ValidateDataIssue[];
   /**
@@ -310,6 +312,28 @@ export interface RunImportOptions {
    * stored snapshot size.
    */
   captureUndo?: boolean;
+  /**
+   * The {@link ImportUndoLog} to accumulate into when `captureUndo` is set, for
+   * a caller that stores it while the import runs. Defaults to a fresh one.
+   */
+  undoLog?: ImportUndoLog;
+  /**
+   * Called with the ids of a batch of new records before any of them is
+   * written, when `captureUndo` is set. A caller that stores them can undo a
+   * batch whose answer it never saw. Not every id becomes a record: a refused
+   * row creates none. An id the row itself supplied is not named: it may be the
+   * id of a record that was there before the import, which an undo must not
+   * delete. `unnamed` says that the batch holds such rows.
+   */
+  onBeforeCreate?: (ids: string[], unnamed: boolean) => void | Promise<void>;
+  /**
+   * Asked before each row, and before a batch of new records is written; `true`
+   * ends the import there, as {@link shouldCancel} does at a progress boundary.
+   * Synchronous, because it is asked so often: for a caller that knows, without
+   * a read, that it may not write any more. New records not written yet are not
+   * written, and have no result.
+   */
+  shouldStop?: () => boolean;
   /**
    * `II18nService.t`-compatible lookup so this runner's own messages (cell
    * coercion) resolve a deployment's `validation.field.*` overrides — the same
@@ -551,6 +575,17 @@ export function sanitizeRowError(raw: unknown): string {
  * the row had none of its own: a finding's code and a code the body declared
  * still win, and every other failure keeps `IMPORT_ROW_FAILED`. The row's
  * sentence is unchanged; it was already the hook's.
+ *
+ * ## A refusal the platform declared reads in its own words (#44369)
+ *
+ * The engine's own refusals open with the verb of the write ("Insert on
+ * 'erp_item' was REFUSED: 'unit' holds 'pcs', which is not a unit code …"), so
+ * {@link sanitizeRowError} took them for a leaked statement and the row said
+ * the database had rejected it, where the create door and the dry run both
+ * answer the sentence. Whether a text is a driver's is now decided by what the
+ * error DECLARED ({@link declaredRefusalSentence}), and only a text nothing
+ * vouches for is cleaned. An author's validation message, which a
+ * `ValidationError` carries, is such a sentence too.
  */
 function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
@@ -565,11 +600,34 @@ function toFailedResult(rowNo: number, err: unknown, objectName: string): Import
   const field = first?.field != null && first.field !== '' ? first.field : e?.field;
   const sandboxed = isSandboxOrigin(err) || isSandboxOwnFault(err);
   const sandboxFault = sandboxed && door.status >= 500 ? String(door.body.error) : undefined;
-  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? sanitizeRowError(e?.message);
+  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
   return {
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),
   };
+}
+
+/**
+ * [#44369] The sentence of a refusal its producer addressed to the caller, or
+ * `undefined` when nothing vouches for the text and it must be cleaned.
+ *
+ * Both halves of the ADR-0112 envelope are asked for, read through the shared
+ * `resolveThrownHttpError`: a declared 4xx, and a `code` the vocabulary holds
+ * (`declaredCode` equals `code` only for a registered one). ⛔ Never the status
+ * alone: a remote service's client puts the HTTP status it was answered on the
+ * error beside that service's own text (`driver-odata`'s `ODataRequestError`,
+ * libSQL's `HttpServerError`), with no code. A dialect code (`SQLITE_ERROR`,
+ * `42P01`) is not in the vocabulary, and a declared 5xx is a fault whose prose
+ * every door withholds.
+ *
+ * The sentence is taken whole, as the dry run's finding carries it, so the
+ * preview and the commit of one row read alike.
+ */
+function declaredRefusalSentence(err: unknown): string | undefined {
+  const { declaredStatus, declaredCode, code, message } = resolveThrownHttpError(err);
+  if (declaredStatus === undefined || declaredStatus < 400 || declaredStatus >= 500) return undefined;
+  if (declaredCode === undefined || declaredCode !== code) return undefined;
+  return message.trim() === '' ? undefined : message;
 }
 
 /**
@@ -795,6 +853,90 @@ interface ServedReferenceTarget {
 /** Upper bound on rows in one createManyData batch (framework#2678 suggests 100-500). */
 const MAX_CREATE_BATCH_SIZE = 200;
 
+/** The object an organization's own units live in (ADR-0158 U3), and how many of its rows one read asks for. */
+const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
+const ORGANIZATION_UNIT_PAGE = 500;
+
+/** The rows of a `findData` answer, whichever envelope it came in. */
+const findRows = (r: any): any[] =>
+  Array.isArray(r?.records) ? r.records
+    : Array.isArray(r?.data) ? r.data
+      : Array.isArray(r?.rows) ? r.rows
+        : Array.isArray(r) ? r : [];
+
+/**
+ * [#44370] The `sys_unit` rows of the organization an import's rows are stored
+ * under, read as the caller. `undefined` when they are not known: the context
+ * names no such organization, the host has no readable declaration of the
+ * object, or the caller may not read it. An import then reads no unit name and
+ * no symbol, only codes. Any other failure of the read is thrown. The rows may
+ * leave out a unit, or its code, that the caller's rights withhold: whether a
+ * cell is a code of the organization is {@link isImportOrganizationUnitCode}'s.
+ *
+ * The one answer to "does this caller's import read unit names": the import
+ * asks it, and so does the import template, which offers a name only then.
+ */
+export async function readImportOrganizationUnits(
+  p: ImportProtocolLike,
+  opts: { context?: { tenantId?: unknown }; environmentId?: string },
+): Promise<Array<Record<string, any>> | undefined> {
+  const { context, environmentId } = opts;
+  const units: Array<Record<string, any>> = [];
+  try {
+    const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
+    if (!scope) return undefined;
+    for (;;) {
+      const page = findRows(await p.findData({
+        object: ORGANIZATION_UNIT_OBJECT,
+        query: {
+          object: ORGANIZATION_UNIT_OBJECT,
+          fields: ['id', 'code', 'label', 'dimension', 'retired'],
+          where: { [scope.field]: scope.organization },
+          orderBy: [{ field: 'id', order: 'asc' }],
+          limit: ORGANIZATION_UNIT_PAGE,
+          offset: units.length,
+        },
+        ...(environmentId ? { environmentId } : {}),
+        ...(context ? { context } : {}),
+      }));
+      units.push(...page);
+      if (page.length < ORGANIZATION_UNIT_PAGE) return units;
+    }
+  } catch (e) {
+    const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
+    if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
+    throw e;
+  }
+}
+
+/**
+ * [#44370] Is `cell` the code of a unit of the organization an import's rows
+ * are stored under? Asked as the engine asks it when it admits a code on a write
+ * (`organizationUnitRowsOf` in `@objectstack/objectql`): that one organization,
+ * the code alone, and not narrowed by the caller's own read rights, which
+ * decide the names an import reads and never what a code is.
+ */
+async function isImportOrganizationUnitCode(
+  p: ImportProtocolLike,
+  opts: { context?: { tenantId?: unknown }; environmentId?: string },
+  cell: string,
+): Promise<boolean> {
+  const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, opts.context);
+  if (!scope) return false;
+  const rows = findRows(await p.findData({
+    object: ORGANIZATION_UNIT_OBJECT,
+    query: {
+      object: ORGANIZATION_UNIT_OBJECT,
+      fields: ['code'],
+      where: { [scope.field]: scope.organization, code: { $in: [cell] } },
+      limit: 1,
+    },
+    ...(opts.environmentId ? { environmentId: opts.environmentId } : {}),
+    context: { isSystem: true, tenantId: scope.organization },
+  }));
+  return rows.length > 0;
+}
+
 /**
  * Yield one macrotask so the host's event loop can service pending I/O.
  * With a synchronous storage driver (better-sqlite3 and the wasm fallback)
@@ -842,7 +984,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
     writeMode, matchFields, dryRun, runAutomations, treatAsHistorical,
     trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
-    onProgress, shouldCancel, captureUndo, createOnlyFields,
+    onProgress, shouldCancel, captureUndo, onBeforeCreate, shouldStop, createOnlyFields,
   } = opts;
   // One key set is the one-element case of ordered key sets, except for a row
   // blank on it: only the ordered form reports that row as an error.
@@ -860,7 +1002,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     return patch;
   };
   const collectUndo = !!captureUndo && !dryRun;
-  const undoLog: ImportUndoLog = { created: [], updated: [] };
+  const undoLog: ImportUndoLog = opts.undoLog ?? { created: [], updated: [] };
   // Snapshot only the fields the import touched, so undo restores exactly what
   // changed. A field absent before the import is recorded as null → undo clears
   // it. Never captured on dry runs (nothing was written).
@@ -871,11 +1013,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
   const progressEvery = Math.max(1, opts.progressEvery ?? 200);
 
-  const findRows = (r: any): any[] =>
-    Array.isArray(r?.records) ? r.records
-      : Array.isArray(r?.data) ? r.data
-        : Array.isArray(r?.rows) ? r.rows
-          : Array.isArray(r) ? r : [];
   // [#16638] The server-scoped envelope for this file's `findData` calls, and
   // the reason its parameter is TYPED. It used to be `query: any`, so the three
   // call sites below were type-checked by nothing at all and their undeclared
@@ -1038,6 +1175,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // [#33523] A target the caller may not read answers no masters, as it
     // answers no records.
     referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
+    resolveUnit: createUnitResolver({
+      locale: context?.locale,
+      translate: messageTranslator,
+      readOrganizationUnits: () => readImportOrganizationUnits(p, { context, environmentId }),
+      isOrganizationCode: (cell) => isImportOrganizationUnitCode(p, { context, environmentId }, cell),
+    }),
     // Cell-coercion failures land in the same row report as the engine's
     // validation errors, so they speak the same language (#3957).
     locale: context?.locale, translate: messageTranslator,
@@ -1222,6 +1365,11 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    * the DEFAULT dry run (`runAutomations` has defaulted to true since #2922)
    * with no validation at all, which is the false all-clear this card exists
    * to close.
+   *
+   * [#44465] What the engine does with that boundary: where a hook the app
+   * declares would run for the write, a BLANK it finds is one of the row's
+   * `warnings` ("the app may fill it"), not a refusal, and the row is reported
+   * `ok` with it (`reportPreview`).
    */
   const previewVerdicts = async (
     data: Record<string, any> | Array<Record<string, any>>,
@@ -1322,7 +1470,9 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     okCount++;
     // A warn-first deployment ADMITS some findings; the row is ok
     // because the write would store it, and the complaint rides
-    // along so "accepted for now" is visible rather than silent.
+    // along so "accepted for now" is visible rather than silent. [#44465] So
+    // does a blank a hook of the app may still fill; that row is stored only
+    // if the hook fills it.
     const admitted = verdict?.warnings?.length ? { warnings: verdict.warnings } : {};
     // [#20701] What the write would strip from this row, from the same verdict.
     const drops = rowDrops(verdict?.droppedFields);
@@ -1414,9 +1564,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // Pre-assign ids once per row (framework#3173) — the closures below see
     // the same row objects on every retry attempt, so the ids are stable. An
     // id the user supplied explicitly is respected.
+    const minted: string[] = [];
     for (const b of batch) {
-      if (b.data.id == null || b.data.id === '') b.data.id = randomUUID();
+      if (b.data.id == null || b.data.id === '') minted.push(b.data.id = randomUUID());
     }
+    if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < batch.length);
+    if (shouldStop?.()) { cancelled = true; return; }
     // [#22183] Each row's kept option values, keyed by the row object itself
     // (the same objects `bulkWrite` hands the closures), so every write call
     // below carries the values of exactly the rows it writes.
@@ -1621,6 +1774,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     }
     const sharingKey = await rowsSharingKey();
     for (let i = 0; i < rows.length; i++) {
+      if (shouldStop?.()) { cancelled = true; break; }
       const rowNo = i + 1;
       try {
         // 1. Coerce every cell to its storage value (+ resolve lookups).

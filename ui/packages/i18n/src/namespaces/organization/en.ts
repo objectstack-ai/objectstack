@@ -27,7 +27,7 @@ const en = {
       inviteManagedNote: 'People join through your organization in the cloud. Invite them there.',
       removeMember: 'Remove member',
       removeConfirmTitle: 'Remove member?',
-      removeConfirmDescription: 'This will remove {{name}} from the organization. They will lose access immediately.',
+      removeConfirmDescription: 'This will remove {{name}} from the organization. They will lose access immediately. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.',
       removeConfirmAction: 'Remove',
       memberRemoved: 'Member removed',
       removeFailed: 'Failed to remove member',
@@ -83,7 +83,7 @@ const en = {
       // The org's URL segment. `deleteConfirmSlugLabel` asks the user to
       // retype it, so the two must keep naming the same thing.
       slugLabel: 'Slug',
-      slugLockedNote: 'This organization has active environments, so its slug can’t be changed here: renaming it also moves their subdomains.',
+      slugLockedNote: 'This organization has an active system, so its slug can’t be changed here: renaming it also moves the system’s subdomain.',
       logoLabel: 'Logo',
       logoUpload: 'Upload',
       logoReplace: 'Replace',
@@ -97,7 +97,7 @@ const en = {
       leaveDescription: 'You will lose access to this organization.',
       leaveAction: 'Leave',
       leaveConfirmTitle: 'Leave organization?',
-      leaveConfirmDescription: 'Are you sure you want to leave {{name}}? You will lose access immediately.',
+      leaveConfirmDescription: 'Are you sure you want to leave {{name}}? You will lose access immediately. Your API keys, calendar links and connected apps for this organization stop working for good: if you join again, you must set these up again.',
       leaveConfirmAction: 'Leave',
       leftOrg: 'You have left the organization',
       leaveFailed: 'Failed to leave organization',

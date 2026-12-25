@@ -515,7 +515,6 @@ export const zhCN: PlatformTranslationData = {
         openrouter: { title: 'OpenRouter', description: 'openrouter.ai/api/v1 上的多提供商路由，Base URL 自动填充。' },
         titles: { title: '会话标题', description: '为新会话自动生成简短的摘要标题。' },
         defaults: { title: '生成默认值', description: '当 Agent 或聊天请求未指定时使用。' },
-        observability: { title: '可观测性' },
         embedder: { title: '向量化', description: '知识库和 RAG 使用的文本→向量提供商，与上方聊天提供商相互独立。保存提供商并重启服务器后，每个知识源列出的内容字段会按该知识源匹配的每一行发送给此提供商，并由提供商计费。' },
       },
       keys: {
@@ -560,11 +559,10 @@ export const zhCN: PlatformTranslationData = {
         openrouter_model: { label: '模型', help: '格式：provider/model（例如 anthropic/claude-sonnet-4.6、google/gemini-3.6-flash）。' },
         title_generation_enabled: { label: '自动为会话生成摘要标题', help: '开启后，助手首次回复后会让 LLM 生成一个简短标题。关闭可节省 tokens，或将标题留空，由用户手动为会话命名。' },
         title_max_length: { label: '标题最大长度（字符）', help: '生成标题的硬上限，超出部分在服务端截断。' },
-        temperature: { label: '温度', help: '0 = 确定性，2 = 高度发散。' },
-        max_tokens: { label: '最大输出 tokens', help: '单次响应生成的硬上限。' },
-        request_timeout_ms: { label: '请求超时（毫秒）' },
-        trace_enabled: { label: '记录请求追踪', help: '记录每次 AI 请求及其响应，出现问题时可以查看并回放对话。' },
-        log_prompts: { label: '记录完整提示词', help: '在追踪记录中包含完整提示词，而非仅元数据。' },
+        temperature: { label: '温度', help: '0 = 确定性，2 = 高度发散。内置助手在改动此项之前使用 0.2。自带温度的 Agent 或请求仍用自己的值。部分模型会忽略此设置，主要是先推理再回答的模型。' },
+        max_tokens: { label: '最大输出 tokens', help: '模型单次调用最多输出的 token 数，思考过程也计算在内。设得过低，回答会被截断。留空则使用模型自身的上限。自带上限的 Agent 或请求仍用自己的值。' },
+        request_timeout_ms: { label: '请求超时（毫秒）',
+          help: '单次调用模型最长等待多久，超时即停止。一次回答可能包含多次调用。留空则使用 AI 服务自身的时限。' },
         default_model: { label: '默认模型', help: '默认提供商的模型之一。留空则使用其第一个模型。' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -584,7 +582,14 @@ export const zhCN: PlatformTranslationData = {
         cloudflare_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
         siliconflow_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
         openrouter_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
-        structured_output_provider: { label: '提供商', help: '一个已开启的提供商。留空则使用默认提供商。' },
+        structured_output_provider: {
+          label: '提供商',
+          help: '一个已开启的提供商。留空则使用默认提供商。',
+          options: {
+            dashscope: '阿里通义 DashScope (OpenAI-compatible)',
+            siliconflow: '硅基流动 SiliconFlow (OpenAI-compatible)',
+          },
+        },
         structured_output_model: { label: '模型', help: '该提供商的模型之一。留空则使用其第一个模型。' },
         embedder_provider: {
           label: '提供商',
@@ -621,9 +626,6 @@ export const zhCN: PlatformTranslationData = {
         test_openrouter: { label: '测试连接' },
         test_embedder: { label: '测试向量化' },
         reset: { label: '重置为环境变量默认值' },
-      },
-      banners: {
-        log_prompts_warning: { title: '提示词可能含有个人敏感信息', text: '可能泄露个人敏感信息，合规场景请关闭。' },
       },
     },
 

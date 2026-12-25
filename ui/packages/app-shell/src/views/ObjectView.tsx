@@ -112,7 +112,7 @@ import {
 } from './objectViewPageHeader.js';
 import { ObjectViewRecordOverlay } from './objectViewRecordOverlay.js';
 import { useObjectViewListRenderer } from './objectViewListRenderer.js';
-import { ListDraftActions } from './ListDraftActions.js';
+import { ListDraftActions, useToolbarFocusAfterReset } from './ListDraftActions.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
@@ -134,7 +134,7 @@ import { useSavedListState } from './listToolbarFilterFold.js';
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
-import { listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
+import { listFieldGate, listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 import { kanbanDraftToSave } from './objectViewOptions.js';
 import { loadCapabilityAudience } from './capabilityAudience.js';
@@ -796,9 +796,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
-    const acceptListField = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+    const acceptListField = listFieldGate(objectDef, perms);
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
@@ -870,7 +868,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         writeListUrlState: writeUrlState,
         handleListPersonalizationChange,
         listDraftParts,
-        handleResetView,
+        handleResetView: resetListToView,
         clearSourceListState,
         readPanelFilters: readReportedPanelFilters,
         listPage,
@@ -886,6 +884,13 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         searchParams,
         setSearchParams,
     });
+    // objectstack#44064 — a reset builds the list anew: the new toolbar takes the focus it took.
+    // objectstack#44351 — so does the toolbar of a view that opens after a save, a create or a delete.
+    // A view the address names that is not read yet is not open.
+    const { handleResetView, keepToolbarFocus, toolbarFocus } = useToolbarFocusAfterReset(
+        resetListToView,
+        activeView && (!requestedViewId || resolvedViewId) ? String(activeView.id) : undefined,
+    );
     // objectstack#43728 — the toolbar's quick filters and a removed grouping,
     // which the address does not say, and the panel of THIS opening of the list.
     const {
@@ -1071,14 +1076,17 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             ? handleStageToSharedView
             : undefined;
     const draftActions = !isEnvironmentList && listDraftParts.length > 0 ? (
-        <ListDraftActions
-            parts={listDraftParts}
-            onDiscard={handleResetView}
-            onSaveToView={saveToThisView}
-            stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
-            onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
-        />
-    ) : null;
+        <>
+            <ListDraftActions
+                parts={listDraftParts}
+                onDiscard={handleResetView}
+                onSaveToView={saveToThisView}
+                stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
+                onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
+            />
+            {toolbarFocus}
+        </>
+    ) : toolbarFocus;
 
     // objectstack#29635 — creating one of the reader's own views, and Rename
     // and Delete on them. Creating is offered to any reader the server lets
@@ -1119,7 +1127,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         );
         if (!confirmed) return;
         try {
-            await personalViews.remove(id);
+            await keepToolbarFocus(() => personalViews.remove(id), { opensView: true });
             // The reader's pin on it goes with it, and an address naming it
             // gives way to the list's own default.
             if (pinnedViewChoice === id) setPinnedViewChoice(null);
@@ -1321,9 +1329,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
             }),
-            savePersonal: personalViews.save,
+            savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
-            createShared: viewSharing.createShared,
+            createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
             clearSourceListState,
             canCreatePersonal: canCreatePersonalView,
             canCreateShared: canManageViews,
@@ -1895,9 +1903,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         ? t('console.objectView.draft.copyName', { name: listLabel })
                         : renamingPersonalView?.label ?? ''}
                     onSubmit={(name) => (personalViewDialog?.mode === 'rename'
-                        ? handleRenamePersonalView(personalViewDialog.viewId, name)
+                        ? keepToolbarFocus(() => handleRenamePersonalView(personalViewDialog.viewId, name))
                         : personalViewDialog?.mode === 'saveAs'
-                            ? handleSaveAsMyView(name)
+                            ? keepToolbarFocus(() => handleSaveAsMyView(name), { opensView: true })
                             : Promise.resolve(false))}
                     t={t}
                 />

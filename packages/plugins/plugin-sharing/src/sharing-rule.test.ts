@@ -1817,7 +1817,10 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
       return find(object, opts);
     };
     const rule = await rules.defineRule(RULE, SYS);
-    expect(await rules.evaluateRule(rule.id, SYS)).toMatchObject({ expandedUsers: 1, grantsCreated: 1 });
+    // The grant is written and stands; the pass cannot confirm it while the
+    // ledger cannot be read, so it rejects.
+    await expect(rules.evaluateRule(rule.id, SYS)).rejects.toMatchObject({ name: 'RulePassUnconfirmedError', rule: RULE.name });
+    expect(shareRecipients()).toEqual(['u_cfo']);
   });
 
   it('a ledger read that fails rejects a withdrawal that asks for it, and withdraws nothing either way', async () => {
@@ -1866,7 +1869,9 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     // The ruling accepts the extra read but asks for it cached per evaluator
     // pass. Both halves are the assertion: within one pass two rules naming
     // the same position pay one read; ACROSS passes the verdict is re-read, or
-    // a deactivation would take effect late — its own defect.
+    // a deactivation would take effect late — its own defect. Each rule that
+    // wrote a grant then confirms it with a reading of its own, made after its
+    // last grant, so it never answers from a memo: one read per such rule.
     const find = engine.find.bind(engine);
     let ledgerReads = 0;
     (engine as any).find = async (object: string, opts?: any) => {
@@ -1877,14 +1882,15 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     await rules.defineRule({ ...RULE, name: 'cfo_won_deals_2', label: 'CFO — won deals (2)' }, SYS);
 
     await rules.evaluateAllForRecord('opportunity', 'opp1', SYS);
-    expect(ledgerReads).toBe(1);
+    expect(ledgerReads).toBe(1 + 2);
     // One share row PER RULE: `grant` upserts per (record, recipient, rule),
     // so the second rule writes its own row beside the first one's.
     expect(shareRecipients()).toEqual(['u_cfo', 'u_cfo']);
 
     switchCfo(false);
     await rules.evaluateAllForRecord('opportunity', 'opp1', SYS);
-    expect(ledgerReads).toBe(2);
+    // Only withdrawals here, which nothing confirms: one read for both rules.
+    expect(ledgerReads).toBe(1 + 2 + 1);
     expect(shareRecipients()).toEqual([]);
   });
 });
@@ -1915,7 +1921,7 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
    * sweep stays inside its organization, as `SqlDriver.applyTenantScope` keeps
    * it — and a `registry` holding the declarations.
    */
-  function harness(declared: any[], records: Row[]) {
+  function harness(declared: any[], records: Row[], keysetPageSize?: number) {
     const engine: any = makeEngine();
     engine._tables.project = records;
     const find = engine.find.bind(engine);
@@ -1930,6 +1936,7 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
       engine,
       sharing: new SharingService({ engine }),
       declaredRules: createDeclaredSharingRuleSource({ engine }),
+      keysetPageSize,
     });
     const grants = (): Row[] => engine._tables.sys_record_share ?? [];
     return { engine, rules, grants };
@@ -2088,6 +2095,17 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
       }];
       const listed = await h.rules.listRules({}, BOOT);
       expect(listed.map((r) => [r.id, r.organization_id])).toEqual([['srule_a', 'org_a'], [DECLARED.name, 'org_b']]);
+    });
+
+    it('a row of the declared name answers for its organization however many others hold the name', async () => {
+      // One row per organization, org_a's after more than one bounded read returns (#39764).
+      // Wide pages: this engine scans the whole table for each one.
+      h = harness([DECLARED], [], 50_000);
+      h.rules.setDeclaredRuleScopes(['org_a', 'org_b']);
+      const held = (i: number, organization_id: string) => ({ id: `srule_${String(i).padStart(6, '0')}`, organization_id, name: DECLARED.name, active: false });
+      h.engine._tables.sys_sharing_rule = [...Array.from({ length: 100_000 }, (_, i) => held(i, `org_${i}`)), held(100_000, 'org_a')];
+      const served = await h.rules.listEveryRule({ activeOnly: true }, BOOT);
+      expect(served.map((r) => [r.id, r.organization_id])).toEqual([[DECLARED.name, 'org_b']]);
     });
 
     it('the sweep keeps each organization’s served grants and revokes a grant in an organization no projection serves', async () => {

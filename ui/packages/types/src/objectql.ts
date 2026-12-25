@@ -2060,6 +2060,10 @@ export interface ObjectFormSchema extends BaseSchema {
   /**
    * Reset the form after a successful create so the user can enter another.
    * Ignored when `navigateOnSuccess` or `submitBehavior` is set.
+   *
+   * Left out, a create form that sits in a page (no `onSuccess` or
+   * `submitHandler` from its host) resets as well, and shows a line that names
+   * the new record and links to it. `false` keeps the saved values.
    */
   resetOnSuccess?: boolean;
 
@@ -5690,6 +5694,11 @@ export interface ObjectChartSchema extends BaseSchema {
    * underlying records, filtered by the clicked category, in a drawer
    * (default), a dialog, or the object's full list page. Absent means OFF; `{}`
    * is enough to turn it on.
+   *
+   * On a dataset chart split by a second dimension the records are filtered by
+   * the clicked category AND the clicked series. In an authored
+   * `drillDown.filter` of such a chart, `${event.series}` is the stored value
+   * of that second grouping; its label is `${event.seriesLabel}`.
    *
    * ⛔ `ChartDrillDown` from `@objectstack/spec/ui`, NOT this repo's wider
    * {@link DrillDownConfig}, and the difference is measured rather than

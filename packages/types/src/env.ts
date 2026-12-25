@@ -124,8 +124,34 @@ export function resolveMultiOrgEnabled(): boolean {
 }
 
 /**
+ * The postures a deployment may request: every one of `TENANCY_POSTURES` except
+ * `group`, which {@link resolveTenancyPosture} refuses.
+ */
+export const REQUESTABLE_TENANCY_POSTURES: readonly TenancyPosture[] =
+  TENANCY_POSTURES.filter((posture) => posture !== 'group');
+
+/**
+ * What an operator who asked for the `group` posture is told, by every surface
+ * that refuses it. It names `isolated` and never `single` as the way on for a
+ * deployment that holds several organizations: `single` draws no line between
+ * them.
+ */
+export const GROUP_POSTURE_REFUSAL =
+  "The 'group' tenancy posture is no longer available. "
+  + 'Set OS_TENANCY_POSTURE=isolated if this deployment holds several organizations. The data stays as it is: '
+  + 'each person works in one organization at a time and reaches the records of another one by switching to it. '
+  + 'Do not choose single for such a deployment: it draws no line between organizations. '
+  + 'To run several companies as one organization, model them as business units under '
+  + 'OS_TENANCY_POSTURE=single, on a deployment that holds one organization.';
+
+/** Whether `value` asks for the `group` posture, spelled as the resolver reads it. */
+export function isGroupPostureRequest(value: unknown): boolean {
+  return normalizeTenancyPosture(value) === 'group';
+}
+
+/**
  * [ADR-0105 D1] Resolve the deployment's REQUESTED tenancy posture —
- * `single` | `group` | `isolated`.
+ * `single` | `isolated`.
  *
  * `OS_TENANCY_POSTURE` is the canonical knob and generalizes the boolean
  * `OS_MULTI_ORG_ENABLED` it supersedes:
@@ -141,6 +167,11 @@ export function resolveMultiOrgEnabled(): boolean {
  * forbids, and the same reasoning behind ADR-0093 D5's refusal to boot into
  * undeclared degradation.
  *
+ * `group` THROWS too: the posture is closed to deployments. The refusal is here
+ * because every host reads its posture through this function, so it holds for
+ * `os serve`, for an embedded kernel and under `OS_ALLOW_DEGRADED_TENANCY`,
+ * which accepts a missing wall and never decides which posture is requested.
+ *
  * This resolves what the operator ASKED FOR. Whether the posture is actually
  * enforced is the `tenancy` service's answer (`isolationActive` / `degraded`).
  */
@@ -154,9 +185,12 @@ export function resolveTenancyPosture(): TenancyPosture {
     if (!posture) {
       throw new Error(
         `Invalid OS_TENANCY_POSTURE=${JSON.stringify(String(raw))}. ` +
-          `Expected one of: ${TENANCY_POSTURES.join(', ')} (or the legacy alias 'multi' = 'isolated'). ` +
+          `Expected one of: ${REQUESTABLE_TENANCY_POSTURES.join(', ')} (or the legacy alias 'multi' = 'isolated'). ` +
           'Refusing to boot rather than silently falling back to a posture with no organization wall.',
       );
+    }
+    if (posture === 'group') {
+      throw new Error(`OS_TENANCY_POSTURE=${JSON.stringify(String(raw))} is refused. ${GROUP_POSTURE_REFUSAL}`);
     }
     return posture;
   }
@@ -370,6 +404,10 @@ export interface ScheduledWorkPolicy {
    * leaves this unset. Set it only on a policy the HOST decided, as a whole,
    * non-empty sentence: it is shown verbatim where the deployment sentence
    * would otherwise be.
+   *
+   * It also says that the OFF is the host's: with `enabled: false` it stops a
+   * pull job a person starts by hand (`POST /automation/_sync-run`) as well,
+   * and is that refusal's sentence. The deployment's own switch does not.
    */
   readonly hostDisabledReason?: string;
 }

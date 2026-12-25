@@ -28,9 +28,9 @@
  */
 
 import * as React from 'react';
-import { useSearchParams, useNavigate, useParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
-import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate } from '@object-ui/react';
+import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
 import { Database, FileText } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -45,7 +45,8 @@ import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
-import { matchAppBySegment } from '../utils/index.js';
+import { matchAppBySegment, resolveHostAppSegment } from '../utils/index.js';
+import { documentHref } from './documentHref.js';
 import { parseUserFilterParams, applyUserFilterParams } from './userFilterUrlState.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { useRecordFormOpener } from './useRecordFormOpener.js';
@@ -297,10 +298,12 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   // reused rather than asked again; outside one it is the names-only scope. A
   // hand-rolled metadata context has no scope, and is read as it is.
   const metadata = useMetadata();
-  const { appName } = useParams();
+  const { appName, packageId } = useParams();
   const { currentAppName } = useNavigationContext();
   const dataSource = useAdapter();
   const navigate = useNavigate();
+  // The router's root href, basename included (`documentHref`).
+  const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
   // ADR-0105: group posture appends a trailing organization_id attribution
   // column to the object-derived default column set (reads span all orgs).
@@ -389,13 +392,14 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
     : cfg.recordAction === 'page' || cfg.recordAction === 'none'
       ? cfg.recordAction
       : 'drawer';
+  // The router path of a record: `navigate` adds the basename itself, a new tab
+  // needs `documentHref`. Studio's preview has no app route; there the app of
+  // the edited package hosts the record, else the app last open.
+  const recordAppSegment = appName ?? resolveHostAppSegment(metadata.apps as any[], packageId ?? currentAppName);
   const recordUrl = React.useCallback(
-    (id: string | number) => {
-      const seg = window.location.pathname.split('/');
-      const appSeg = seg[2] || '';
-      return `/apps/${appSeg}/${cfg.source}/record/${encodeURIComponent(String(id))}`;
-    },
-    [cfg.source],
+    (id: string | number) =>
+      `/apps/${recordAppSegment}/${cfg.source}/record/${encodeURIComponent(String(id))}`,
+    [recordAppSegment, cfg.source],
   );
   const navOverlay = useNavigationOverlay({
     navigation: { mode: recordAction === 'none' ? 'none' : recordAction },
@@ -408,7 +412,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       if (recordAction === 'none') return;
       const id = record?.id ?? record?._id;
       const isMod = !!(event && (event.metaKey || event.ctrlKey || event.button === 1));
-      if (isMod && id != null) { window.open(recordUrl(id), '_blank'); return; }
+      if (isMod && id != null) { window.open(documentHref(routerRootHref, recordUrl(id)), '_blank'); return; }
       // The drawer is URL-driven (?recordId=…) so it is shareable and
       // survives refresh — same convention as ObjectView.
       if (recordAction === 'drawer' && id != null) {
@@ -417,8 +421,19 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       }
       navOverlay.handleClick(record, event);
     },
-    [recordAction, recordUrl, navOverlay, setSearchParams],
+    [recordAction, recordUrl, routerRootHref, navOverlay, setSearchParams],
   );
+  // The grid's record link is a real anchor only where a host publishes the
+  // record's address, and only an anchor opens in a new tab on a Ctrl, Cmd or
+  // middle click. The page's own object alone: a lookup keeps its plain value.
+  const recordLinks = React.useMemo<RelatedRecordActionsValue>(() => {
+    const opens = (objectName: string) => recordAction !== 'none' && objectName === cfg.source;
+    return {
+      resolve: () => ({}),
+      recordHref: (objectName, id) => (opens(objectName) ? documentHref(routerRootHref, recordUrl(id)) : null),
+      openRecord: (objectName, id) => { if (opens(objectName)) handleRecordClick({ id }); },
+    };
+  }, [recordAction, cfg.source, routerRootHref, recordUrl, handleRecordClick]);
   const closeRecordDrawer = React.useCallback(() => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete('recordId'); return n; });
   }, [setSearchParams]);
@@ -761,22 +776,24 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-auto">
-        <ListView
-          schema={schema}
-          dataSource={listDataSource}
-          userFilterSelections={initialUfSelections}
-          onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-          onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
-          onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
-          onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
-          // objectstack#33317 — `none` (authored, or a list-only source)
-          // opens nothing, so the grid draws no record link and no Open.
-          rowOpensRecord={recordAction !== 'none'}
-          // Studio's preview has no form to open (`openRecordForm` absent):
-          // the button is drawn all the same, because it is what shows the
-          // author the switch and its position, and a click opens nothing.
-          onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
-        />
+        <RelatedRecordActionsProvider value={recordLinks}>
+          <ListView
+            schema={schema}
+            dataSource={listDataSource}
+            userFilterSelections={initialUfSelections}
+            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+            onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
+            onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
+            onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
+            // objectstack#33317 — `none` (authored, or a list-only source)
+            // opens nothing, so the grid draws no record link and no Open.
+            rowOpensRecord={recordAction !== 'none'}
+            // Studio's preview has no form to open (`openRecordForm` absent):
+            // the button is drawn all the same, because it is what shows the
+            // author the switch and its position, and a click opens nothing.
+            onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
+          />
+        </RelatedRecordActionsProvider>
       </div>
       {navOverlay.isOverlay && (
         <NavigationOverlay
@@ -803,13 +820,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
               objects={metadata.objects}
               // The drawer's Edit, which the record view draws on the reader's
               // edit right, opens the record form over the drawer. A record
-              // opened inside the drawer may be another object's.
-              onEdit={(rec, objectName, options) => {
+              // opened inside the drawer may be another object's. Studio's
+              // preview has no form to open, so its drawer offers no Edit
+              // (objectstack#43890).
+              onEdit={openRecordForm && ((rec, objectName, options) => {
                 const target = !objectName || objectName === objectDef.name
                   ? objectDef
                   : metadata.objects?.find((o: any) => o?.name === objectName);
-                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
-              }}
+                if (target && rec?.id != null) openRecordForm(target, rec.id, options);
+              })}
             />
           )}
         </NavigationOverlay>

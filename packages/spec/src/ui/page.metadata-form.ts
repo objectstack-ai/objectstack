@@ -113,7 +113,7 @@ export const pageForm = defineMetadataForm({
     {
       name: 'interface',
       label: 'Interface (list pages)',
-      description: 'Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
+      description: 'Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
       collapsible: true,
       // Primary content for a list page — open by default (still collapsible).
       collapsed: false,
@@ -151,7 +151,15 @@ export const pageForm = defineMetadataForm({
               // widgets (no `type` here).
               fields: [
                 { field: 'field', label: 'Field' },
-                { field: 'order', label: 'Direction' },
+                {
+                  field: 'order',
+                  label: 'Direction',
+                  // Named, or the select lists the raw `asc` / `desc`.
+                  options: [
+                    { value: 'asc', label: 'Ascending' },
+                    { value: 'desc', label: 'Descending' },
+                  ],
+                },
               ],
             },
             { field: 'levels', helpText: 'Hierarchy levels to display (tree-like sources)' },
