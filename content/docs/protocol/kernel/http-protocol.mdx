@@ -819,8 +819,9 @@ carries `object`, and each of its `rows` is masked by its own object's fields. T
 empty: restore, purge and empty stay per object.
 
 A restore that cannot write the entry back answers with the reason and writes nothing.
-Every reason but one, the parent loop below, is a `409`: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
-`RESTORE_PACKAGE_UNINSTALLED`, `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
+Every reason but one, the parent loop below, is a `409`:
+`RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`, `RESTORE_PACKAGE_UNINSTALLED`,
+`RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
 the parent's entry (`parentEntryId`) so it can be restored first, or
 `RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete ended that
 approval (it cancelled the pending request, or, when the delete landed between two steps of an
