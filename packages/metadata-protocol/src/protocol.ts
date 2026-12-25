@@ -604,6 +604,7 @@ import {
     getServedMetaItem,
     getViewItemsWithStoredForms,
     readFlattenedMetaItems,
+    type ServedListOptions,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
 import { getMetaItem, getMetaItemForExecution, readMetaItem } from './protocol-meta-item-reads.js';
@@ -3465,11 +3466,12 @@ export class ObjectStackProtocolImplementation implements
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
      * matches nothing is absent, and only the named items are decorated.
      * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
-     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}). [#45509]
+     * `options` is for an in-process reader only ({@link ServedListOptions}).
      */
-    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request, options);
     }
 
     /**
@@ -3685,9 +3687,10 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective', rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,
     ) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows);
+        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows, options);
     }
 
     /**
