@@ -76,6 +76,7 @@ import { Button, cn } from '@object-ui/components';
 import { Check, X, Loader2 } from 'lucide-react';
 import {
   useInlineEdit,
+  useOpenRowEdit,
   usePredicateScope,
   useRecordContext,
   useSafeFieldLabel,
@@ -624,6 +625,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   // list cell beside the drawer, another tab): the draft stays as typed and
   // Save writes it over the record as it is now, so the bar says so.
   const editing = !!inline?.editing;
+  // The page's own re-read waits for the session, its save included. A `field`
+  // face's host holds it itself: it outlives this bar, which its layers remount.
+  useOpenRowEdit(recordId, editing && face === 'bar' && canAtomic && !onFieldSave);
   const dataVersion = typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
   const [editBase, setEditBase] = React.useState<{ version: string | undefined } | null>(null);
   React.useEffect(() => {
