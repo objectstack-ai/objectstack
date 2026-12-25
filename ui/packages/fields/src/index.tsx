@@ -619,6 +619,15 @@ function isPlainObjectValue(value: unknown): value is Record<string, unknown> {
 
 import { resolveFieldCurrency, summaryDeclaresCurrency } from './currency.js';
 export { withFollowedParentObject, FOLLOWED_PARENT_OBJECT_KEY } from './currency.js';
+// ADR-0144 D6, ADR-0158 U7 R1 — which totals are honest over a measure whose
+// unit each record names, for every face that totals one.
+export {
+  isMeasureAggregate,
+  recordMeasureUnit,
+  recordMeasureUnitField,
+  requiredAggregateGrouping,
+  type MeasureFieldLike,
+} from './recordMeasureUnit.js';
 import { resolveFormulaValueType } from './formulaValueType.js';
 // The face a `formula` / `summary` cell draws its result as, for a surface
 // that decides something before the cell draws (objectstack#37008).
