@@ -65,14 +65,12 @@ export function newDigitLimits(
     const name = columnMap[column] ?? column;
     const [before, field] = [held?.[name], saved[name]];
     if (!before || field?.scale === undefined || !narrows(before, field)) return [];
-    const limits = [
-      field.scale === 0 ? 'whole numbers only' : `at most ${field.scale} decimal place${field.scale === 1 ? '' : 's'}`,
-      ...(field.precision === undefined ? [] : [`at most ${field.precision} digits in total`]),
-    ];
+    const places = field.scale === 0 ? 'whole numbers only' : `at most ${field.scale} decimal place${field.scale === 1 ? '' : 's'}`;
+    const total = field.precision === undefined ? '' : ` and at most ${field.precision} digits in total`;
     return [{
       column,
       remoteType,
-      note: `field '${name}' has a new limit, taken from this column: ${limits.join(', ')} — a write with more digits is refused, not rounded`,
+      note: `field '${name}' now takes ${places}${total}, as this column declares. A write with more is refused, not rounded.`,
     }];
   });
 }

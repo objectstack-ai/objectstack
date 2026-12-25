@@ -157,6 +157,23 @@ named by this rule. If you imported the table under a `name` of your own, give t
 again; without it, a second object is made. Do the same if a Node.js upgrade on the server changes
 how a Chinese table name is split into words, and so the name an import gives it.
 
+**An imported number field takes the digits its column declares.** An import stores a `numeric(12,2)`
+column as a `number` field with `precision: 12` and `scale: 2`, and an integer column with `scale: 0`.
+On an object that allows writes, a value with more is refused with `400 VALIDATION_FAILED` and the
+field's `max_scale` or `max_precision`, for example "Amount must have at most 2 decimal places (got 3)".
+Without the limit, PostgreSQL and MySQL round such a value and report it as saved. A column that
+declares no digits, such as `double precision` or a bare `numeric` on PostgreSQL, gives the field no
+limit. A bare `numeric` on MySQL is `decimal(10,0)`: MySQL keeps whole numbers in it, so the field
+takes whole numbers only.
+
+An object imported before this has no limits until you import its table again. That import's `review`
+then names each field that takes fewer digits than before, in Studio's import window, in the results of
+"Import selected" and in the answer of `import_object`. Look at the flows and integrations that write
+such a field, and round there: in a flow, `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }`
+for two places. SQLite does not hold a column to the digits it declares, so a row there can keep a longer value.
+It still opens, and its other fields still save. A list shows the declared places: 12.3 as 12.30, and
+a stored 4.5 in a whole-number column as 5.
+
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
 its schema. When an object of that name exists and reads another table, sits on another datasource, or

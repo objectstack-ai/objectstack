@@ -1,0 +1,30 @@
+---
+'@objectstack/service-datasource': patch
+'@objectstack/spec': patch
+'@object-ui/app-shell': patch
+---
+
+feat(service-datasource)!: an import stores the digits its columns declare
+
+Clause-②: yes (narrowing)
+Metadata-protocol: none
+Skills-docs: none — no published skill teaches what an import stores; `content/docs/data-modeling/external-datasources.mdx` carries the rule and is updated here
+
+**BREAKING** Importing an external table now stores each number column's declared digits on the field: `numeric(12,2)` becomes `precision: 12, scale: 2`, and an integer column gets `scale: 0`. A write into a writable imported table with more digits than that is refused instead of silently rounded by the source. Before, PostgreSQL and MySQL stored 19.995 as 20 and the write answered as saved.
+
+Who meets it: a flow, form, integration or sync that writes a computed amount, such as a price times a rate, into a table imported **with writes allowed**. It begins to fail after the table is **next imported**; an object that is not imported again stays as it is, and so does a read-only one, which takes no writes. The answer is `400 VALIDATION_FAILED` with `max_scale` ("Amount must have at most 2 decimal places (got 3)") or `max_precision` ("Amount must have at most 12 digits in total, counting 2 decimal places (got 13)"), and nothing is stored.
+
+Fix: round where the value is computed, to the places the column keeps.
+
+- FROM `amount: { dialect: 'cel', source: 'price * 0.15' }`
+- TO `amount: { dialect: 'cel', source: 'round(price * 0.15 * 100.0) / 100.0' }`, or `round(price * 0.15)` for a whole-number column
+
+What else to know:
+
+- The import that brings the limits says so: its `review` names every field that takes fewer digits than before. Studio shows these notes in the import window and in the results of "Import selected".
+- Whole-number columns take whole numbers only. This includes a bare `numeric` on MySQL, which MySQL itself stores as `decimal(10,0)`.
+- SQLite does not round, so there a write is refused that SQLite would have kept, and older rows can hold longer values. They still open and their other fields still save.
+- Lists show the declared places: 12.3 reads 12.30, and a longer value kept by SQLite reads rounded (4.5 in a whole-number column reads 5).
+- A drafted definition (`os datasource introspect`, Studio's generated source) is as before: it reports the digits beside the fields and does not write them.
+
+<!-- adr-0087: registered imported-columns-keep-their-declared-digits -->
