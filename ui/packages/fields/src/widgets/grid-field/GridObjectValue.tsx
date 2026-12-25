@@ -21,6 +21,7 @@
 import React from 'react';
 import type { AddressValue } from '@objectstack/spec/data';
 import { FILE_REFERENCE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/browser-safe';
+import { cn } from '@object-ui/components';
 import { coerceToSafeValue, getCellRenderer } from '../../index.js';
 import { formatAddress } from '../address-format.js';
 import type { GridColumn } from '../GridField.js';
@@ -52,12 +53,17 @@ export function objectTypeOf(c: GridColumn, value: unknown, defs: FieldDefs): st
  * The list's cell for `value`, read whole: a list keeps one line and cuts it,
  * a line table's cell wraps as its other texts do. A very long value stops
  * after three lines on the screen, where its `title` holds the rest, and
- * prints to its end.
+ * prints to its end. Coordinates stay on one line of the screen.
  */
 export function GridObjectValue({ c, type, value, defs }: { c: GridColumn; type: string; value: unknown; defs: FieldDefs }) {
   const Cell = getCellRenderer(type);
   return (
-    <div className="text-sm [&_.truncate]:line-clamp-3 [&_.truncate]:whitespace-normal [&_.truncate]:[overflow-wrap:anywhere] print:[&_.truncate]:line-clamp-none">
+    <div
+      className={cn(
+        'text-sm [&_.truncate]:line-clamp-3 [&_.truncate]:whitespace-normal [&_.truncate]:[overflow-wrap:anywhere] print:[&_.truncate]:line-clamp-none',
+        type === 'location' && 'whitespace-nowrap print:whitespace-normal',
+      )}
+    >
       <Cell value={value} field={{ name: c.name, ...(defs?.[c.name] as object | undefined), type } as never} />
     </div>
   );
