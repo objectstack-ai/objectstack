@@ -11,6 +11,6 @@ When an administrator who was not an approver on a step reassigned it with **Rea
 
 Where several people were still pending, the step still moves to the new approver in one act, replacing all of them. The history now keeps one `reassign` row per person replaced, with the same time, administrator and comment, so each of them is named. The new approver is notified once.
 
-A step with one approver left also keeps that approver's group when an administrator hands it on, as it already did when the approver handed it on, so the new approver's approval counts for the group.
+On a step where every approver or every group must approve, an administrator who hands on the last pending slot now hands on what it counts for too, as an approver handing on their own slot already did. The new approver's approval completes the step. Before, that approval put the step back on the earlier approver.
 
 A reassign by an approver, one that names `from`, and one made by the system record what they did before. Rows already stored are not changed.

@@ -490,6 +490,15 @@ describe('a reassignment on the record activity stream', () => {
       expect(out.request.status).toBe('approved');
     });
 
+    it('CONTROL: moves and records only the slot the administrator names', async () => {
+      const rig = await boot();
+      await withHandoffPeople(rig);
+      const requestId = await openOnTwo(rig, `${SHEET}_handoff_two_named`);
+      const moved = await rig.svc.reassign(requestId, { actorId: ADMIN, from: SECOND, to: OTHER }, asAdmin());
+      expect(moved.request.pending_approvers).toEqual([APPROVER, OTHER]);
+      expect((await reassignRowsOf(rig, requestId)).map((a) => [a.reassign_from, a.reassign_to])).toEqual([[SECOND, OTHER]]);
+    });
+
     it('leaves no row and the slate as it was when one of the rows cannot be recorded', async () => {
       const rig = await boot();
       await withHandoffPeople(rig);

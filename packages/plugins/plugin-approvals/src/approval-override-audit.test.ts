@@ -217,6 +217,16 @@ describe('approval override audit marker (#4466)', () => {
     expect((await svc.listActions(system.id, SYS)).at(-1)).toMatchObject({ reassign_from: 'sweeper', reassign_to: 'u7' });
   });
 
+  it.each(['unanimous', 'per_group'] as const)('hands on what the last pending slot counts for: the new approver completes a %s step', async (behavior) => {
+    const req = await svc.openNodeRequest(staffedInput({
+      config: { approvers: [{ type: 'user' as const, value: 'u9', group: 'finance' }], behavior, lockRecord: true },
+    }), SUBMITTER);
+    await svc.reassign(req.id, { actorId: 'root', to: 'u7' }, ADMIN);
+    const NEW_APPROVER = { userId: 'u7', tenantId: 't1', positions: [], permissions: [] } as any;
+    const out = await svc.decideNode(req.id, { decision: 'approve', actorId: 'u7' }, NEW_APPROVER);
+    expect([out.finalized, out.request.status, out.request.pending_approvers]).toEqual([true, 'approved', []]);
+  });
+
   it('names no slot as handed over when nobody was pending', async () => {
     const req = await svc.openNodeRequest(staffedInput(), SUBMITTER);
     engine._tables['sys_approval_request'].find((r) => r.id === req.id)!.pending_approvers = null;
