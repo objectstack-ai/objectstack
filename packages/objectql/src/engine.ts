@@ -5035,8 +5035,7 @@ export class ObjectQL implements IObjectQLEngine {
    * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
    * a caller then restores only an entry it deleted unless it holds
    * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. The body
-   * lives in `recycle-bin/restore.ts`, its docblock with it.
+   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;

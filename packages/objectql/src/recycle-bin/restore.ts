@@ -730,7 +730,8 @@ async function judgeParentLoops(
  * is the engine's, as the caller, and sorts by `field`, so a caller who may not
  * query the field is refused as a listing sorted by it is. A read that is
  * refused, or fails, names nothing: the restore is refused either way, and only
- * its sentence says less. The system, and a call with no context, may name all.
+ * its sentence says less. The system's own read returns every one; a call with
+ * no context has no caller to read as, and may name all.
  */
 async function readableRecords(
   this: Pick<RecycleBinRestoreHost, 'find'>,
@@ -739,7 +740,7 @@ async function readableRecords(
   ids: readonly string[],
   context: ExecutionContext | undefined,
 ): Promise<ReadonlySet<string>> {
-  if (!context || context.isSystem === true) return new Set(ids);
+  if (!context) return new Set(ids);
   try {
     const rows = await this.find(object, { where: { id: { $in: [...ids] } }, fields: ['id', field], orderBy: [{ field }], limit: ids.length, context });
     return new Set(rows.filter((row) => Object.prototype.hasOwnProperty.call(row, field)).map((row) => String(row.id)));

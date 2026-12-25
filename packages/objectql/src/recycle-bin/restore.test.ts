@@ -1162,13 +1162,13 @@ describe('a restore that would close a parent loop', () => {
     expect(message).not.toContain('secret');
   });
 
-  it('names a re-linked record and the parent when the caller reads them, in one read, and to the system with none', async () => {
+  it('names a re-linked record and the parent when the caller, or the system, reads them, in one read', async () => {
     const { made, entryId } = await deleteMiddle();
     await move(made, 'x', 'b');
-    for (const [options, reads] of [[ORG1_USER, ['find']], [SYSTEM, []]] as const) {
+    for (const options of [ORG1_USER, SYSTEM]) {
       made.dispatches.length = 0;
       expect(await refusal(made, entryId, options)).toContain("'a' would come back with 'x' as its Parent, and 'x' would then sit below 'a', which makes a loop ('a' → 'x' → 'b' → 'a')");
-      expect(made.dispatches.filter((d) => d.operation !== 'restore').map((d) => d.operation)).toEqual(reads);
+      expect(made.dispatches.filter((d) => d.operation !== 'restore').map((d) => d.operation)).toEqual(['find']);
       expect(await valueOf(made, entryId, options)).toMatchObject({ value: 'x' });
     }
   });
