@@ -27,10 +27,11 @@ import type { BatchUpdateResponse } from '@objectstack/spec/api';
 
 /**
  * The status of a refusal by an operation of `POST /batch`, or by the work
- * between two of them, where the save runs in a short transaction. A page that read discovery before those were switched
- * on takes 404, 405 and 501 from this door as "no transactions here", and then
- * saves the records one by one, without the one that was refused. So an
- * operation is refused with 422 there. The code and the sentence stay.
+ * between two of them, where the save runs in a short transaction. A page that
+ * read discovery before those were switched on takes 404, 405 and 501 from this
+ * door as "no transactions here", and then saves the records one by one, without
+ * the one that was refused. So 422 is answered there. The code and the sentence
+ * stay.
  */
 export function operationRefusalStatus(status: number, inShortTransaction: boolean): number {
     return inShortTransaction && (status === 404 || status === 405 || status === 501) ? 422 : status;

@@ -563,6 +563,15 @@ like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's
 own, `…/setup-access/en` and `…/setup-access/zh-Hans`: app-shell reads them
 where one of these dialogs opens on a two-language surface (Studio).
 
+## The `chart-notes` namespace — what a chart says when it cannot draw everything
+
+`chartNotes.*` holds the sentences a chart draws in place of its plot, or under
+it, when its metadata or its rows give it something it cannot draw. They live in
+[`src/namespaces/chart-notes/`](./src/namespaces/chart-notes/index.ts), reached
+through the `@object-ui/i18n/namespaces/chart-notes` subpath:
+`useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
+frame. A chart that draws everything never asks for them.
+
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in

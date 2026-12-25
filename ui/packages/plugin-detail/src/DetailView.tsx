@@ -58,7 +58,7 @@ import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPerc
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext } from './provisionalRecord';
-import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';
 import { chipTakesCellRenderer } from './summaryChipRenderers';
 import { summaryChipPercentPoints } from './summaryChipPercent';
@@ -612,14 +612,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
    *
    * Render-only: the record read above keeps `schema`'s lists (a `$expand`
    * built from what is drawn would refetch whenever the verdict moved), and
-   * the verdict is the SAVED record's, as on the details body.
+   * the verdict is the saved record's, or while the record is edited in place
+   * the edited values', as on the details body.
    */
   const predicateScope = usePredicateScope();
   const drawn = React.useMemo(() => {
     const gate: FieldPredicateGate = {
       objectFields,
-      record: lazyPredicateRecord(data, objectFields),
-      scope: predicateScope,
+      gate: recordPredicateGate(data, objectFields, predicateScope, editedValues),
       where: (n) => `field '${n}' of detail-view on object '${schema.objectName ?? ''}'`,
     };
     const dropSection = <S extends { fields: unknown[] }>(section: S): S => ({
@@ -632,7 +632,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       sectionGroups: schema.sectionGroups?.map((group) => ({ ...group, sections: group.sections.map(dropSection) })),
       shows: (name: string) => dropFieldPredicateHidden([name], gate).length === 1,
     };
-  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, predicateScope]);
+  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, editedValues, predicateScope]);
 
   // Fire onDataLoaded whenever the record changes so hosts can publish it
   // (e.g. to the navigation breadcrumb or document title).

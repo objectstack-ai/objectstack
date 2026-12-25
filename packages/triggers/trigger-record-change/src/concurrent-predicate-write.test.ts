@@ -86,6 +86,9 @@ for (const cell of CELLS) {
       trigger.start({ flowName: 'batch', object: BATCH, event: 'record-after-delete' }, async (ctx: AutomationContext) => {
         starts.push(`batch:${String((ctx.record as { id?: unknown } | undefined)?.id)}`);
       });
+      trigger.start({ flowName: 'line', object: BATCH_LINE, event: 'record-after-delete' }, async (ctx: AutomationContext) => {
+        starts.push(`line:${String((ctx.record as { id?: unknown } | undefined)?.id)}`);
+      });
       servers.push(engine);
     };
     const seed = async (count: number) => {
@@ -161,6 +164,25 @@ for (const cell of CELLS) {
       });
     }
 
+    // [#44872] The lines are deleted by a set of ids, inside the unit the parent's
+    // delete opens. MySQL must not wait there for the lines of the other parent.
+    it.each([40, 200, 450])('two servers delete different records with %i lines each: both are deleted', async (lines) => {
+      const knex = (drivers[0] as unknown as { knex: any }).knex;
+      for (let round = 0; round < 6; round++) {
+        await knex(BATCH_LINE).del();
+        await knex(BATCH).del();
+        const batches = Array.from({ length: servers.length * 2 }, (_, i) => `p${i}`);
+        await knex(BATCH).insert(batches.map((b) => ({ id: b, is_low: false })));
+        const rows = Array.from({ length: lines * batches.length }, (_, i) => ({ id: `l${String(i).padStart(5, '0')}`, batch: batches[i % batches.length] }));
+        for (let i = 0; i < rows.length; i += 300) await knex(BATCH_LINE).insert(rows.slice(i, i + 300));
+        starts.length = 0;
+        const answers = await Promise.allSettled(batches.map((b, i) => servers[i % servers.length]!.delete(BATCH, { where: { id: b }, context: SYS } as never)));
+        expect(answers.filter((answer) => answer.status === 'rejected')).toEqual([]);
+        expect(await knex(BATCH_LINE).select('id')).toEqual([]);
+        expect(starts.filter((start) => start.startsWith('line:')).sort()).toEqual(rows.map((row) => `line:${row.id}`));
+      }
+    });
+
     it('a delete that walks a cascade starts nothing for a batch another writer took after the read', async () => {
       const knex = (drivers[0] as unknown as { knex: any }).knex;
       await knex(BATCH).insert(['b1', 'b2', 'b3'].map((b) => ({ id: b, is_low: false })));
@@ -168,7 +190,7 @@ for (const cell of CELLS) {
       starts.length = 0;
       between = () => drivers[drivers.length - 1]!.updateMany(BATCH, { object: BATCH, where: { id: 'b2' } } as never, { is_low: true });
       expect(Number(await servers[0]!.delete(BATCH, { where: { is_low: false }, multi: true, context: SYS } as never))).toBe(2);
-      expect([...starts].sort()).toEqual(['batch:b1', 'batch:b3']);
+      expect([...starts].sort()).toEqual(['batch:b1', 'batch:b3', 'line:l_b1', 'line:l_b3']);
       expect((await knex(BATCH_LINE).select('id')).map((r: { id: string }) => r.id)).toEqual(['l_b2']);
     });
   });

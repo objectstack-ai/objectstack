@@ -431,6 +431,7 @@ export function registerSecurityService(
             scopes: [],
             placeableBusinessUnitIds: [],
             assignablePositions: [],
+            removableAssignments: [],
           };
         }
         // The caller's context, not just their sets: the gate resolves every

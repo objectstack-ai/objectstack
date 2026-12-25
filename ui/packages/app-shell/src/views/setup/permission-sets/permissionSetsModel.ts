@@ -264,6 +264,40 @@ export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectF
   return { ...def, objects };
 }
 
+/** A shortcut over a whole object row. Export is a grant of its own: only its own box turns it on. */
+export type ObjectBulkAction = 'all' | 'read' | 'crud' | 'none';
+const BULK_GRANTS: Record<Exclude<ObjectBulkAction, 'none'>, readonly ObjectFlag[]> = {
+  read: ['allowRead'],
+  crud: ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete'],
+  all: ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords'],
+};
+/** What a shortcut clears, in an order in which no box brings back one already cleared. */
+const BULK_CLEARS: readonly ObjectFlag[] = [
+  'modifyAllRecords',
+  'viewAllRecords',
+  'allowTransfer',
+  'allowDelete',
+  'allowEdit',
+  'allowCreate',
+];
+
+/**
+ * One object row set by a shortcut, box by box, so it holds what the boxes
+ * would: a depth goes only where View All or Modify All is ticked, and every
+ * key the table does not draw stays. `none` leaves an empty row, since nothing
+ * is granted that a depth or Export could narrow.
+ */
+export function withObjectBulk(def: SetDefinition, object: string, action: ObjectBulkAction): SetDefinition {
+  if (action === 'none') return { ...def, objects: { ...(def.objects ?? {}), [object]: {} } };
+  const grants = BULK_GRANTS[action];
+  let next = def;
+  for (const flag of BULK_CLEARS) {
+    if (!grants.includes(flag) && next.objects?.[object]?.[flag] === true) next = withObjectFlag(next, object, flag, false);
+  }
+  for (const flag of grants) next = withObjectFlag(next, object, flag, true);
+  return next;
+}
+
 /**
  * The depths View All / Modify All dropped from a row, kept on the row under a
  * symbol key: object spread carries it from edit to edit, while the saved body
@@ -384,6 +418,39 @@ export function withFieldAccess(
   if (access === 'edit') delete fields[key];
   else fields[key] = { ...(fields[key] ?? {}), readable: access === 'read', editable: false };
   return { ...def, fields };
+}
+
+/** The row condition of one field entry; `''` when it has none. */
+export function fieldConditionOf(def: SetDefinition, object: string, field: string): string {
+  const when = def.fields?.[`${object}.${field}`]?.when;
+  return typeof when === 'string' ? when : '';
+}
+
+/** One field entry's row condition, on a row the set already names. A blank one is taken off: the spec refuses it. */
+export function withFieldCondition(def: SetDefinition, object: string, field: string, when: string): SetDefinition {
+  const key = `${object}.${field}`;
+  const row = def.fields?.[key];
+  if (!row) return def;
+  const { when: _dropped, ...rest } = row;
+  return { ...def, fields: { ...def.fields, [key]: when.trim() === '' ? rest : { ...rest, when } } };
+}
+
+/**
+ * {@link withFieldAccess} where the table draws the condition too: Edit ticked
+ * on a conditional row keeps the row, which now grants the edit on the records
+ * the condition matches, and Read taken off takes the condition with it (the
+ * spec refuses one beside Read off).
+ */
+export function withConditionalFieldAccess(
+  def: SetDefinition,
+  object: string,
+  field: string,
+  access: 'edit' | 'read' | 'none',
+): SetDefinition {
+  if (fieldConditionOf(def, object, field) === '' || access === 'read') return withFieldAccess(def, object, field, access);
+  if (access === 'none') return withFieldAccess(withFieldCondition(def, object, field, ''), object, field, access);
+  const key = `${object}.${field}`;
+  return { ...def, fields: { ...def.fields, [key]: { ...def.fields?.[key], readable: true, editable: true } } };
 }
 
 /** The system functions granted, as a set of names. */

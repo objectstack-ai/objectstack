@@ -11,6 +11,7 @@
 import type { DriverOptions, ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import {
   MongoClient,
   Db,
@@ -60,6 +61,19 @@ import { isStandaloneHello, refusalForUnitFault, standaloneStoreWarning } from '
 import { createLogger, type Logger } from '@objectstack/core';
 
 const DEFAULT_ID_LENGTH = 16;
+
+/**
+ * [#44872] The isolation levels a MongoDB transaction gives, with the read
+ * concern that gives each. `undefined` is the client's own: such a transaction
+ * reads committed documents only. One snapshot for the whole transaction, on a
+ * sharded cluster too, takes read concern `snapshot`.
+ */
+const READ_CONCERNS: ReadonlyMap<string, 'snapshot' | undefined> = new Map<IsolationLevel, 'snapshot' | undefined>([
+  ['read_uncommitted', undefined],
+  ['read_committed', undefined],
+  ['repeatable_read', 'snapshot'],
+  ['snapshot', 'snapshot'],
+]);
 
 /**
  * Drop every own key whose value is `undefined` (#9276).
@@ -759,9 +773,25 @@ export class MongoDBDriver implements IDataDriver {
   // Transactions
   // ===========================================================================
 
-  async beginTransaction(_options?: { isolationLevel?: string }): Promise<ClientSession> {
+  /**
+   * [#44872] The level asked for picks the transaction's read concern
+   * ({@link READ_CONCERNS}). MongoDB has nothing as strict as `serializable`, so
+   * that is refused before a session is opened.
+   */
+  async beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<ClientSession> {
+    const asked = options?.isolationLevel;
+    if (asked !== undefined && !READ_CONCERNS.has(asked)) {
+      throw Object.assign(
+        new Error(
+          `MongoDB cannot run a transaction at the isolation level "${asked}". It gives: ${[...READ_CONCERNS.keys()].join(', ')}. ` +
+            'Nothing was opened. Ask for one of those, or for none.',
+        ),
+        { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 },
+      );
+    }
+    const level = asked && READ_CONCERNS.get(asked);
     const session = this.client.startSession();
-    session.startTransaction();
+    session.startTransaction(level && { readConcern: { level } });
     return session;
   }
 

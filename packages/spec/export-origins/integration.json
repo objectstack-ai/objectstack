@@ -78,6 +78,7 @@
     "RetryConfigParsed": "src/integration/connector.zod.ts#RetryConfigParsed (type)",
     "RetryConfigSchema": "src/integration/connector.zod.ts#RetryConfigSchema (const)",
     "connectorFetchOptions": "src/integration/connector-fetch-policy.ts#connectorFetchOptions (function)",
+    "connectorForm": "src/integration/connector.metadata-form.ts#connectorForm (const)",
     "defineConnector": "src/integration/connector.zod.ts#defineConnector (function)",
     "isConnectorCredentialRejected": "src/integration/connector-provider-errors.ts#isConnectorCredentialRejected (function)",
     "isConnectorUpstreamChanged": "src/integration/connector-provider-errors.ts#isConnectorUpstreamChanged (function)",
