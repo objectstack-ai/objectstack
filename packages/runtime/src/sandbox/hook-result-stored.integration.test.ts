@@ -142,6 +142,19 @@ describe('a change that cannot be carried back says that the write is stored exa
     expect(says(err)).toEqual({ message: false, userMessage: false });
   });
 
+  it.each([['a change that cannot be carried back', UNCARRIED], ['an answer of the wrong shape', WRONG.update]])('an update of a row that went away before its statement stored nothing: %s', async (_what, source) => {
+    const ql = await boot([{ name: 'shape', object: THING.name, events: ['afterUpdate'], onError: 'log', body: { language: 'js', source } }]);
+    const seen: unknown[] = [];
+    // Another writer removes the row after the engine has read it.
+    ql.registerHook('beforeUpdate', async () => { await ql.getDriverForObject(THING.name)!.delete(THING.name, 'r1'); }, { object: THING.name });
+    ql.registerHook('afterUpdate', async (ctx: any) => { seen.push(ctx.result); }, { object: THING.name, priority: 1 });
+    const err = (await write(ql, 'update', THING.name, SYS.context).then(() => undefined, (e) => e)) as Row;
+    expect(seen).toEqual([null]);
+    expect(err).toBeInstanceOf(Error);
+    expect(await ql.find(THING.name, SYS)).toEqual([]);
+    expect(says(err)).toEqual({ message: false, userMessage: false });
+  });
+
   it('a read stores nothing', async () => {
     const ql = await boot([{ name: 'shape', object: THING.name, events: ['afterFind'], onError: 'log', body: { language: 'js', source: UNCARRIED } }]);
     for (const read of [ql.find(THING.name, SYS), ql.findOne(THING.name, { where: { id: 'r1' }, ...SYS })]) {

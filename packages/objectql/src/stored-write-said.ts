@@ -16,12 +16,12 @@
  * open means the row is already committed. One open means that whoever opened it
  * decides, so nothing is said.
  *
- * Nothing is said either where the engine's own answer names no written row: an
- * update by id that the driver answers with `null`, a delete with `false`. The
- * row went away between the engine's read and its statement. A `null` can also
- * mean that the update moved the row out of the caller's reach. The answer does
- * not tell the two apart, and a caller told of a write that did not happen
- * would lose it.
+ * Nothing is said either of an update by id whose own answer, before any hook,
+ * is `null`: the row went away between the engine's read and its statement, or
+ * the update moved it out of the caller's reach. The answer does not tell the
+ * two apart, and a caller told of a write that did not happen would lose it. (A
+ * delete by id of a row that went away is refused as not found, and no `after*`
+ * hook runs.)
  *
  * Where it is stored the error says so twice: in its `message`, for a caller in
  * process and for the log, and in its `userMessage`, the one text of an
@@ -36,11 +36,11 @@ import type { HookContext } from '@objectstack/spec/data';
 import { storedHookRow } from './hook-stored-row.js';
 import { openTransactionKind } from './open-transaction.js';
 
-/** The write events: how each is named, the sentence its caller reads, and the engine's answer that names no written row. A read stores nothing. */
-const WRITES: Readonly<Record<string, { stored: string; messageKey: string; none?: null | false }>> = {
+/** The write events: how each is named, and the sentence its caller reads. A read stores nothing. */
+const WRITES: Readonly<Record<string, { stored: string; messageKey: string }>> = {
   afterInsert: { stored: 'insert of OBJECT is stored', messageKey: 'record_saved_unanswered' },
-  afterUpdate: { stored: 'update of OBJECT is stored', messageKey: 'record_saved_unanswered', none: null },
-  afterDelete: { stored: 'delete of OBJECT is done', messageKey: 'record_deleted_unanswered', none: false },
+  afterUpdate: { stored: 'update of OBJECT is stored', messageKey: 'record_saved_unanswered' },
+  afterDelete: { stored: 'delete of OBJECT is done', messageKey: 'record_deleted_unanswered' },
 };
 
 /** What the sentence for the end user is written with. `label` never is the object's API name, which no user knows. */
@@ -62,7 +62,7 @@ export function sayStoredWrite(
   const event = String(context.event);
   const write = Object.prototype.hasOwnProperty.call(WRITES, event) ? WRITES[event] : undefined;
   if (!write || openTransactionKind(engine, context.transaction) !== 'none') return false;
-  if (write.none !== undefined && storedHookRow(context as HookContext).result === write.none) return false;
+  if (event === 'afterUpdate' && storedHookRow(context as HookContext).result === null) return false;
   // Double quotes: a quoted 'object' beside a "not" reads as an unknown object
   // to the data door's message heuristic, which answers it 404.
   err.message += ` The ${write.stored.replace('OBJECT', () => `"${String(context.object)}"`)}: do not send it again.`;

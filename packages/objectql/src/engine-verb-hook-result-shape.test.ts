@@ -397,6 +397,63 @@ describe('#16231 delete — a value outside the declaration is refused', () => {
 });
 
 // ---------------------------------------------------------------------------
+// insert
+// ---------------------------------------------------------------------------
+
+describe('insert: a hook that leaves no record, and the record that is answered', () => {
+  /** An engine whose `afterInsert` hooks are `hooks`, in that order, and what it warned of. */
+  async function inserting(...hooks: Array<(ctx: any) => void>) {
+    const engine = await makeEngine();
+    const warned: any[][] = [];
+    (engine as any).logger.warn = (...args: any[]) => { warned.push(args); };
+    hooks.forEach((hook, i) => engine.registerHook('afterInsert', hook, { object: 'task', priority: 100 + i } as any));
+    return { engine, warned: () => warned.filter(([message]) => String(message).includes('afterInsert')) };
+  }
+  // A system write: `id` is read-only on this object.
+  const SYS = { context: { isSystem: true } } as any;
+  const a = { id: 'a', name: 'A' };
+  const b = { id: 'b', name: 'B' };
+
+  describe.each([['null', null], ['undefined', undefined]])('%s', (_label, nothing) => {
+    const leave = (ctx: any) => { ctx.result = nothing; };
+
+    it('one row, rows in a batch and rows in a partial batch each answer their own record', async () => {
+      const { engine } = await inserting(leave);
+      expect(await engine.insert('task', { ...a }, SYS)).toMatchObject(a);
+      expect(await engine.insert('task', [{ ...a }, { ...b }], SYS)).toMatchObject([a, b]);
+      expect(await (engine as any).insertMany('task', [{ ...a }, { ...b }], SYS)).toMatchObject([{ ok: true, record: a }, { ok: true, record: b }]);
+    });
+
+    it('one insert warns once, naming the object and how many rows', async () => {
+      const { engine, warned } = await inserting(leave);
+      await engine.insert('task', [{ ...a }, { ...b }], SYS);
+      expect(warned()).toEqual([[expect.stringContaining("'task'"), { object: 'task', rows: 2 }]]);
+    });
+
+    it('a later hook reads what the earlier one left, and may still answer a record', async () => {
+      const seen: unknown[] = [];
+      const { engine, warned } = await inserting(leave, (ctx) => { seen.push(ctx.result); }, (ctx) => { if (ctx.input.data.id === 'b') ctx.result = { id: 'b', name: 'built' }; });
+      expect(await engine.insert('task', [{ ...a }, { ...b }], SYS)).toMatchObject([a, { id: 'b', name: 'built' }]);
+      expect(seen).toEqual([nothing, nothing]);
+      expect(warned()).toEqual([[expect.any(String), { object: 'task', rows: 1 }]]);
+    });
+  });
+
+  it('a field a hook removed from the record it was given stays removed', async () => {
+    const { engine } = await inserting((ctx) => { delete ctx.result.name; }, (ctx) => { ctx.result = null; });
+    const answer = await engine.insert('task', { ...a }, SYS);
+    expect(answer).toMatchObject({ id: 'a' });
+    expect(answer).not.toHaveProperty('name');
+  });
+
+  it.each([['a text', 'done'], ['a number', 0], ['`false`', false], ['a list', []], ['a record without an id', { name: 'x' }]])('%s is answered as it is, without a warning', async (_label, left) => {
+    const { engine, warned } = await inserting((ctx) => { ctx.result = left; });
+    expect(await engine.insert('task', { ...a }, SYS)).toBe(left);
+    expect(warned()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The vocabulary
 // ---------------------------------------------------------------------------
 
