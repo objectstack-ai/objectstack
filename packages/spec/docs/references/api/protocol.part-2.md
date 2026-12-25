@@ -6,6 +6,37 @@
 
 ---
 
+## GetMetaDiagnosticsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **entries** | `{ type: string; name: string; diagnostics: object }[]` | ✅ | One entry per item that failed validation (after filters). |
+| **total** | `number` | ✅ | Number of entries in this answer. |
+| **scannedTypes** | `number` | ✅ | How many metadata types the sweep visited. |
+| **scannedItems** | `number` | ✅ | How many items the sweep visited. |
+| **stats** | `Record<string, { count: number; locked: number; packages: string[] }>` | ✅ | Per-type aggregate stats, keyed by metadata type — computed in the same sweep so a directory page renders tile counts and a package filter in one round-trip. |
+
+### Nested Shape: `GetMetaDiagnosticsResponse.entries[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the failing item. |
+| **name** | `string` | ✅ | Name of the failing item. |
+| **diagnostics** | `{ valid: boolean; errors?: object[]; warnings?: object[] }` | ✅ | The spec-validation verdict for the item — the same `MetadataValidationResult` the write path answers. |
+
+### Nested Shape: `GetMetaDiagnosticsResponse.stats[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **count** | `number` | ✅ | Items of this type present. |
+| **locked** | `number` | ✅ | Items of this type currently lock-protected. |
+| **packages** | `string[]` | ✅ | Packages contributing items of this type. |
+
+
+---
+
 ## GetMetaItemCachedRequest
 
 ### Properties
