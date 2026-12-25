@@ -144,6 +144,30 @@ export const SysJob = ObjectSchema.create({
     run_count: Field.number({ label: 'Run Count', required: false, defaultValue: 0, group: 'State' }),
     failure_count: Field.number({ label: 'Failure Count', required: false, defaultValue: 0, group: 'State' }),
 
+    // [#45484] `failure_count` above is a total of attempts, so it cannot say
+    // that a job keeps failing. These three can: `DbJobAdapter` counts whole
+    // runs, and service-job's `failing-job-notice.ts` reads them to tell the
+    // administrators once for each row of failures.
+    failures_in_a_row: Field.number({
+      label: 'Failures in a Row',
+      required: false,
+      defaultValue: 0,
+      description: 'Runs that have failed since the last successful one. A run with retries counts once.',
+      group: 'State',
+    }),
+    failing_since: Field.datetime({
+      label: 'Failing Since',
+      required: false,
+      description: 'Start of the first failed run after the last successful one. Empty while the job works.',
+      group: 'State',
+    }),
+    failure_notice_at: Field.datetime({
+      label: 'Last Failure Notice At',
+      required: false,
+      description: 'When the administrators were last told that this job keeps failing',
+      group: 'State',
+    }),
+
     created_at: Field.datetime({
       label: 'Created At',
       required: true,

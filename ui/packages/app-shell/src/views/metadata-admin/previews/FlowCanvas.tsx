@@ -966,7 +966,7 @@ export function FlowCanvas({
               <p
                 key={i}
                 role="alert"
-                className="flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-left text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm"
+                className="flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-start text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{refusal}</span>
@@ -985,7 +985,7 @@ export function FlowCanvas({
                 onClick={clickable ? (e) => { e.stopPropagation(); onRevealProblem!(p); } : undefined}
                 title={clickable ? tr('engine.flowCanvas.reveal', locale) : undefined}
                 className={cn(
-                  'flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-left text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm transition-colors',
+                  'flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-start text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm transition-colors',
                   clickable && 'cursor-pointer hover:border-destructive/60 hover:bg-destructive/20',
                 )}
               >

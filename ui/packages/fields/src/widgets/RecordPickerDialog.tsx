@@ -1128,10 +1128,12 @@ export function RecordPickerDialog({
       e.preventDefault();
       e.stopPropagation();
       resizeRef.current = { field, startX: e.clientX, startWidth: currentWidth };
+      // The edge is at the column's end: left of it in a right-to-left page.
+      const outward = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1;
 
       const handleMouseMove = (moveEvt: MouseEvent) => {
         if (!resizeRef.current) return;
-        const delta = moveEvt.clientX - resizeRef.current.startX;
+        const delta = outward * (moveEvt.clientX - resizeRef.current.startX);
         const newWidth = Math.max(MIN_COL_WIDTH, resizeRef.current.startWidth + delta);
         setColumnWidths(prev => ({ ...prev, [resizeRef.current!.field]: newWidth }));
       };
@@ -1552,7 +1554,7 @@ export function RecordPickerDialog({
                               <span
                                 role="separator"
                                 aria-orientation="vertical"
-                                className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize opacity-0 group-hover:opacity-100 bg-border hover:bg-primary/50 transition-opacity"
+                                className="absolute end-0 top-0 bottom-0 w-1 cursor-col-resize opacity-0 group-hover:opacity-100 bg-border hover:bg-primary/50 transition-opacity"
                                 onMouseDown={e => {
                                   const th = e.currentTarget.parentElement;
                                   const rect = th?.getBoundingClientRect();

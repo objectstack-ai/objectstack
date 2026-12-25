@@ -25,7 +25,8 @@
     "alert": {
       "source": "https://ui.shadcn.com/r/styles/default/alert.json",
       "dependencies": [],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#44676 by hand: the icon and the room kept for it take logical sides (`start-4`, `ps-7`), so in a right-to-left page the text does not run under the icon. Left to right nothing changes."
     },
     "alert-dialog": {
       "source": "https://ui.shadcn.com/r/styles/default/alert-dialog.json",
@@ -78,7 +79,7 @@
       "registryDependencies": [
         "button"
       ],
-      "localEdits": "Tailwind v4 syntax: upstream still ships v3’s `[--var]` arbitrary values, which on Tailwind 4.x compile to a bare custom-property name instead of `var(--var)` — invalid CSS that browsers drop. Applied repo-wide in 925051db6. Here it covers `h-`, `w-`, `px-`, `size-` and `max-w-` on `--cell-size`. Also carries the objectui#10722 display-locale patch: `DayPicker` gets the date-fns `Locale` for the session's display locale (`useDisplayDateLocale()`, `packages/components/src/lib/date-fns-locale.ts`) ahead of the `{...props}` spread, so its caption, weekday heads and week start follow the session and a caller's `locale` still wins. It also carries the objectui#10747 `localeTag` input: a BCP-47 tag a caller formats its own dates with (`CalendarView`'s header popover passes its grids' locale), resolved by that same hook in place of the display locale; its type lives beside the resolver. Those edits are DECLARED in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`; the Tailwind v4 edit is not."
+      "localEdits": "Tailwind v4 syntax: upstream still ships v3’s `[--var]` arbitrary values, which on Tailwind 4.x compile to a bare custom-property name instead of `var(--var)` — invalid CSS that browsers drop. Applied repo-wide in 925051db6. Here it covers `h-`, `w-`, `px-`, `size-` and `max-w-` on `--cell-size`. Also carries the objectui#10722 display-locale patch: `DayPicker` gets the date-fns `Locale` for the session's display locale (`useDisplayDateLocale()`, `packages/components/src/lib/date-fns-locale.ts`) ahead of the `{...props}` spread, so its caption, weekday heads and week start follow the session and a caller's `locale` still wins. It also carries the objectui#10747 `localeTag` input: a BCP-47 tag a caller formats its own dates with (`CalendarView`'s header popover passes its grids' locale), resolved by that same hook in place of the display locale; its type lives beside the resolver. Those edits are DECLARED in `scripts/shadcn-local-patches.mjs` and re-applied on every `--update`; the Tailwind v4 edit is not. So are the objectstack#44676 logical sides (`calendar-reading-side-*`)."
     },
     "card": {
       "source": "https://ui.shadcn.com/r/styles/default/card.json",
@@ -92,7 +93,8 @@
       ],
       "registryDependencies": [
         "button"
-      ]
+      ],
+      "localEdits": "objectstack#44676 by hand: in a right-to-left page the slides run from the right. The slider takes the page's direction (`useObjectTranslation().direction`, a caller's `opts.direction` first), Left and Right change places, the slide gap and the two buttons take logical sides (`ps-4`, `-ms-4`, `-start-12`, `-end-12`), and a horizontal carousel's arrows turn (`rtl:rotate-180`). A sync that drops it leaves the slides out of view in Arabic, because the slider then moves them the wrong way. Held by `carousel.readingDirection-44676.test.tsx`."
     },
     "checkbox": {
       "source": "https://ui.shadcn.com/r/styles/default/checkbox.json",
@@ -182,7 +184,8 @@
       "dependencies": [
         "input-otp"
       ],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#44676 by hand: the boxes run left to right in every language (`[direction:ltr]` on the container), because a one-time code is read that way."
     },
     "label": {
       "source": "https://ui.shadcn.com/r/styles/default/label.json",
@@ -204,14 +207,16 @@
       "dependencies": [
         "radix-ui"
       ],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#44676 by hand: the trigger's arrow gap (`ms-1`) and the menu panel's edge (`start-0`) are logical."
     },
     "pagination": {
       "source": "https://ui.shadcn.com/r/styles/default/pagination.json",
       "dependencies": [],
       "registryDependencies": [
         "button"
-      ]
+      ],
+      "localEdits": "objectstack#44676 by hand: the arrow's side padding of Previous and Next is logical (`ps-2.5`, `pe-2.5`)."
     },
     "popover": {
       "source": "https://ui.shadcn.com/r/styles/default/popover.json",

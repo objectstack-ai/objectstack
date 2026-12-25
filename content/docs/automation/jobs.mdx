@@ -1116,7 +1116,11 @@ from like any other:
   `completed_at`, `duration_ms`, `attempt` (`1` for the first run, higher for
   retries and replays), `trigger` (`schedule` | `manual` | `replay`), and `error`.
 - **`sys_job`** — the per-job summary an operator reads first: `last_run_at`,
-  `last_status`, `last_error`, `run_count`, `failure_count`.
+  `last_status`, `last_error`, `run_count`, `failure_count`, and
+  `failures_in_a_row` with `failing_since` (see
+  [When a job keeps failing](#when-a-job-keeps-failing)).
+
+An administrator opens the runs under **Setup → Audit & Data → Job Runs**.
 
 `status` and `last_status` are enforced select vocabularies — `running`,
 `success`, `failed`, `timeout`, `degraded`.
@@ -1128,6 +1132,37 @@ operator note; gate on `status === 'degraded'` before treating it as a failure.
 
 Per-attempt rows can be switched off in the adapter's options, in which case
 `sys_job_run` stays empty while the `sys_job` summary counters keep updating.
+
+## When a job keeps failing
+
+After a job has failed three times in a row, the platform tells the
+administrators of the installation: an in-app message, and an email where email
+is set up. The message names the job, how often it failed, since when, and links
+to its runs. Nothing has to be declared on the job.
+
+- **One message, not one per run.** The next message about the same job comes
+  only after the job has succeeded and failed again as many times. When a job
+  works again, no message says so.
+- **What counts.** A whole run counts once, after its last retry
+  (`failure_count` counts every attempt). A run stopped by its `timeoutMs`
+  counts as failed. A `degraded` run and a run ended by a server shutdown
+  neither count nor start the count again.
+- **At most one message an hour**, on any number of servers. It lists every job
+  that is over the number and not told yet. A job that gets there later is in the
+  next message, which its own next failing run after that hour sends.
+- **Who gets it.** Every person who holds `admin_full_access` in the Default
+  Organization, and the addresses of `OS_PLATFORM_OWNER_EMAIL`. In an
+  installation that keeps its organizations apart, only those addresses, in the
+  organization that `OS_PLATFORM_OWNER_ORGANIZATION` names; without it, the
+  server's log. An administrator can mute the topic in their notification
+  preferences.
+
+**Setup → Audit & Data → Failing Jobs** switches the message off, or changes the
+number of failures.
+
+Two cases it does not see. A server that is killed in the middle of a run leaves
+that run at `running`, so it does not count as a failure. And the in-memory
+adapters (`interval`, `cron`) keep no `sys_job` rows, so they send nothing.
 
 ## Related
 
