@@ -10,7 +10,9 @@
  * box — was 100% of the inset PLUS the banner, so the inset overflowed by the
  * banner's height: a second scroller over the table's own, the record-count
  * footer below the fold, and the page header scrolling away once the table
- * reached its end. From `lg` up the inset is now a flex column: the banners
+ * reached its end. The inset is a flex column (from `lg` up at first, at every
+ * width since objectstack#44972, where the same overflow put Cancel and Save of
+ * a record being edited below a phone's screen): the banners
  * in one non-shrinking box, and the route content in ONE route slot, the only
  * child allowed below its content height (`min-h-0`), so a bounded page takes
  * the height left after the banners.
@@ -74,20 +76,19 @@ function mountConsole(page: React.ReactNode) {
 afterEach(() => cleanup());
 
 describe('the console inset bounds a self-scrolling page below the banners (objectui#12463)', () => {
-  it('from lg up the inset is a flex column; the route sits in ONE slot that may shrink; it still scrolls on y', () => {
+  it('at every width the inset is a flex column; the route sits in ONE slot that may shrink; it still scrolls on y', () => {
     mountConsole(<div data-testid="route-content" className="h-full">list page</div>);
     const page = screen.getByTestId('route-content');
     const slot = page.parentElement as HTMLElement;
     expect(slot).toHaveAttribute('data-testid', 'console-route');
-    expect(slot).toHaveClass('h-full', 'lg:min-h-0');
+    expect(slot).toHaveClass('h-full', 'min-h-0');
     const inset = slot.parentElement as HTMLElement;
     // A plain element inside the shell's one `main` landmark (objectui#13334).
     expect(inset.tagName).toBe('DIV');
     expect(inset.closest('main')).not.toBeNull();
-    expect(inset).toHaveClass('lg:flex', 'lg:flex-col');
+    // Unprefixed: a phone gives the banners' height back too (objectstack#44972).
+    expect(inset).toHaveClass('flex', 'flex-col');
     expect(inset).toHaveClass('overflow-y-auto', 'overflow-x-hidden');
-    // The phone keeps block layout: no unprefixed flex on the inset.
-    expect(inset).not.toHaveClass('flex');
   });
 
   it('the banners sit in ONE non-shrinking box, above the route page, both children of the inset', () => {

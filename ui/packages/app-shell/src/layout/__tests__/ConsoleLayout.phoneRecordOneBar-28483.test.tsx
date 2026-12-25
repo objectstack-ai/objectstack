@@ -233,7 +233,8 @@ describe('the phone bottom bar is drawn on its three pages only (objectstack#358
  * in-flow content. While the bar is drawn the inset (the element that scrolls)
  * keeps the bar's height as end padding, so on the bar's home and approvals
  * pages, which grow with their content, the route slot grows with its page
- * (a one-track grid at least the inset's height): the slot is the inset's
+ * (a one-track grid at least the height the banners leave, objectstack#44972,
+ * and never squeezed back by the inset's flex column): the slot is the inset's
  * in-flow content and the padding lands after the page's last row. A fixed
  * `h-full` slot there let a tall page overflow it, and the scroll ended at the
  * page's bottom, under the bar. The inbox list, an object list page that
@@ -243,11 +244,11 @@ describe('a phone bar page\'s end inset scrolls with its content (objectstack#36
   const slot = () => screen.getByTestId('console-route');
   const slotGrows = () => {
     const c = slot().classList;
-    return c.contains('grid') && c.contains('min-h-full') && c.contains('h-auto') && !c.contains('h-full');
+    return c.contains('grid') && c.contains('grow') && c.contains('shrink-0') && c.contains('h-auto') && !c.contains('h-full');
   };
   const slotFixed = () => {
     const c = slot().classList;
-    return c.contains('h-full') && !c.contains('min-h-full') && !c.contains('grid');
+    return c.contains('h-full') && c.contains('min-h-0') && !c.contains('shrink-0') && !c.contains('grid');
   };
   const scrollerPadsEnd = () => {
     const scroller = slot().parentElement!;
