@@ -507,7 +507,7 @@
       "packages/app-shell/src/views/studio-design/StudioPillarKit.tsx": 3,
       "packages/app-shell/src/views/studio-design/StudioRailCustomizations.tsx": 3,
       "packages/app-shell/src/views/studio-design/StudioTranslationTable.tsx": 4,
-      "packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx": 6,
+      "packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx": 2,
       "packages/app-shell/src/views/studio-design/access/StudioAccessSetsSection.tsx": 8,
       "packages/app-shell/src/views/studio-design/permissionNewSimilar.tsx": 7,
       "packages/app-shell/src/views/studio-design/publicForm/PublicFormsDesigner.tsx": 7,

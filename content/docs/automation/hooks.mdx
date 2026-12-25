@@ -513,6 +513,71 @@ open, join it and roll back with it. Its bounds:
   means that it could not find out: look for the records before you save them
   again.
 
+### Holding a record without changing it
+
+A rule often reads one record to decide about another: a line may be added only
+while its order is a draft, or a shipment may not take more than is left. Two
+people can save at the same moment, and each reads the record before the other
+has stored a change. To rule that out, hold the record when you read it:
+
+```js
+const order = await ctx.api.object('sale_order').findOne({
+  where: { id: ctx.input.order },
+  lockRows: true,
+});
+if (!order || order.state !== 'draft') {
+  throw new Error('Lines can only be added to a draft order.');
+}
+```
+
+`lockRows: true` works on `find` and `findOne`. The read waits for a transaction
+that is changing the record, then answers what it stored. From then until the
+transaction ends, every other change or delete of the record waits. Nothing is
+written: no update hook runs, `updated_at` does not move, and the history shows
+no entry. People who only read the record do not wait.
+
+- **It needs a transaction.** A `before*` write hook has the transaction of its
+  write, and so has a blocking `after*` hook that can abort the write
+  ([the table above](#after-hooks-run-inside-the-unit-of-work)). Every other body
+  opens one itself: make the read and the writes that depend on it inside one
+  `ctx.api.transaction`, which needs the `api.transaction` grant. That is an
+  action body, a find hook, a blocking `after*` hook with `onError: 'log'` and no
+  `condition`, and an `async: true` hook, which runs after the commit. Without a
+  transaction the read is refused (`428 PRECONDITION_REQUIRED`).
+- **The object must be on the default datasource.** No transaction covers another
+  one, so a held read there is refused (`501 NOT_IMPLEMENTED`), with or without
+  `ctx.api.transaction`.
+- **It needs the right to edit.** The body needs `api.write` beside `api.read`,
+  and the user it runs for must be allowed to edit the record. For a record they
+  can read and not edit, the read is refused (`403 PERMISSION_DENIED`) and no
+  record is held. A hook with `runAs: 'system'` and an action body are not asked
+  about the user. They are refused only where they could not change the record
+  either, such as a record of an append-only object.
+- **Several records** are held in the order of their ids, whatever `orderBy`
+  says, so two bodies that hold the same records wait for each other and do not
+  deadlock. The answer keeps your order. This covers one call. Two calls that
+  hold different records can still deadlock with a body that makes them in the
+  other order, so hold all records of one object in one call.
+- **The query is asked first, then the records are held.** A record that stopped
+  matching while the read waited is left out. One that came to match meanwhile
+  is not added, so `lockRows` does not stop new records from being created. One
+  call holds at most 500 records. When the query does not name its records by
+  `id`, it is read twice, so `beforeFind` and `afterFind` hooks of the object run
+  twice.
+- **Take values from the held read.** On MySQL a later read without `lockRows`
+  in the same transaction can answer an older state.
+- **Related records are not held**, whether `expand` or a formula reads them.
+- **The database decides how others wait.** PostgreSQL and MySQL lock the
+  records. SQLite has no record locks, and the same body runs there unchanged:
+  one server's transactions take turns. If another process writes to the same
+  file in between, the next write of your transaction fails, so a change is
+  never overlooked. MongoDB, the in-memory driver and Turso's remote transport cannot
+  hold a record, and the read is refused (`501 NOT_IMPLEMENTED`).
+
+Keep the time short: whoever saves one of the records waits until your body and
+its write are done. To change the record on a condition, you need no lock; an
+`update` with the condition in `where` does it in one step.
+
 ### `async: true` after hooks run after the commit
 
 An `async: true` hook on `afterInsert`, `afterUpdate` or `afterDelete` is not

@@ -4365,5 +4365,236 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
       }
     }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم الموصل وما إذا كان قيد الاستخدام."
+      },
+      connection: {
+        label: "الاتصال",
+        description: "كيف يصل الموصل إلى النظام الآخر ويسجّل الدخول إليه."
+      },
+      actions: {
+        label: "الإجراءات",
+        description: "ما يمكن أن يطلبه التدفق من الموصل."
+      },
+      limits: {
+        label: "حد الوقت وإعادة المحاولة",
+        description: "مدة انتظار النظام الآخر ومتى تُعاد المحاولة."
+      },
+      notes: {
+        label: "ملاحظات"
+      }
+    },
+    fields: {
+      label: {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: واجهة الفوترة."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case. تستدعي التدفقات الموصل به، ولا يمكن تغييره بعد إنشاء الموصل."
+      },
+      type: {
+        label: "نوع النظام",
+        helpText: "ما يتصل به الموصل.",
+        options: {
+          saas: "تطبيق أعمال",
+          database: "قاعدة بيانات",
+          file_storage: "تخزين ملفات",
+          message_queue: "قائمة انتظار رسائل",
+          api: "خدمة ويب (API)",
+          custom: "غير ذلك"
+        }
+      },
+      icon: {
+        label: "الأيقونة",
+        helpText: "تظهر بجانب الاسم."
+      },
+      description: {
+        label: "الوصف",
+        helpText: "الغرض من الموصل."
+      },
+      enabled: {
+        label: "مُفعَّل",
+        helpText: "أوقف التفعيل للاحتفاظ بالموصل دون استخدامه."
+      },
+      provider: {
+        label: "المزوّد",
+        helpText: "ما ينفّذ الاستدعاءات: rest أو openapi أو mcp، أو مزوّد تضيفه إضافة. إذا تُرك فارغًا: يصف الإدخال نظامًا فقط ولا يمكن استدعاؤه."
+      },
+      providerConfig: {
+        label: "إعدادات المزوّد",
+        helpText: "إعدادات المزوّد بصيغة JSON. لـ rest: العنوان الأساسي {\"baseUrl\": \"https://api.example.com\"}. لـ openapi: أضف \"spec\" مع عنوان وصف الواجهة. لـ mcp: ‏\"transport\". لا تضع هنا كلمة مرور أو مفتاحًا أبدًا."
+      },
+      auth: {
+        label: "تسجيل الدخول",
+        helpText: "كيف يسجّل الموصل الدخول. إذا كان النظام لا يطلب تسجيل الدخول، فاختر none أو اترك كل شيء فارغًا."
+      },
+      "auth.type": {
+        label: "الطريقة",
+        helpText: "none: دون تسجيل دخول. bearer: رمز مميّز. api-key: مفتاح في ترويسة أو في العنوان. basic: اسم مستخدم وكلمة مرور. oauth2: ‏OAuth 2.0. app-credential: تطبيق Feishu أو DingTalk أو WeCom. signed: يُوقَّع كل طلب بمفتاح."
+      },
+      "auth.grant": {
+        label: "مسار OAuth",
+        helpText: "هل يسجّل مسؤول الدخول مرة واحدة أم يسجّل الموصل الدخول بنفسه.",
+        options: {
+          authorization_code: "يسجّل مسؤول الدخول",
+          client_credentials: "يسجّل الموصل الدخول بنفسه"
+        }
+      },
+      "auth.vendor": {
+        label: "المنصة",
+        helpText: "المنصة التي ينتمي إليها التطبيق.",
+        options: {
+          feishu: "تطبيق Feishu",
+          dingtalk: "تطبيق DingTalk",
+          wecom: "تطبيق WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "طريقة التوقيع",
+        helpText: "aliyun-acs3-hmac-sha256: ‏Alibaba Cloud. tencentcloud-tc3-hmac-sha256: ‏Tencent Cloud. alipay-v3: منصة الدفع Alipay."
+      },
+      "auth.username": {
+        label: "اسم المستخدم",
+        helpText: "اسم المستخدم لتسجيل الدخول."
+      },
+      "auth.appId": {
+        label: "معرّف التطبيق",
+        helpText: "Feishu: ‏App ID. ‏DingTalk: ‏AppKey. ‏WeCom: معرّف المؤسسة."
+      },
+      "auth.keyId": {
+        label: "معرّف المفتاح",
+        helpText: "Alibaba Cloud: ‏AccessKey ID. ‏Tencent Cloud: ‏SecretId. ‏Alipay: معرّف التطبيق."
+      },
+      "auth.clientSource": {
+        label: "مصدر العميل",
+        helpText: "اختره عندما يسجّل مسؤول كل تثبيت عميل OAuth الخاص به ويدخله في الاتصال. عندئذ لا يُطلب هنا معرّف العميل ولا اسم السر.",
+        options: {
+          installer: "المسؤول الذي ينشئ الاتصال"
+        }
+      },
+      "auth.clientId": {
+        label: "معرّف العميل",
+        helpText: "معرّف عميل OAuth المسجّل لدى النظام الآخر."
+      },
+      "auth.credentialRef": {
+        label: "اسم السر",
+        helpText: "الاسم الذي حُفظ به الرمز أو المفتاح أو كلمة المرور، وليس السر نفسه. حدّد قيمته في الإعداد ضمن «بيانات اعتماد الموصلات» أو في متغيّر بيئة بالاسم نفسه."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "اسم مفتاح Alipay العام",
+        helpText: "الاسم الذي حُفظ به مفتاح Alipay العام. يُستخدم للتحقق من ردود Alipay."
+      },
+      "auth.headerName": {
+        label: "الترويسة",
+        helpText: "ترويسة HTTP التي تحمل المفتاح. إذا تُركت فارغة: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "معلمة العنوان",
+        helpText: "املأها عندما يستقبل النظام المفتاح كمعلمة استعلام بدلًا من ترويسة."
+      },
+      "auth.authorizationUrl": {
+        label: "عنوان التفويض",
+        helpText: "الصفحة التي يسجّل فيها المسؤول الدخول. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
+      },
+      "auth.tokenUrl": {
+        label: "عنوان الرموز",
+        helpText: "العنوان الذي يصدر الرموز. اتركه فارغًا مع mcp عبر HTTP فقط، فهو يجده بنفسه."
+      },
+      "auth.scopes": {
+        label: "النطاقات",
+        helpText: "الأذونات المطلوبة كما يسمّيها النظام الآخر."
+      },
+      "auth.resource": {
+        label: "المورد",
+        helpText: "عنوان الواجهة التي يخصها الرمز. املأه فقط عندما يطلب النظام الآخر resource أو audience."
+      },
+      actions: {
+        label: "الإجراءات",
+        helpText: "إدخال واحد لكل إجراء. عند وجود مزوّد تأتي الإجراءات منه ولا تظهر هنا."
+      },
+      "actions.label": {
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص."
+      },
+      "actions.key": {
+        label: "المفتاح",
+        helpText: "معرّف الإجراء، وهو فريد في هذا الموصل."
+      },
+      "actions.description": {
+        label: "الوصف",
+        helpText: "ما يفعله الإجراء."
+      },
+      "actions.effect": {
+        label: "الأثر",
+        helpText: "هل يغيّر الإجراء شيئًا في النظام الآخر. إذا تُرك فارغًا: غير معروف.",
+        options: {
+          read: "يقرأ فقط",
+          write: "يجري تغييرات"
+        }
+      },
+      "actions.inputSchema": {
+        label: "الإدخال",
+        helpText: "ما يستقبله الإجراء، بصيغة JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "الإخراج",
+        helpText: "ما يعيده الإجراء، بصيغة JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "حد الوقت (مللي ثانية)",
+        helpText: "مدة انتظار الرد بالمللي ثانية، من 1000 إلى 300000."
+      },
+      retryConfig: {
+        label: "إعادة المحاولة",
+        helpText: "متى تُعاد محاولة طلب فاشل."
+      },
+      "retryConfig.strategy": {
+        label: "الاستراتيجية",
+        helpText: "كيف يتغيّر الانتظار من محاولة إلى أخرى. ثابت: كل انتظار يساوي الانتظار الأول.",
+        options: {
+          exponential_backoff: "يطول كل مرة بالضرب",
+          linear_backoff: "يطول كل مرة بالمقدار نفسه",
+          fixed_delay: "ثابت",
+          no_retry: "دون إعادة محاولة"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "المحاولات",
+        helpText: "كم مرة يُرسل الطلب إجمالًا، مع احتساب الأولى، حتى 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "الانتظار الأول (مللي ثانية)",
+        helpText: "مدة الانتظار قبل أول إعادة بالمللي ثانية."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "أطول انتظار (مللي ثانية)",
+        helpText: "لا يتجاوز أي انتظار بين محاولتين هذه المدة بالمللي ثانية."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "مضاعف الانتظار",
+        helpText: "كل انتظار لاحق يساوي سابقه مضروبًا في هذا الرقم. تستخدمه استراتيجية الضرب فقط."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "رموز الحالة التي تُعاد",
+        helpText: "رموز حالة HTTP التي تستحق محاولة أخرى. إذا تُركت فارغة: 408 و429 و500 و502 و503 و504، أو 429 وكل ما يبدأ من 500 إذا لم يُملأ شيء في إعادة المحاولة."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "الإعادة عند أخطاء الشبكة",
+        helpText: "إعادة المحاولة أيضًا عند تعذّر الوصول إلى النظام الآخر."
+      },
+      "retryConfig.jitter": {
+        label: "تنويع الانتظار",
+        helpText: "يضيف وقتًا عشوائيًا قليلًا إلى كل انتظار، حتى لا تُعاد طلبات كثيرة في اللحظة نفسها."
+      },
+      metadata: {
+        label: "معلومات إضافية",
+        helpText: "ملاحظاتك الخاصة بصيغة JSON. لا تغيّر طريقة عمل الموصل."
+      }
+    }
   }
 };

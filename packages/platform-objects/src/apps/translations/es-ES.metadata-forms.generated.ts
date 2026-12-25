@@ -4365,5 +4365,236 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Mantiene el índice al día a medida que se crean, cambian y eliminan registros (activado de forma predeterminada). Desactivado: un indexador externo mantiene el índice, y la plataforma ni lo sincroniza ni lo construye."
       }
     }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Aspectos básicos",
+        description: "Cómo se llama el conector y si está en uso."
+      },
+      connection: {
+        label: "Conexión",
+        description: "Cómo llega el conector al otro sistema y cómo inicia sesión en él."
+      },
+      actions: {
+        label: "Acciones",
+        description: "Qué puede pedirle un flujo al conector."
+      },
+      limits: {
+        label: "Límite de tiempo y reintentos",
+        description: "Cuánto esperar al otro sistema y cuándo volver a intentarlo."
+      },
+      notes: {
+        label: "Notas"
+      }
+    },
+    fields: {
+      label: {
+        label: "Etiqueta",
+        helpText: "El nombre que ven las personas, por ejemplo: API de facturación."
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case. Los flujos llaman al conector con él y no se puede cambiar después de crear el conector."
+      },
+      type: {
+        label: "Tipo de sistema",
+        helpText: "A qué se conecta el conector.",
+        options: {
+          saas: "Aplicación empresarial",
+          database: "Base de datos",
+          file_storage: "Almacenamiento de archivos",
+          message_queue: "Cola de mensajes",
+          api: "Servicio web (API)",
+          custom: "Otro"
+        }
+      },
+      icon: {
+        label: "Icono",
+        helpText: "Se muestra junto al nombre."
+      },
+      description: {
+        label: "Descripción",
+        helpText: "Para qué sirve el conector."
+      },
+      enabled: {
+        label: "Habilitado",
+        helpText: "Desactívelo para conservar el conector sin usarlo."
+      },
+      provider: {
+        label: "Proveedor",
+        helpText: "Qué hace las llamadas: rest, openapi o mcp, o un proveedor que añade un complemento. En blanco: la entrada solo describe un sistema y no se puede llamar."
+      },
+      providerConfig: {
+        label: "Ajustes del proveedor",
+        helpText: "Ajustes del proveedor, en JSON. Para rest, la dirección base: {\"baseUrl\": \"https://api.example.com\"}. Para openapi, añada \"spec\" con la dirección de la descripción de la API. Para mcp, \"transport\". No escriba nunca aquí una contraseña ni una clave."
+      },
+      auth: {
+        label: "Inicio de sesión",
+        helpText: "Cómo inicia sesión el conector. Si el sistema no pide iniciar sesión, elija none o déjelo todo en blanco."
+      },
+      "auth.type": {
+        label: "Método",
+        helpText: "none: sin inicio de sesión. bearer: un token. api-key: una clave en un encabezado o en la dirección. basic: un nombre de usuario y una contraseña. oauth2: OAuth 2.0. app-credential: una aplicación de Feishu, DingTalk o WeCom. signed: cada solicitud se firma con una clave."
+      },
+      "auth.grant": {
+        label: "Flujo de OAuth",
+        helpText: "Si un administrador inicia sesión una vez o el conector inicia sesión por sí mismo.",
+        options: {
+          authorization_code: "Un administrador inicia sesión",
+          client_credentials: "El conector inicia sesión por sí mismo"
+        }
+      },
+      "auth.vendor": {
+        label: "Plataforma",
+        helpText: "La plataforma a la que pertenece la aplicación.",
+        options: {
+          feishu: "Aplicación de Feishu",
+          dingtalk: "Aplicación de DingTalk",
+          wecom: "Aplicación de WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Método de firma",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay, la plataforma de pagos."
+      },
+      "auth.username": {
+        label: "Nombre de usuario",
+        helpText: "El nombre de usuario con el que se inicia sesión."
+      },
+      "auth.appId": {
+        label: "ID de la aplicación",
+        helpText: "Feishu: el App ID. DingTalk: el AppKey. WeCom: el ID de la empresa."
+      },
+      "auth.keyId": {
+        label: "ID de la clave",
+        helpText: "Alibaba Cloud: el AccessKey ID. Tencent Cloud: el SecretId. Alipay: el ID de la aplicación."
+      },
+      "auth.clientSource": {
+        label: "Origen del cliente",
+        helpText: "Selecciónelo cuando el administrador de cada instalación registre su propio cliente de OAuth y lo introduzca en la conexión. Entonces aquí no se piden el ID de cliente ni el nombre del secreto.",
+        options: {
+          installer: "El administrador que establece la conexión"
+        }
+      },
+      "auth.clientId": {
+        label: "ID de cliente",
+        helpText: "ID del cliente de OAuth registrado en el otro sistema."
+      },
+      "auth.credentialRef": {
+        label: "Nombre del secreto",
+        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno con ese nombre."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Nombre de la clave pública de Alipay",
+        helpText: "El nombre con el que se guarda la clave pública de Alipay. Sirve para comprobar las respuestas de Alipay."
+      },
+      "auth.headerName": {
+        label: "Encabezado",
+        helpText: "Encabezado HTTP que lleva la clave. En blanco: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Parámetro de la dirección",
+        helpText: "Rellénelo cuando el sistema reciba la clave como parámetro de consulta en lugar de encabezado."
+      },
+      "auth.authorizationUrl": {
+        label: "Dirección de autorización",
+        helpText: "Página en la que el administrador inicia sesión. Déjela en blanco solo para mcp por HTTP, que la encuentra."
+      },
+      "auth.tokenUrl": {
+        label: "Dirección de tokens",
+        helpText: "Dirección que emite los tokens. Déjela en blanco solo para mcp por HTTP, que la encuentra."
+      },
+      "auth.scopes": {
+        label: "Ámbitos",
+        helpText: "Los permisos que se solicitan, tal como los nombra el otro sistema."
+      },
+      "auth.resource": {
+        label: "Recurso",
+        helpText: "Dirección de la API para la que es el token. Rellénela solo si el otro sistema pide resource o audience."
+      },
+      actions: {
+        label: "Acciones",
+        helpText: "Una entrada por acción. Con un proveedor, las acciones vienen del proveedor y no aparecen aquí."
+      },
+      "actions.label": {
+        label: "Etiqueta",
+        helpText: "El nombre que ven las personas."
+      },
+      "actions.key": {
+        label: "Clave",
+        helpText: "Identificador de la acción, único en este conector."
+      },
+      "actions.description": {
+        label: "Descripción",
+        helpText: "Qué hace la acción."
+      },
+      "actions.effect": {
+        label: "Efecto",
+        helpText: "Si la acción cambia algo en el otro sistema. En blanco: no se sabe.",
+        options: {
+          read: "Solo lee",
+          write: "Hace cambios"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Entrada",
+        helpText: "Qué recibe la acción, como JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Salida",
+        helpText: "Qué devuelve la acción, como JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Límite de tiempo (ms)",
+        helpText: "Cuánto esperar una respuesta, en milisegundos, de 1000 a 300000."
+      },
+      retryConfig: {
+        label: "Reintentos",
+        helpText: "Cuándo volver a intentar una solicitud fallida."
+      },
+      "retryConfig.strategy": {
+        label: "Estrategia",
+        helpText: "Cómo cambia la espera de un intento al siguiente. Fija: cada espera es igual a la primera.",
+        options: {
+          exponential_backoff: "Cada vez más larga, multiplicada",
+          linear_backoff: "Cada vez más larga, en la misma medida",
+          fixed_delay: "Fija",
+          no_retry: "No reintentar"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Intentos",
+        helpText: "Cuántas veces se envía la solicitud en total, contando la primera, hasta 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Primera espera (ms)",
+        helpText: "Cuánto esperar antes del primer reintento, en milisegundos."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Espera máxima (ms)",
+        helpText: "Ninguna espera entre dos intentos supera este valor, en milisegundos."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Multiplicador de espera",
+        helpText: "Cada espera posterior es la anterior multiplicada por este número. Solo lo usa la estrategia multiplicada."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Códigos de estado que se reintentan",
+        helpText: "Códigos de estado HTTP con los que merece la pena volver a intentarlo. En blanco: 408, 429, 500, 502, 503 y 504, o bien 429 y todos desde el 500 si no se ha rellenado nada en los reintentos."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Reintentar tras errores de red",
+        helpText: "Volver a intentarlo también cuando no se puede llegar al otro sistema."
+      },
+      "retryConfig.jitter": {
+        label: "Variar la espera",
+        helpText: "Añade un poco de tiempo al azar a cada espera, para que muchas solicitudes no se reintenten en el mismo momento."
+      },
+      metadata: {
+        label: "Información adicional",
+        helpText: "Notas propias, en JSON. No cambian el funcionamiento del conector."
+      }
+    }
   }
 };

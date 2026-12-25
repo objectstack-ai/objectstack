@@ -122,18 +122,21 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * with `transaction` set: a read outside a transaction has nothing to hold
    * the lock to. A driver honours it only when it declares
    * `DriverCapabilities.lockRows`. The engine never answers a request it
-   * cannot honour as if the rows were locked: its read and delete verbs do not
-   * take the key from a caller, and any other option bag that carries it to
-   * the engine -> driver hop is refused there, before any driver runs:
-   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit,
+   * cannot honour as if the rows were locked: no query takes the key (a caller
+   * asks through a read's trailing options, `ReadLockOptions`), and a bag that
+   * carries it to the engine -> driver hop where it cannot hold is refused
+   * there, before any driver runs:
+   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
+   * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
-   * The engine's one sender is a predicate delete whose target is referenced by
-   * delete-family lookups: it reads the matched ids, walks the cascade, then
-   * deletes those rows by id. Under the lock a concurrent writer cannot move a
-   * matched row out of the caller's predicate between that read and the
-   * delete and still see the row deleted, so a guard such as "delete only if
-   * still pending" holds for the whole unit of work.
+   * The engine sends it for a caller's held read, and on its own account for
+   * the rows of some writes. One such is a predicate delete whose target is
+   * referenced by delete-family lookups: it reads the matched ids, walks the
+   * cascade, then deletes those rows by id. Under the lock a concurrent writer
+   * cannot move a matched row out of the caller's predicate between that read
+   * and the delete and still see the row deleted, so a guard such as "delete
+   * only if still pending" holds for the whole unit of work.
    */
   lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows'),
 }));

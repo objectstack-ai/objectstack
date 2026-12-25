@@ -19,7 +19,11 @@ import {
   simpleRuleOf,
   usingOf,
   withAppVisibility,
+  fieldConditionOf,
+  withConditionalFieldAccess,
   withFieldAccess,
+  withFieldCondition,
+  withObjectBulk,
   withObjectFlag,
   withObjectScope,
   withRecordRule,
@@ -213,5 +217,67 @@ describe('the draft', () => {
     expect(zh).toMatch(/^permset_[a-z0-9]+$/);
     expect(isValidSetName(zh)).toBe(true);
     expect(isValidSetName('Bad Name')).toBe(false);
+  });
+});
+
+describe('[objectstack#45242] withObjectBulk: a whole row at once', () => {
+  const def = (row: Record<string, unknown>) => ({ name: 's', objects: { a: row, b: { allowRead: true } } }) as SetDefinition;
+  const rowAfter = (row: Record<string, unknown>, action: Parameters<typeof withObjectBulk>[2]) =>
+    withObjectBulk(def(row), 'a', action).objects?.a;
+  const granted = (row: Record<string, unknown> | undefined) =>
+    Object.keys(row ?? {}).filter((key) => row?.[key] === true).sort();
+
+  it('grants what each shortcut names, and clears what it does not', () => {
+    expect(granted(rowAfter({}, 'read'))).toEqual(['allowRead']);
+    expect(granted(rowAfter({ allowRead: true, allowDelete: true, modifyAllRecords: true, viewAllRecords: true }, 'read'))).toEqual(['allowRead']);
+    expect(granted(rowAfter({ allowTransfer: true }, 'crud'))).toEqual(['allowCreate', 'allowDelete', 'allowEdit', 'allowRead']);
+    expect(granted(rowAfter({}, 'all'))).toEqual(
+      ['allowCreate', 'allowDelete', 'allowEdit', 'allowRead', 'allowTransfer', 'modifyAllRecords', 'viewAllRecords'],
+    );
+  });
+
+  it('never turns Export on, and keeps one already on', () => {
+    expect(rowAfter({}, 'all')?.allowExport).not.toBe(true);
+    expect(rowAfter({ allowRead: true, allowExport: true }, 'crud')?.allowExport).toBe(true);
+  });
+
+  it('keeps the depths of the row on a shortcut that leaves them meaning something', () => {
+    expect(rowAfter({ allowRead: true, readScope: 'own' }, 'crud')).toMatchObject({ readScope: 'own' });
+  });
+
+  it('empties the row on none, and touches no other object', () => {
+    const next = withObjectBulk(def({ allowRead: true, readScope: 'own', allowExport: true }), 'a', 'none');
+    expect(next.objects).toEqual({ a: {}, b: { allowRead: true } });
+  });
+});
+
+describe('[objectstack#45242] a field entry with a row condition', () => {
+  const when = 'status == "approved"';
+  const def = (row: Record<string, unknown>) => ({ name: 's', fields: { 'a.f': row, 'a.g': { readable: true } } }) as SetDefinition;
+  const rowOf = (next: SetDefinition) => next.fields?.['a.f'];
+  const locked = { readable: true, editable: false, when };
+
+  it('is written and read on a row the set names, and a blank one is taken off', () => {
+    const next = withFieldCondition(def({ readable: true, editable: false }), 'a', 'f', when);
+    expect(rowOf(next)).toEqual(locked);
+    expect(fieldConditionOf(next, 'a', 'f')).toBe(when);
+    expect(rowOf(withFieldCondition(next, 'a', 'f', '  '))).toEqual({ readable: true, editable: false });
+    expect(fieldConditionOf(next, 'a', 'g')).toBe('');
+    const unnamed = def(locked);
+    expect(withFieldCondition(unnamed, 'a', 'other', when)).toBe(unnamed);
+  });
+
+  it('survives its Edit box either way, and goes with Read', () => {
+    const editable = withConditionalFieldAccess(def(locked), 'a', 'f', 'edit');
+    expect(rowOf(editable)).toEqual({ readable: true, editable: true, when });
+    expect(rowOf(withConditionalFieldAccess(editable, 'a', 'f', 'read'))).toEqual(locked);
+    expect(rowOf(withConditionalFieldAccess(def(locked), 'a', 'f', 'none'))).toEqual({ readable: false, editable: false });
+  });
+
+  it('CONTROL — a row with no condition follows its boxes as withFieldAccess has them', () => {
+    for (const access of ['edit', 'read', 'none'] as const) {
+      const plain = def({ readable: true, editable: false });
+      expect(withConditionalFieldAccess(plain, 'a', 'f', access)).toEqual(withFieldAccess(plain, 'a', 'f', access));
+    }
   });
 });
