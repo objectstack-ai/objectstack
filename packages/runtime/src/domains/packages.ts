@@ -4860,11 +4860,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 try {
                     const keepData = query?.keepData === 'true' || query?.keepData === '1';
                     const actor = resolvePackageWriteActor(_context);
+                    const userTextLocales = userTextLocalesOf(_context?.executionContext);
                     persisted = await protocol.deletePackage({
                         packageId: id,
                         ...(keepData ? { keepData: true } : {}),
                         ...(actor ? { actor } : {}),
-                        userTextLocales: userTextLocalesOf(_context?.executionContext),
+                        ...(userTextLocales.length > 0 ? { userTextLocales } : {}),
                     });
                 } catch (e: any) {
                     // [#21276] Nothing was touched on this path: the registry
