@@ -50,7 +50,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 
@@ -282,13 +282,15 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
 describe('objectstack#44886 — the question names the objects whose records go with the rows', () => {
   const CHILDREN: Record<string, string> = { task: 'Task', member: 'Member' };
 
-  /** The object's definition carries the served cascade list; a child's label read waits for `held`. */
-  function cascading(held: Record<string, Promise<void>> = {}) {
+  /** The object's definition carries the served cascade list; the first read of a child's label waits for `held`. */
+  function cascading(held?: Promise<void>) {
     const ds = makeDataSource();
     const own = ds.getObjectSchema.getMockImplementation()!;
     ds.getObjectSchema.mockImplementation((async (name: string) => {
       if (!CHILDREN[name]) return attachCascadeDeleteObjects(await own(), Object.keys(CHILDREN));
-      await held[name];
+      const wait = held;
+      held = undefined;
+      await wait;
       return { name, label: CHILDREN[name], fields: {} };
     }) as never);
     return ds;
@@ -319,14 +321,14 @@ describe('objectstack#44886 — the question names the objects whose records go 
 
   it('a question asked while the names are read replaces the first, and deletes its own row alone', async () => {
     let release!: () => void;
-    const ds = cascading({ task: new Promise<void>((resolve) => { release = resolve; }) });
+    const ds = cascading(new Promise<void>((resolve) => { release = resolve; }));
     renderView(ds);
     await settled();
     await userEvent.click((await openRowMenu('Alice'))!);
-    await userEvent.click((await openRowMenu('Bob'))!);
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    release();
+    await userEvent.click((await openRowMenu('Bob'))!);
     const dialog = await confirmDialog();
+    await act(async () => release());
     expect(within(dialog).getByRole('heading')).toHaveTextContent('Delete Test object "Bob"?');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(ds.delete).toHaveBeenCalledTimes(1));
