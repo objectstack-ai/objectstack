@@ -1954,10 +1954,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Filtro",
         helpText: "Permitir que os usuários filtrem os registros"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Atualizar",
-        helpText: "Mostrar um botão que recarrega a lista. Só a barra de ferramentas larga o tem; a compacta, que é a padrão, não."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Altura da linha",
         helpText: "Permitir que os usuários mudem a altura das linhas."
@@ -1965,10 +1961,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.group": {
         label: "Grupo",
         helpText: "Permitir que os usuários mudem como a lista é agrupada."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Formulário para adicionar registro",
-        helpText: "Adicionar registros por um formulário em vez de na linha"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Editar na linha",
@@ -1981,10 +1973,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.rowColor": {
         label: "Cor da linha",
         helpText: "Permitir que os usuários colorem as linhas pela barra de ferramentas."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Botões",
-        helpText: "Nomes dos botões de ação extras na barra de ferramentas."
       },
       "interfaceConfig.addRecord": {
         label: "Adicionar registro",
@@ -3214,7 +3202,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Rótulo"
       },
       "chart.series.type": {
-        label: "Tipo de gráfico"
+        label: "Tipo de gráfico",
+        helpText: "Desenha esta série como barras, linha ou área. Qualquer outro tipo não muda nada."
       },
       "chart.series.color": {
         label: "Cor"
@@ -3248,7 +3237,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.height": {
         label: "Altura (px)",
-        helpText: "Uma altura fixa em pixels. Vazio: o gráfico se ajusta ao seu espaço."
+        helpText: "Uma altura fixa em pixels. Vazio: 280."
       },
       "chart.showLegend": {
         label: "Mostrar legenda",
@@ -3314,7 +3303,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.showEmptyGroups": {
         label: "Mostrar grupos vazios",
-        helpText: "Mostrar também as opções do eixo horizontal que não têm registros. Funciona em gráficos de barras, colunas, linhas, área, radar e combinados."
+        helpText: "Mostrar também as opções do eixo horizontal que não têm registros. Funciona em gráficos de barras, colunas, barras horizontais, linhas, área, radar e combinados."
       },
       dateRange: {
         label: "Intervalo de datas",
@@ -3642,7 +3631,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "errorHandling.strategy": {
         label: "Quando uma etapa falha",
-        helpText: "Parar encerra a execução com um erro. Tentar de novo recomeça o fluxo inteiro desde a primeira etapa; uma falha depois de uma espera, uma aprovação ou uma tela não é tentada de novo.",
+        helpText: "Parar encerra a execução com um erro, e Continuar faz hoje o mesmo. Tentar de novo recomeça o fluxo inteiro desde a primeira etapa; uma falha depois de uma espera, uma aprovação ou uma tela não é tentada de novo.",
         options: {
           fail: "Parar",
           retry: "Tentar de novo",

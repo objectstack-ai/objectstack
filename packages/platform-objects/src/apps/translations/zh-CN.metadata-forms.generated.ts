@@ -1954,10 +1954,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "筛选",
         helpText: "允许用户筛选记录"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "刷新",
-        helpText: "显示一个重新加载列表的按钮。只有宽工具栏有这个按钮；默认的紧凑工具栏没有。"
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "行高",
         helpText: "允许用户调整行的高度。"
@@ -1965,10 +1961,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.group": {
         label: "分组",
         helpText: "允许用户更改列表的分组方式。"
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "通过表单添加记录",
-        helpText: "通过表单而非行内方式添加记录"
       },
       "interfaceConfig.userActions.editInline": {
         label: "行内编辑",
@@ -1981,10 +1973,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.rowColor": {
         label: "行颜色",
         helpText: "允许用户在工具栏中给行设置颜色。"
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "按钮",
-        helpText: "工具栏中额外显示的操作按钮的名称。"
       },
       "interfaceConfig.addRecord": {
         label: "添加记录",
@@ -3197,7 +3185,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.xAxis": {
         label: "横轴（分组）",
-        helpText: "图表按哪个字段分组，填写它在数据来源里的名称。"
+        helpText: "图表按数据来源里的哪个分组画，填写分组的名称。"
       },
       "chart.yAxis": {
         label: "纵轴（指标）",
@@ -3214,7 +3202,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "显示名称"
       },
       "chart.series.type": {
-        label: "图表类型"
+        label: "图表类型",
+        helpText: "把这个系列画成柱状图、折线图或面积图。选其他类型不起作用。"
       },
       "chart.series.color": {
         label: "颜色"
@@ -3248,7 +3237,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.height": {
         label: "高度（像素）",
-        helpText: "固定高度，以像素计。留空则由图表自行适应。"
+        helpText: "固定高度，以像素计。留空则为 280。"
       },
       "chart.showLegend": {
         label: "显示图例",
@@ -3310,7 +3299,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.seriesBy": {
         label: "拆分依据",
-        helpText: "第二个分组字段的名称，图表为它的每个值画一个系列。不能与横轴相同。饼图、环形图、漏斗图、矩形树图和桑基图不能拆分。"
+        helpText: "数据来源里第二个分组的名称，图表为它的每个值画一个系列。不能与横轴相同。饼图、环形图、漏斗图、矩形树图和桑基图不能拆分。"
       },
       "chart.showEmptyGroups": {
         label: "显示空分组",
@@ -3642,7 +3631,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "errorHandling.strategy": {
         label: "步骤失败时",
-        helpText: "“停止”会结束这次运行并报错。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
+        helpText: "“停止”会结束这次运行并报错；“继续”目前和“停止”效果相同。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
         options: {
           fail: "停止",
           retry: "重试",

@@ -1954,10 +1954,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "عامل التصفية",
         helpText: "السماح للمستخدمين بتصفية السجلات"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "التحديث",
-        helpText: "عرض زر يعيد تحميل القائمة. يوجد في شريط الأدوات العريض فقط، ولا يوجد في الشريط المضغوط المستخدم افتراضيًا."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "ارتفاع الصف",
         helpText: "السماح للمستخدمين بتغيير ارتفاع الصفوف."
@@ -1965,10 +1961,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "المجموعة",
         helpText: "السماح للمستخدمين بتغيير طريقة تجميع القائمة."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "نموذج إضافة السجل",
-        helpText: "إضافة السجلات عبر نموذج بدلًا من الإضافة ضمن السطر"
       },
       "interfaceConfig.userActions.editInline": {
         label: "التحرير ضمن السطر",
@@ -1981,10 +1973,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "لون الصف",
         helpText: "السماح للمستخدمين بتلوين الصفوف من شريط الأدوات."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "الأزرار",
-        helpText: "أسماء أزرار الإجراءات الإضافية في شريط الأدوات."
       },
       "interfaceConfig.addRecord": {
         label: "إضافة سجل",
@@ -3214,7 +3202,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "التسمية"
       },
       "chart.series.type": {
-        label: "نوع المخطط"
+        label: "نوع المخطط",
+        helpText: "يرسم هذه السلسلة كأشرطة أو خط أو مساحة. أي نوع آخر لا يغيّر شيئًا."
       },
       "chart.series.color": {
         label: "اللون"
@@ -3248,7 +3237,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "الارتفاع (بكسل)",
-        helpText: "ارتفاع ثابت بالبكسل. عند تركه فارغًا يتكيّف المخطط مع مكانه."
+        helpText: "ارتفاع ثابت بالبكسل. عند تركه فارغًا يكون 280."
       },
       "chart.showLegend": {
         label: "عرض وسيلة الإيضاح",
@@ -3314,7 +3303,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "عرض المجموعات الفارغة",
-        helpText: "عرض خيارات المحور الأفقي التي ليس لها سجلات أيضًا. يعمل في مخططات الأشرطة والأعمدة والخطوط والمساحة والرادار والمخططات المركّبة."
+        helpText: "عرض خيارات المحور الأفقي التي ليس لها سجلات أيضًا. يعمل في مخططات الأشرطة والأعمدة والأشرطة الأفقية والخطوط والمساحة والرادار والمخططات المركّبة."
       },
       dateRange: {
         label: "النطاق الزمني",
@@ -3642,7 +3631,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "عند فشل خطوة",
-        helpText: "«توقّف» ينهي التشغيل بخطأ. «إعادة المحاولة» يعيد التدفق كله من خطوته الأولى؛ ولا تُعاد المحاولة لفشل يأتي بعد انتظار أو موافقة أو شاشة.",
+        helpText: "«توقّف» ينهي التشغيل بخطأ، و«متابعة» تفعل الشيء نفسه حاليًا. «إعادة المحاولة» يعيد التدفق كله من خطوته الأولى؛ ولا تُعاد المحاولة لفشل يأتي بعد انتظار أو موافقة أو شاشة.",
         options: {
           fail: "توقّف",
           retry: "إعادة المحاولة",

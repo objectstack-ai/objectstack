@@ -1954,10 +1954,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "フィルター",
         helpText: "ユーザーにレコードの絞り込みを許可します"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "再読み込み",
-        helpText: "リストを読み込み直すボタンを表示します。幅広のツールバーにだけあり、既定のコンパクトなツールバーにはありません。"
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "行の高さ",
         helpText: "ユーザーが行の高さを変えられるようにします。"
@@ -1965,10 +1961,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.group": {
         label: "グループ化",
         helpText: "ユーザーがリストのグループ化を変えられるようにします。"
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "フォームでレコードを追加",
-        helpText: "インラインではなくフォームでレコードを追加します"
       },
       "interfaceConfig.userActions.editInline": {
         label: "インライン編集",
@@ -1981,10 +1973,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.rowColor": {
         label: "行の色",
         helpText: "ユーザーがツールバーから行に色を付けられるようにします。"
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "ボタン",
-        helpText: "ツールバーに追加で表示するアクションボタンの名前です。"
       },
       "interfaceConfig.addRecord": {
         label: "レコードを追加",
@@ -3214,7 +3202,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ラベル"
       },
       "chart.series.type": {
-        label: "グラフの種類"
+        label: "グラフの種類",
+        helpText: "この系列を棒、折れ線、面積のいずれかで描きます。ほかの種類を選んでも変わりません。"
       },
       "chart.series.color": {
         label: "色"
@@ -3248,7 +3237,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.height": {
         label: "高さ（px）",
-        helpText: "固定の高さをピクセルで指定します。空の場合は置き場所に合わせます。"
+        helpText: "固定の高さをピクセルで指定します。空の場合は 280 です。"
       },
       "chart.showLegend": {
         label: "凡例を表示",
@@ -3642,7 +3631,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "errorHandling.strategy": {
         label: "ステップが失敗したとき",
-        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
+        helpText: "「停止」はエラーで実行を終えます。「続行」も現在は同じ動作です。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
         options: {
           fail: "停止",
           retry: "再試行",

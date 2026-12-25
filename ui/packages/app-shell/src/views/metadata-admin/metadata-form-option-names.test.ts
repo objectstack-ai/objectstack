@@ -246,7 +246,7 @@ describe('#45707 — a chart type reads its name in every language of the string
   it.each([...STUDIO_LANGUAGE_CODES])('%s: each its own name', async (language) => {
     const catalogue = await loadStudioCatalogue(language);
     for (const value of ChartTypeSchema.options) {
-      const name = translateEnumOption('type', value, language);
+      const name = translateEnumOption('type', value, language, ChartTypeSchema.options);
       expect(name, `${language} ${value}`).not.toBe(value);
       expect(name, `${language} ${value}`).toBe(catalogue[CHART_TYPE_NAME_KEY[value] as keyof typeof catalogue]);
     }
@@ -254,6 +254,12 @@ describe('#45707 — a chart type reads its name in every language of the string
 
   it('CONTROL — another value of a `type` field keeps the words it had', () => {
     expect(translateEnumOption('type', 'autolaunched', 'en-US')).toBe('autolaunched');
+  });
+
+  it('a list that only shares a word with the charts does not read a chart’s name', () => {
+    const annotation = ['line', 'region'];
+    expect(translateEnumOption('type', 'line', 'en-US', annotation)).toBe('line');
+    expect(translateEnumOption('type', 'line', 'zh-CN', annotation)).not.toBe(translateEnumOption('type', 'line', 'zh-CN', ChartTypeSchema.options));
   });
 });
 

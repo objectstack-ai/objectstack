@@ -147,7 +147,7 @@ export const reportForm = defineMetadataForm({
               fields: [
                 { field: 'name', label: 'Name', required: true },
                 { field: 'label', label: 'Label' },
-                { field: 'type', label: 'Chart type' },
+                { field: 'type', label: 'Chart type', helpText: 'Draws this series as bars, a line or an area. Any other type changes nothing.' },
                 { field: 'color', label: 'Color' },
                 { field: 'stack', label: 'Stack group' },
                 { field: 'yAxis', label: 'Side of the axis', options: [
@@ -163,7 +163,7 @@ export const reportForm = defineMetadataForm({
               ],
             },
             { field: 'colors', label: 'Colors', helpText: 'The colors of the chart, in the order they are used.' },
-            { field: 'height', label: 'Height (px)', helpText: 'A fixed height in pixels. Left empty, the chart fits its place.' },
+            { field: 'height', label: 'Height (px)', helpText: 'A fixed height in pixels. Left empty, it is 280.' },
             { field: 'showLegend', label: 'Show legend', helpText: 'Show which color stands for what.' },
             { field: 'showDataLabels', label: 'Show values', helpText: 'Write the numbers on the chart.' },
             {
@@ -202,7 +202,7 @@ export const reportForm = defineMetadataForm({
               ],
             },
             { field: 'seriesBy', label: 'Split by', helpText: 'Name of a second dimension; the chart draws one series for each of its values. It must differ from the horizontal axis. Pie, donut, funnel, treemap and Sankey charts take none.' },
-            { field: 'showEmptyGroups', label: 'Show empty groups', helpText: 'Also show the choices of the horizontal axis that have no records. Works on bar, column, line, area, radar and combo charts.' },
+            { field: 'showEmptyGroups', label: 'Show empty groups', helpText: 'Also show the choices of the horizontal axis that have no records. Works on bar, column, horizontal bar, line, area, radar and combo charts.' },
           ],
         },
       ],

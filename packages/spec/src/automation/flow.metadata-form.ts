@@ -111,7 +111,7 @@ export const flowForm = defineMetadataForm({
           helpText: 'What to do when a node fails (fail, retry, continue)',
           // The retry rows carry the job form's words: it is the same retry policy.
           fields: [
-            { field: 'strategy', label: 'When a step fails', helpText: 'Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.', options: [
+            { field: 'strategy', label: 'When a step fails', helpText: 'Stop ends the run with an error, and Continue does the same today. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.', options: [
               { label: 'Stop', value: 'fail' },
               { label: 'Try again', value: 'retry' },
               { label: 'Continue', value: 'continue' },

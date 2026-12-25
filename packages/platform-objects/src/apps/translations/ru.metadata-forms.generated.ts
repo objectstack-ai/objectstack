@@ -1954,10 +1954,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Фильтр",
         helpText: "Разрешить пользователям фильтровать записи"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Обновить",
-        helpText: "Показывать кнопку, которая заново загружает список. Она есть только на широкой панели инструментов; на компактной, включённой по умолчанию, её нет."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Высота строки",
         helpText: "Разрешить пользователям менять высоту строк."
@@ -1965,10 +1961,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "Группа",
         helpText: "Разрешить пользователям менять группировку списка."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Форма добавления записи",
-        helpText: "Добавлять записи через форму, а не в строке"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Редактирование в строке",
@@ -1981,10 +1973,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "Цвет строк",
         helpText: "Разрешить пользователям окрашивать строки с панели инструментов."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Кнопки",
-        helpText: "Имена дополнительных кнопок действий на панели инструментов."
       },
       "interfaceConfig.addRecord": {
         label: "Добавление записи",
@@ -3214,7 +3202,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Подпись"
       },
       "chart.series.type": {
-        label: "Тип диаграммы"
+        label: "Тип диаграммы",
+        helpText: "Рисует этот ряд столбцами, линией или областью. Любой другой тип ничего не меняет."
       },
       "chart.series.color": {
         label: "Цвет"
@@ -3248,7 +3237,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "Высота (px)",
-        helpText: "Фиксированная высота в пикселях. Если пусто, диаграмма подстраивается под своё место."
+        helpText: "Фиксированная высота в пикселях. Если пусто, высота 280."
       },
       "chart.showLegend": {
         label: "Показывать легенду",
@@ -3314,7 +3303,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "Показывать пустые группы",
-        helpText: "Показывать и те варианты горизонтальной оси, у которых нет записей. Работает на столбчатых, линейных, лепестковых и комбинированных диаграммах и диаграммах с областями."
+        helpText: "Показывать и те варианты горизонтальной оси, у которых нет записей. Работает на столбчатых, горизонтальных, линейных, лепестковых и комбинированных диаграммах и диаграммах с областями."
       },
       dateRange: {
         label: "Диапазон дат",
@@ -3642,7 +3631,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "Если шаг не удался",
-        helpText: "«Остановить» завершает запуск с ошибкой. «Повторить» запускает весь поток заново с первого шага; сбой после ожидания, согласования или экрана не повторяется.",
+        helpText: "«Остановить» завершает запуск с ошибкой, «Продолжить» сейчас делает то же самое. «Повторить» запускает весь поток заново с первого шага; сбой после ожидания, согласования или экрана не повторяется.",
         options: {
           fail: "Остановить",
           retry: "Повторить",

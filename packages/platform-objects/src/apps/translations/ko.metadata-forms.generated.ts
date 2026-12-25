@@ -1954,10 +1954,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필터",
         helpText: "사용자가 레코드를 필터링할 수 있도록 허용"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "새로 고침",
-        helpText: "목록을 다시 불러오는 버튼을 표시합니다. 넓은 도구 모음에만 있으며, 기본값인 간결한 도구 모음에는 없습니다."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "행 높이",
         helpText: "사용자가 행 높이를 바꿀 수 있게 합니다."
@@ -1965,10 +1961,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "그룹",
         helpText: "사용자가 목록의 그룹화 방식을 바꿀 수 있게 합니다."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "레코드 추가 양식",
-        helpText: "인라인 대신 양식으로 레코드 추가"
       },
       "interfaceConfig.userActions.editInline": {
         label: "인라인 편집",
@@ -1981,10 +1973,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "행 색상",
         helpText: "사용자가 도구 모음에서 행에 색을 지정할 수 있게 합니다."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "버튼",
-        helpText: "도구 모음에 추가로 표시할 작업 버튼의 이름입니다."
       },
       "interfaceConfig.addRecord": {
         label: "레코드 추가",
@@ -3214,7 +3202,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "표시 이름"
       },
       "chart.series.type": {
-        label: "차트 유형"
+        label: "차트 유형",
+        helpText: "이 계열을 막대, 꺾은선 또는 영역으로 그립니다. 다른 유형은 아무것도 바꾸지 않습니다."
       },
       "chart.series.color": {
         label: "색상"
@@ -3248,7 +3237,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "높이(px)",
-        helpText: "픽셀 단위의 고정 높이입니다. 비워 두면 차트가 자리에 맞춰집니다."
+        helpText: "픽셀 단위의 고정 높이입니다. 비워 두면 280입니다."
       },
       "chart.showLegend": {
         label: "범례 표시",
@@ -3314,7 +3303,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "빈 그룹 표시",
-        helpText: "가로축의 선택 항목 중 레코드가 없는 것도 표시합니다. 막대, 세로 막대, 꺾은선, 영역, 방사형, 혼합 차트에서 작동합니다."
+        helpText: "가로축의 선택 항목 중 레코드가 없는 것도 표시합니다. 막대, 세로 막대, 가로 막대, 꺾은선, 영역, 방사형, 혼합 차트에서 작동합니다."
       },
       dateRange: {
         label: "날짜 범위",
@@ -3642,7 +3631,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "단계가 실패하면",
-        helpText: "중지는 오류와 함께 실행을 끝냅니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다.",
+        helpText: "중지는 오류와 함께 실행을 끝냅니다. 계속도 현재는 똑같이 동작합니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다.",
         options: {
           fail: "중지",
           retry: "다시 시도",

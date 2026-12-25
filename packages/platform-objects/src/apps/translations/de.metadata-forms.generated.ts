@@ -1954,10 +1954,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filter",
         helpText: "Benutzern das Filtern von Datensätzen erlauben"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Aktualisieren",
-        helpText: "Eine Schaltfläche anzeigen, die die Liste neu lädt. Nur die breite Symbolleiste hat sie, die kompakte (Standard) nicht."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Zeilenhöhe",
         helpText: "Benutzern erlauben, die Höhe der Zeilen zu ändern."
@@ -1965,10 +1961,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "Gruppe",
         helpText: "Benutzern erlauben, die Gruppierung der Liste zu ändern."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Formular zum Hinzufügen von Datensätzen",
-        helpText: "Datensätze über ein Formular statt inline hinzufügen"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Inline bearbeiten",
@@ -1981,10 +1973,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "Zeilenfarbe",
         helpText: "Benutzern erlauben, die Zeilen über die Symbolleiste einzufärben."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Schaltflächen",
-        helpText: "Namen der zusätzlichen Aktionsschaltflächen in der Symbolleiste."
       },
       "interfaceConfig.addRecord": {
         label: "Datensatz hinzufügen",
@@ -2020,7 +2008,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Das Symbol über der Überschrift. Leer: Das Standardsymbol wird angezeigt."
       },
       "interfaceConfig.emptyState.link": {
-        label: "Verweis",
+        label: "Weiterführender Link",
         helpText: "Ein Link unter der Meldung, zum Beispiel zu einer Anleitung."
       },
       "interfaceConfig.emptyState.link.label": {
@@ -3214,7 +3202,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Anzeigename"
       },
       "chart.series.type": {
-        label: "Diagrammtyp"
+        label: "Diagrammtyp",
+        helpText: "Zeichnet diese Datenreihe als Balken, Linie oder Fläche. Jeder andere Typ ändert nichts."
       },
       "chart.series.color": {
         label: "Farbe"
@@ -3248,7 +3237,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "Höhe (px)",
-        helpText: "Eine feste Höhe in Pixeln. Leer: Das Diagramm passt sich seinem Platz an."
+        helpText: "Eine feste Höhe in Pixeln. Leer: 280."
       },
       "chart.showLegend": {
         label: "Legende anzeigen",
@@ -3314,7 +3303,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "Leere Gruppen anzeigen",
-        helpText: "Auch die Auswahlwerte der horizontalen Achse ohne Datensätze anzeigen. Wirkt bei Balken-, Säulen-, Linien-, Flächen-, Netz- und Kombidiagrammen."
+        helpText: "Auch die Auswahlwerte der horizontalen Achse ohne Datensätze anzeigen. Wirkt bei Balken-, Säulen-, horizontalen Balken-, Linien-, Flächen-, Netz- und Kombidiagrammen."
       },
       dateRange: {
         label: "Datumsbereich",
@@ -3642,7 +3631,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "Wenn ein Schritt fehlschlägt",
-        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler, „Fortfahren“ derzeit ebenso. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
         options: {
           fail: "Anhalten",
           retry: "Erneut versuchen",

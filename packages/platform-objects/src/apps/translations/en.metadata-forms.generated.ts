@@ -1954,10 +1954,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filter",
         helpText: "Allow users to filter records"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Refresh",
-        helpText: "Show a button that loads the list again. Only the wide toolbar has it; the compact one, which is the default, does not."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Row Height",
         helpText: "Let people change how tall the rows are."
@@ -1965,10 +1961,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "Group",
         helpText: "Let people change how the list is grouped."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Add Record Form",
-        helpText: "Add records through a form instead of inline"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Edit Inline",
@@ -1981,10 +1973,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "Row Color",
         helpText: "Let people color the rows from the toolbar."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Buttons",
-        helpText: "Names of the extra action buttons in the toolbar."
       },
       "interfaceConfig.addRecord": {
         label: "Add Record",
@@ -3214,7 +3202,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Label"
       },
       "chart.series.type": {
-        label: "Chart type"
+        label: "Chart type",
+        helpText: "Draws this series as bars, a line or an area. Any other type changes nothing."
       },
       "chart.series.color": {
         label: "Color"
@@ -3248,7 +3237,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "Height (px)",
-        helpText: "A fixed height in pixels. Left empty, the chart fits its place."
+        helpText: "A fixed height in pixels. Left empty, it is 280."
       },
       "chart.showLegend": {
         label: "Show legend",
@@ -3314,7 +3303,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "Show empty groups",
-        helpText: "Also show the choices of the horizontal axis that have no records. Works on bar, column, line, area, radar and combo charts."
+        helpText: "Also show the choices of the horizontal axis that have no records. Works on bar, column, horizontal bar, line, area, radar and combo charts."
       },
       dateRange: {
         label: "Date Range",
@@ -3642,7 +3631,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "When a step fails",
-        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
+        helpText: "Stop ends the run with an error, and Continue does the same today. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
         options: {
           fail: "Stop",
           retry: "Try again",

@@ -1954,10 +1954,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filtre",
         helpText: "Autoriser les utilisateurs à filtrer les enregistrements"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Actualiser",
-        helpText: "Afficher un bouton qui recharge la liste. Seule la barre d’outils large le possède ; la barre compacte, utilisée par défaut, ne l’a pas."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Hauteur de ligne",
         helpText: "Permettre aux utilisateurs de changer la hauteur des lignes."
@@ -1965,10 +1961,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.group": {
         label: "Groupe",
         helpText: "Permettre aux utilisateurs de changer le regroupement de la liste."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Formulaire d’ajout d’enregistrement",
-        helpText: "Ajouter des enregistrements via un formulaire plutôt qu’en ligne"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Modification en ligne",
@@ -1981,10 +1973,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "interfaceConfig.userActions.rowColor": {
         label: "Couleur de ligne",
         helpText: "Permettre aux utilisateurs de colorer les lignes depuis la barre d’outils."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Boutons",
-        helpText: "Noms des boutons d’action supplémentaires de la barre d’outils."
       },
       "interfaceConfig.addRecord": {
         label: "Ajouter un enregistrement",
@@ -3214,7 +3202,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Libellé"
       },
       "chart.series.type": {
-        label: "Type de graphique"
+        label: "Type de graphique",
+        helpText: "Dessine cette série en barres, en courbe ou en aire. Tout autre type ne change rien."
       },
       "chart.series.color": {
         label: "Couleur"
@@ -3248,7 +3237,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.height": {
         label: "Hauteur (px)",
-        helpText: "Une hauteur fixe en pixels. Vide : le graphique s’adapte à sa place."
+        helpText: "Une hauteur fixe en pixels. Vide : 280."
       },
       "chart.showLegend": {
         label: "Afficher la légende",
@@ -3314,7 +3303,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "chart.showEmptyGroups": {
         label: "Afficher les groupes vides",
-        helpText: "Afficher aussi les choix de l’axe horizontal qui n’ont aucun enregistrement. Fonctionne sur les graphiques à barres, en colonnes, en courbes, en aires, en radar et combinés."
+        helpText: "Afficher aussi les choix de l’axe horizontal qui n’ont aucun enregistrement. Fonctionne sur les graphiques à barres, en colonnes, à barres horizontales, en courbes, en aires, en radar et combinés."
       },
       dateRange: {
         label: "Plage de dates",
@@ -3642,7 +3631,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "errorHandling.strategy": {
         label: "Quand une étape échoue",
-        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé.",
+        helpText: "Arrêter termine l’exécution avec une erreur, et Continuer fait de même aujourd’hui. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé.",
         options: {
           fail: "Arrêter",
           retry: "Réessayer",

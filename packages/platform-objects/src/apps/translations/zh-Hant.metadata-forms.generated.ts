@@ -1954,10 +1954,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "篩選",
         helpText: "允許使用者篩選記錄"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "重新整理",
-        helpText: "顯示一個重新載入清單的按鈕。只有寬工具列有這個按鈕；預設的緊湊工具列沒有。"
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "列高",
         helpText: "允許使用者調整列的高度。"
@@ -1965,10 +1961,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "interfaceConfig.userActions.group": {
         label: "分組",
         helpText: "允許使用者更改清單的分組方式。"
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "透過表單新增記錄",
-        helpText: "透過表單而非內嵌方式新增記錄"
       },
       "interfaceConfig.userActions.editInline": {
         label: "內嵌編輯",
@@ -1981,10 +1973,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "interfaceConfig.userActions.rowColor": {
         label: "列顏色",
         helpText: "允許使用者在工具列中為列設定顏色。"
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "按鈕",
-        helpText: "工具列中額外顯示的操作按鈕的名稱。"
       },
       "interfaceConfig.addRecord": {
         label: "新增記錄",
@@ -3197,7 +3185,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "chart.xAxis": {
         label: "橫軸（分組）",
-        helpText: "圖表依哪個欄位分組，填寫它在資料來源裡的名稱。"
+        helpText: "圖表依資料來源裡的哪個分組畫，填寫分組的名稱。"
       },
       "chart.yAxis": {
         label: "縱軸（指標）",
@@ -3214,7 +3202,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "顯示名稱"
       },
       "chart.series.type": {
-        label: "圖表類型"
+        label: "圖表類型",
+        helpText: "把這個系列畫成柱狀圖、折線圖或面積圖。選其他類型不起作用。"
       },
       "chart.series.color": {
         label: "顏色"
@@ -3248,7 +3237,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "chart.height": {
         label: "高度（像素）",
-        helpText: "固定高度，以像素計。留空則由圖表自行適應。"
+        helpText: "固定高度，以像素計。留空則為 280。"
       },
       "chart.showLegend": {
         label: "顯示圖例",
@@ -3310,7 +3299,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "chart.seriesBy": {
         label: "拆分依據",
-        helpText: "第二個分組欄位的名稱，圖表為它的每個值畫一個系列。不能與橫軸相同。餅圖、環形圖、漏斗圖、矩形樹圖和桑基圖不能拆分。"
+        helpText: "資料來源裡第二個分組的名稱，圖表為它的每個值畫一個系列。不能與橫軸相同。餅圖、環形圖、漏斗圖、矩形樹圖和桑基圖不能拆分。"
       },
       "chart.showEmptyGroups": {
         label: "顯示空分組",
@@ -3642,7 +3631,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "errorHandling.strategy": {
         label: "步驟失敗時",
-        helpText: "「停止」會結束這次執行並報錯。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。",
+        helpText: "「停止」會結束這次執行並報錯；「繼續」目前和「停止」效果相同。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。",
         options: {
           fail: "停止",
           retry: "重試",

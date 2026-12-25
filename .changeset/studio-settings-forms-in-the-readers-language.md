@@ -18,7 +18,9 @@ model's name alone. Temperature, the longest answer and Top P are back; the
 schema always accepted them.
 
 The list, record and selection rows of an object's Action layout are now two
-lists of names each, in place of a JSON box. A chart type is shown by its name
+lists of names each, in place of a JSON box. A list page's User actions no
+longer show Refresh, Add Record Form and Buttons, which a page never applied.
+A chart type is shown by its name
 in every language. "More fields" of the hook inspector shows the same names and
 help as the rest of the form. The background job preview says Time limit and
 Import, the words the job form uses.

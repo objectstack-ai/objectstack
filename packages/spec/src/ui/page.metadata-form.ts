@@ -186,18 +186,17 @@ export const pageForm = defineMetadataForm({
               type: 'composite',
               disclosure: 'popover',
               helpText: 'Toolbar toggles (search, sort, filter, row height)',
+              // `refresh`, `addRecordForm` and `buttons` are left out: a list page
+              // does not hand them to its toolbar, so a switch here would do nothing.
               fields: [
                 { field: 'sort', label: 'Sort', helpText: 'Allow users to sort records' },
                 { field: 'search', label: 'Search', helpText: 'Allow users to search records' },
                 { field: 'filter', label: 'Filter', helpText: 'Allow users to filter records' },
-                { field: 'refresh', label: 'Refresh', helpText: 'Show a button that loads the list again. Only the wide toolbar has it; the compact one, which is the default, does not.' },
                 { field: 'rowHeight', label: 'Row Height', helpText: 'Let people change how tall the rows are.' },
                 { field: 'group', label: 'Group', helpText: 'Let people change how the list is grouped.' },
-                { field: 'addRecordForm', label: 'Add Record Form', helpText: 'Add records through a form instead of inline' },
                 { field: 'editInline', label: 'Edit Inline', helpText: 'Let people who may edit a record change it in the list itself.' },
                 { field: 'hideFields', label: 'Hide Fields', helpText: 'Let people hide and show columns for themselves.' },
                 { field: 'rowColor', label: 'Row Color', helpText: 'Let people color the rows from the toolbar.' },
-                { field: 'buttons', label: 'Buttons', helpText: 'Names of the extra action buttons in the toolbar.' },
               ],
             },
             // [#24692] The two live keys only: `mode` / `formView` are tombstones

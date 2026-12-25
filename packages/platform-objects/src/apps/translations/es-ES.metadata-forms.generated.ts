@@ -1954,10 +1954,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Filtrar",
         helpText: "Permite a los usuarios filtrar los registros"
       },
-      "interfaceConfig.userActions.refresh": {
-        label: "Actualizar",
-        helpText: "Mostrar un botón que vuelve a cargar la lista. Solo lo tiene la barra de herramientas ancha; la compacta, que es la predeterminada, no."
-      },
       "interfaceConfig.userActions.rowHeight": {
         label: "Altura de fila",
         helpText: "Permitir que los usuarios cambien la altura de las filas."
@@ -1965,10 +1961,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.group": {
         label: "Agrupar",
         helpText: "Permitir que los usuarios cambien cómo se agrupa la lista."
-      },
-      "interfaceConfig.userActions.addRecordForm": {
-        label: "Agregar registro con formulario",
-        helpText: "Agrega registros mediante un formulario en lugar de en línea"
       },
       "interfaceConfig.userActions.editInline": {
         label: "Edición en línea",
@@ -1981,10 +1973,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "interfaceConfig.userActions.rowColor": {
         label: "Color de fila",
         helpText: "Permitir que los usuarios coloreen las filas desde la barra de herramientas."
-      },
-      "interfaceConfig.userActions.buttons": {
-        label: "Botones",
-        helpText: "Nombres de los botones de acción adicionales de la barra de herramientas."
       },
       "interfaceConfig.addRecord": {
         label: "Agregar registro",
@@ -3214,7 +3202,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Etiqueta"
       },
       "chart.series.type": {
-        label: "Tipo de gráfico"
+        label: "Tipo de gráfico",
+        helpText: "Dibuja esta serie como barras, línea o área. Cualquier otro tipo no cambia nada."
       },
       "chart.series.color": {
         label: "Color de la serie"
@@ -3248,7 +3237,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.height": {
         label: "Altura (px)",
-        helpText: "Una altura fija en píxeles. Vacío: el gráfico se ajusta a su espacio."
+        helpText: "Una altura fija en píxeles. Vacío: 280."
       },
       "chart.showLegend": {
         label: "Mostrar leyenda",
@@ -3314,7 +3303,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "chart.showEmptyGroups": {
         label: "Mostrar grupos vacíos",
-        helpText: "Mostrar también las opciones del eje horizontal que no tienen registros. Funciona en gráficos de barras, columnas, líneas, áreas, radar y combinados."
+        helpText: "Mostrar también las opciones del eje horizontal que no tienen registros. Funciona en gráficos de barras, columnas, barras horizontales, líneas, áreas, radar y combinados."
       },
       dateRange: {
         label: "Rango de fechas",
@@ -3642,7 +3631,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "errorHandling.strategy": {
         label: "Cuando falla un paso",
-        helpText: "Detener termina la ejecución con un error. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta.",
+        helpText: "Detener termina la ejecución con un error, y Continuar hace hoy lo mismo. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta.",
         options: {
           fail: "Detener",
           retry: "Reintentar",

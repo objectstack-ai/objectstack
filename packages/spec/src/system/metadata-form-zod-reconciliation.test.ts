@@ -211,6 +211,27 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'sourceView',
     why: '@deprecated legacy named-view inheritance, honored at runtime as a fallback but deliberately not offered to new authors — a page defines columns/sort/filterBy directly (ADR-0047 revised)',
   },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'refresh',
+    why: 'a list page does not hand it to its toolbar (`InterfaceListPage` relays eight switches, not this one), so a row would be a switch that does nothing; the view form offers it, where the toolbar reads it',
+  },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'addRecordForm',
+    why: 'a list page does not hand it to its toolbar, so a row would be a switch that does nothing; how a page adds a record is `interfaceConfig.addRecord`',
+  },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'buttons',
+    why: 'a list page does not hand it to its toolbar, so a row would do nothing; the buttons of a page are `interfaceConfig.buttons`, which has its own row',
+  },
   // #30267 — `view.metadata-form.ts` now spells out `userFilters`' children. This walk
   // resolves the block through the view union to the page-shaped
   // `UserFiltersSchema`; the list arm the view form lays out takes
