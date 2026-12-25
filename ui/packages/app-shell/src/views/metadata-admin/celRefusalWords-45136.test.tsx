@@ -18,6 +18,8 @@ import STUDIO_ZH from '../../../../i18n/src/namespaces/studio/zh';
 import '@object-ui/core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 
 import { t, translateSchemaIssue } from './i18n';
 import { CelPredicateField, type CelPredicateFieldProps } from './CelPredicateField';
