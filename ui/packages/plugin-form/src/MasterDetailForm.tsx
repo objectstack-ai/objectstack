@@ -34,7 +34,7 @@ import React, { startTransition, useCallback, useContext, useEffect, useLayoutEf
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
-import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -48,7 +48,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
-import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
@@ -461,6 +461,11 @@ interface DetailEntry {
    * are drawn. Internal state, never part of the authored config.
    */
   offGridColumns?: GridColumn[];
+  /**
+   * Which child fields the save writes for this person (`lineFieldAccess`), set
+   * where the lines are drawn. Internal state, never part of the authored config.
+   */
+  fieldAccess?: LineFieldAccess;
   /**
    * The child fields' declared `lookupAutofill` pairs, by lookup field name,
    * read from the schema the resolve effect loaded and handed to the line grid
@@ -974,12 +979,9 @@ interface MasterDetailLinesProps {
    */
   parentObjectName: string;
   /**
-   * The form's mode, which picks the question the child grids' cells ask
-   * (objectui#12082): every line of a CREATE form is a new child record, so its
-   * cells ask the create question (the server's insert rule); an edit form's
-   * lines may already exist, and a per-column lock cannot split per row, so
-   * they keep the edit question. For the same reason only an edit form's
-   * Remove asks the child's delete grant: a create form's lines are drafts.
+   * The form's mode: only an edit form's Remove asks the child's delete grant
+   * (objectui#12082), as a create form's lines are drafts, and only an edit form
+   * is held by the parent's hand lock.
    */
   formMode: 'create' | 'edit';
   /** Where the header form placed each collection (objectstack#35889, `formSlots.ts`). */
@@ -1178,6 +1180,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         ...entry,
         config: { ...d, columns, amountField },
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
+        fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
     }),
     [resolvedEntries, childSchemas, perms],
@@ -1300,7 +1303,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         columns,
         canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
         recompute: (row) =>
-          computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency)),
+          computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess),
       });
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
@@ -1314,7 +1317,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const entry = entries.find((e) => e.id === entryId);
       if (!entry) return row;
       const columns = workedOutColumnsOf(entry).filter((c) => !!c.expr && isRowArithmetic(c.expr));
-      return computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency));
+      return computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess);
     };
   });
 
@@ -1379,14 +1382,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed;
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
-        // FLS gate, through the ONE render pass `LineItemsPanel` and the
-        // record-form containers share: a child column the caller may not read
-        // is omitted, and one they may read but not edit renders its cells
-        // locked (objectui#10163).
-        const gridColumns = applyColumnPermissions(
-          parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns,
-          { perms, objectName: d.childObject, mode: formMode },
-        ) ?? [];
+        // A column the caller may not read is left out above (`servedColumns`);
+        // a cell they may not write is locked by the grid (`fieldAccess`).
+        const gridColumns = (parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns) ?? [];
         const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
         const lineStatus = linesStatusOf(entry);
         return (
@@ -1511,6 +1509,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               columnHelp={entry.columnHelp}
               // The amount this collection sums, when no column draws it.
               offGridColumns={entry.offGridColumns}
+              fieldAccess={entry.fieldAccess}
               // The columns whose amount follows this header's currency
               // (ADR-0144 D2 as amended), in the header's live code.
               columnCurrencies={followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency)}
@@ -2332,13 +2331,19 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // The grid's own change: the user added, edited, pasted, moved or removed a
   // line, so the next entry has started. The starting lines a collection is
   // seeded with (`initialRowsFor`) never come through here.
+  // objectstack#45351 — not from another record's grid either: a file picked
+  // there reaches it when its upload ends, after this form may have moved on.
+  const linesOwner = useMemo(() => ({ recordId: schema.recordId }), [schema.recordId]);
+  const linesOwnerRef = useRef(linesOwner);
+  linesOwnerRef.current = linesOwner;
   const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
+    if (linesOwnerRef.current !== linesOwner) return;
     nextEntryStarted(true);
     setRowState((prev) => ({
       ...prev,
       [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, [nextEntryStarted]);
+  }, [nextEntryStarted, linesOwner]);
 
   const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
     setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));

@@ -8889,6 +8889,10 @@ export class ObjectStackClient {
      * restore the fields it updated to their pre-import values. Only jobs that
      * captured an undo log (small, non-dry-run, not yet reverted) are undoable —
      * others return 422. See {@link ImportJobProgress.undoable}.
+     *
+     * An undo that takes longer than about three seconds answers
+     * `success: false, running: true` and goes on in the background: poll
+     * `getImportJobProgress` until `undo.state` is not `running`.
      */
     undoImportJob: async (jobId: string): Promise<UndoImportJobResponse> => {
         const route = this.getRoute('data');

@@ -26,7 +26,8 @@ interface GroupedData {
   rows: Record<string, any>[];
 }
 
-function groupData(data: any[], groupBy: ReportGroupBy[]): GroupedData[] | null {
+/** `emptyLabel` names the group of rows that carry no value for the field. */
+function groupData(data: any[], groupBy: ReportGroupBy[], emptyLabel: string): GroupedData[] | null {
   if (!groupBy || groupBy.length === 0 || !data || data.length === 0) return null;
 
   const firstGroup = groupBy[0];
@@ -34,7 +35,7 @@ function groupData(data: any[], groupBy: ReportGroupBy[]): GroupedData[] | null 
   const groups: Map<string, Record<string, any>[]> = new Map();
 
   for (const row of data) {
-    const key = String(row[field] ?? '(empty)');
+    const key = String(row[field] ?? emptyLabel);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
@@ -138,6 +139,8 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
   // byte-identical to `en.common.printDialogHint`.
   const printHint = tt('common.printDialogHint', 'Opens your browser’s print dialog (not a PDF export)');
 
+  const printText = tt('list.print', 'Print');
+
   const handlePrint = () => {
     window.print();
   };
@@ -219,7 +222,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
     return (
       <Card>
         <CardContent className="p-8 text-center text-muted-foreground">
-          No report to display
+          {tt('report.nothingToDisplay', 'No report to display')}
         </CardContent>
       </Card>
     );
@@ -244,7 +247,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
             {report.refreshIntervalSeconds && (
               <Button variant="outline" size="sm" onClick={handleRefresh}>
                 <RefreshCw className="h-4 w-4 me-2" />
-                Refresh
+                {tt('common.refresh', 'Refresh')}
               </Button>
             )}
             {allowPrint && (
@@ -252,11 +255,11 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                 variant="outline"
                 size="sm"
                 onClick={handlePrint}
-                aria-label={`Print: ${printHint}`}
+                aria-label={`${printText}: ${printHint}`}
                 title={printHint}
               >
                 <Printer className="h-4 w-4 me-2" />
-                Print
+                {printText}
               </Button>
             )}
             {allowExport && report.showExportButtons && (
@@ -370,7 +373,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                       </thead>
                       <tbody>
                         {(() => {
-                          const groups = groupData(data || [], report.groupBy || []);
+                          const groups = groupData(data || [], report.groupBy || [], tt('chart.nullCategory', '(None)'));
                           if (groups) {
                             return groups.map((group) => (
                               <React.Fragment key={group.key}>

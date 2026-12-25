@@ -15,7 +15,7 @@
  */
 
 import { PurgeSyncedRowsRequestSchema } from '@objectstack/spec/api';
-import type { IAutomationService, SyncPurgeStarted } from '@objectstack/spec/contracts';
+import type { IAutomationService, SyncPurgeJob, SyncPurgeStarted } from '@objectstack/spec/contracts';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
@@ -45,7 +45,9 @@ export function refuseUngrantedSyncPurge(
     });
 }
 
-/** What the answer says in words: that it cannot be undone, what stays, and what fills the object again. */
+const jobName = (job: SyncPurgeJob): string => (job.packageId ? `${job.packageId}/${job.name}` : job.name);
+
+/** What the answer says in words: that it cannot be undone, what stays, what fills the object again, and who else writes its records. */
 function startedMessage(started: SyncPurgeStarted): string {
     const { mapping, object, rows } = started;
     const holder = started.package === null ? ' with no package'
@@ -55,7 +57,7 @@ function startedMessage(started: SyncPurgeStarted): string {
             ? `Removing the ${rows} row(s) of '${object}' that name no mapping. This cannot be undone. Rows a script or another system write created on '${object}' are among them: `
                 + 'nothing tells them from rows pulled before the platform recorded the mapping. A pull brings back only what its source still sends.'
             : `Removing ${rows} row(s) of mapping '${mapping}'${holder} from '${object}'. This cannot be undone.`,
-        `${mapping === null ? 'The next pull of every mapping into the object' : 'The next pull'} reads from the start. How the purge goes is on sys_sync_run ${started.runId}.`,
+        `The next pull of ${mapping === null ? 'every mapping into the object' : started.package === null ? 'every mapping of this name into the object' : 'this mapping'} reads from the start. How the purge goes is on sys_sync_run ${started.runId}.`,
     ];
     if (started.left > 0) {
         said.push(
@@ -71,7 +73,15 @@ function startedMessage(started: SyncPurgeStarted): string {
     if (started.jobs.length > 0) {
         said.push(
             `${started.jobs.length} job(s) still pull ${mapping === null ? 'into this object' : started.package === null ? 'a mapping of this name' : 'this mapping'} and will write ${mapping === null ? 'to it' : 'its rows'} again: `
-            + `${started.jobs.map((job) => (job.packageId ? `${job.packageId}/${job.name}` : job.name)).join(', ')}. Disable them first if the rows must stay gone.`,
+            + `${started.jobs.map(jobName).join(', ')}. Disable them first if the rows must stay gone.`,
+        );
+    }
+    if (started.sharedWith?.length) {
+        const mappings = [...new Set(started.sharedWith.map((job) => `'${job.mapping}' (package "${job.mappingPackage ?? ENVIRONMENT_ADDRESS_SEGMENT}")`))];
+        said.push(
+            `${started.sharedWith.length} other job(s) write the same records of '${object}' through another mapping: ${started.sharedWith.map(jobName).join(', ')}. `
+            + 'Records they also write can be among the removed rows, and a pull of theirs that reads only what changed does not bring those back. '
+            + `To bring them back, purge the rows of ${mappings.join(' and ')} as well, then run them.`,
         );
     }
     return said.join(' ');

@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { TOOLBAR_TEXT_TRIGGER } from '../listToolbarRow';
 import { ViewSwitcherFaceContext } from '../ViewSwitcher';
+import { ExportGrantNotice, type ExportGrantLink } from '../exportGrant';
 import { FieldList, type FieldListItem, type RelatedFieldGroup } from '../conditions/FieldList';
 
 /**
@@ -357,6 +358,8 @@ export interface ViewSettingsPopoverProps {
   onExport?: (format: string) => void;
   exportBusy?: boolean;
   exportError?: string | null;
+  /** objectstack#44901 — given: the footer draws Export disabled, with the reason and this link. */
+  exportGrantLink?: ExportGrantLink;
 }
 
 /** The second levels of the menu; `root` is the menu itself. */
@@ -676,6 +679,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     onExport,
     exportBusy,
     exportError,
+    exportGrantLink,
     kanban,
   } = props;
 
@@ -685,7 +689,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   const back = () => setPage('root');
 
   const hasExport = !!onExport && !!exportFormats && exportFormats.length > 0;
-  const hasFooter = !!onSave || !!onReset || hasExport;
+  const hasFooter = !!onSave || !!onReset || hasExport || !!exportGrantLink;
 
   const fieldLabel = (name: string) => allFields.find((f) => f.name === name)?.label || name;
   const groupLevelLabel = (name: string) => groupFieldLabel?.(name) || fieldLabel(name);
@@ -1267,6 +1271,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               ))}
             </div>
           )}
+          {exportGrantLink && <ExportGrantNotice link={exportGrantLink} t={t} className="basis-full" />}
           {exportError && (
             <div className="basis-full px-1 pt-1 text-xs text-destructive" role="alert">
               {exportError}

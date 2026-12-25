@@ -471,15 +471,19 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     })).min(1).optional().describe(
       'The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the '
       + 'value by, in the order the filter first names them. Only a whole stored value is an option: one compared '
-      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), never the text of a `$contains` or a bound. A value '
-      + 'that is not listed is shown as sent: it is no option of the field, or its label would make two values read '
+      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), or, on a field that stores several values, the member '
+      + 'a `$contains` or `$notContains` names; never the text either looks for on any other field, nor a bound. A '
+      + 'listed value reads by its label under each of these operators. A value '
+      + 'that is not listed is shown as sent: it is no option of the field, or the filter also looks for it as text, '
+      + 'or its label would make two values read '
       + 'the same. Absent when none is listed, never an empty list',
     ),
   })).min(1).optional().describe(
     'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
     + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
     + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
-    + 'listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. '
+    + 'listed only when a dimension this caller may use labels it, or when it is a select field that stores several '
+    + 'values, which no dimension can group by, under its own label; one that is not listed is shown by its name. '
     + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
     + 'or two of its fields would read the same',
   ),

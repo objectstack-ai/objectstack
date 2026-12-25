@@ -4893,10 +4893,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 try {
                     const keepData = query?.keepData === 'true' || query?.keepData === '1';
                     const actor = resolvePackageWriteActor(_context);
+                    const userTextLocales = userTextLocalesOf(_context?.executionContext);
                     persisted = await protocol.deletePackage({
                         packageId: id,
                         ...(keepData ? { keepData: true } : {}),
                         ...(actor ? { actor } : {}),
+                        ...(userTextLocales.length > 0 ? { userTextLocales } : {}),
                     });
                 } catch (e: any) {
                     // [#21276] Nothing was touched on this path: the registry
@@ -5049,7 +5051,16 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // `packages-read-delete-response-conformance.test.ts` rather than
             // fixed by deleting live keys from a published payload, which is
             // not this card's to do.
-            return { handled: true, response: deps.success({ packageId: id, success: true, registryRemoved, persisted }) };
+            //
+            // [ADR-0153 D3] `advisories` is the declared key, so it leaves the
+            // verb's own receipt for it.
+            const { advisories, ...receipt } = persisted ?? {};
+            return {
+                handled: true,
+                response: deps.success({
+                    packageId: id, success: true, ...(advisories?.length ? { advisories } : {}), registryRemoved, persisted: persisted && receipt,
+                }),
+            };
         }
     } catch (e: any) {
         return { handled: true, response: deps.errorFromThrown(e, 500) };

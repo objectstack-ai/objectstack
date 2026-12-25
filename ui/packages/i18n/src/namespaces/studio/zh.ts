@@ -387,6 +387,13 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.lookup.searchHostFields': '搜索本对象的字段…',
   'designer.field.lookup.pageSize': '选择器分页大小',
   'designer.field.lookup.allowCreate': '允许快速创建',
+  'designer.field.address.requiredParts': '必填的地址部分',
+  'designer.field.address.requiredParts.help': '地址中必须填写的部分。除非字段本身必填，否则整个地址仍可留空。只要填写了任一部分，或字段本身必填，这里勾选的每一部分都必须填写。都不勾选：填写任一部分即可。',
+  'designer.field.address.street': '街道地址',
+  'designer.field.address.city': '城市',
+  'designer.field.address.state': '省 / 州',
+  'designer.field.address.postalCode': '邮政编码',
+  'designer.field.address.country': '国家 / 地区',
   'designer.field.lookup.referenceNameVisible': '不可读时显示名称',
   'designer.field.lookup.referenceNameVisible.help': '允许此记录的读者看到被引用记录的名称（纯文本，不带链接），即使其无权打开该记录。该记录的其他内容一律不显示；名称字段上的字段级规则仍然生效（此时名称显示为 Record # 加 id）。未设置：此类引用显示为「受限记录」。',
   'designer.field.deleteBehavior': '删除行为',
@@ -2054,7 +2061,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.remove': '移除依赖',
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
+  'engine.packages.dependencies.rangeRequired': '请输入版本范围。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
+  'engine.packages.dependencies.pick': '选择软件包…',
+  'engine.packages.dependencies.search': '搜索软件包或输入 ID…',
+  'engine.packages.dependencies.noMatch': '没有匹配的已安装软件包。',
+  'engine.packages.dependencies.installed': '已安装 {version}',
   // `add10d8f9` — help text for the package manifest form.
   //
   // The LABELS above have always been translated while the help line under
@@ -3828,7 +3840,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.menu.accessOverview': '访问总览',
   'engine.studio.menu.diagnostics': '诊断',
   'engine.studio.menu.environment': '岗位与权限',
-  'engine.setup.accessDirectory.notAllowed': '打开此页需要 {capability} 权限，即进入应用搭建所需的权限。',
   // objectstack#37201 — the 「高级」 fold (ADR-0084, amended 2026-11-25), and a 常用 type with no item yet.
   'engine.studio.menu.advanced': '高级',
   'engine.studio.menu.emptyType': '还没有：打开列表新建第一项',
@@ -3909,6 +3920,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
   'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需运行，请在副本的「{place}」中打开该流程并启用。',
   'engine.studio.packageMenu.duplicateJobsOff': '以下后台任务会自动运行，因此在副本中保存为关闭状态：{jobs}。如需运行，请在副本的「{place}」中打开该任务并启用。',
+  'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的字段映射改为写入单独的对象。',
+  'engine.studio.packageMenu.duplicateJobInto': '{job}（写入{object}）',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',

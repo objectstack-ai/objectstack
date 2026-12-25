@@ -318,6 +318,7 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // translation bundle could ever key them and an app had no workaround short
   // of abandoning `Field.address()`. Byte-identical to the literals they
   // replace, so English and provider-less rendering are unchanged.
+  'validation.required': '{{field}} is required',
   'fields.address.street': 'Street Address',
   'fields.address.city': 'City',
   'fields.address.state': 'State / Province',

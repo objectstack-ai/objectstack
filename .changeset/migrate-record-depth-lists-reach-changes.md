@@ -17,7 +17,7 @@ For each person, object and read/write it compares two reaches, `unit_and_below`
 - **reach before**: what the version without this rule reads for the person;
 - **reach after**: what this rule reads: what each post's depth reaches, added up.
 
-Everyone whose two reaches differ is listed. What is gained is counted and shown apart from what is lost, and first. Each change comes with the object, the units by name and what to do about it: set the unit on the assignment, anchor it at a common parent unit, use a second position (one person holds a position once in an organization), replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly.
+Everyone whose two reaches differ is listed. What is gained is counted and shown apart from what is lost, and first. Each change comes with the object, the units by name and what to do about it: set the unit on the assignment, anchor it at a common parent unit, assign the same position in the other unit too, replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly.
 
 A section of its own names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes: the depth applies in each of them. Another one, for information, names the people whose posts bring different depths in different units.
 

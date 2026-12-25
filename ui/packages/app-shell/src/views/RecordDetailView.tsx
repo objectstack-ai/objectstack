@@ -838,6 +838,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [barTitleSlot, setBarTitleSlot] = useState<HTMLElement | null>(null);
   const [barActionSlot, setBarActionSlot] = useState<HTMLElement | null>(null);
   const [barClaimed, setBarClaimed] = useState(false);
+  // objectstack#45476 — the record whose header `⋯` is open, remembered for the
+  // header that replaces this one: the default page's stands until the pages
+  // are read, then the object's own page draws its own.
+  const [headerMoreOpenFor, setHeaderMoreOpenFor] = useState<string | null>(null);
   const pageHeaderBar = useMemo<RecordHeaderBar>(
     () => ({ titleSlot: barTitleSlot, actionSlot: barActionSlot, claim: setBarClaimed }),
     [barTitleSlot, barActionSlot],
@@ -2360,14 +2364,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
    * copies of one contract did not survive contact with PR #4764
    * (objectui#4767). Change the contract there, not here.
    */
-  const modalActionHandler = useCallback(async (action: ActionDef) => {
+  const modalActionHandler = useCallback(async (action: ActionDef, context?: ActionContext) => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
     // The package whose page the target names (objectstack#43601).
     const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId: servedPackageId(assignedPage) });
     const descriptor = schema == null
       ? null
       : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
-    if (descriptor) return modalHandler(descriptor);
+    if (descriptor) return modalHandler(descriptor, context);
     return {
       success: false,
       error: modalTargetRefusalMessage({
@@ -4229,6 +4233,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     || pageRecordStatus === 'forbidden'
     || pageRecordStatus === 'failed'
   );
+  // A page with no header to draw closes the `⋯`: a Retry never opens it again.
+  useEffect(() => {
+    if (settledWithoutRecord) setHeaderMoreOpenFor(null);
+  }, [settledWithoutRecord]);
   const paneRecordTitle = recordTitle
     || ((holdsRouteRecord || settledWithoutRecord) && recordCrumbName ? recordCrumbName : undefined);
   useEffect(() => {
@@ -5553,6 +5561,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#43809 — the ⌘K palette lists every entry the header of the
     // record on top draws, on its page and in a drawer or a pane alike.
     drawnActions: recordActions,
+    moreMenu: {
+      open: headerMoreOpenFor === routeRecordKey,
+      onOpenChange: (open) => setHeaderMoreOpenFor(open ? routeRecordKey : null),
+    },
   };
   const sharedChrome = (
     <>

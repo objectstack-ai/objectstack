@@ -26,6 +26,9 @@
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
@@ -277,5 +280,21 @@ describe('objectui#11788 — the picker', () => {
     expect(within(row(0)).getByDisplayValue('role:admin')).toBeInTheDocument();
     fireEvent.click(within(row(2)).getByRole('button', { name: 'Remove recipient' }));
     expect(last()).toEqual(['role:admin', '{ownerId}']);
+  });
+});
+
+describe('objectstack#45028 — the picked name has a line of its own', () => {
+  it.each([
+    ['a user', 'usr_ada', 'record-lookup'],
+    ['a team', 'team:team_ops', 'record-lookup'],
+  ])('%s: the type and the remove button share the first line, the picker is on the next', (_name, stored, testId) => {
+    state.adapter = {};
+    mount([stored]);
+    const type = within(row(0)).getByRole('combobox', { name: 'Recipient type' });
+    const firstLine = type.parentElement!;
+    expect(firstLine).toContainElement(within(row(0)).getByRole('button', { name: 'Remove recipient' }));
+    const picker = within(row(0)).getByTestId(testId);
+    expect(firstLine).not.toContainElement(picker);
+    expect(firstLine.nextElementSibling).toContainElement(picker);
   });
 });

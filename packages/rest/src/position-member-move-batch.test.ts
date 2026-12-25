@@ -243,8 +243,9 @@ describe('[ADR-0034; ADR-0090 D12] a move is one atomic batch, each op judged by
   });
 
   it('a move whose second op fails for any reason leaves the person in the original position', async () => {
-    // The person already holds the target position, so the new row collides
-    // with the unique (user_id, position, organization_id) index.
+    // The person already holds the target position in the same unit, so the new
+    // row collides with the unique (user_id, position, business_unit_id,
+    // organization_id) index.
     await h.engine.insert('sys_user_position', {
       id: 'pos_mgr', user_id: 'u_target', position: 'sales_manager', business_unit_id: 'bu_east_field', organization_id: ORG,
     }, SYS);

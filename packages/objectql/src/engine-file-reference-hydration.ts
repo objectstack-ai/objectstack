@@ -18,8 +18,9 @@
  * tombstone rule and the same parent-derived read. Each method's docblock
  * stays on the method in `engine.ts`, which is still the contract. The three
  * helpers move with their docblocks, byte for byte. `isReadRefusal` alone is
- * exported, for the one other sub-read that serves a refusal in the value
- * (`engine-reference-name-visible.ts`, #29460), so the two read one predicate.
+ * exported, for the other reads made as the caller that answer a refusal
+ * apart from a failure (`engine-reference-name-visible.ts`, #29460;
+ * `recycle-bin/restore.ts`, #44008), so all read one predicate.
  *
  * Nothing stays behind in this section: every member of it moved.
  *

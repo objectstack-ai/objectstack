@@ -49,8 +49,13 @@
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
+ * | `delete_cleanup_refused` (and its `_opaque` form) | they tried to delete a record other records point at, and a validation rule on those records could not be judged while the delete cleared the references | ask an administrator: the rule or the reference's delete behaviour is the app's to change |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
+ * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
+ * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
+ * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
+ * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -197,6 +202,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * structured `object` / `dependentObject` fields), `{{field}}` is the
  * referencing field's label, `{{count}}` the number of dependent records.
  *
+ * `delete_cleanup_refused` is the sentence of a delete refused one step later:
+ * the reference may be cleared, and a validation rule on the referencing record
+ * has no verdict on that write. The wire answer is the rule's own
+ * `400 VALIDATION_FAILED`. `{{dependentObject}}` is the referencing object's
+ * LABEL, named whatever the caller may read, as in `delete_restricted_opaque`.
+ * It has no counted form: whether a count may be disclosed takes a read this
+ * refusal does not make. Its own `_opaque` form is for an object with no
+ * label, since an API name never reaches a user. Rule, reference and repairs
+ * stay on `developerMessage`.
+ *
  * `permission_denied` (#7414) takes NO placeholders, and that is a deliberate
  * divergence from its sibling rather than an omission. `delete_restricted`
  * names the objects because the user must know WHICH related records block
@@ -284,6 +299,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * carries its list rules in the same edit — the every-locale-defines-every-key
  * test refuses a locale that omits them — and so they resolve by the same
  * ladder as the sentence, a deployment's `errors.<key>` override included.
+ *
+ * The four `docs_*_required` keys are the refusals of a book or a doc whose
+ * audience does not admit the reader (ADR-0046 §6.7, `docs-audience` in
+ * `@objectstack/rest` `meta-item-read-gate.ts`): `401 UNAUTHENTICATED` for the
+ * sign-in key, `403 PERMISSION_DENIED` for the other three, one per kind of
+ * gate, because each kind is lifted by a different grant. They take no
+ * placeholders: no refusal names the permission set or the capability. Their
+ * English is byte-identical to the fixed sentences it replaces.
  *
  * The three `duplicate_record*` keys are the end user's sentence of a
  * unique-constraint refusal — one wire code (`UNIQUE_VIOLATION`), three
@@ -538,6 +561,11 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   en: {
     permission_denied:
       'You do not have permission to perform this action. Contact your administrator if you need access.',
+    docs_sign_in_required: 'This documentation requires sign-in',
+    docs_permission_set_required: 'This documentation is limited to holders of a permission set you do not have',
+    docs_capability_required: 'This documentation is limited to holders of a capability you do not have',
+    docs_permission_set_or_capability_required:
+      'This documentation is limited to holders of a permission set or a capability you do not have',
     record_access_denied:
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
@@ -584,6 +612,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required_opaque:
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”, which is required and cannot be cleared. Delete or reassign them first.',
+    delete_cleanup_refused:
+      'This record cannot be deleted because {{dependentObject}} records still depend on it. Contact your administrator.',
+    delete_cleanup_refused_opaque:
+      'This record cannot be deleted because other records still depend on it. Contact your administrator.',
     duplicate_record: 'A record with this value already exists',
     duplicate_record_field: 'A record with this {{field}} already exists',
     duplicate_record_fields: 'A record with the same {{fields}} already exists',
@@ -739,6 +771,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
+    docs_sign_in_required: '请先登录再阅读这份文档。',
+    docs_permission_set_required: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。',
+    docs_capability_required: '只有拥有指定能力的人才能阅读这份文档，您没有该能力。',
+    docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
@@ -769,6 +805,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
+    delete_cleanup_refused:
+      '仍有{{dependentObject}}记录关联到该记录，无法删除，请联系管理员。',
+    delete_cleanup_refused_opaque:
+      '仍有其他记录关联到该记录，无法删除，请联系管理员。',
     duplicate_record: '已存在相同值的记录',
     duplicate_record_field: '已存在相同{{field}}的记录',
     duplicate_record_fields: '已存在{{fields}}均相同的记录',
@@ -885,6 +925,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    docs_sign_in_required: 'このドキュメントを読むにはサインインしてください。',
+    docs_permission_set_required:
+      'このドキュメントを読めるのは、指定された権限セットを持つ人のみです。その権限セットが付与されていません。',
+    docs_capability_required:
+      'このドキュメントを読めるのは、指定されたケイパビリティを持つ人のみです。そのケイパビリティが付与されていません。',
+    docs_permission_set_or_capability_required:
+      'このドキュメントを読めるのは、指定された権限セットまたはケイパビリティを持つ人のみです。そのどちらも付与されていません。',
     record_access_denied:
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
@@ -931,6 +978,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required_opaque:
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。この項目は必須のため空にできません。先にそれらを削除するか、参照先を変更してください。',
+    delete_cleanup_refused:
+      '{{dependentObject}}レコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
+    delete_cleanup_refused_opaque:
+      '他のレコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
     duplicate_record: '同じ値のレコードがすでに存在します',
     duplicate_record_field: '同じ{{field}}のレコードがすでに存在します',
     duplicate_record_fields: '{{fields}}がすべて同じレコードがすでに存在します',
@@ -1075,6 +1126,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   'es-ES': {
     permission_denied:
       'No tiene permiso para realizar esta acción. Póngase en contacto con su administrador si necesita acceso.',
+    docs_sign_in_required: 'Inicie sesión para leer esta documentación.',
+    docs_permission_set_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos determinado, y usted no lo tiene.',
+    docs_capability_required:
+      'Solo pueden leer esta documentación quienes tienen una capacidad determinada, y usted no la tiene.',
+    docs_permission_set_or_capability_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos o una capacidad determinados, y usted no tiene ninguno de los dos.',
     record_access_denied:
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
@@ -1121,6 +1179,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required_opaque:
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}», un campo obligatorio que no puede vaciarse. Elimínelos o reasígnelos primero.',
+    delete_cleanup_refused:
+      'No se puede eliminar este registro porque todavía hay registros de {{dependentObject}} que dependen de él. Póngase en contacto con su administrador.',
+    delete_cleanup_refused_opaque:
+      'No se puede eliminar este registro porque todavía hay otros registros que dependen de él. Póngase en contacto con su administrador.',
     duplicate_record: 'Ya existe un registro con este valor',
     duplicate_record_field: 'Ya existe un registro con el mismo valor de {{field}}',
     duplicate_record_fields: 'Ya existe un registro con los mismos valores de {{fields}}',

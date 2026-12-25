@@ -102,6 +102,8 @@ const de = {
       errorCount_other: "{{count}} Fehler",
       undoImport: "Import rückgängig machen",
       undoing: "Wird rückgängig gemacht…",
+      undoingProgress: "Wird rückgängig gemacht: {{processed}} von {{total}}…",
+      undoInterrupted: "Das Rückgängigmachen wurde bei {{processed}} von {{total}} Zeilen unterbrochen. Erneutes Rückgängigmachen setzt bei den übrigen Zeilen fort.",
       undoConfirm: "Diesen Import rückgängig machen? Dabei erstellte Datensätze werden gelöscht und aktualisierte Datensätze auf ihre vorherigen Werte zurückgesetzt.",
       reverted: "Rückgängig gemacht",
       undoPartial: "{{count}} Zeilen wurden nicht rückgängig gemacht. Erneutes Rückgängigmachen wiederholt nur diese Zeilen.",

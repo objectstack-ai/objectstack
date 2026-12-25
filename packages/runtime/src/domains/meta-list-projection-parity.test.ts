@@ -279,6 +279,8 @@ const BUNDLE: Record<string, any> = {
         pages: { home: { label: '首页' } },
         positions: { sales_rep: { label: '销售代表' } },
         permissions: { crm_sales_user: { label: '销售用户' } },
+        // A declared queue's label.
+        queues: { intake: { label: '受理队列' } },
         reports: { opps_by_stage: { label: '各阶段商机' } },
         // [#26690] A doc book's title and section titles.
         books: { help_center: { label: '帮助中心', groups: { start: { label: '开始' } } } },
@@ -1113,6 +1115,7 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/dashboard/ops', '/meta/dashboards/ops',
     '/meta/page/home', '/meta/action/close_case', '/meta/dataset/pipeline', '/meta/picklist/industry', '/meta/flow/on_lead', '/meta/api/crm_served',
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
+    '/meta/queue/intake', '/meta/queues/intake',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
     // [#40942] Served without its `instructions` to a caller holding neither

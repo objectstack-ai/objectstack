@@ -280,6 +280,9 @@ export interface DatasetToolsDeps {
    * term-names-field test reads both. Optional: absent, answering `undefined`
    * or throwing, the field's NAME alone is tested, and the tool description
    * says so. Asked only for a base field a measure near a sent term aggregates.
+   *
+   * [#45369] `query_dataset` reads it too, for a field of the caller's filter
+   * that stores several values and so has no dimension to be labelled by.
    */
   readonly readFieldLabel?: (
     object: string,
@@ -567,6 +570,26 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     return { ...measure, aggregatedField };
   }
 
+  /**
+   * [#45369] The label of `field` as this caller's `describe_object` shows it
+   * ({@link DatasetToolsDeps.readFieldLabel}), its name where the host reads no
+   * label or finds none, and `undefined`, so the field stays unnamed, on a fault.
+   */
+  async function ownFieldLabel(
+    object: string,
+    field: string,
+    locale: string | undefined,
+    context: ExecutionContext | undefined,
+  ): Promise<string | undefined> {
+    try {
+      const read = await deps.readFieldLabel?.(object, field, context);
+      return text(read?.translated ?? read?.authored, locale) || field;
+    } catch (e) {
+      deps.logger?.warn(`[Analytics] query_dataset: the label of ${object}.${field} could not be read, so a filter on it is shown as sent: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -757,15 +780,16 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // [#42678] Whether a row-level restriction applied to the rows behind the
     // figures, from the scopes the service ran the query under.
     const rowRestriction: RowRestrictionRequest = {};
-    // The fields of the caller's filter that may be shown by a label and,
-    // [#45042], a request for the option labels of those it compares with a
-    // whole stored value. Only a labelled field is asked about, so an option is
-    // named to nobody its field is not named to (ADR-0149 D2, ADR-0100).
+    // [#45042] A request for the option labels of the filter's fields that a
+    // dimension labels and, [#45369], of those no dimension reads, which are
+    // named below only where they store several values. A field whose dimension
+    // is withheld from this caller is not asked about, so an option is named to
+    // nobody its field is not named to (ADR-0149 D2, ADR-0100).
     const { locale, sentence } = await answerLocales(context);
-    const compared = filterStoredValues(raw.selection.runtimeFilter);
-    const labelledFields = labelledFilterFields(raw.selection.runtimeFilter, filterFieldLabels(dataset, admissions.get(dataset), locale));
+    const fieldLabels = filterFieldLabels(dataset, admissions.get(dataset), locale);
+    const dimensionFields = new Set((dataset.dimensions ?? []).map((d) => d.field));
     const filterOptionLabels: FilterOptionLabelRequest = {
-      fields: labelledFields.map((f) => f.name).filter((name) => compared.get(name)?.size),
+      fields: [...new Set(filterFieldNames(raw.selection.runtimeFilter))].filter((name) => fieldLabels.has(name) || !dimensionFields.has(name)),
       locale,
     };
     // [#45413] The filter's values that are none of their field's options, noted on the answer.
@@ -790,7 +814,18 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     }
 
     // Composed last, so nothing the answer carries can stand in for them.
-    const filterFields = withComparedOptions(labelledFields, compared, filterOptionLabels.labels);
+    // [#45369] No dimension may read a field that stores several values, since
+    // no query groups by one, so such a field is named by its own label. The
+    // query ran, so this caller passed the field admission on it.
+    for (const field of filterOptionLabels.multiValue ?? []) {
+      const own = fieldLabels.has(field) ? undefined : await ownFieldLabel(dataset.object, field, locale, context);
+      if (own) fieldLabels.set(field, own);
+    }
+    const filterFields = withComparedOptions(
+      labelledFilterFields(raw.selection.runtimeFilter, fieldLabels),
+      filterStoredValues(raw.selection.runtimeFilter, filterOptionLabels.multiValue),
+      filterOptionLabels.labels,
+    );
     const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, filterFields, locale);
     return {
       ...rest,
@@ -940,7 +975,8 @@ function composeProvenance(
  * the one dimension over it, unless that one groups the date into periods
  * ("Issue month" is not the name of the date). Only a dimension this caller is
  * admitted to gives its label (ADR-0100). A field no dimension labels keeps the
- * name the caller sent.
+ * name the caller sent, but for one that stores several values ([#45369],
+ * `ownFieldLabel`).
  */
 function filterFieldLabels(
   dataset: Dataset,

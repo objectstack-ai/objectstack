@@ -169,7 +169,7 @@ for (const b of blocks) {
 }
 L.push('## Injected scope (closure variables, reference directly — not props)');
 L.push('');
-L.push('`React` · `useAdapter` · `useDataInvalidation` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.');
+L.push('`React` · `useAdapter` · `useDataInvalidation` · `recordContext` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.');
 L.push('');
 emit(OUT_MD, L.join('\n'));
 

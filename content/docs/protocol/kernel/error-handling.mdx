@@ -171,7 +171,7 @@ nested envelope would nest under `details` rides as **top-level siblings** here.
 - `declaredCode` / `userMessage` — the same two optional channels as above, as top-level
   siblings.
 - **Per-condition siblings**, present only on the arm that builds them: `field`
-  (`UNIQUE_VIOLATION`, `INVALID_FIELD`), `fields` (`VALIDATION_FAILED`),
+  (`UNIQUE_VIOLATION`, `INVALID_FIELD`), `fields` + `developerMessage` (`VALIDATION_FAILED`, the second only when there is one),
   `developerMessage` + `dependentObject` + `dependentCount` (`DELETE_RESTRICTED`),
   `currentVersion` + `currentRecord` (`CONCURRENT_UPDATE`), `datasource` + `reason`
   (`ERR_DATASOURCE_UNAVAILABLE`), `issues` (a spec-validation throw).
@@ -254,7 +254,7 @@ serves `/data`:
 | `CONCURRENT_UPDATE` | `currentVersion`, `currentRecord` (the row as the caller reads it) |
 | `INVALID_FIELD` | `field`, `object` |
 | `OBJECT_NOT_FOUND` | `object` |
-| `VALIDATION_FAILED` | `fields` |
+| `VALIDATION_FAILED` | `fields`, and `developerMessage` when the flat door would send it |
 | `FEEDS_DISABLED`, `FILES_DISABLED`, `ATTACHMENT_PARENT_ACCESS`, `ATTACHMENT_DELETE_DENIED`, `RECORD_NOT_ACCESSIBLE` | `object` |
 
 A hook's declared refusal on a `/data/:object` route, from a sandboxed `body` or an
@@ -464,8 +464,20 @@ a **top-level sibling** of `code`; on a Hono door the same array is `error.detai
 and optionally `label`, `constraint`, `value`, `options`.
 
 ⚠️ `fields` is always present on this arm, and is `[]` when the thrown error carried none.
-The top-level `error` string is the field messages joined with `; ` — show it verbatim in
-a toast, and use `fields` to annotate inputs.
+The top-level `error` string is the field messages joined with `; ` (two rules refusing one
+delete with the sentence below say it once) — show it verbatim in a toast, and use `fields` to
+annotate inputs.
+
+`developerMessage` is on this arm for one refusal: a **delete** that clears the references to
+the record, where a validation rule on a referencing record reads through a reference and so
+cannot be judged on that write. As on [`DELETE_RESTRICTED`](#delete_restricted), `error` is
+the end-user half ("This record cannot be deleted because Quote records still depend on it.
+Contact your administrator.") and `developerMessage` the builder half: the rule, the
+reference and the repairs. A refused row of a bulk delete carries `error`'s sentence as its
+`message`; the builder half of a row is in the server log. It is also only there when the
+refusal passes through any code that runs in the sandbox, such as the body of a hook or an
+action that deletes the record, or of a hook that updates the referencing records during the
+clean-up.
 
 **How to fix:**
 - Check field constraints in the object schema (`GET /api/v1/meta/object/{object}`)

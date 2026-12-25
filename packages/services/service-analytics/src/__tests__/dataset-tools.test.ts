@@ -33,7 +33,7 @@ import { ListDatasetsOutputSchema, QueryDatasetOutputSchema, getDatasetToolJsonS
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { AnalyticsService } from '../analytics-service.js';
-import { createDatasetTools, getDatasetToolDefinitions } from '../dataset-tools.js';
+import { createDatasetTools, getDatasetToolDefinitions, type DatasetToolsDeps } from '../dataset-tools.js';
 import { DATASET_NEXT_STEP_PRECEDENCE, composeDatasetSourceLine, datasetToolSentenceLocale } from '../dataset-next-step.js';
 import { answerFilterOptionLabels, type FilterOptionLabelRequest } from '../dimension-labels.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -2072,7 +2072,8 @@ describe('[#45042] query_dataset — the select values of the filter by their op
           option('swapped', 'prospecting'),
         ],
       },
-      channels: { name: 'channels', type: 'multiselect', options: [option('web', 'Website'), option('phone', 'Phone call')] },
+      channels: { name: 'channels', label: 'Channels', type: 'multiselect', options: [option('web', 'Website'), option('phone', 'Phone call')] },
+      regions: { name: 'regions', label: 'Sales regions', type: 'select', multiple: true, options: [option('emea', 'Europe')] },
       priority: { name: 'priority', type: 'select', options: [option('p_high', 'High')] },
       title: { name: 'title', type: 'text' },
       account: { name: 'account', type: 'lookup', reference: ACCOUNT },
@@ -2086,7 +2087,10 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     include: ['account'],
     dimensions: [
       { name: 'stage', label: { en: 'Stage', 'zh-CN': '阶段' }, field: 'stage', type: 'string' },
-      { name: 'channels', label: 'Channels', field: 'channels', type: 'string' },
+      // Authoring refuses a dimension over a field that stores several values
+      // (`dimension-json-stored-field-refused`); a dataset saved before that rule
+      // may hold one, and its label is the dataset's.
+      { name: 'regions', label: 'Regions', field: 'regions', type: 'string' },
       { name: 'title', label: 'Title', field: 'title', type: 'string' },
       { name: 'account', label: 'Account', field: 'account', type: 'lookup' },
       { name: 'tier', label: 'Account tier', field: 'account.tier', type: 'string' },
@@ -2095,7 +2099,7 @@ describe('[#45042] query_dataset — the select values of the filter by their op
   };
   const ZH_BUNDLE = {
     objects: {
-      [DEAL]: { label: '商机', fields: { stage: { label: '阶段', options: { prospecting: '初步接触', needs_analysis: '需求分析' } } } },
+      [DEAL]: { label: '商机', fields: { stage: { label: '阶段', options: { prospecting: '初步接触', needs_analysis: '需求分析' } }, channels: { label: '渠道', options: { web: '官网', phone: '电话' } } } },
       [ACCOUNT]: { label: '客户', fields: { tier: { label: '级别', options: { key_account: '重点客户' } } } },
     },
   };
@@ -2106,11 +2110,14 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     t: (key: string) => key,
   };
   const names = (object: string) => ['id', ...Object.keys(FIELDS[object] ?? {})];
+  /** `u_narrow` may read every object, and no field that stores several values. */
+  const served = (object: string, ctx?: ExecutionContext) =>
+    names(object).filter((n) => ctx?.userId !== 'u_narrow' || !['channels', 'regions'].includes(n));
   const openSecurity = {
     getReadFilter: async () => undefined,
     canReadObject: () => true,
-    getReadableFields: async (object: string) => names(object),
-    getQueryableFields: async (object: string) => names(object),
+    getReadableFields: async (object: string, ctx?: ExecutionContext) => served(object, ctx),
+    getQueryableFields: async (object: string, ctx?: ExecutionContext) => served(object, ctx),
   };
   const EN = { userId: 'u_admin', tenantId: 'org_a', locale: 'en' } as ExecutionContext;
   const ZH = { ...EN, locale: 'zh-CN' } as ExecutionContext;
@@ -2127,8 +2134,8 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     await engine.syncSchemas();
     await installDefaultOrganization(engine as never);
     await engine.insert(ACCOUNT, { id: 'a1', tier: 'key_account' } as never);
-    await engine.insert(DEAL, { id: 'd1', stage: 'needs_analysis', account: 'a1' } as never);
-    await engine.insert(DEAL, { id: 'd2', stage: 'prospecting' } as never);
+    await engine.insert(DEAL, { id: 'd1', stage: 'needs_analysis', account: 'a1', channels: ['web', 'phone'], regions: ['emea'] } as never);
+    await engine.insert(DEAL, { id: 'd2', stage: 'prospecting', channels: ['phone'] } as never);
     const registered: Record<string, unknown> = {};
     await new AnalyticsServicePlugin({} as never).init({
       getService: (name: string) => ({ data: engine, security: openSecurity, i18n } as Record<string, unknown>)[name] ?? registered[name],
@@ -2143,8 +2150,20 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     try { await engine?.destroy(); } catch { /* noop */ }
   });
 
-  const ask = async (runtimeFilter: Record<string, unknown>, ctx: ExecutionContext = EN, analytics: AnalyticsService = service) => {
-    const out = await createDatasetTools({ analytics, loadDatasets: async () => [DEALS] }).queryDataset(
+  /** The label `describe_object` shows for a field, in the caller's language. */
+  const readFieldLabel: DatasetToolsDeps['readFieldLabel'] = async (object, field, ctx) => ({
+    authored: FIELDS[object]?.[field]?.label,
+    translated: (i18n.getTranslations(ctx?.locale ?? 'en') as { objects?: Record<string, { fields: Record<string, { label?: string }> }> })
+      .objects?.[object]?.fields[field]?.label,
+  });
+
+  const ask = async (
+    runtimeFilter: Record<string, unknown>,
+    ctx: ExecutionContext = EN,
+    analytics: AnalyticsService = service,
+    deps: Partial<DatasetToolsDeps> = { readFieldLabel },
+  ) => {
+    const out = await createDatasetTools({ analytics, loadDatasets: async () => [DEALS], ...deps }).queryDataset(
       { datasetName: 'opt_deals', selection: { measures: ['deal_count'], runtimeFilter } },
       ctx,
     );
@@ -2210,11 +2229,87 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     expect(fields).toEqual([{ name: 'stage', label: 'Stage' }, { name: 'title', label: 'Title' }]);
   });
 
-  it('a multi-value field is filtered by $contains only, so its values are left as sent', async () => {
-    const { shown, fields } = await ask({ channels: { $contains: 'web' } });
-    expect(shown).toEqual({ Channels: { $contains: 'web' } });
-    expect(fields).toEqual([{ name: 'channels', label: 'Channels' }]);
+  it('[#45369] on a multi-value field $contains names one option, which reads by its label, in English and in Chinese', async () => {
+    const filter = { channels: { $contains: 'web' } };
+    const en = await ask(filter);
+    expect(en.shown).toEqual({ Channels: { $contains: 'Website' } });
+    expect(en.fields).toEqual([{ name: 'channels', label: 'Channels', options: [option('web', 'Website')] }]);
+    const zh = await ask(filter, ZH);
+    expect(zh.shown).toEqual({ 渠道: { $contains: '官网' } });
+    expect(zh.fields).toEqual([{ name: 'channels', label: '渠道', options: [option('web', '官网')] }]);
+    expect([en.count, zh.count]).toEqual([1, 1]);
+
+    // Any of two, none of one, and a value that is no option.
+    const { shown, fields, count } = await ask({
+      $and: [
+        { $or: [{ channels: { $contains: 'web' } }, { channels: { $contains: 'phone' } }] },
+        { channels: { $notContains: 'fax' } },
+      ],
+    });
+    expect(shown).toEqual({
+      $and: [
+        { $or: [{ Channels: { $contains: 'Website' } }, { Channels: { $contains: 'Phone call' } }] },
+        { Channels: { $notContains: 'fax' } },
+      ],
+    });
+    expect(fields).toEqual([{ name: 'channels', label: 'Channels', options: [option('web', 'Website'), option('phone', 'Phone call')] }]);
+    expect(count).toBe(2);
+    // A select declared `multiple` stores a list too; a dimension that reads it names it.
+    expect((await ask({ regions: { $contains: 'emea' } })).shown).toEqual({ Regions: { $contains: 'Europe' } });
+    // The engine takes no equality on such a field, so no other operator names one.
     await expect(ask({ channels: { $in: ['web', 'phone'] } })).rejects.toThrow(/multi-value/);
+  });
+
+  it('[#45369] a multi-value field with no label is shown by its name; a fault in reading the label leaves the filter as sent', async () => {
+    const warn = vi.fn();
+    const named = [{ name: 'channels', label: 'channels', options: [option('web', 'Website')] }];
+    const filter = { channels: { $contains: 'web' } };
+    // A host that reads no field label, and one that finds none.
+    expect((await ask(filter, EN, service, {})).fields).toEqual(named);
+    expect((await ask(filter, EN, service, { readFieldLabel: async () => undefined })).fields).toEqual(named);
+    const failing = { readFieldLabel: async () => { throw new Error('metadata down'); }, logger: { warn } };
+    const { fields, shown, count } = await ask(filter, EN, service, failing);
+    expect([fields, shown, count]).toEqual([undefined, filter, 1]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('metadata down'));
+  });
+
+  it('[#45369] only a filter on a multi-value field that no dimension reads costs a read of the label', async () => {
+    const read = vi.fn(readFieldLabel);
+    const reading = { readFieldLabel: read };
+    await ask({ stage: 'needs_analysis', priority: 'p_high', title: 'x' }, EN, service, reading);
+    await ask({ regions: { $contains: 'emea' } }, EN, service, reading);
+    expect(read).not.toHaveBeenCalled();
+    await ask({ $or: [{ channels: { $contains: 'web' } }, { channels: { $contains: 'phone' } }] }, EN, service, reading);
+    expect(read.mock.calls.map(([object, field]) => [object, field])).toEqual([[DEAL, 'channels']]);
+  });
+
+  it('[#45369] a multi-value field that would read as another field of the filter is not named, and neither is the other', async () => {
+    const filter = { channels: { $contains: 'web' }, stage: 'needs_analysis' };
+    const { fields, shown } = await ask(filter, EN, service, { readFieldLabel: async () => ({ authored: 'Stage' }) });
+    expect([fields, shown]).toEqual([undefined, filter]);
+  });
+
+  it('[#45369] a caller who may not read the field is refused the query, and told neither its label nor its options', async () => {
+    const read = vi.fn(readFieldLabel);
+    const narrow = { ...EN, userId: 'u_narrow' } as ExecutionContext;
+    for (const filter of [{ channels: { $contains: 'web' } }, { regions: { $contains: 'emea' } }]) {
+      const refused = await ask(filter, narrow, service, { readFieldLabel: read }).then(() => undefined, (e: unknown) => e as Error & { code?: string; status?: number });
+      expect([refused?.code, refused?.status]).toEqual(['PERMISSION_DENIED', 403]);
+      expect(`${refused?.message} ${JSON.stringify(refused)}`).not.toMatch(/Channels|Website|Sales regions|Europe/);
+    }
+    expect(read).not.toHaveBeenCalled();
+    // The object itself is readable: the same caller counts it by another field.
+    expect((await ask({ stage: 'needs_analysis' }, narrow)).count).toBe(1);
+  });
+
+  it('[#45369] a value of a single-choice field that the filter also looks for as text is told by no label', async () => {
+    const { shown, fields } = await ask({
+      $or: [{ stage: { $in: ['prospecting', 'needs_analysis'] } }, { stage: { $contains: 'needs_analysis' } }],
+    });
+    expect(shown).toEqual({
+      $or: [{ Stage: { $in: ['Prospecting', 'needs_analysis'] } }, { Stage: { $contains: 'needs_analysis' } }],
+    });
+    expect(fields).toEqual([{ name: 'stage', label: 'Stage', options: [option('prospecting', 'Prospecting')] }]);
   });
 
   it('a path to a related record reads by the options of that record\'s field; a nested condition stays as sent', async () => {
@@ -2233,22 +2328,28 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     const bare = await ask({ priority: 'p_high' });
     expect(bare.shown).toEqual({ priority: 'p_high' });
     expect(JSON.stringify(bare.out)).not.toContain('High');
-    // A dimension labels `stage`, and this caller is not admitted to it.
+    // A dimension labels `stage`, another `regions`, and this caller is not admitted to them.
     const withheld = Object.create(service, {
       admitDatasetCatalogEntry: {
         value: async (...args: Parameters<AnalyticsService['admitDatasetCatalogEntry']>) => {
           const admission = await service.admitDatasetCatalogEntry(...args);
-          return admission.admitted ? { ...admission, dimensions: new Set([...admission.dimensions].filter((n) => n !== 'stage')), withheld: true } : admission;
+          return admission.admitted ? { ...admission, dimensions: new Set([...admission.dimensions].filter((n) => n !== 'stage' && n !== 'regions')), withheld: true } : admission;
         },
       },
     }) as AnalyticsService;
     const out = await ask({ stage: 'needs_analysis' }, EN, withheld);
     expect(out.shown).toEqual({ stage: 'needs_analysis' });
     expect(JSON.stringify(out.out)).not.toContain('Needs Analysis');
-    // Neither field's option labels were asked for.
-    expect(asked()).toEqual([[], []]);
+    // The field with no dimension was asked about, in case it stores several
+    // values, and is not named; the withheld one was not asked about.
+    expect(asked()).toEqual([['priority'], []]);
+    // [#45369] The same for a field that stores several values.
+    const several = await ask({ regions: { $contains: 'emea' } }, EN, withheld);
+    expect([several.fields, several.shown]).toEqual([undefined, { regions: { $contains: 'emea' } }]);
+    expect(JSON.stringify(several.out)).not.toMatch(/Europe|Sales regions/);
+    expect(asked()[2]).toEqual([]);
     await ask({ stage: 'needs_analysis' });
-    expect(asked()[2]).toEqual(['stage']);
+    expect(asked()[3]).toEqual(['stage']);
     read.mockRestore();
   });
 
@@ -2258,7 +2359,7 @@ describe('[#45042] query_dataset — the select values of the filter by their op
     answerFilterOptionLabels(request, DEAL, () => DEAL, {
       getObjectFields: () => { throw new Error('registry down'); },
     } as never, { warn });
-    expect(request.labels).toBeUndefined();
+    expect([request.labels, request.multiValue]).toEqual([undefined, undefined]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry down'));
 
     const unanswered = Object.create(service, {

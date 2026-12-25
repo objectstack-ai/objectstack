@@ -203,6 +203,18 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/plugins/plugin-audit/src/audit-writers.ts', call: 'servesSummaryTitleTarget(objectName' },
     pin: 'packages/plugins/plugin-audit/src/audit-lookup-summary.test.ts',
   },
+  // The calendar feed's condition on a field of a related record, lowered as the list lowers it.
+  'packages/plugins/plugin-auth/src/calendar-feed-source.ts': {
+    kind: 'decided',
+    read:
+      "the calendar feed's condition on a field of a related record (`viewFilterToAst` asks a saved view's " +
+      "`account.industry` in the nested form, and the engine reads the related object as the link's owner to lower it), " +
+      'refused rather than withheld: the link then serves nothing',
+    operation: 'list',
+    decision: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', fn: 'comparisonReader' },
+    wiring: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', call: 'comparisonReader(engine.registry, view.objectName)' },
+    pin: 'packages/plugins/plugin-auth/src/calendar-feed-related-filter-44702.test.ts',
+  },
   'packages/plugins/plugin-audit/src/activity-field-redaction.ts': {
     kind: 'executes',
     read:
@@ -742,6 +754,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'assertObjectsExposed',
+        'comparisonReader',
         'refuseUnservedRelationTarget',
         'relatedReadOf',
         'servesExpansionTarget',
