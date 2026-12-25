@@ -47,6 +47,7 @@ import { judgeMetaItemSave, type ObjectStackProtocolImplementation } from '@obje
 import type { ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { PairInstallItem } from './marketplace-install-local-customization-pair.js';
+import { replacesLiveFields } from './marketplace-install-local-pair-check.js';
 
 /**
  * The order the install writes the types in: object extensions first, because
@@ -157,7 +158,7 @@ export async function checkOrganizationCustomizationItems(args: {
         for (const [at, { type, name, path, item }] of items.entries()) {
             const verdict = await judgeMetaItemSave(protocol, {
                 type, name, item, mode: 'publish', packageId, inheritedGrantObjects, requestObjectExtensions,
-                ...(actor ? { actor } : {}),
+                ...replacesLiveFields(type), ...(actor ? { actor } : {}),
             }, items.slice(0, at).filter((earlier) => earlier.type === 'object_extension'));
             if (verdict.accepted) continue;
             const resolved = resolveThrownHttpError(verdict.error, 500);
