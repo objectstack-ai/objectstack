@@ -115,16 +115,21 @@ const VIEWPORT_GAP = 24; // sonner's VIEWPORT_OFFSET
 const MOBILE_VIEWPORT_GAP = 16; // sonner's MOBILE_VIEWPORT_OFFSET
 const TOAST_WIDTH = 356; // sonner's TOAST_WIDTH
 
-interface DrawerClearance {
+interface DialogClearance {
   offset: ToasterProps['offset'];
   mobileOffset: ToasterProps['mobileOffset'];
 }
 
-function openRightDrawers(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')).filter((el) => {
-    const style = window.getComputedStyle(el);
-    return style.position === 'fixed' && [style.top, style.right, style.bottom].every((edge) => parseFloat(edge) <= 16);
-  });
+/** The open dialogs laid out against the window, in the order they were opened (Radix appends each to `<body>`). */
+function openDialogs(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'),
+  ).filter((el) => window.getComputedStyle(el).position === 'fixed');
+}
+
+function isRightDrawer(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el);
+  return [style.top, style.right, style.bottom].every((edge) => parseFloat(edge) <= 16);
 }
 
 function headerOf(drawer: HTMLElement): HTMLElement | null {
@@ -175,15 +180,44 @@ function firstControlRowBottom(drawer: HTMLElement, header: HTMLElement | null):
   return bottom;
 }
 
-function clearanceFor(drawers: HTMLElement[]): DrawerClearance | null {
+/** The bottom of `dialog`'s header, or of its first row of controls when that is lower; from the dialog's top. */
+function chromeBottom(dialog: HTMLElement): number {
+  const header = headerOf(dialog);
+  return Math.max(header ? header.offsetTop + header.offsetHeight : 0, firstControlRowBottom(dialog, header));
+}
+
+/**
+ * objectstack#45490 — on a phone the toaster also steps clear of an open
+ * dialog that is not a right-edge drawer.
+ *
+ * Its phone place, above the bottom bar (`PHONE_OFFSET`), is where a tall
+ * dialog has its footer: the message of the action before lay over Confirm for
+ * its 4 seconds, and a press there reached the toast. So while such a dialog is
+ * the topmost one, the toaster stands at the top: in the strip of page above
+ * the dialog when a toast fits there, otherwise below the dialog's header and
+ * its close button, as with a drawer. The footer is free either way.
+ *
+ * Layout sizes, as for a drawer. A centred dialog is placed by its middle
+ * (`top: 50%` with a `translate` of -50%), which `offsetTop` does not include.
+ */
+const PHONE_TOAST_ROOM = 80 + 2 * MOBILE_VIEWPORT_GAP; // a toast of two lines, and its gaps
+
+function phoneDialogClearance(dialog: HTMLElement): DialogClearance {
+  const byItsMiddle = window.getComputedStyle(dialog).translate?.split(' ')[1] === '-50%';
+  const top = dialog.offsetTop - (byItsMiddle ? dialog.offsetHeight / 2 : 0);
+  return {
+    offset: DEFAULT_OFFSET,
+    mobileOffset: { top: top >= PHONE_TOAST_ROOM ? MOBILE_VIEWPORT_GAP : top + chromeBottom(dialog) + MOBILE_VIEWPORT_GAP },
+  };
+}
+
+function clearanceFor(drawers: HTMLElement[]): DialogClearance | null {
   if (drawers.length === 0) return null;
   let width = 0;
   let clearBelow = 0;
   for (const drawer of drawers) {
     width = Math.max(width, drawer.offsetWidth + parseFloat(window.getComputedStyle(drawer).right));
-    const header = headerOf(drawer);
-    if (header) clearBelow = Math.max(clearBelow, drawer.offsetTop + header.offsetTop + header.offsetHeight);
-    clearBelow = Math.max(clearBelow, drawer.offsetTop + firstControlRowBottom(drawer, header));
+    clearBelow = Math.max(clearBelow, drawer.offsetTop + chromeBottom(drawer));
   }
   const fitsBeside = window.innerWidth - width >= TOAST_WIDTH + 2 * VIEWPORT_GAP;
   return {
@@ -195,8 +229,8 @@ function clearanceFor(drawers: HTMLElement[]): DrawerClearance | null {
   };
 }
 
-function useDrawerClearance(): DrawerClearance | null {
-  const [clearance, setClearance] = useState<DrawerClearance | null>(null);
+function useDialogClearance(phone: boolean): DialogClearance | null {
+  const [clearance, setClearance] = useState<DialogClearance | null>(null);
 
   useEffect(() => {
     let frame = 0;
@@ -205,12 +239,15 @@ function useDrawerClearance(): DrawerClearance | null {
     const contents = new MutationObserver(() => schedule());
     const measure = () => {
       frame = 0;
-      const drawers = openRightDrawers();
+      const dialogs = openDialogs();
+      const topmost = dialogs[dialogs.length - 1];
+      const phoneDialog = phone && topmost && !isRightDrawer(topmost) ? topmost : undefined;
+      const cleared = phoneDialog ? [phoneDialog] : dialogs.filter(isRightDrawer);
       // Observed again only when the drawers or their headers are other
       // elements: a ResizeObserver reports every element it starts to observe,
       // so observing here each time asked for the next measure on every frame
       // for as long as a drawer stood open (objectstack#44856).
-      const targets = drawers.flatMap((drawer) => [drawer, headerOf(drawer)]);
+      const targets = cleared.flatMap((dialog) => [dialog, headerOf(dialog)]);
       if (targets.length !== observed.length || targets.some((el, i) => el !== observed[i])) {
         observed = targets;
         sizes?.disconnect();
@@ -218,9 +255,9 @@ function useDrawerClearance(): DrawerClearance | null {
         for (const el of targets) if (el) sizes?.observe(el);
         // The record renders after the drawer opens (its header and actions
         // arrive with the data), so the first control row can appear late.
-        for (const drawer of drawers) contents.observe(drawer, { childList: true, subtree: true });
+        for (const dialog of cleared) contents.observe(dialog, { childList: true, subtree: true });
       }
-      const clear = clearanceFor(drawers);
+      const clear = phoneDialog ? phoneDialogClearance(phoneDialog) : clearanceFor(cleared);
       // Compared by value: a fresh-but-equal object would re-render the
       // toaster on every DOM mutation the observers below report.
       setClearance((prev) => (JSON.stringify(prev) === JSON.stringify(clear) ? prev : clear));
@@ -245,7 +282,7 @@ function useDrawerClearance(): DrawerClearance | null {
       sizes?.disconnect();
       window.removeEventListener('resize', schedule);
     };
-  }, []);
+  }, [phone]);
 
   return clearance;
 }
@@ -286,8 +323,8 @@ const stopAtToaster = (event: React.PointerEvent) => event.stopPropagation();
 export function ConsoleToaster(props: ToasterProps) {
   const { theme = 'system' } = useTheme();
   const { t } = useObjectTranslation();
-  const clearance = useDrawerClearance();
   const phone = usePhoneToaster();
+  const clearance = useDialogClearance(phone);
 
   return (
     // objectui#11723 — `contents`: the wrapper draws no box, it only bounds
@@ -313,9 +350,9 @@ export function ConsoleToaster(props: ToasterProps) {
         // page header's actions live in the top-right corner (see
         // `DEFAULT_OFFSET`). objectui#11685 — while a right-edge drawer is
         // open, top-right shifted clear of the drawer's chrome (see
-        // `useDrawerClearance`). objectstack#42236 — on a phone, bottom-centre
-        // above the bottom bar (see `PHONE_OFFSET`) until a drawer needs
-        // clearing.
+        // `useDialogClearance`). objectstack#42236 — on a phone, bottom-centre
+        // above the bottom bar (see `PHONE_OFFSET`) until a drawer or a
+        // dialog needs clearing (objectstack#45490).
         position={clearance ? 'top-right' : phone ? 'bottom-center' : 'top-center'}
         offset={clearance?.offset ?? DEFAULT_OFFSET}
         mobileOffset={clearance?.mobileOffset ?? (phone ? PHONE_OFFSET : undefined)}
@@ -353,8 +390,11 @@ export function ConsoleToaster(props: ToasterProps) {
             // clicks under an open Radix modal (see `stopAtToaster`). A plain
             // utility on purpose: a `group-[…]:` form would outrank sonner's
             // `pointer-events: none` on a hidden toast and make it clickable.
+            // objectstack#45490 — a leaving toast takes no presses: sonner
+            // stretches its `::before` to twice its height while it goes, over
+            // the buttons beside it.
             toast:
-              'group toast pointer-events-auto group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg',
+              'group toast pointer-events-auto data-[removed=true]:pointer-events-none group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg',
             // objectstack#44824 — a refusal that names several reasons arrives
             // as one title with a line break after each sentence; keep them.
             title: 'whitespace-pre-line',

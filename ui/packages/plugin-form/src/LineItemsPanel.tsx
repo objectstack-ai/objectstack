@@ -29,14 +29,17 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, sameRelatedRows, useRelatedReader, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
+import { SaveConfirming } from './SaveConfirming';
+import { useRepeatableSave } from './useRepeatableSave';
 import { lineFieldAccess } from './fieldWriteGate';
+import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
@@ -76,6 +79,9 @@ const useLineItemsTranslation = createSafeTranslation(
     'form.lineItems.title': 'Line Items',
     'common.save': 'Save',
     'detail.saving': 'Saving…',
+    'form.saveOutcome.confirming': 'Confirming whether it was saved',
+    'form.saveOutcome.checkAgain': 'Check again',
+    'form.saveOutcome.openSaved': 'Open saved version',
     'common.loading': 'Loading…',
     'form.lineItems.saveRecordFirst': 'Save the record first to add line items.',
     'form.lineItems.notLoaded': 'This record’s line items have not been loaded.',
@@ -95,13 +101,21 @@ const useLineItemsTranslation = createSafeTranslation(
  * error of a save, for the one refusal that has a sentence in place of the
  * server's: more changes than one save takes (objectstack#45358).
  */
-type PanelError = { message: string; failedSave?: unknown } | { op: 'load' | 'save' } | { notExecuted: unknown };
+type PanelError =
+  | { message: string; failedSave?: unknown }
+  | { op: 'load' | 'save' }
+  | { notExecuted: unknown }
+  | { outcome: unknown };
 
 function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   // The environment was still starting and executed nothing: the lines stay,
   // and the banner says the save was not submitted (objectstack#43218). A load
   // refused the same way keeps its own words.
   if (op === 'save' && isNotExecutedAnswer(e)) return { notExecuted: e };
+  // Not known yet, stored by an earlier attempt, or not now (objectstack#44545).
+  // More changes than one save takes is a failure of the save, below.
+  const key = (k: string) => k;
+  if (op === 'save' && !saveTooLargeMessage(e, key) && saveOutcomeMessage(e, key)) return { outcome: e };
   const message = (e as { message?: string } | null | undefined)?.message;
   // Truthiness, as the `||` this replaces: an empty message falls through to
   // the fallback.
@@ -273,6 +287,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // Save waits for every upload in these lines. The scope chains: a page save
   // around this panel still sees the same uploads.
   const uploadGate = useUploadGate();
+  // objectstack#44545 — one save per set of lines until it is confirmed.
+  const { step: saveStep, attempt: attemptSave, startOver } = useRepeatableSave(
+    JSON.stringify([schema.childObject, String(parentId)]),
+  );
 
   const [rows, setRows] = useState<Record<string, any>[]>([]);
   const [original, setOriginal] = useState<Record<string, any>[]>([]);
@@ -698,6 +716,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // The rows just committed are this run's parent's (objectui#10740). Same
       // commit as the rows, so the two never disagree about whose they are.
       setRowsHeldFor(parentId);
+      // What is saved from these rows is another save (objectstack#44545). ⛔ Not
+      // before they are here: the lines on screen may hold ones already created.
+      startOver();
       // Once the CURRENT run commits, the rows on screen answer what the panel
       // asks for now, so no earlier failure describes it: not a failed load,
       // and not a failed save, whose edits these rows replace (objectui#10682,
@@ -874,8 +895,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // and the conflict dialog decides. The parent's total carries the
         // version of the record the page read; a panel whose parent is not the
         // page's record has read no parent, and that one write stays unguarded.
-        const outcome = await saveBatchWithOcc({
+        const outcome = await attemptSave((options) => saveBatchWithOcc({
           dataSource,
+          options,
           operations: ops,
           baseRecords: masterDetailBaseRecords(
             ops,
@@ -883,7 +905,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             recordIsParent ? record?.data : undefined,
             [{ childObject: schema.childObject, original }],
           ),
-        });
+        }));
         // "Keep editing": nothing was written, so the lines stay as edited and
         // the reload that would replace them does not run.
         if (outcome.status === 'cancelled') return;
@@ -894,7 +916,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, attemptSave, saveBatchWithOcc, perms]);
 
   // objectstack#44855 — the page is told of lines not saved and of a save under
   // way: its record actions wait, and leaving it (or its Edit) asks first.
@@ -1073,29 +1095,46 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           </div>
         )}
         {!schema.readonly && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={save}
-            disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
-          >
-            {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : t('common.save')}
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SaveConfirming step={saveStep} />
+            {saveStep?.is === 'stored' ? (
+              // The lines as stored. ⛔ Never saves what is on screen: lines the
+              // earlier attempt created would be created a second time.
+              <Button type="button" size="sm" onClick={() => void load('save')} disabled={loading}>
+                {t('form.saveOutcome.openSaved')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={save}
+                disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
+              >
+                {uploadGate.uploading
+                  ? uploadGate.busyLabel
+                  : saving
+                    ? t('detail.saving')
+                    : saveStep?.is === 'unconfirmed' && saveStep.canAskAgain ? t('form.saveOutcome.checkAgain') : t('common.save')}
+              </Button>
+            )}
+          </div>
         )}
       </CardHeader>
       <CardContent>
         {error && (
           <p
-            role={'notExecuted' in error ? 'alert' : undefined}
+            role={'notExecuted' in error || 'outcome' in error ? 'alert' : undefined}
             className={cn(
               'mb-2 text-sm',
-              'notExecuted' in error
+              'notExecuted' in error || 'outcome' in error
                 ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
                 : 'text-destructive',
             )}
           >
             {'notExecuted' in error
               ? notExecutedSaveMessage(error.notExecuted, t)
+              : 'outcome' in error
+              ? saveOutcomeMessage(error.outcome, t, { inForm: true })
               : 'message' in error
                 ? saveTooLargeMessage(error.failedSave, t) ?? error.message
                 : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}

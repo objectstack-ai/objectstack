@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, RelatedReadersContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -95,6 +95,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { RelatedReadersContext } from '@object-ui/react';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
 import { headerReadsPins } from '../layout/designModeHeaderPinsModel.js';
@@ -149,6 +150,7 @@ import {
 } from '../utils/workspacePreference.js';
 import { nativeShare } from '@object-ui/mobile';
 import { useActionModal } from '../hooks/useActionModal.js';
+import { useDialogRunToasts } from '../hooks/useDialogRunToasts.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
@@ -1614,6 +1616,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
 
   // Param collection dialog state (promise-based)
   const [paramState, setParamState] = useState<ParamDialogState>({ open: false, params: [] });
+  // The error toasts raised while that dialog runs its action.
+  const { holdDuring, holdable } = useDialogRunToasts();
 
   // Result-dialog state — one-shot reveal of action response data
   // (2FA secrets, OAuth client_secret, recovery codes).
@@ -1748,8 +1752,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         interpolate,
         resolve,
         // The runner's `run`, as `useConsoleActionRuntime` forwards it: a
-        // refused run keeps what the user typed (objectui#13161).
-        run,
+        // refused run keeps what the user typed (objectui#13161), and its error
+        // toasts wait for its answer (objectstack#45490).
+        run: run && holdDuring(run),
         // The panel above the params, picked as `useConsoleActionRuntime`
         // picks it (objectstack#30205).
         // The action's declared `preflight` read joins the same slot
@@ -1766,7 +1771,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
+  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
   // "Undo" button (for `undoable` actions) restores the record's prior values.
@@ -1787,7 +1792,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     },
   });
 
-  const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
+  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
     // Undo the success variant carries. A failed run passes neither, and
@@ -1840,6 +1845,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         : {}),
     });
   }, [undoCtl]);
+  // A refusal the open param dialog shows gets no toast (objectstack#45490).
+  const toastHandler = useMemo(() => holdable(raiseToast), [holdable, raiseToast]);
 
   // The app an in-place hop from this page is hosted under (objectui#13396).
   // This view's `ActionProvider` shadows the console runtime's for every

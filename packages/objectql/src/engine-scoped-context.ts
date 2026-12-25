@@ -44,6 +44,7 @@ import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerO
 import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginUnit } from './begin-unit.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
@@ -274,7 +275,7 @@ export class ScopedContextFacet {
       return callback(this.facade, { owned: false });
     }
 
-    const trx = shortUnit ? await beginShortUnit(driver) : await driver.beginTransaction();
+    const trx = shortUnit ? await beginShortUnit(driver) : await beginUnit(driver);
     const trxCtx = this.derive({ ...this.executionContext, transaction: trx });
     // Publish this transaction into the engine's ambient store so internal
     // queries during writes reuse its connection (ADR-0034) — and so a nested
@@ -381,7 +382,7 @@ export class ScopedContextFacet {
     let driver = this.txDriver();
     let trx: unknown;
     if (driver) {
-      trx = await driver.beginTransaction();
+      trx = await beginUnit(driver);
     } else {
       // [#44542] `ctx.api.transaction` of a sandboxed body, on a driver that has
       // only short transactions (ADR-0119 D4).
