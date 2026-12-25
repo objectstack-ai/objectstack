@@ -17,7 +17,7 @@ import { driverSupportsShortTransactions, type DriverOptions } from '@objectstac
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REMOTE_FACE_ANSWERS, TursoDriver } from './turso-driver.js';
 import { REMOTE_UNIT_ANSWERS } from './remote-unit-roster.js';
-import type { ShortTransaction } from './remote-unit.js';
+import { isUnitStep, type ShortTransaction } from './remote-unit.js';
 
 const text = { type: 'text' };
 const OBJECTS = [
@@ -84,7 +84,7 @@ const inUnit = (transaction: ShortTransaction): DriverOptions => ({ transaction,
 const OUTSIDE = { bypassTenantAudit: true } as DriverOptions;
 const titles = async (table = 'doc') => (await bench.execute(`SELECT title FROM ${table} ORDER BY title`)).rows.map((row) => row.title);
 /** The statements of a request behind its head. */
-const bodies = () => inside.map((request) => request.filter((sql) => !/^(?:SAVEPOINT|RELEASE|ROLLBACK TO) /.test(sql)));
+const bodies = () => inside.map((request) => request.filter((sql) => !isUnitStep(sql)));
 
 /** One call per member that runs in a short transaction, on rows `a` and `b`. */
 const IN_UNIT: Partial<Record<keyof typeof REMOTE_UNIT_ANSWERS, (options: DriverOptions) => Promise<unknown>>> = {

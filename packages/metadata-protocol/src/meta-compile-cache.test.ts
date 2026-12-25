@@ -260,16 +260,23 @@ describe('[#34206, ADR-0156] the compiled item answer is cached while every sour
 
     it('a read the cache does not answer (a package, a draft preview, a state) is read every time', async () => {
         const h = harness([storedObject('Widget')]);
+        // Counted where the read asks for the item's rows: the row cache can answer it without the store.
+        const asked = vi.spyOn(h.protocol, 'readItemActiveRows');
         for (const request of [
             { type: 'object', name: 'widget', packageId: 'com.acme' },
             { type: 'object', name: 'widget', previewDrafts: true },
             { type: 'object', name: 'widget', state: 'active' },
         ]) {
             await h.protocol.getMetaItem(request).catch(() => undefined);
-            const before = h.reads.length;
+            const before = asked.mock.calls.length;
             await h.protocol.getMetaItem(request).catch(() => undefined);
-            expect(h.reads.length, JSON.stringify(request)).toBeGreaterThan(before);
+            expect(asked.mock.calls.length, JSON.stringify(request)).toBeGreaterThan(before);
         }
+        // CONTROL: a read the cache answers does not ask.
+        await read(h);
+        const before = asked.mock.calls.length;
+        await read(h);
+        expect(asked.mock.calls.length).toBe(before);
     });
 });
 

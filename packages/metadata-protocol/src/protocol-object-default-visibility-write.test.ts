@@ -25,7 +25,8 @@ function hostWith(rows: Row[]) {
     const deletes: Array<Record<string, unknown>> = [];
     const host = {
         findEnvironmentRows: async () => rows,
-        getMetaItem: async (req: { state?: string }) => ({ version: req.state === 'draft' ? 'v-draft' : 'v-active' }),
+        getMetaItem: async (req: { state?: string }) => ({ version: req.state === 'draft' ? 'v-draft' : 'v-served' }),
+        readMetaItem: async () => ({ version: 'v-active' }),
         saveMetaItem: async (req: Record<string, unknown>) => { saves.push(req); return { success: true }; },
         deleteMetaItemUnaudited: async (req: Record<string, unknown>) => { deletes.push(req); return { success: true }; },
         recordMetadataAudit: async () => undefined,
@@ -41,6 +42,8 @@ describe('[ADR-0168 D3.1] writeObjectDefaultVisibility carries the change note',
         ]);
         await writeObjectDefaultVisibility.call(host, { object: 'crm_case', packageId: PAIR, sharingModel: 'public_read', message: NOTE });
         expect(saves.map((s) => [s.mode, s.message])).toEqual([['draft', NOTE], ['publish', NOTE]]);
+        // [#44842] Each pinned to its own row; the published one's version is the store's, not the served read's.
+        expect(saves.map((s) => s.parentVersion)).toEqual(['v-draft', 'v-active']);
     });
 
     // A pending draft may lack a live field its author dropped and confirmed:

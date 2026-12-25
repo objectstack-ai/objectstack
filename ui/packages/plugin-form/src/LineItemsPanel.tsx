@@ -17,7 +17,7 @@
  * SchemaRenderer context.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Card,
@@ -26,7 +26,7 @@ import {
   CardTitle,
   cn,
 } from '@object-ui/components';
-import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
 import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
@@ -38,7 +38,9 @@ import { LinesLoadFailed } from './linesRead';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { SaveConfirming } from './SaveConfirming';
 import { useRepeatableSave } from './useRepeatableSave';
-import { lineFieldAccess } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
+import { settleRows } from './computedRowCells';
+import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
@@ -1076,6 +1078,24 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [perms, schema.childObject, childSchema],
   );
 
+  // A new line shows its computed defaults, and each follows the cells it
+  // reads, by the rules of the record form's lines. No edit of the user's, so
+  // the panel does not turn dirty for it.
+  const defaultsFacts = useCreateDefaultsFacts();
+  useLayoutEffect(() => {
+    if (saving || !linesRead) return;
+    const columns = [...(gridField.columns ?? []), ...offGridColumns];
+    const settled = settleRows(rows, {
+      childSchema,
+      relationshipField: schema.relationshipField,
+      facts: defaultsFacts,
+      columns,
+      canCreate: fieldWriteGate(perms, schema.childObject, 'create'),
+      recompute: (row) => computeRow(columns, row, tenantCurrency, lineColumnCurrencies, fieldAccess),
+    });
+    if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
+  }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, lineColumnCurrencies, fieldAccess]);
+
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
   // the hint renders the text on either side of it around the `<code>`.
@@ -1095,7 +1115,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           </div>
         )}
         {!schema.readonly && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="relative flex flex-wrap items-center justify-end gap-2">
             <SaveConfirming step={saveStep} />
             {saveStep?.is === 'stored' ? (
               // The lines as stored. ⛔ Never saves what is on screen: lines the
