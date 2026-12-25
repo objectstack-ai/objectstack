@@ -125,7 +125,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "Elija al menos un desencadenante. Un webhook activo sin desencadenantes nunca envía nada. Para conservarlo sin desencadenantes, desactive «Activo»."
       }
     },
     _relatedLists: {

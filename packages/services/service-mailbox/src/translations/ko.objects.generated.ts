@@ -70,11 +70,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "꺾쇠괄호를 제거한 Message-ID 헤더"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "회신 대상 메시지",
         help: "In-Reply-To 헤더: 이 메시지가 회신하는 메시지 ID(공백으로 구분)"
       },
       reference_ids: {
-        label: "References",
+        label: "스레드 메시지",
         help: "References 헤더: 스레드의 메시지 ID(공백으로 구분)"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "첫 번째 From 주소의 표시 이름"
       },
       sender_address: {
-        label: "Sender",
+        label: "실제 발신자",
         help: "메시지에 있는 경우 Sender 헤더"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "회신 주소",
         help: "쉼표로 구분한 Reply-To 주소"
       },
       to_addresses: {

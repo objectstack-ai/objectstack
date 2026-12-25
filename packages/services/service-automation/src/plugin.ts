@@ -2,7 +2,7 @@
 
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
+import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, reloadChangesOnlyDisplayMetadata, resolveUserAuthzGrants } from '@objectstack/core';
 import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
@@ -3139,7 +3139,13 @@ export class AutomationServicePlugin implements Plugin {
         // re-binds its trigger idempotently — ScheduleTrigger.start cancels +
         // reschedules), leave the unchanged ones armed as they are, and unregister
         // flows that vanished so their jobs stop.
+        //
+        // A publish of display metadata alone (a dashboard, a page, a view) runs
+        // none of this: the flow re-sync and the connector reconcile read `flow`
+        // and `connector` items, their credentials and connections, and which
+        // package holds each. See `reloadChangesOnlyDisplayMetadata`.
         ctx.hook('metadata:reloaded', async (payload?: unknown) => {
+            if (reloadChangesOnlyDisplayMetadata(payload)) return;
             // [#21725] On the flow sync queue: a publish raises the metadata
             // mutation signal first, and this re-sync must see what that sync
             // armed (see {@link subscribeFlowMutations}).
