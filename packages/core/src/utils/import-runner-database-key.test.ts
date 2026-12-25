@@ -71,6 +71,8 @@ describe('[#44981] rows whose key the database makes', () => {
     ['a dropped MySQL connection', true, Object.assign(new Error('Connection lost: The server closed the connection.'), { code: 'PROTOCOL_CONNECTION_LOST' })],
     // knex puts the statement and its values before the diagnostic (#45487 review).
     ['a row that says "invalid", through knex', true, new Error("insert into `order` (`name`) values ('an invalid - required, unique code') - Connection terminated unexpectedly")],
+    ...['duplicate entry', 'unique constraint failed: order.name', "unknown column 'x'", "column 'x' cannot be null", 'not an order'].map((words): [string, boolean, Error] =>
+      [`a row that says "${words}", through knex`, true, new Error(`insert into \`order\` (\`name\`) values ('${words}') - Connection lost: The server closed the connection.`)]),
     ['the same with a code alone', true, Object.assign(new Error('insert into "order" ("name") values (\'a duplicate\') - read ECONNRESET'), { code: 'ECONNRESET' })],
     ['a dropped SQL Server connection', true, Object.assign(new Error('insert into [order] ([name]) values (@p0) - Connection lost - read ECONNRESET'), { code: 'ESOCKET' })],
     ['a PostgreSQL session that was ended', true, Object.assign(new Error('insert into "order" ("name") values ($1) - terminating connection due to administrator command'), { code: '57P01' })],
@@ -102,10 +104,14 @@ describe('[#44981] rows whose key the database makes', () => {
     expect(summary.results[0]).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
   });
 
-  it('a failure of the statement is not a lost answer because the row speaks of a timeout', async () => {
-    const error = Object.assign(new Error("insert into `order` (`name`) values ('connection reset, timeout') - Unknown column 'name' in 'field list'"), { code: 'ER_BAD_FIELD_ERROR' });
+  it.each([
+    ['the door does not name', "Data too long for column 'name' at row 1", 'ER_DATA_TOO_LONG'],
+    ['the door names', "Duplicate entry 'x' for key 'order.name'", 'ER_DUP_ENTRY'],
+  ])('a refusal %s is not a lost answer because the row speaks of a timeout', async (_label, diagnostic, code) => {
+    const name = 'connection reset, timeout';
+    const error = Object.assign(new Error(`insert into \`order\` (\`name\`) values ('${name}') - ${diagnostic}`), { code });
     const { p } = numbering({ fail: () => ({ stored: false, error }) });
-    const summary = await run(p, [{ name: 'connection reset, timeout' }]);
+    const summary = await run(p, [{ name }]);
     expect(summary.results[0]!.ok).toBe(false);
     expect(summary.results[0]!.code).not.toBe('IMPORT_ROW_OUTCOME_UNKNOWN');
   });

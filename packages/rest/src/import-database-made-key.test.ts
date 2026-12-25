@@ -94,20 +94,20 @@ for (const { label, config, made, given } of CELLS) {
       expect(await stored()).toEqual(body.results.map(({ id }: { id: string }, i: number) => ({ id, title: 'abc'[i] })));
     });
 
-    it('a lost answer stores no row twice, and the row says that it may be stored', async () => {
+    it.each(['b, not a unique one', 'b duplicate entry', "b unknown column 'x'"])('a lost answer stores no row twice, and the row says that it may be stored (%s)', async (title) => {
       await setUp(Object.values(made)[0]!);
       const create = driver.create.bind(driver);
       vi.spyOn(driver, 'create').mockImplementation(async (object, data, options) => {
         const row = await create(object, data, options);
         // knex's own shape: the statement with its values, then the diagnostic.
-        if (data.title === 'b, not a unique one') throw new Error(`insert into "${T}" ("title") values ('${data.title}') - Connection terminated unexpectedly`);
+        if (data.title === title) throw new Error(`insert into "${T}" ("title") values ('${data.title}') - Connection terminated unexpectedly`);
         return row;
       });
-      const body = await importRows([{ title: 'a' }, { title: 'b, not a unique one' }, { title: 'c' }]);
+      const body = await importRows([{ title: 'a' }, { title }, { title: 'c' }]);
       expect(body).toMatchObject({ created: 2, errors: 1 });
       expect(body.results[1]).toMatchObject({ row: 2, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN' });
       expect(body.results[1].error).toContain('it may be stored or not');
-      expect((await stored()).map(({ title }) => title)).toEqual(['a', 'b, not a unique one', 'c']);
+      expect((await stored()).map(({ title }) => title)).toEqual(['a', title, 'c']);
     });
 
     it('a row the database refuses fails with its reason, and the others are stored', async () => {

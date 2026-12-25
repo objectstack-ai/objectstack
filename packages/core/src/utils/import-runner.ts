@@ -383,16 +383,21 @@ const ORACLE_ANSWER_MISSING = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
  * be stored all the same? A lost connection or a timeout says so. A refusal the
  * create door recognises (any 4xx) is an answer, whatever words are in it.
  *
- * Only the database's own words are read. knex puts the statement and its bound
- * values before them (`<statement> - <diagnostic>`), and a row that says
- * "invalid" or "timeout" itself must not decide what happened to it.
+ * Only the driver's code and the database's own words are read. knex puts the
+ * statement and its bound values before them (`<statement> - <diagnostic>`),
+ * and a row that says "duplicate entry" or "timeout" itself must not decide
+ * what happened to it. The cut is at the last ` - `, so of a diagnostic that
+ * holds one itself only the end is read.
  */
 function isAnswerMissing(err: unknown, objectName: string): boolean {
-  if (mapDataError(err, objectName).status < 500) return false;
-  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  // The engine reads a duplicate off the whole message, the row's words included; its `cause` is the driver's error.
+  const fault = (isEngineDuplicateRecordEnvelope(err) && (err as { cause?: unknown }).cause) || err;
+  const { code, message } = (fault ?? {}) as { code?: unknown; message?: unknown };
   if (typeof code === 'string' && ANSWER_MISSING_CODES.test(code)) return true;
-  const text = String(message ?? err);
+  const text = String(message ?? fault);
   const diagnostic = looksLikeSql(text) ? text.slice(text.lastIndexOf(' - ') + 1) : text;
+  const own = diagnostic === text ? fault : Object.create(fault as object, { message: { value: diagnostic } });
+  if (mapDataError(own, objectName).status < 500) return false;
   return ORACLE_ANSWER_MISSING.test(diagnostic) || defaultIsTransientError({ message: diagnostic });
 }
 
