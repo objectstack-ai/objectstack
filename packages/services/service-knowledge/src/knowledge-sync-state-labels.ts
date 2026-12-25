@@ -19,17 +19,17 @@ export class KnowledgeSyncStateLabels {
   private readonly tails = new Map<string, Promise<void>>();
 
   /** The label this node last wrote on the row of `key`; `undefined` when it wrote none. */
-  get(key: string): string | undefined {
+  writtenFor(key: string): string | undefined {
     return this.written.get(key);
   }
 
   /** The row of `key` names its source by `label` now. */
-  set(key: string, label: string): void {
+  wrote(key: string, label: string): void {
     this.written.set(key, label);
   }
 
   /** Forget the row of `key`: its source was removed. */
-  delete(key: string): void {
+  forget(key: string): void {
     this.written.delete(key);
   }
 

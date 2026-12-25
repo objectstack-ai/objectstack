@@ -147,10 +147,10 @@ export async function recordSources(
       const entry = this.registry.byIndexKey(key);
       if (!entry) return;
       const { label } = entry.authored;
-      if (labels.get(key) === label) return;
+      if (labels.writtenFor(key) === label) return;
       try {
         await store.ensure(this.syncStateIdentity(entry));
-        labels.set(key, label);
+        labels.wrote(key, label);
       } catch (err) {
         this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
       }

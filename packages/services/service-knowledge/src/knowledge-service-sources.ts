@@ -438,7 +438,7 @@ export function forget(
 ): void {
   this.registry.remove(entry.key);
   this.builds.delete(entry.key);
-  syncStateLabelsOf(this).delete(entry.key);
+  syncStateLabelsOf(this).forget(entry.key);
   this.whereUnenforceableReported.delete(entry.key);
   this.reconcileUnlistedReported.delete(entry.key);
   this.cancelPendingReconcile(entry.key);

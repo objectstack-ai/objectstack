@@ -1073,7 +1073,7 @@ export async function recordBuildStart(
       // The label the source has now: it may have changed while the build waited for its lease.
       const { label } = (this.registry.byIndexKey(entry.key) ?? entry).authored;
       await store.startBuild({ ...this.syncStateIdentity(entry), label }, buildId, record.trigger, record.startedAt);
-      labels.set(entry.key, label);
+      labels.wrote(entry.key, label);
     });
   } catch (err) {
     this.syncStateWriteFailed(`the start of the build of source '${entry.face}' was not recorded`, err);
