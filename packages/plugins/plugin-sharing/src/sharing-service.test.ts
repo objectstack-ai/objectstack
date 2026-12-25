@@ -1259,7 +1259,7 @@ describe('[ADR-0111 D7] no inert grants', () => {
   it('refuses non-user recipient types instead of persisting rows no gate reads', async () => {
     // Every non-`user` member of RecordShareRecipientType — no `as any`
     // needed since #4539 aligned the contract type to the storage select.
-    for (const recipientType of ['group', 'position', 'unit_and_subordinates'] as const) {
+    for (const recipientType of ['group', 'position', 'unit_and_subordinates', 'business_unit'] as const) {
       await expect(
         svc.grant(
           { object: 'account', recordId: 'a1', recipientId: 'g1', recipientType },
@@ -1299,11 +1299,12 @@ describe('[ADR-0111 D7] no inert grants', () => {
     // The pin the guest case above sets for its own value, for every value the
     // generic refusal answers. A rule spells `group` as `team` (the ADR-0090 D3
     // rename, recorded by the ADR-0087 entry `sharing-rule-recipient-reconcile`);
-    // the other two keep their own name.
+    // the others keep their own name.
     const RULE_ROUTES = {
       group: 'team',
       position: 'position',
       unit_and_subordinates: 'unit_and_subordinates',
+      business_unit: 'business_unit',
     } as const;
 
     const refusalFor = async (recipientType: string): Promise<string> => {
@@ -1343,8 +1344,8 @@ describe('[ADR-0111 D7] no inert grants', () => {
       const message = await refusalFor('group');
       expect(message).toMatch(/recipient type 'team', its name since the ADR-0090 D3 rename \(ADR-0111 D7\)$/);
       expect(message).not.toMatch(/recipient type 'group'/);
-      // The two values whose rule spelling is their own carry no rename clause.
-      for (const unchanged of ['position', 'unit_and_subordinates']) {
+      // The values whose rule spelling is their own carry no rename clause.
+      for (const unchanged of ['position', 'unit_and_subordinates', 'business_unit']) {
         expect(await refusalFor(unchanged)).not.toMatch(/rename/);
       }
     });
