@@ -237,7 +237,7 @@ function Advanced({ children, locale }: { children: React.ReactNode; locale: Sup
           {t('engine.inspector.dataset.advanced', locale)}
         </span>
       </summary>
-      <div className="mt-1.5 space-y-1.5 border-l pl-2.5">{children}</div>
+      <div className="mt-1.5 space-y-1.5 border-s ps-2.5">{children}</div>
     </details>
   );
 }
