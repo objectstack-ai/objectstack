@@ -154,7 +154,8 @@ export interface DrawnTable extends ReportTableSnapshot {
 /**
  * A sheet name Excel takes: at most 31 characters, none of : \\ / ? * [ ], no
  * apostrophe at either end, and not one of `taken` in any letter case. A name
- * already taken gets a number.
+ * already taken gets a number, and so does `History`, which Excel keeps for
+ * itself.
  */
 function sheetNameFor(label: string | undefined, taken: Set<string>): string {
   const base = (label ?? '').replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 31).replace(/^'+|'+$/g, '').trim() || 'Report';
@@ -171,7 +172,7 @@ async function buildXlsx(tables: readonly DrawnTable[], includeHeaders: boolean)
   const mod = await import('exceljs');
   const ExcelJS = (mod as unknown as { default?: typeof mod }).default ?? mod;
   const wb = new ExcelJS.Workbook();
-  const taken = new Set<string>();
+  const taken = new Set<string>(['history']);
   for (const table of tables) {
     const ws = wb.addWorksheet(sheetNameFor(table.label, taken));
     if (includeHeaders) {

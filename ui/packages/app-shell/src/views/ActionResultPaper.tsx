@@ -37,7 +37,7 @@ function valueText(value: unknown, format: Exclude<FieldFormat, 'table'>, locale
 
 /** A field's own value: as {@link valueText}, but JSON on several lines, as the dialog draws a field. */
 function plainText(value: unknown, format: Exclude<FieldFormat, 'table'>, locale: string | undefined): string {
-  const drawsJson = typeof value === 'object' && value !== null && (format === 'json' || !valueFitsFormat(format, value));
+  const drawsJson = value !== undefined && (value !== null || format !== 'text') && (format === 'json' || !valueFitsFormat(format, value));
   return drawsJson ? JSON.stringify(value, null, 2) : valueText(value, format, locale);
 }
 

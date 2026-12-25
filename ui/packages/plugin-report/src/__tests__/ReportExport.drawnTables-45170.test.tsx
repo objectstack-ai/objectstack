@@ -60,7 +60,7 @@ describe('downloadDrawnTables', () => {
   it('gives each sheet a name of its own that Excel takes', async () => {
     const long = 'A label that is much longer than thirty-one characters';
     const book = await readBook(
-      ['Lots', 'lots', long, long, "'In/Out'", undefined].map((label) => ({ label, header: ['A'], rows: [] })),
+      ['Lots', 'lots', long, long, "'In/Out'", 'History', undefined].map((label) => ({ label, header: ['A'], rows: [] })),
     );
     expect(book.worksheets.map((ws) => ws.name)).toEqual([
       'Lots',
@@ -68,6 +68,7 @@ describe('downloadDrawnTables', () => {
       'A label that is much longer tha',
       'A label that is much longer (2)',
       'In Out',
+      'History (2)',
       'Report',
     ]);
   });

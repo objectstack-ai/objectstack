@@ -140,18 +140,14 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
     () => (drawsTable ? drawnTables(fields, language, locale) : []),
     [drawsTable, fields, language, locale],
   );
-  const [onPaper, setOnPaper] = useState(false);
+  // The answer that has been put on paper. The paper is on the page before the
+  // browser's print dialog opens (synchronous, so the press is still what opens
+  // it) and stays, unseen, until this dialog closes: `afterprint` is no sign
+  // that a phone's browser has finished reading the page.
+  const [printed, setPrinted] = useState<ResultDialogState | null>(null);
   const [exporting, setExporting] = useState(false);
-  useEffect(() => {
-    if (!onPaper) return;
-    const done = () => setOnPaper(false);
-    window.addEventListener('afterprint', done);
-    return () => window.removeEventListener('afterprint', done);
-  }, [onPaper]);
-  // The paper is on the page before the browser's print dialog opens, and
-  // leaves with it. Synchronous, so the press is still what opens the dialog.
   const print = () => {
-    flushSync(() => setOnPaper(true));
+    flushSync(() => setPrinted(state));
     window.print();
   };
   const exportAs = async (format: 'csv' | 'xlsx') => {
@@ -237,14 +233,14 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" className="flex-1 sm:flex-none" disabled={exporting}>
+                  <Button type="button" variant="outline" className="flex-1 sm:flex-none" aria-busy={exporting}>
                     <Download className="me-2 h-4 w-4" aria-hidden="true" />
                     {t('list.export')}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                  <DropdownMenuItem onSelect={() => void exportAs('csv')}>{t('list.exportAs', { format: 'CSV' })}</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void exportAs('xlsx')}>{t('list.exportAs', { format: 'XLSX' })}</DropdownMenuItem>
+                  <DropdownMenuItem disabled={exporting} onSelect={() => void exportAs('csv')}>{t('list.exportAs', { format: 'CSV' })}</DropdownMenuItem>
+                  <DropdownMenuItem disabled={exporting} onSelect={() => void exportAs('xlsx')}>{t('list.exportAs', { format: 'XLSX' })}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -254,7 +250,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
           </Button>
         </DialogFooter>
       </DialogContent>
-      {onPaper && state.open ? (
+      {state.open && printed === state ? (
         <ActionResultPaper title={heading} description={description} fields={fields} defaultFormat={spec?.format} />
       ) : null}
     </Dialog>

@@ -774,10 +774,11 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     }
   });
 
-  it('puts the title, the description, the plain fields and every row on paper, and takes the paper away after', () => {
+  it('puts the title, the description, the plain fields and every row on paper, until the dialog closes', () => {
     const printed = document.createElement('div');
     vi.stubGlobal('print', vi.fn(() => { printed.append(paper()!.cloneNode(true)); }));
-    open(spec, data);
+    const state = { open: true, spec, data };
+    const { rerender } = render(<ActionResultDialog state={state} onAcknowledge={() => {}} />);
     expect(paper()).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
@@ -796,9 +797,27 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     // The dialog in front of the page is not part of the paper, and nor are its buttons.
     expect(sheet.queryByRole('button')).not.toBeInTheDocument();
 
+    // A phone's browser may send `afterprint` before it has read the page.
     fireEvent(window, new Event('afterprint'));
+    expect(paper()).not.toBeNull();
+    expect(paper()).toHaveClass('hidden');
+
+    rerender(<ActionResultDialog state={{ ...state, open: false }} onAcknowledge={() => {}} />);
     expect(paper()).toBeNull();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    rerender(<ActionResultDialog state={{ ...state }} onAcknowledge={() => {}} />);
+    expect(paper()).toBeNull();
+  });
+
+  it('prints a `null` as the dialog draws it: empty for a text, the word for any other format', () => {
+    let texts: Array<string | null> = [];
+    vi.stubGlobal('print', vi.fn(() => { texts = [...paper()!.querySelectorAll('section > p')].map((p) => p.textContent); }));
+    const table: ResultDialogFieldSpec = { path: 'rows', format: 'table', columns: [{ path: 'a' }] };
+    open(
+      { fields: [table, { path: 'none', format: 'text' }, { path: 'none', format: 'json' }, { path: 'none', format: 'datetime' }] },
+      { rows: [{ a: '1' }], none: null },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
+    expect(texts).toEqual(['', 'null', 'null']);
   });
 
   it('leaves a secret field and a secret column off the paper, their labels included', () => {
@@ -844,6 +863,6 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     await exportAs('CSV');
 
     expect(toastError).toHaveBeenCalledWith('dashboardActions.exportFailed(message=disk full)');
-    expect(screen.getByRole('button', { name: 'list.export' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'list.export' })).toHaveAttribute('aria-busy', 'false');
   });
 });
