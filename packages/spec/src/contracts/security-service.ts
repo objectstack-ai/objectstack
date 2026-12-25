@@ -148,7 +148,8 @@ export interface DelegableScope {
    * Which `sys_user_position` rows the caller may take away: those that match
    * one entry on both its unit and its position. One entry for each held scope
    * that carries `manageAssignments`, since the write gate asks one scope to
-   * cover both; and one, naming no unit, for an administrator of the whole
+   * cover both (a scope that resolves no unit, or passes no position, has
+   * none); and one, naming no unit, for an administrator of the whole
    * organization. A removal is judged on every recorded unit of the subtree, so
    * this may name units and positions the lists above leave out. It is the
    * delegated-administration gate's answer alone: the caller's object

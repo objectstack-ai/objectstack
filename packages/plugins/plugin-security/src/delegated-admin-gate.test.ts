@@ -1153,6 +1153,12 @@ describe("DelegatedAdminGate — a delegated subtree is one organization's, and 
     context,
   );
   const placeable = async () => [...(await report(h.ctxOf('delegate'))).placeableBusinessUnitIds].sort();
+  /** The units of each `removableAssignments` entry: the RECORDED units, a switched-off one included. */
+  const removable = async () => ((await report(h.ctxOf('delegate'))).removableAssignments ?? [])
+    .map((entry) => [...(entry.businessUnitIds ?? ['(any)'])].sort());
+  const switchOff = (id: string) => {
+    h.tables.sys_business_unit.find((r: any) => r.id === id)!.active = false;
+  };
   const assignAt = (business_unit_id: string, context: any = h.ctxOf('delegate')) =>
     insertAssignment(context, { user_id: 'u_east_1', position: 'sales_rep', business_unit_id });
 
@@ -1165,12 +1171,19 @@ describe("DelegatedAdminGate — a delegated subtree is one organization's, and 
     }
     // CONTROL: inside the subtree the same write is admitted.
     await expect(assignAt('bu_es')).resolves.toBeUndefined();
+    // The units a removal is judged on stop there too, with a unit of the subtree switched off.
+    switchOff('bu_es');
+    expect(await placeable()).toEqual(['bu_east']);
+    expect(await removable()).toEqual([['bu_east', 'bu_es']]);
   });
 
   it("CONTROL — a context naming its organization: a unit of its own organization under the same link is inside the subtree", async () => {
     linkUnderScopeRoot(HARNESS_ORG, HARNESS_ORG);
     expect(await placeable()).toEqual(['bu_east', 'bu_es', 'bu_linked', 'bu_linked_child']);
     await expect(assignAt('bu_linked_child')).resolves.toBeUndefined();
+    switchOff('bu_linked');
+    expect(await placeable()).toEqual(['bu_east', 'bu_es']);
+    expect(await removable()).toEqual([['bu_east', 'bu_es', 'bu_linked', 'bu_linked_child']]);
   });
 
   for (const [label, root] of [['a stamped scope root', HARNESS_ORG], ['an organization-less scope root', null]] as const) {
