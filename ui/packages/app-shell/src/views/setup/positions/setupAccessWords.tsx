@@ -79,6 +79,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   upgradeNotices: flatGroup('upgradeNotices'),
   accessOverview: flatGroup('accessOverview'),
   permissionSets: flatGroup('permissionSets'),
+  datasources: flatGroup('datasources'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -107,15 +108,24 @@ const STORED_AS_A_NAME = new Set<string>(['positions.single.label', 'permissionS
  */
 const isolate = (value: string): string => `${value.includes('\u2068') ? '\u2067' : '\u2068'}${value}\u2069`;
 
+/**
+ * The choices of a native list that begin with a name. The browser finds a
+ * choice by comparing the typed letter with its first character, which an
+ * isolate mark would be, so there the name is closed by a right-to-left mark
+ * instead: the number after it stays with the page's own words.
+ */
+const CHOICES_THAT_BEGIN_WITH_A_NAME = new Set<string>(['accessOverview.positionOption']);
+const closed = (value: string): string => `${value}\u200F`;
+
 /** Names in a row. On a right-to-left page, which its comma tells, each stands apart, so Latin names keep the list's order. */
 export function joinNames(names: readonly string[], separator: string): string {
   return (separator.includes('،') ? names.map(isolate) : names).join(separator);
 }
 
-function isolated(values: WordValues | undefined): WordValues | undefined {
+function isolated(values: WordValues | undefined, mark = isolate): WordValues | undefined {
   if (!values) return values;
   return Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? isolate(value) : value]),
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? mark(value) : value]),
   );
 }
 
@@ -144,7 +154,8 @@ export function useSetupAccessWords<G extends SetupAccessGroup>(group: G): { loc
     }
     const say: SetupAccessSay<G> = (key, values) => {
       const path = `setupAccess.${group}.${key}`;
-      return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
+      if (!isRTL(language) || STORED_AS_A_NAME.has(`${group}.${key}`)) return t(path, values);
+      return t(path, isolated(values, CHOICES_THAT_BEGIN_WITH_A_NAME.has(`${group}.${key}`) ? closed : isolate));
     };
     return { locale: language, say };
   }, [framed, t, language, designerLocale, group]);

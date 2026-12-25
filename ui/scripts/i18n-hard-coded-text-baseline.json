@@ -105,9 +105,6 @@
   "isn't recognized. Valid forms are": 1,
   "query param (e.g.": 1
  },
- "packages/app-shell/src/views/metadata-admin/datasource/DatasourceResourcePage.tsx": {
-  "•••••••• (leave blank to keep)": 1
- },
  "packages/app-shell/src/views/metadata-admin/inspectors/DashboardDefaultInspector.tsx": {
   "New ${}": 1,
   "New widget": 1

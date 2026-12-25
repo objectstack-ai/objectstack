@@ -40,7 +40,26 @@ const POSITIONS = [
 const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
 const client = vi.hoisted(() => ({ list: null as unknown, history: null as unknown, diff: null as unknown }));
 /** The doors of the access overview; with no adapter every other page stands as it did. */
-const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown, adjustment: null as unknown, signIn: false }));
+const server = vi.hoisted(() => {
+  const held = { adapter: null as unknown, impact: null as unknown, adjustment: null as unknown, signIn: false, posture: undefined as string | undefined };
+  return { ...held, getAuthConfig: async (): Promise<unknown> => ({ features: { tenancyPosture: server.posture } }) };
+});
+/** What the datasource service and the package list answer, by path; the pages of the access directory ask neither. */
+const DATASOURCES = vi.hoisted(() => {
+  const row = (name: string, more: object) => ({ name, driver: 'drv', origin: 'runtime', active: true, ...more });
+  return {
+    '/api/v1/datasources': { datasources: [
+      row('ds_a', { label: 'D1', schemaMode: 'external', status: 'ok' }),
+      row('ds_b', { schemaMode: 'managed', status: 'unvalidated' }),
+      row('ds_c', { schemaMode: 'external', status: 'error', statusReason: 'R1' }),
+      row('ds_d', { schemaMode: 'external', status: 'blocked' }),
+    ] },
+    '/api/v1/datasources/drivers': { drivers: [{ id: 'drv', label: 'V1', federationOnly: true, configSchema: { properties: { k1: { type: 'string', title: 'K1', format: 'password' } } } }] },
+    '/api/v1/datasources/ds_a': { datasource: { name: 'ds_a', label: 'D1', driver: 'drv', schemaMode: 'external', config: {}, hasSecret: true } },
+    '/api/v1/datasources/ds_a/remote-tables': { tables: [{ name: 't1', columnCount: 3, organizationColumn: 'o_id' }, { name: 't2', columnCount: 1 }] },
+    '/api/v1/packages': { packages: [] },
+  } as Record<string, unknown>;
+});
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => server.adapter,
@@ -52,11 +71,15 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null, isAuthEnabled: server.signIn }),
+  useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null, isAuthEnabled: server.signIn, getAuthConfig: server.getAuthConfig }),
   createAuthenticatedFetch: () => async (url: string) => ({
     ok: true,
     status: 200,
-    json: async () => (url.endsWith('/access-impact')
+    text: async () => {
+      const table = /\/external\/tables\/(\w+)\/import$/.exec(url)?.[1];
+      return JSON.stringify({ success: true, data: table ? { object: { name: `ds_a_${table}` } } : DATASOURCES[url] });
+    },
+    json: async () => DATASOURCES[url] ? { success: true, data: DATASOURCES[url] } : (url.endsWith('/access-impact')
       ? server.impact
       : url.includes('/adjustment')
         ? { success: true, data: server.adjustment }
@@ -130,6 +153,8 @@ import { UpgradeNoticesPage } from './upgradeNotices/UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner } from './upgradeNotices/UpgradeNoticeBanner.js';
 import { sentenceGap, usePositionsCopy, type PositionsCopyKey } from './positions/positionsCopy.js';
 import { useMembersCopy } from './positions/members/membersCopy.js';
+import { DatasourceResourcePage } from '../metadata-admin/datasource/DatasourceResourcePage.js';
+import { OrganizationScopeChoice, useOrganizationScope } from '../metadata-admin/external/OrganizationScopeChoice.js';
 
 const PACKS = { ja: jaPack, ar: arPack, ru: ruPack };
 for (const [code, pack] of Object.entries(PACKS)) registerBuiltInLocale(code, pack);
@@ -333,7 +358,8 @@ describe('the access overview in a language that is neither Chinese nor English'
     expect(await screen.findByText(words.subtitle)).toBeInTheDocument();
     await screen.findByTestId('access-overview-owd-restore');
     await waitFor(() => expect(screen.getByTestId('upgrade-notice-link')).toHaveTextContent(notices));
-    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? '\u2068P1\u2069' : 'P1'} · ${people}`);
+    // A native list is searched by its first letter, so no mark stands before the name.
+    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? 'P1\u200F' : 'P1'} · ${people}`);
     await user.click(screen.getByTestId('access-overview-system-toggle'));
     expect(latin(container).filter((word) => word !== 'sys')).toEqual([]);
 
@@ -678,6 +704,75 @@ describe('one permission set in a language that is neither Chinese nor English',
   });
 });
 
+describe('the Datasources page in a language that is neither Chinese nor English', () => {
+  afterEach(() => { server.posture = undefined; });
+  const served = client.list;
+  afterEach(() => { client.list = served; });
+  /** Latin words but the names the server gave, the product's own name and the drawn example of a name. */
+  const latin = (root: HTMLElement) =>
+    texts(root)
+      .flatMap((text) => text.replace(/ObjectStack|my_database|\bds_\w+|\bdrv\b|\bruntime\b|\bo_id\b/g, '').match(/[A-Za-z]{3,}/g) ?? [])
+      // The dialog's own close button is `@object-ui/components`'.
+      .filter((word) => word !== 'Close');
+  const bare = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
+
+  it.each([
+    ['ja', '3 列', '2 件のオブジェクトを作成', 'ds_a から 2 件のオブジェクトを同期しました。'],
+    ['ar', 'الأعمدة: 3', 'إنشاء الكائنات (2)', 'عدد الكائنات التي تمت مزامنتها من ds_a: 2.'],
+    ['ru', 'столбцов: 3', 'Создать объекты (2)', 'Синхронизировано объектов из ds_a: 2.'],
+  ] as const)('%s: the list, a new and an edited connection, a sync and a delete, with no English', async (language, columns, create, synced) => {
+    const words = builtInLocales[language].setupAccess.datasources;
+    server.posture = 'isolated';
+    client.list = async () => [{ name: 'ob_1', label: 'B1', datasource: 'ds_a' }, { name: 'ob_2', datasource: 'ds_a' }];
+    const { container } = render(<MemoryRouter>{inLanguage(language, <DatasourceResourcePage />)}</MemoryRouter>);
+    const row = (await screen.findByText('ds_a', { selector: 'code' })).closest<HTMLElement>('div.flex.items-center.gap-3')!;
+    for (const word of [words.title, words.statusOk, words.statusUnvalidated, words.statusError, words.statusBlocked, words.noSyncManaged]) {
+      expect(container).toHaveTextContent(word);
+    }
+    expect(latin(container)).toEqual([]);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: words.new }));
+    let dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByPlaceholderText('my_database'), '1x');
+    for (const word of [words.nameInvalid, words.packageNone, words.packageCreateNew, words.schemaModeFederationOnly, words.schemaModeExternalHint]) {
+      expect(dialog).toHaveTextContent(word);
+    }
+    expect(latin(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: words.cancel }));
+
+    await user.click(within(row).getByTitle(words.edit));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByPlaceholderText(`•••••••• ${words.secretKeep}`)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: words.testConnection }));
+    await waitFor(() => expect(dialog).toHaveTextContent(words.connectionOk));
+    expect(latin(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: words.cancel }));
+
+    await user.click(within(row).getByRole('button', { name: words.sync }));
+    dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2));
+    for (const box of within(dialog).getAllByRole('checkbox')) await user.click(box);
+    expect(dialog).toHaveTextContent(columns);
+    await user.click(within(dialog).getByRole('radio', { name: words.scope.byColumn }));
+    expect(dialog).toHaveTextContent(words.scope.columnEveryTable);
+    await user.click(within(dialog).getByRole('radio', { name: words.scope.shared }));
+    expect(bare(within(dialog).getByRole('status').textContent)).toBe(words.scope.sharedOwnColumn.replace('{{tables}}', 't1 (o_id)'));
+    expect(latin(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: create }));
+    await waitFor(() => expect(bare(screen.getByTestId('datasource-sync-result').textContent)).toContain(synced));
+    expect(dialog).toHaveTextContent(words.syncNextStepAccess);
+    expect(latin(dialog)).toEqual([]);
+    await user.click(within(dialog).getAllByRole('button', { name: words.close })[0]!);
+
+    await user.click(within(row).getByTitle(words.delete));
+    const confirm = await screen.findByTestId('datasource-delete-dialog');
+    await waitFor(() => expect(within(confirm).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['B1 (ob_1)', 'ob_2']));
+    expect(bare(confirm.textContent)).toContain(words.deleteBoundBody.replace('{{name}}', 'ds_a'));
+    expect(latin(confirm).filter((word) => word !== 'ob_')).toEqual([]);
+  });
+});
+
 describe('what an app wrote on these pages', () => {
   it('reads in its own direction inside an Arabic page, and the page\'s own words in the page\'s', async () => {
     const { container } = renderPage('ar', '/sales_rep/sets');
@@ -725,6 +820,16 @@ describe('a surface with no frame keeps to two languages', () => {
     expect(screen.getByRole('button', { name: '+ Add rule' })).toBeInTheDocument();
     expect(screen.getByText('f1 equals Current user’s ID')).toBeInTheDocument();
     expect(screen.getByTestId('permission-set-rules').textContent).not.toMatch(/[\u3040-\u30ff]/);
+  });
+
+  it('the question whose rows an imported table holds, asked in Studio on a Japanese console, stays in English', async () => {
+    server.posture = 'isolated';
+    function Ask() {
+      return <OrganizationScopeChoice state={useOrganizationScope()} tables={[]} />;
+    }
+    render(inLanguage('ja', <Ask />));
+    await waitFor(() => expect(screen.getByTestId('organization-scope-choice')).toHaveTextContent('Whose data is this?'));
+    server.posture = undefined;
   });
 
   it('no i18next instance at all: the frame lets the page through, in English', async () => {

@@ -34,7 +34,7 @@ import {
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { fetchPackages, type PkgEntry } from '../../studio-design/packages-io.js';
 import { packageAskOptions } from '../PackageCreateAsk.js';
-import { t, tFormat, type SupportedLocale } from '../i18n.js';
+import { useSetupAccessWords } from '../../setup/positions/setupAccessWords.js';
 
 /** The packages a new datasource can be saved in, or why they could not be read. */
 export type DatasourcePackages = { options: PkgEntry[] } | { error: string };
@@ -71,30 +71,29 @@ export function initialDatasourcePackage(packages: DatasourcePackages, from: str
 export function DatasourcePackageField({
   packages,
   value,
-  locale,
   onChange,
   onCreateNew,
 }: {
   packages: DatasourcePackages;
   value: string;
-  locale: SupportedLocale;
   onChange: (packageId: string) => void;
   onCreateNew: () => void;
 }) {
+  const { say } = useSetupAccessWords('datasources');
   const failed = 'error' in packages;
   const options = failed ? [] : packages.options;
   const note = failed
-    ? tFormat('engine.packageAsk.loadFailed', locale, { error: packages.error })
-    : t(options.length > 0 ? 'engine.datasource.packageHint' : 'engine.datasource.packageNone', locale);
+    ? say('packageLoadFailed', { error: packages.error })
+    : say(options.length > 0 ? 'packageHint' : 'packageNone');
   return (
     <div className="space-y-1" data-testid="datasource-package-field">
-      <Label className="text-xs">{t('engine.datasource.package', locale)}{failed ? '' : ' *'}</Label>
+      <Label className="text-xs">{say('package')}{failed ? '' : ' *'}</Label>
       {options.length === 0 && <p className="text-xs text-muted-foreground">{note}</p>}
       <div className="flex flex-col gap-2 sm:flex-row">
         {options.length > 0 && (
           <Select value={value} onValueChange={onChange}>
             <SelectTrigger className="min-w-0 text-start sm:flex-1" data-testid="datasource-package">
-              <SelectValue placeholder={t('engine.packageAsk.title', locale)} />
+              <SelectValue placeholder={say('packageChoose')} />
             </SelectTrigger>
             <SelectContent>
               {options.map((p) => (
@@ -106,7 +105,7 @@ export function DatasourcePackageField({
           </Select>
         )}
         <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 shrink-0 self-start sm:self-stretch" onClick={onCreateNew} data-testid="datasource-package-new">
-          <Plus className="me-1.5 h-4 w-4" /> {t('engine.packageAsk.createNew', locale)}
+          <Plus className="me-1.5 h-4 w-4" /> {say('packageCreateNew')}
         </Button>
       </div>
       {options.length > 0 && <p className="text-xs text-muted-foreground">{note}</p>}

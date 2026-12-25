@@ -24,7 +24,10 @@
  *     the list of who a save really affects (`views/setup/accessOverview/`);
  *   - `setupAccess.permissionSets.*` — the permission sets list, one set's
  *     page with its editor and its adjustments, and their dialogs
- *     (`views/setup/permission-sets/`).
+ *     (`views/setup/permission-sets/`);
+ *   - `setupAccess.datasources.*` — the Datasources page and its dialogs
+ *     (`views/metadata-admin/datasource/`), and whose rows an imported table
+ *     holds (`external/OrganizationScopeChoice.tsx`), which Studio asks too.
  *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.
