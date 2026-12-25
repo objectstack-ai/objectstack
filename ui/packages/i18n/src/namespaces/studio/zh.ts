@@ -2772,7 +2772,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': '显示名里没有可用来生成 API 名称的英文字母，请手动填写（小写字母、数字和下划线）。',
   'engine.studio.data.addFieldApiNameTaken': '已有字段名为 {name}，请填写其他 API 名称。',
   'engine.studio.data.editFieldProps': '编辑字段属性',
-  'engine.studio.data.columnMenu': '排序与隐藏',
+  'engine.studio.data.columnMenu': '排序、筛选与隐藏',
   'engine.studio.data.draftObjectTitle': '未发布的新对象',
   'engine.studio.data.draftObjectHint':
     '「记录」网格查询真实数据,而这个对象发布前还没有数据表。请先在「表单 · 布局」里设计字段与分组,然后到「概览 › 待发布」发布 — 发布后这里就是它的实时数据网格。',
@@ -5554,6 +5554,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': '区分记录的列里有太长的数字，不能准确复制。请改用源表里的文本列。',
   'engine.studio.sync.reason.unavailable': '服务器暂时无法登记这次同步，所以没有开始。请稍后再试。',
   'engine.studio.sync.reason.disabled': '这个同步已停用。',
+  'engine.inspector.flow.runAs.user': '用户',
+  'engine.inspector.flow.runAs.userHelp':
+    '各步骤按发起流程的人的权限执行。审批之后，接下来的步骤按审批人的权限执行：如果审批人只能查看这条记录，修改记录的步骤就会失败。如果流程不是由人发起的，例如按计划运行，读取或修改记录的步骤会被拒绝。',
+  'engine.inspector.flow.runAs.system': '系统',
+  'engine.inspector.flow.runAs.systemHelp':
+    '各步骤不受权限集和数据范围规则限制，可以读取和修改发起人或审批人无权处理的记录。少数内容仍受保护，例如谁担任哪个岗位，以及审计日志。',
 };
 
 export default STUDIO_ZH;

@@ -31,8 +31,16 @@ import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-opti
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
  * transaction ends, the promise `supports.lockRows` makes for this driver.
  *
- * knex compiles `forUpdate()` per dialect: `FOR UPDATE` on PostgreSQL, MySQL
- * and Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
+ * PostgreSQL takes `FOR NO KEY UPDATE`, the lock its own `UPDATE` takes on a
+ * row whose key stays. Every writer still waits for it: `UPDATE`, `DELETE`,
+ * another locked read, `FOR SHARE`. The one request it lets through is
+ * `FOR KEY SHARE`, which a foreign key check takes and which asks only that
+ * the row stays and keeps its key. `FOR UPDATE` refuses that one too, and two
+ * transactions that each hold a key share on a row deadlock when both then
+ * lock it here (#44795).
+ *
+ * Elsewhere knex compiles `forUpdate()` per dialect: `FOR UPDATE` on MySQL and
+ * Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
  * SQLite, whose single-connection pool and database lock already keep another
  * writer from changing a returned row behind the transaction: it waits, or one
  * side fails busy (the capability's TSDoc in `data/driver.zod.ts`). That
@@ -42,7 +50,7 @@ import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-opti
  *
  * A request with no `transaction` is refused, PRECONDITION_REQUIRED / 428: a
  * read outside a transaction has nothing to hold the lock to (on PostgreSQL a
- * bare `FOR UPDATE` releases at the statement's own implicit commit), and
+ * bare row lock releases at the statement's own implicit commit), and
  * answering it as if the rows were locked is the one wrong answer. The engine
  * refuses the same request before it reaches a driver; this is the answer a
  * direct caller gets.
@@ -58,7 +66,8 @@ function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: D
     err.status = 428;
     throw err;
   }
-  return builder.forUpdate();
+  const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
+  return dialect === 'postgresql' ? builder.forNoKeyUpdate() : builder.forUpdate();
 }
 
 /** What {@link readStatement} reads of the driver. */

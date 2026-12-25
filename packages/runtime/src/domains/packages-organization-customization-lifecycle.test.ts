@@ -169,11 +169,11 @@ describe('the row serves the verdicts the doors ask', () => {
         const d = await withPackage();
         await call(d, '', 'POST', { manifest: { id: 'com.acme.notes', name: 'Notes', version: '1.0.0', type: 'module' } });
         const one = await call(d, `/${ID}`, 'GET');
-        expect(one.response.body.data.admittedTypes).toEqual(['position', 'permission', 'view']);
+        expect(one.response.body.data.admittedTypes).toEqual(['position', 'permission', 'view', 'object_extension']);
         expect(InstalledPackageAtEitherStageSchema.safeParse(one.response.body.data).success).toBe(true);
         const list = await call(d, '', 'GET');
         const rows = list.response.body.data.packages;
-        expect(rows.find((p: any) => p.manifest?.id === ID).admittedTypes).toEqual(['position', 'permission', 'view']);
+        expect(rows.find((p: any) => p.manifest?.id === ID).admittedTypes).toEqual(['position', 'permission', 'view', 'object_extension']);
         expect(rows.find((p: any) => p.manifest?.id === 'com.acme.notes')).not.toHaveProperty('admittedTypes');
     });
 

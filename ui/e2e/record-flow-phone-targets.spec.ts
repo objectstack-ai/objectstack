@@ -98,7 +98,7 @@ const CLS = {
   fieldListPencil: g('section', /const FIELD_LIST_PENCIL_CLASS = '([^']+)'/, ['sr-only', 'focus-visible:not-sr-only']),
   stripPencil: g('strip', /className="([^"]+)"\s*aria-label=\{t\('detail\.editInlineHint'\)\}/, ['min-h-[44px]', 'pointer-coarse:opacity-100', 'opacity-0']),
   saveCancel: g('saveBar', /disabled=\{inline\.saving\}\s*className="([^"]+)"/, ['h-11', 'sm:h-9']),
-  saveSave: g('saveBar', /disabled=\{inline\.saving \|\| locked\}\s*className="([^"]+)"/, ['h-11', 'sm:h-9']),
+  saveSave: g('saveBar', /disabled=\{inline\.saving \|\| locked \|\| uploading\}\s*className="([^"]+)"/, ['h-11', 'sm:h-9']),
   // The toolbar row folds away while the comment box is one collapsed line
   // (objectstack#35602), so its classes sit in a `cn(...)` with that toggle.
   composerRow: g('composer', /<div className=\{cn\('(flex flex-wrap items-center gap-0\.5[^']*)'/, ['flex-wrap']),
