@@ -11,29 +11,28 @@ export const DRILL_LIST_MAX_COLUMNS = 6;
 
 /**
  * The fields the list behind a number shows when nobody names any
- * (objectstack-ai/objectstack#44995): the record's name, then the object's own
- * `highlightFields` (ADR-0085, "how to list this object"), as a related list
- * and a lookup picker do. The fields the number stands for are always among
- * them: one that is no highlight comes right after the name, and the last
- * highlights make room. An object that declares none shows the name and the
- * drilled fields.
+ * (objectstack-ai/objectstack#44995): the record's name, then `own`, the fields
+ * the object is listed with elsewhere (its `highlightFields`, ADR-0085, else
+ * its first business fields). The fields the number stands for are always
+ * among them: one that is not in `own` comes right after the name, and the
+ * last ones of `own` make room.
  */
 export function drillListFields(
   nameField: string | null | undefined,
-  highlights: readonly string[],
+  own: readonly string[],
   drilled: readonly string[],
 ): string[] {
   const name = nameField ? [nameField] : [];
-  const own = Array.from(new Set([...name, ...highlights]));
+  const listed = Array.from(new Set([...name, ...own]));
   const shown = new Set([...name, ...drilled]);
-  for (const field of own) {
+  for (const field of listed) {
     if (shown.size >= DRILL_LIST_MAX_COLUMNS) break;
     shown.add(field);
   }
   return Array.from(new Set([
     ...name,
-    ...drilled.filter((field) => !own.includes(field)),
-    ...own.filter((field) => shown.has(field)),
+    ...drilled.filter((field) => !listed.includes(field)),
+    ...listed.filter((field) => shown.has(field)),
   ]));
 }
 

@@ -7,20 +7,20 @@ import { drillListFields, uniformColumns } from '../drillListColumns';
 describe('drillListFields', () => {
   const highlights = ['customer', 'item', 'open', 'reserved', 'promised', 'warehouse'];
 
-  it("shows the name and the object's highlight fields, six columns at most", () => {
+  it("shows the name and the object's own list fields, six columns at most", () => {
     expect(drillListFields('name', highlights, [])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'promised']);
     expect(drillListFields('name', ['item', 'name'], [])).toEqual(['name', 'item']);
     expect(drillListFields(null, ['item'], [])).toEqual(['item']);
   });
 
-  it('always shows the fields the number stands for: a highlight in its place, another one after the name', () => {
+  it('always shows the fields the number stands for: one the object lists in its place, another one after the name', () => {
     expect(drillListFields('name', highlights, ['item'])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'promised']);
     expect(drillListFields('name', highlights, ['warehouse'])).toEqual(['name', 'customer', 'item', 'open', 'reserved', 'warehouse']);
     expect(drillListFields('name', highlights, ['amount', 'amount'])).toEqual(['name', 'amount', 'customer', 'item', 'open', 'reserved']);
     expect(drillListFields('name', highlights, ['a', 'b', 'c', 'd', 'e', 'f'])).toEqual(['name', 'a', 'b', 'c', 'd', 'e', 'f']);
   });
 
-  it('shows the name and the drilled fields of an object without highlight fields', () => {
+  it('shows the name and the drilled fields when the object gives none', () => {
     expect(drillListFields('name', [], ['stage', 'amount'])).toEqual(['name', 'stage', 'amount']);
   });
 });

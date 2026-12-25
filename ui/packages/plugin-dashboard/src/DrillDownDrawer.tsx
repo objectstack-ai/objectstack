@@ -60,8 +60,8 @@ export interface DrillDownDrawerProps {
   /**
    * The fields the drilled number stands for — its grouped and measured
    * fields. With no `columns` whitelist the list opens with the record's name
-   * and the object's `highlightFields`, these fields always among them
-   * (objectstack-ai/objectstack#44995). The reader adds the rest.
+   * and the object's `highlightFields` (else its first business fields),
+   * these fields always among them (objectstack-ai/objectstack#44995). The reader adds the rest.
    * The record id and a hidden field draw no column. A 「is not null」 on one of
    * these fields still filters the list, but is no chip: it is what counting
    * the field means (objectstack-ai/objectstack#44995).

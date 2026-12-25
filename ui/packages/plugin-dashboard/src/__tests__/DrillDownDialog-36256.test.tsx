@@ -200,6 +200,13 @@ describe("the object's highlight fields as columns (#44995)", () => {
     expect(seenProps.mock.calls[0][0].schema.columns).toEqual(['name', 'amount', 'owner', 'industry']);
   });
 
+  it('opens with the first business fields of an object that declares no highlights', async () => {
+    const plain = { ...definition, highlightFields: undefined, fields: { ...definition.fields, notes: { type: 'richtext' }, created_at: { type: 'datetime' }, due: { type: 'date' } } };
+    renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => plain) } });
+    await waitFor(() => expect(lastProps()).not.toBeNull());
+    expect(lastProps()!.schema.columns).toEqual(['name', 'owner', 'industry', 'amount', 'due']);
+  });
+
   it('leaves named columns as written', async () => {
     renderDialog({ dataSource: { ...dataSource, getObjectSchema: vi.fn(async () => definition) }, columns: ['stage', 'name'] });
     await waitFor(() => expect(lastProps()).not.toBeNull());
