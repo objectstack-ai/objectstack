@@ -33,10 +33,10 @@
  */
 
 import * as React from 'react';
-import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useHref, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -86,6 +86,7 @@ import {
   defaultCalendarFromObject,
   defaultGalleryFromObject,
 } from './InterfaceListPage.js';
+import { documentHref } from './documentHref.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
@@ -117,6 +118,7 @@ import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import {
   RECORD_FORM_LINK_PARAM,
   RECORD_FORM_OBJECT_PARAM,
@@ -342,6 +344,7 @@ function addressPanelFilterConditionCount(searchParams: URLSearchParams): number
 export const TRAIL_NEW_PARENT_READ_TIMEOUT_MS = 5000;
 
 export function ObjectDataPage({ dataSource, objects }: any) {
+  const exportGrantLink = useExportGrantLink();
   const { appName, objectName } = useParams();
   const { t, language } = useObjectTranslation();
   // objectstack#35624 — the app Save as view saves the new view into.
@@ -349,6 +352,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const metadataLocale = useMetadataLocale();
   const { objectLabel, objectPluralLabel, fieldLabel, translateOptions } = useObjectLabel();
   const navigate = useNavigate();
+  // The router's root href, basename included (`documentHref`).
+  const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
   // The spec schemas the list state a URL carries is judged by, loaded on
   // demand (#40029): only an address that carries a filter, sort or grouping
@@ -709,11 +714,22 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       const id = record?.id ?? record?._id;
       if (id == null || id === '') return;
       const isMod = !!(event && (event.metaKey || event.ctrlKey || event.button === 1));
-      if (isMod) { window.open(recordUrl(id), '_blank'); return; }
+      if (isMod) { window.open(documentHref(routerRootHref, recordUrl(id)), '_blank'); return; }
       openRecordPage(id);
     },
-    [recordServed, recordUrl, openRecordPage],
+    [recordServed, recordUrl, routerRootHref, openRecordPage],
   );
+  // The record's address for the list, as the interface list page publishes it:
+  // the name is a real link only where a host does, and only a link opens in a
+  // new tab. This page's own object alone: a lookup keeps its plain value.
+  const recordLinks = React.useMemo<RelatedRecordActionsValue>(() => {
+    const opens = (target: string) => recordServed && target === objectName;
+    return {
+      resolve: () => ({}),
+      recordHref: (target, id) => (opens(target) ? documentHref(routerRootHref, recordUrl(id)) : null),
+      openRecord: (target, id) => { if (opens(target)) handleRecordClick({ id }); },
+    };
+  }, [recordServed, objectName, routerRootHref, recordUrl, handleRecordClick]);
   // The name cell's 「在侧边打开」: the record in the side drawer over the list,
   // for a row with a record surface on a desktop. A phone opens every record
   // as its page, so it draws no icon.
@@ -1233,44 +1249,47 @@ export function ObjectDataPage({ dataSource, objects }: any) {
 
       <div className="flex-1 min-h-0 overflow-auto">
         {schema && (
-          <ListView
-            // objectstack#36577 — one list per seed: a new object or a
-            // 「Reset」 remounts it on the address it was seeded from.
-            key={listSeedKey}
-            schema={schema as any}
-            dataSource={listDataSource}
-            userFilterSelections={listUserFilterSelections}
-            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-            // objectstack#36408 — the list's search, Filter panel, sort and
-            // grouping: opened from the address, and every change written
-            // back to it (replace). `schema` carries the address's sort and
-            // grouping, so this page's own defaults — no sort, no grouping —
-            // are handed apart: the address's sort is no default this page
-            // declares (the list draws no 「Reset to default」 for it).
-            initialSearchTerm={listSeed?.search}
-            initialFilters={listSeed?.filters}
-            viewDefaults={DATA_PAGE_LIST_DEFAULTS}
-            onSearchChange={(search: string) => writeListUrlState({ search })}
-            onFilterChange={(filters) => writeListUrlState({ filters })}
-            // No sort is this page's own default, so a cleared sort leaves the address.
-            onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
-            onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
-            onRowClick={handleRecordClick}
-            conditionRowEnd={toolbarFocus}
-            // objectstack#35854 — the name opens the full page; the icon
-            // beside it, on hover, opens the record in the side drawer.
-            recordLinkAdornment={recordLinkAdornment}
-            onRowsChange={handleListRowsChange}
-            onTotalChange={handleListTotalChange}
-            onTotalDeclined={handleListTotalDeclined}
-            // objectstack#33317 — a list-only object's rows open nothing, so
-            // the grid draws them no record link and no Open.
-            rowOpensRecord={recordServed}
-            // objectstack#35727 — the address conditions are this page's own
-            // 「Filtered by」 tags; the list filters on them and draws no
-            // second, locked chip for them.
-            hostDrawnConditionFields={urlFilters.map(([field]) => field)}
-          />
+          <RelatedRecordActionsProvider value={recordLinks}>
+            <ListView
+              // objectstack#36577 — one list per seed: a new object or a
+              // 「Reset」 remounts it on the address it was seeded from.
+              key={listSeedKey}
+              schema={schema as any}
+              dataSource={listDataSource}
+              userFilterSelections={listUserFilterSelections}
+              onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+              // objectstack#36408 — the list's search, Filter panel, sort and
+              // grouping: opened from the address, and every change written
+              // back to it (replace). `schema` carries the address's sort and
+              // grouping, so this page's own defaults — no sort, no grouping —
+              // are handed apart: the address's sort is no default this page
+              // declares (the list draws no 「Reset to default」 for it).
+              initialSearchTerm={listSeed?.search}
+              initialFilters={listSeed?.filters}
+              viewDefaults={DATA_PAGE_LIST_DEFAULTS}
+              onSearchChange={(search: string) => writeListUrlState({ search })}
+              onFilterChange={(filters) => writeListUrlState({ filters })}
+              // No sort is this page's own default, so a cleared sort leaves the address.
+              onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
+              onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
+              onRowClick={handleRecordClick}
+              conditionRowEnd={toolbarFocus}
+              exportGrantLink={exportGrantLink}
+              // objectstack#35854 — the name opens the full page; the icon
+              // beside it, on hover, opens the record in the side drawer.
+              recordLinkAdornment={recordLinkAdornment}
+              onRowsChange={handleListRowsChange}
+              onTotalChange={handleListTotalChange}
+              onTotalDeclined={handleListTotalDeclined}
+              // objectstack#33317 — a list-only object's rows open nothing, so
+              // the grid draws them no record link and no Open.
+              rowOpensRecord={recordServed}
+              // objectstack#35727 — the address conditions are this page's own
+              // 「Filtered by」 tags; the list filters on them and draws no
+              // second, locked chip for them.
+              hostDrawnConditionFields={urlFilters.map(([field]) => field)}
+            />
+          </RelatedRecordActionsProvider>
         )}
       </div>
 

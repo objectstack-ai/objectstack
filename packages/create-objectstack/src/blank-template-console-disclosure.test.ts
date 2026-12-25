@@ -34,11 +34,18 @@
 // for each, and a menu of companies, contacts and the platform's tasks and
 // notes in the same `src/apps/main.app.ts`.
 //
-// Card #40334 split the two: the Blank is empty again except for that app,
-// with the platform's tasks and notes in its menu, and the Starter (the
-// default template) lays the platform's Starter app over it from its one
-// source, the example package — whose own menu `starter-compose.test.ts`
-// reads. The Blank's Console still lists the project's app.
+// Card #40334 split the two: the Blank kept only an app, "Workspace", with the
+// platform's tasks and notes in its menu, and the Starter (the default
+// template) lays the platform's Starter app over it from its one source, the
+// example package, whose own menu `starter-compose.test.ts` reads.
+//
+// Card #45318 took that app away, on the maintainer's word that empty means
+// nothing (「empty 的意思就是没有」): the platform's Workbench already lists tasks
+// and notes in every environment, so the Blank's app was a second entry with
+// nearly the same name and nothing new behind it. The Blank holds nothing of
+// its own, and its README says so and names the two commands that put a first
+// object in the Console: `objectstack generate object`, then `objectstack
+// generate app --object`.
 //
 // The assertion is deliberately BIDIRECTIONAL. A one-way "README must say X"
 // check rots the moment someone adds an app to the template — the README would
@@ -49,6 +56,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const blankRoot = path.resolve(HERE, 'templates', 'blank');
@@ -68,6 +76,20 @@ function listFiles(dir: string): string[] {
   return out;
 }
 
+/** Whether `src/<rel>` holds `export {};` and comments, and nothing else. */
+function isEmptyBarrel(rel: string): boolean {
+  const text = fs.readFileSync(path.join(blankRoot, 'src', rel), 'utf8');
+  const { statements } = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest);
+  return (
+    statements.length === 1 &&
+    ts.isExportDeclaration(statements[0]) &&
+    !statements[0].moduleSpecifier &&
+    !!statements[0].exportClause &&
+    ts.isNamedExports(statements[0].exportClause) &&
+    statements[0].exportClause.elements.length === 0
+  );
+}
+
 const srcFiles = listFiles(path.join(blankRoot, 'src'));
 const appFiles = srcFiles.filter((f) => f.endsWith('.app.ts'));
 
@@ -76,23 +98,24 @@ describe('blank template — tree and README agree about the Console', () => {
   // tree, so a test that read the wrong directory would silently assert
   // nothing. This proves the tree really was read.
   it('reads the real template tree', () => {
-    expect(srcFiles).toContain(path.join('apps', 'main.app.ts'));
+    expect(srcFiles).toContain(path.join('apps', 'index.ts'));
     expect(srcFiles).toContain(path.join('objects', 'index.ts'));
   });
 
-  it('ships the app, and no object or view of its own', () => {
-    // The measured starting point the README section is written against:
-    // the first Console visit lists this project's app. Removing it is a
-    // product decision, and the failure message says so rather than inviting
-    // a quiet re-baseline.
+  it('holds nothing of its own: every directory but translations is an empty barrel', () => {
+    // An app, an object or a view in the Blank is a product decision, and the
+    // failure message says so rather than inviting a quiet re-baseline.
+    const notEmpty = srcFiles.filter(
+      (f) => path.dirname(f) !== 'translations' && !(path.basename(f) === 'index.ts' && isEmptyBarrel(f)),
+    );
     expect(
-      appFiles,
-      'The blank template no longer ships its starter app. That is a product ' +
-        'change, not a test failure to silence: update the README section ' +
-        '"The Console" to describe what actually renders, then update this ' +
+      notEmpty,
+      'The blank template ships something of its own again. Blank means empty: ' +
+        'that is a product change, not a test failure to silence. If it is ' +
+        'decided, update the README sections "What this project starts with" ' +
+        'and "The Console" to describe what actually renders, then update this ' +
         'expectation.',
-    ).toEqual([path.join('apps', 'main.app.ts')]);
-    expect(srcFiles.filter((f) => /\.(object|view)\.ts$/.test(f))).toEqual([]);
+    ).toEqual([]);
   });
 
   it('discloses that no app means no Console navigation', () => {
@@ -132,30 +155,13 @@ describe('blank template — tree and README agree about the Console', () => {
       readme,
       'README must state the app -> navigation rule',
     ).toMatch(/Console navigation only when an app lists it/i);
-  });
 
-  it('names its objects under the template namespace, so scaffolding moves every reference', () => {
-    // Scaffolding moves the template's namespace onto the project's by
-    // rewriting every quoted `blank_…` literal (`rewriteObjectNamePrefix`):
-    // the names the objects declare and every reference to them, a lookup's
-    // target, a related list, a view's object, a menu entry. A reference
-    // spelled any other way would ship literally into `my-app`, pointing at an
-    // object that no longer exists there. So every object the app or a view
-    // reaches is spelled with the template's namespace prefix, or is a
-    // platform object (`sys_…`).
-    const namespace = /\bnamespace:\s*'([a-z0-9_]+)'/.exec(
-      fs.readFileSync(path.join(blankRoot, 'objectstack.config.ts'), 'utf8'),
-    )?.[1];
-    expect(namespace, 'the template config declares its namespace').toBeTruthy();
-    const references: string[] = [];
-    for (const rel of srcFiles.filter((f) => f.endsWith('.ts'))) {
-      const text = fs.readFileSync(path.join(blankRoot, 'src', rel), 'utf8');
-      for (const m of text.matchAll(/\b(?:objectName|object|list|requiresObject):\s*'([a-z0-9_]+)'/g)) references.push(m[1]);
-      for (const m of text.matchAll(/Field\.lookup\('([a-z0-9_]+)'/g)) references.push(m[1]);
-    }
-    // Vacuity guard: the menu's tasks and notes were read.
-    expect(references.length).toBeGreaterThanOrEqual(2);
-    expect(references.filter((r) => !r.startsWith(`${namespace}_`) && !r.startsWith('sys_'))).toEqual([]);
+    // Names the two commands, the object first: `generate app` binds to an
+    // object the project already declares.
+    const object = readme.indexOf('objectstack generate object NAME');
+    const app = readme.indexOf('objectstack generate app NAME --object OBJECT');
+    expect(object, 'README must name `objectstack generate object NAME`').toBeGreaterThan(-1);
+    expect(app, 'README must name `objectstack generate app NAME --object OBJECT`, after the object').toBeGreaterThan(object);
   });
 
   it('does not hard-code the rewritten object name', () => {

@@ -167,11 +167,12 @@
  * and are not judged here: `translatePicklist` applies each to the served list
  * whether or not the source authors one, so neither can be an orphan.
  *
- * ── Positions and permission sets: the security catalog ──────────────────
+ * ── Positions, permission sets and queues: the security catalog ──────────
  *
- * `positions.<name>` resolves against `Position.name` and `permissions.<name>`
- * against `PermissionSet.name` — the names `translatePosition` /
- * `translatePermissionSet` look a served document up by. A name no package of
+ * `positions.<name>` resolves against `Position.name`, `permissions.<name>`
+ * against `PermissionSet.name` and `queues.<name>` against `Queue.name` — the
+ * names `translatePosition` / `translatePermissionSet` / `translateQueue` look
+ * a served document up by. A name no package of
  * this stack declares is an orphan, `translation-target-unknown` (`error`),
  * the picklist list face's verdict. The audience anchors (`everyone`, `guest`,
  * `AUDIENCE_ANCHOR_POSITIONS`) are positions the PLATFORM declares in every
@@ -258,7 +259,7 @@
  * is a key whose `COMPOSE_KEY_DISPOSITIONS` disposition puts it inside an
  * ADR-0130 D4 entry's assembled body: `objects` (#19064) plus `views`,
  * `pages`, `actions`, `apps`, `dashboards` and `flows` (#19349),
- * `positions` and `permissions`, `reports`, `books`, and `mappings`.
+ * `positions`, `permissions` and `queues`, `reports`, `books`, and `mappings`.
  *
  * ⚠️ `apps` reads BOTH that carrier and `navigationContributions`, and they
  * answer different questions — what a sibling DECLARES, and what this package
@@ -305,7 +306,7 @@
  *     there, as nothing reads its key. Without `apps` the family is skipped.
  *     Every other family resolves into a collection the snapshot does not
  *     carry — views, pages, forms, stack-level actions, dashboards, flows,
- *     hooks, picklists, positions, reports, mappings, books (whose implicit
+ *     hooks, picklists, positions, queues, reports, mappings, books (whose implicit
  *     per-package book is named by a package id the snapshot never sees) —
  *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
  *     the full rule on that snapshot reports 85 orphans the whole stack does
@@ -749,6 +750,8 @@ interface Universe {
   positions: Set<string>;
   /** Permission-set names (`PermissionSet.name`) a `permissions.<name>` key may name. */
   permissionSets: Set<string>;
+  /** Declared queue names (`Queue.name`) a `queues.<name>` key may name. */
+  queues: Set<string>;
   /** Report names (`Report.name`) a `reports.<name>` key may name. */
   reports: Set<string>;
   /** Import-mapping names (`Mapping.name`) a `mappings.<name>` key may name. */
@@ -1959,9 +1962,9 @@ function buildUniverse(stack: AnyRec): Universe {
     }
   }
 
-  // ── Security catalog: the names `positions.<name>` / `permissions.<name>` may name ──
+  // ── Security catalog: the names `positions.<name>` / `permissions.<name>` / `queues.<name>` may name ──
   //
-  // Both carry disposition `concat` in `COMPOSE_KEY_DISPOSITIONS`, so a
+  // All three carry disposition `concat` in `COMPOSE_KEY_DISPOSITIONS`, so a
   // sibling package's declarations are read through the artifact carrier like
   // every other collection here.
   const namesOf = (collection: string): Set<string> => {
@@ -1975,6 +1978,7 @@ function buildUniverse(stack: AnyRec): Universe {
   const positions = namesOf('positions');
   for (const anchor of AUDIENCE_ANCHOR_POSITIONS) positions.add(anchor);
   const permissionSets = namesOf('permissions');
+  const queues = namesOf('queues');
   // `reports` carries disposition `concat` too, so a sibling's reports resolve.
   const reports = namesOf('reports');
   // `mappings` carries disposition `concat` too, so a sibling's mappings resolve.
@@ -2020,6 +2024,7 @@ function buildUniverse(stack: AnyRec): Universe {
     extendedPicklists,
     positions,
     permissionSets,
+    queues,
     reports,
     mappings,
     books,
@@ -2673,10 +2678,11 @@ export function validateTranslationReferences(
         });
       }
 
-      // ── positions.<name> / permissions.<name> / reports.<name> / mappings.<name> ──
+      // ── positions.<name> / permissions.<name> / queues.<name> / reports.<name> / mappings.<name> ──
       const namedItemGroups = [
         { group: 'positions', noun: 'position', known: universe.positions, hint: "Match the key to a position's `name`, or drop it." },
         { group: 'permissions', noun: 'permission set', known: universe.permissionSets, hint: "Match the key to a permission set's `name`, or drop it." },
+        { group: 'queues', noun: 'queue', known: universe.queues, hint: "Match the key to a queue's `name`, or drop it." },
         { group: 'reports', noun: 'report', known: universe.reports, hint: "Match the key to a report's `name`, or drop it." },
         { group: 'mappings', noun: 'import mapping', known: universe.mappings, hint: "Match the key to an import mapping's `name`, or drop it." },
       ] as const;

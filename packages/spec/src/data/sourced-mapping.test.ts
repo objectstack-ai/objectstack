@@ -32,6 +32,11 @@ describe('sourcedMappingFindings (#32062)', () => {
     expect(judge(pull, { ...copy, fields: [{ name: 'at', type: 'datetime' }] } as never, source)).toEqual([]);
   });
 
+  it('refuses `blankKeyFields` too, so a rolled-back version does not get past the parse with it (#44912)', () => {
+    expect(judge({ ...mapping, blankKeyFields: ['external_id'] }, copy))
+      .toContainEqual(expect.objectContaining({ kind: 'refused', message: expect.stringContaining('takes no `blankKeyFields`') }));
+  });
+
   it('names the package provenance column\'s absence for an external target only', () => {
     expect(externalPullTargetRefusal('copy', copy)).toBeUndefined();
     expect(externalPullTargetRefusal('copy', { ...copy, external: { remoteName: 'c' } })).toContain("another system's database");

@@ -38,7 +38,7 @@ export const TEMPLATES: Record<string, TemplateInfo> = {
   },
   blank: {
     label: 'Blank',
-    description: 'An empty app, with tasks and notes from the platform in the menu',
+    description: 'An empty project: no app, no objects, ready for your own',
     source: { kind: 'bundled', dir: 'blank' },
   },
 };

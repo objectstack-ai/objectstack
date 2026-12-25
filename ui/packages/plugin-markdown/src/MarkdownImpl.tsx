@@ -178,7 +178,7 @@ function MetadataFence({ source }: { source: string }) {
   // show the raw reference rather than throwing.
   if (!Comp) {
     return (
-      <pre>
+      <pre dir="ltr">
         <code>{source}</code>
       </pre>
     )
@@ -231,7 +231,8 @@ const mdComponents: Components = {
       const source = nodeText((child as React.ReactElement<{ children?: React.ReactNode }>).props.children)
       return <MetadataFence source={source} />
     }
-    return <pre {...rest}>{children}</pre>
+    // Code reads left to right in every language; without this a right-to-left page moves its punctuation.
+    return <pre dir="ltr" {...rest}>{children}</pre>
   },
 }
 
@@ -257,7 +258,7 @@ export default function MarkdownImpl({ content, className }: MarkdownImplProps) 
         "prose-a:text-primary prose-a:no-underline hover:prose-a:underline",
         "prose-code:text-foreground prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:before:content-none prose-code:after:content-none",
         "prose-pre:bg-muted prose-pre:text-foreground prose-pre:border",
-        "prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground",
+        "prose-blockquote:border-s-primary prose-blockquote:text-muted-foreground",
         "prose-strong:text-foreground prose-strong:font-semibold",
         "prose-ul:list-disc prose-ol:list-decimal",
         "prose-li:text-foreground prose-li:marker:text-muted-foreground",

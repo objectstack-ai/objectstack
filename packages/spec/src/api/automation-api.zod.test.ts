@@ -378,6 +378,16 @@ describe('TriggerFlowResponseSchema', () => {
     expect(branched.success && branched.data.data.screen?.progress).toEqual({ nextScreen: 'possible' });
   });
 
+  // #44540 — the zone the console and the submit check read `visibleWhen` in.
+  it('should preserve the time zone a screen is served with', () => {
+    const paused = (screen: Record<string, unknown>) => TriggerFlowResponseSchema.parse({
+      success: true,
+      data: { success: true, status: 'paused', runId: 'run_zone', screen: { nodeId: 's1', fields: [], ...screen } },
+    }).data.screen;
+    expect(paused({ timezone: 'Asia/Shanghai' })?.timezone).toBe('Asia/Shanghai');
+    expect(paused({})).not.toHaveProperty('timezone');
+  });
+
   it('should reject a progress answer outside its closed vocabulary or a step below 1', () => {
     const paused = (progress: unknown) => TriggerFlowResponseSchema.safeParse({
       success: true,

@@ -135,8 +135,9 @@
  * arithmetic) are written in `@objectstack/core`'s `flow-start-rules.ts` and
  * re-exported here, because a dry run of an unpublished definition
  * (`IAutomationService.dryRun`) asks them too, from a package that does not
- * depend on this one; rule 1 and rule 2b are asked by the by-name doors alone
- * and stay here.
+ * depend on this one; rule 2b is asked by the by-name doors alone and
+ * stays here, and so does rule 1, whose type set is `@objectstack/types`'s
+ * (`self-triggered-flow.ts`), which Studio's flow list reads too.
  * ⛔ A second copy of the type set or the refusal, at any door, is the defect
  * by construction.
  *
@@ -186,22 +187,10 @@ export {
     requiredPermissionsRefusal,
     type FlowStartPermissionRefusal,
 } from '@objectstack/core';
-
-/**
- * The three flow types that start on their OWN trigger — or as a sub-flow
- * called from a parent flow's `subflow` node — and never as an entry: an
- * `autolaunched` flow has no trigger of its own beyond a parent or an engine
- * event, a `record_change` flow starts on a write, and a `schedule` flow on
- * its cadence. Bound to the spec's `Flow.type` enum at compile time, so a
- * member the spec drops reds this line.
- *
- * `screen` and `api` are deliberately NOT here: they are entries the author
- * designed for users and API callers, and an elevated one is the author's
- * explicit choice (ADR-0073 D2), reviewable at publish.
- */
-export const SELF_TRIGGERED_FLOW_TYPES: ReadonlySet<FlowParsed['type']> = new Set(
-    ['autolaunched', 'record_change', 'schedule'] as const satisfies readonly FlowParsed['type'][],
-);
+// Rule 1's type set and its reading of a declaration are spelled ONCE, in
+// `@objectstack/types` (`self-triggered-flow.ts`): Studio's flow list leaves
+// out what this rule refuses, and a browser never loads this package.
+import { isElevatedSelfTriggered } from '@objectstack/types';
 
 /**
  * The refusal every door answers (ADR-0112: code AND status) — the code and
@@ -389,14 +378,6 @@ export interface FlowStartDoor {
      * leaves exactly as it is.
      */
     actionDeclarations?: () => Promise<readonly FlowStartActionDeclaration[]>;
-}
-
-/**
- * Whether a flow definition is elevated AND self-triggered — rule 1's subject,
- * judged on the declaration alone (the caller is {@link flowStartRefusal}'s).
- */
-export function isElevatedSelfTriggered(flow: { type?: FlowParsed['type']; runAs?: unknown }): boolean {
-    return flow.runAs === 'system' && flow.type !== undefined && SELF_TRIGGERED_FLOW_TYPES.has(flow.type);
 }
 
 /**

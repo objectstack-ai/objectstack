@@ -37,7 +37,7 @@
 import type { IPubSub } from '@objectstack/spec/contracts';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { isWriteEpochOperation } from './write-epoch.js';
+import { countWriteInTransaction, isWriteEpochOperation } from './write-epoch.js';
 import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
 import { isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
@@ -142,6 +142,10 @@ export class MiddlewareAndContextFacet {
     // seam with holes in it.
     if (isWriteEpochOperation(ctx.operation)) {
       this.writeEpoch.bump('write');
+      // [#44290] Every handle the write can run in is counted: one too many only
+      // makes `updateEach` read a row again.
+      const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction]);
+      for (const handle of handles) countWriteInTransaction(handle);
     }
 
     const applicable = this.middlewares.filter(m =>

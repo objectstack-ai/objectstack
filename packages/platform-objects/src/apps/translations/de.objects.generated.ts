@@ -191,11 +191,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -830,11 +830,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -950,11 +950,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Geschäftseinheit",
-            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Die Positionen können leer bleiben. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
           },
           positions: {
             label: "Positionen",
-            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Positionen brauchen auch eine Geschäftseinheit. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primäre Zuordnung",
-        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat höchstens eine je Organisation. Die erste Geschäftseinheit, der eine Person dort beitritt, ist die Haupteinheit. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person in dieser Organisation ausgeschaltet."
+        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat höchstens eine je Organisation. Die erste Geschäftseinheit, der eine Person dort beitritt, ist die Haupteinheit. Das gilt auch für die nächste, der sie beitritt, nachdem ihre Zugehörigkeit zur Haupteinheit geendet hat. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person in dieser Organisation ausgeschaltet."
       },
       effective_from: {
         label: "Gültig ab",

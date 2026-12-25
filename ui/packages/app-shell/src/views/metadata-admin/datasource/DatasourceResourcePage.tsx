@@ -98,6 +98,7 @@ import {
 import { consoleApiFetch } from '../metadataClientFactory.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
+import { ChoicePrompt } from '../ChoicePrompt.js';
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
 import { ColumnPage as ConsoleColumnPage } from '../../../layout/ColumnPage.js';
 import { DatasourceLandingPick, datasourceLandingRefusal, type DatasourceLanding } from './DatasourceLandingPick.js';
@@ -949,9 +950,9 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       );
     }
     if (Array.isArray(prop.enum)) {
-      // An unset enum (Turso's optional `mode`, say) shows Studio's own
-      // `engine.form.selectEllipsis`, the word `SchemaForm`'s enum selects
-      // show, in the designer's locale (objectui#11252).
+      // An unset enum (Turso's optional `mode`, say) shows the prompt
+      // `SchemaForm`'s enum selects show, in the designer's locale
+      // (objectui#11252).
       // objectui#13353 — the driver-config schema declares no per-option label,
       // so each option's text is built from its raw value with `humanizeKey`,
       // the helper `SchemaForm`'s enum selects use (`off` → "Off",
@@ -961,7 +962,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         <div key={key} className="space-y-1">
           <Label className="text-xs">{label}{required ? ' *' : ''}</Label>
           <Select value={value != null ? String(value) : ''} onValueChange={(v) => setConfigValue(key, v)}>
-            <SelectTrigger><SelectValue placeholder={t('engine.form.selectEllipsis', locale)} /></SelectTrigger>
+            <SelectTrigger><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
             <SelectContent>
               {prop.enum.map((opt) => <SelectItem key={String(opt)} value={String(opt)}>{humanizeKey(String(opt))}</SelectItem>)}
             </SelectContent>

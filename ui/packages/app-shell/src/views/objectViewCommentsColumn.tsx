@@ -98,7 +98,7 @@ export function ObjectViewCommentsColumn({
     if (hadFocus) button?.focus();
   };
   return (
-    <div ref={columnRef} className="relative flex min-h-0 w-[380px] shrink-0 border-l border-border" data-view-comments-column="">
+    <div ref={columnRef} className="relative flex min-h-0 w-[380px] shrink-0 border-s border-border" data-view-comments-column="">
       <ViewCommentsPanel
         threads={read.threads}
         state={read.state}

@@ -438,7 +438,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "“Concluída”: todas as linhas lidas foram gravadas e nenhuma linha recusada antes continua pendente. “Degradada”: a sincronização terminou, mas algumas linhas foram recusadas na gravação (veja “Recusadas”) ou há linhas recusadas antes que ainda não foram gravadas (veja “Número de linhas ainda não gravadas”). “Falhou”: a sincronização foi recusada ou parou (veja “Motivo da falha”).",
+        help: "“Concluída”: todas as linhas lidas foram gravadas e nenhuma linha recusada antes continua pendente. “Degradada”: a sincronização terminou, mas algumas linhas foram recusadas na gravação (veja “Recusadas”) ou há linhas recusadas antes que ainda não foram gravadas (veja “Número de linhas ainda não gravadas”), ou a resposta de um conector não tinha nada em `paging.nextPath` do mapeamento, então a fonte pode ter mais registros não lidos. “Falhou”: a sincronização foi recusada ou parou (veja “Motivo da falha”).",
         options: {
           running: "Executando",
           completed: "Concluída",
@@ -484,7 +484,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Tratamento de exclusões",
-        help: "O que a sincronização fez com as linhas excluídas na fonte. `judged`: uma leitura de toda a fonte foi até o fim e marcou todas as linhas que não leu. `by deletedField`: uma sincronização incremental marcou pelo campo `deletedField` da fonte. `ignored`: as exclusões são ignoradas (`deletePolicy: 'ignore'`). `unjudged, …`: sem avaliação, seguido do motivo pelo qual uma sincronização completa não marcou as linhas ausentes: `null watermark` (há linhas com o campo de posição vazio), `no paging declared` (nenhuma paginação declarada) ou `rows refused` (há linhas recusadas); em registros anteriores à leitura de todas as páginas pelos conectores, também `pages not followed` (páginas seguintes não lidas). `unjudged, deletedField not seen`: `deletedField` foi declarado, mas nenhuma linha lida o trazia, então todas contam como não excluídas (se uma sincronização completa também se enquadra em um dos motivos acima, esse motivo é registrado). É normal em uma fonte que só envia a marca nas linhas excluídas. Caso contrário, a fonte pode ter retirado o campo, principalmente se “Marcas retiradas” não for 0. Vazio se a sincronização falhou e em um conector cujo objeto de destino não tem colunas de procedência, que não avalia exclusões."
+        help: "O que a sincronização fez com as linhas excluídas na fonte. `judged`: uma leitura de toda a fonte foi até o fim e marcou todas as linhas que não leu. `by deletedField`: uma sincronização incremental marcou pelo campo `deletedField` da fonte. `ignored`: as exclusões são ignoradas (`deletePolicy: 'ignore'`). `unjudged, …`: sem avaliação, seguido do motivo pelo qual uma sincronização completa não marcou as linhas ausentes: `null watermark` (há linhas com o campo de posição vazio), `no paging declared` (nenhuma paginação declarada), `next page marker not found` (a resposta não tinha nada em `paging.nextPath`; o caminho pode estar escrito errado) ou `rows refused` (há linhas recusadas); em registros anteriores à leitura de todas as páginas pelos conectores, também `pages not followed` (páginas seguintes não lidas). `unjudged, deletedField not seen`: `deletedField` foi declarado, mas nenhuma linha lida o trazia, então todas contam como não excluídas (se uma sincronização completa também se enquadra em um dos motivos acima, esse motivo é registrado). É normal em uma fonte que só envia a marca nas linhas excluídas. Caso contrário, a fonte pode ter retirado o campo, principalmente se “Marcas retiradas” não for 0. Vazio se a sincronização falhou e em um conector cujo objeto de destino não tem colunas de procedência, que não avalia exclusões."
       },
       skipped_null_watermark: {
         label: "Ignoradas (campo de posição vazio)",
@@ -516,7 +516,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_committed: {
         label: "Posição de leitura salva",
-        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, foi uma sincronização completa de um conector, ou o conector parou antes da última página."
+        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, foi uma sincronização completa de um conector, o conector parou antes da última página, ou a primeira resposta não trazia a marca de próxima página."
       },
       committed_at: {
         label: "Posição salva em",

@@ -43,7 +43,7 @@ export interface PalettePreviewTarget {
 
 /** The pane's frame classes: hidden below a 45rem palette (see the module doc). */
 export const PREVIEW_PANE_CLASS =
-  'hidden @min-[45rem]/palette:block w-[50cqw] max-h-[300px] min-w-0 overflow-y-auto border-l p-3';
+  'hidden @min-[45rem]/palette:block w-[50cqw] max-h-[300px] min-w-0 overflow-y-auto border-s p-3';
 
 /**
  * `target` once it has stayed the same for `ms`. While a new target settles the

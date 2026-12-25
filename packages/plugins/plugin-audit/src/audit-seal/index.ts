@@ -73,7 +73,7 @@ export type {
   ExpiryAmendmentBody,
   RedactionAmendmentBody,
 } from './signed-body.js';
-export { AUDIT_PROOF_BUNDLE_FORMAT, AUDIT_ROW_VERDICTS, verifyAuditLedger } from './verifier.js';
+export { AUDIT_PROOF_BUNDLE_FORMAT, AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT, AUDIT_ROW_VERDICTS, verifyAuditLedger } from './verifier.js';
 export type {
   AuditChainFault,
   AuditChainFaultKind,

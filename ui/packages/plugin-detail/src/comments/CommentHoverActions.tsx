@@ -60,6 +60,9 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
   const { t } = useDetailTranslation();
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
+  // Edit was picked. The open menu holds the focus and hands it to its button
+  // as it goes, so the editor opens, and takes the focus, only after that.
+  const editPicked = React.useRef(false);
   if (!onReply && !onReact && !onResolve && !onEdit && !onDelete) return null;
   const held = pickerOpen || menuOpen;
   return (
@@ -131,7 +134,13 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
         </button>
       )}
       {(onEdit || onDelete) && (
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenu
+          open={menuOpen}
+          onOpenChange={(open) => {
+            if (open) editPicked.current = false;
+            setMenuOpen(open);
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -143,9 +152,23 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
               <MoreHorizontal className="h-3.5 w-3.5" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-32">
+          <DropdownMenuContent
+            align="end"
+            className="min-w-32"
+            onCloseAutoFocus={(e) => {
+              if (!editPicked.current) return;
+              editPicked.current = false;
+              e.preventDefault();
+              onEdit?.();
+            }}
+          >
             {onEdit && (
-              <DropdownMenuItem onSelect={onEdit} data-comment-action="edit">
+              <DropdownMenuItem
+                onSelect={() => {
+                  editPicked.current = true;
+                }}
+                data-comment-action="edit"
+              >
                 <Pencil className="me-2 h-3.5 w-3.5" />
                 {t('detail.edit')}
               </DropdownMenuItem>

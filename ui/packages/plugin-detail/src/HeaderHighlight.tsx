@@ -151,20 +151,22 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             !editing && '@3xl:grid-cols-6',
           ) : cn(
             'flex flex-wrap gap-y-4',
-            // A chip's left border separates it from the chip BEFORE it on its
+            // A chip's start border separates it from the chip BEFORE it on its
             // line (objectui#12523). The first chip of every WRAPPED line used
-            // to keep that border and its left padding, so a second line read
+            // to keep that border and its start padding, so a second line read
             // as an indented list under a flush first line. No selector can
             // name "the first chip of a line", so from `sm` up the row is
-            // pulled left by exactly one chip's border and left padding, and
-            // a clip at the strip's own left edge hides whatever lands there:
+            // pulled back by exactly one chip's border and start padding, and
+            // a clip at the strip's own start edge hides whatever lands there:
             // that is every line-start border and nothing else. The clip
             // leaves `--spacing * 1.5` of the padding visible, the bleed of an
             // editable value's hover background (`-mx-1.5`), and does not clip
             // the other three sides. Below `sm` there is no border to hide
             // (each chip is a separator-less grid cell, see the chip classes).
-            'sm:-ml-[calc(var(--spacing)*5+1px)]',
+            'sm:-ms-[calc(var(--spacing)*5+1px)]',
             'sm:[clip-path:inset(-100vmax_-100vmax_-100vmax_calc(var(--spacing)*3.5+1px))]',
+            // Right to left the lines start at the right edge, so the clip sits there.
+            'sm:rtl:[clip-path:inset(-100vmax_calc(var(--spacing)*3.5+1px)_-100vmax_-100vmax)]',
             // Below `sm` the strip is the default page's phone grid
             // (objectstack#34595): two equal columns, so six highlights read
             // as three rows, not six.
@@ -394,12 +396,12 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
               <div
                 key={field.name}
                 className={gridFace ? 'group flex min-w-0 flex-col gap-1' : cn(
-                  'group flex flex-col gap-1 px-5 border-l border-border/60',
+                  'group flex flex-col gap-1 px-5 border-s border-border/60',
                   'grow max-w-max',
                   useWide
                     ? 'basis-[16rem] min-w-[min(16rem,100%)]'
                     : 'basis-[9rem] min-w-[min(9rem,100%)]',
-                  'max-sm:min-w-0 max-sm:max-w-full max-sm:border-l-0 max-sm:px-0',
+                  'max-sm:min-w-0 max-sm:max-w-full max-sm:border-s-0 max-sm:px-0',
                 )}
               >
                 <span

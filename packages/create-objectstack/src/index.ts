@@ -842,7 +842,8 @@ const program = new Command()
       // What the project holds on day one, so the first `dev` run is not a
       // surprise. The Starter: the platform's Starter app as source, with its
       // sample rows and its dashboard, and the platform's tasks and notes in
-      // its menu; the Blank: the menu alone. `scaffold-description.test.ts`
+      // its menu; the Blank: nothing of its own, so the block names the two
+      // commands that put a first object in the Console. `scaffold-description.test.ts`
       // holds the Starter's block to its object files: an object added there
       // fails it until a line here names it.
       console.log(chalk.bold('  Your project starts with:'));
@@ -852,8 +853,9 @@ const program = new Command()
         console.log(chalk.dim('    Overview                 a dashboard of companies and contacts, in src/dashboards/'));
         console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/starter.app.ts"));
       } else {
-        console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/main.app.ts"));
-        console.log(chalk.dim('    No objects of your own yet: add one with `npx objectstack generate object NAME`'));
+        console.log(chalk.dim('    Nothing of its own: no app and no objects yet. Add an object, then an app that lists it:'));
+        console.log(chalk.dim('      npx objectstack generate object NAME'));
+        console.log(chalk.dim('      npx objectstack generate app NAME --object OBJECT'));
       }
       console.log('');
 

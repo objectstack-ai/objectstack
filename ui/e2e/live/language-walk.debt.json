@@ -6,60 +6,6 @@
   "from": "showcase app"
  },
  {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Announcement",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Expense Line",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "External Customer",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "External Order",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Inquiry",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Invoice Line",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Personal Note",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Semantic Zoo",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/component/data/recycle-bin",
-  "rule": "english",
-  "text": "Semantic Zoo (Legacy)",
-  "from": "showcase app"
- },
- {
   "page": "/apps/setup/component/metadata/resource?type=datasource",
   "rule": "english",
   "text": "External Analytics (SQLite)",
@@ -74,78 +20,6 @@
  {
   "page": "/apps/setup/sys_approval_request/record/<id>",
   "rule": "english",
-  "text": "Amount",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Approved",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Billable to client",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Category",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Expense Lines",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Line Status",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Lodging",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Meals",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Merchant",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Software",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Submitted",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "Travel",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
   "text": "finance",
   "from": "console"
  },
@@ -156,57 +30,9 @@
   "from": "console"
  },
  {
-  "page": "/apps/showcase_app/dashboard/showcase_ops_dashboard",
-  "rule": "english",
-  "text": "Total Spent",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_calendar",
-  "rule": "english",
-  "text": "Task Calendar",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_gallery",
-  "rule": "english",
-  "text": "Task Gallery",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Work Map",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_schedule",
-  "rule": "english",
-  "text": "Team Schedule (Gantt)",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_timeline",
-  "rule": "english",
-  "text": "Activity Timeline",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/report/showcase_hours_by_status",
-  "rule": "english",
-  "text": "Estimated Hours",
-  "from": "showcase app"
- },
- {
   "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
   "rule": "english",
   "text": "Accounts (Success Overlay)",
-  "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
-  "rule": "english",
-  "text": "Active",
   "from": "showcase app"
  },
  {
@@ -238,36 +64,6 @@
   "rule": "internal",
   "text": "Subject template. Holes are `{{ path }}` or `{{ path | formatter[:arg] }}` over the send's `data`, with at most one formatter per hole (a second, chained format…",
   "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
-  "rule": "english",
-  "text": "Project Budget Approval",
-  "from": "showcase app"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/report/new",
-  "rule": "english",
-  "text": "Account Metrics",
-  "from": "showcase app"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/report/new",
-  "rule": "english",
-  "text": "Invoice Metrics",
-  "from": "showcase app"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/report/new",
-  "rule": "english",
-  "text": "Project Metrics",
-  "from": "showcase app"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/report/new",
-  "rule": "english",
-  "text": "Task Metrics",
-  "from": "showcase app"
  },
  {
   "page": "/studio/com.example.showcase/metadata/sharing_rule/new",

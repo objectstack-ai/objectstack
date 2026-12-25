@@ -35,7 +35,6 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { STORED_METADATA_TYPE_READ_GATE_OBJECTS, storedMetadataTypeReadGate } from './stored-metadata-type-read-gate.js';
@@ -63,7 +62,10 @@ import {
   DISPATCHABLE_HOOK_EVENTS, assertDispatchableHookEvent, assertHookScopeNotSelfCancelling,
   assertValidHookExcludeObjects, assertValidHookObject, assertValidUnscopedMultiWriteFlag, hookMatchesObject,
 } from './engine-top-level.js';
-import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler } from './engine-top-level.js';
+import type { FunctionEntry, FunctionRegistrationOptions, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
+import {
+  asksForUnit, assertValidRequireTransaction, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
+} from './hook-write-unit.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
 import type { ObjectQL } from './engine.js';
 
@@ -91,6 +93,7 @@ export interface HooksAndFunctionsHost {
   readonly manifests: ObjectQL['manifests'];
   registerMiddleware: ObjectQL['registerMiddleware'];
   readonly residualOwnerSources: ObjectQL['residualOwnerSources'];
+  transactionCoversDriverFor: ObjectQL['transactionCoversDriverFor'];
   readonly txStore: ObjectQL['txStore'];
 }
 
@@ -207,30 +210,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#registerHook`; the method's docblock there is its contract. */
-  static registerHook(this: Pick<HooksAndFunctionsHost, 'hooks' | 'logger'>, event: string, handler: HookHandler, options?: {
-    object?: string | string[];
-    /**
-     * [#5928] Object name(s) subtracted from what `object` admits — the way to
-     * say "global, except these". See {@link HookEntry.excludeObjects} for why
-     * an allow list cannot express it, and
-     * {@link assertValidHookExcludeObjects} for the two refused shapes.
-     */
-    excludeObjects?: string | string[];
-    priority?: number;
-    packageId?: string;
-    /**
-     * [#9719, widened by #9974] Opt-in whole-operation dispatch for an
-     * UNSCOPED predicate write (`multi: true`, no `where`) — see
-     * {@link HookEntry.dispatchUnscopedMultiWrite}. Valid on `beforeUpdate` /
-     * `beforeDelete` registrations only.
-     */
-    dispatchUnscopedMultiWrite?: boolean;
-    accessReads?: HookEntry['accessReads'];
-    /** Original metadata Hook definition (set by `bindHooksToEngine`). */
-    meta?: any;
-    /** Stable name from metadata (set by `bindHooksToEngine`). */
-    hookName?: string;
-  }): void {
+  static registerHook(this: Pick<HooksAndFunctionsHost, 'hooks' | 'logger'>, event: string, handler: HookHandler, options?: HookRegistrationOptions): void {
     // Refuse a scope that is statically decidable as meaningless before
     // anything is registered or reported. Each face is checked on its own
     // first, so the combined check below can assume well-formed names.
@@ -242,6 +222,8 @@ export class HooksAndFunctionsFacet {
     assertHookScopeNotSelfCancelling(options?.object, options?.excludeObjects, event);
     // [#9719/#9974] The unscoped-multi-write flag on an event whose dispatch never reads it.
     assertValidUnscopedMultiWriteFlag(options?.dispatchUnscopedMultiWrite, event);
+    // [#44854] A transaction asked for on an event that has none to give.
+    assertValidRequireTransaction(options?.requireTransaction, event);
     // [#17713] An event inside the engine's OWN lifecycle namespace that the
     // engine never dispatches — `beforeCount`, `beforeFindOne` and their four
     // siblings. #3195 warned and registered anyway; the handler then never ran,
@@ -274,6 +256,7 @@ export class HooksAndFunctionsFacet {
       packageId: options?.packageId,
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
       accessReads: options?.accessReads,
+      requireTransaction: options?.requireTransaction,
       meta: options?.meta,
       hookName: options?.hookName,
     });
@@ -437,7 +420,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#triggerHooks`; the method's docblock there is its contract. */
-  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'hooks' | 'logger'>, event: string, context: HookContext): Promise<void> {
+  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext): Promise<void> {
     const entries = this.hooks.get(event) || [];
     // [#28251] `ctx.notice` — the write's own `onNotice` listener, bound here
     // so every insert / update dispatch site carries it (see hook-notice.ts).
@@ -477,7 +460,8 @@ export class HooksAndFunctionsFacet {
       // [#29422] A stale-roll-up refusal a hook's own `ctx.api` write raised
       // describes THAT write, not this one: `hookStoppedRefusal`.
       try {
-        await runAsHookBody(() => entry.handler(context));
+        await runHandlerInUnit(this, { event, object: context.object, name: entry.hookName, packageId: entry.packageId },
+          () => runAsHookBody(() => entry.handler(context)));
       } catch (e) {
         if (putDownStoredWriteRefusal(e, event, context)) continue;
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
@@ -543,11 +527,20 @@ export class HooksAndFunctionsFacet {
    * so the answer is "it can". The same three exits apply: an open unit, an
    * object off the default driver, a driver with no transactions; on the last
    * two the side write stays written, as `hookStoppedRefusal` says.
-   * Code-registered hooks (no `meta`) open no unit, the #22782 line.
+   *
+   * [#44854] A code-registered hook (no `meta`) opens none, the #22782 line,
+   * unless it asks with `requireTransaction`: then every write of the verb to
+   * its object runs in a unit, `skipAutomations` included, because that switch
+   * leaves code hooks running. An open unit is joined; a write no unit can cover
+   * is refused here (`hook-write-unit.ts`).
    */
-  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): boolean {
+  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
     const threaded = context?.transaction;
-    if ((threaded !== undefined && !this.isClosedUnitHandle(threaded)) || this.txStore.getStore()?.transaction !== undefined) return false;
+    const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : this.txStore.getStore()?.transaction;
+    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object);
+    if (required) refuseUncoveredWrite(this, object, open);
+    if (open !== undefined) return false;
+    if (required) return 'required';
     if ((context as { skipAutomations?: unknown } | undefined)?.skipAutomations) return false;
     const aborting = (this.hooks.get(event) ?? []).some((entry) =>
       entry.meta && hookMatchesObject(entry, object)
@@ -555,12 +548,12 @@ export class HooksAndFunctionsFacet {
     const sideWriting = (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
       entry.meta && hookMatchesObject(entry, object));
     if (!aborting && !sideWriting) return false;
-    const defaultDriver = this.defaultDriver ? this.drivers.get(this.defaultDriver) : undefined;
-    try {
-      return this.getDriver(object) === defaultDriver && driverSupportsTransactions(defaultDriver);
-    } catch {
-      return false; // the write itself reports an unroutable object
-    }
+    return canOpenUnitFor(this, object) && 'abort'; // the write itself reports an unroutable object
+  }
+
+  /** The body of `ObjectQL#canRequireTransaction`; the contract's docblock is `IObjectQLEngine`'s. */
+  static canRequireTransaction(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver'>, objectName: string): boolean {
+    return canOpenUnitFor(this, objectName);
   }
 
   /**
@@ -624,7 +617,7 @@ export class HooksAndFunctionsFacet {
    * context would retarget nothing — refused rather than ignored, the same
    * rule as D4 and #6752 (`HookTargetRebindError`, path `'unscoped-multi'`).
    */
-  static async dispatchUnscopedMultiWriteHooks(this: Pick<HooksAndFunctionsHost, 'hooks'>, event: 'beforeUpdate' | 'beforeDelete', object: string, batchCtx: HookContext): Promise<void> {
+  static async dispatchUnscopedMultiWriteHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: 'beforeUpdate' | 'beforeDelete', object: string, batchCtx: HookContext): Promise<void> {
     const entries = this.hooks.get(event);
     if (!entries || entries.length === 0) return;
     const flagged = entries.filter(
@@ -649,7 +642,8 @@ export class HooksAndFunctionsFacet {
       if (skipAutomations && entry.meta) continue;
       // [#29422] As in `triggerHooks`.
       try {
-        await entry.handler(wholeOpCtx);
+        await runHandlerInUnit(this, { event, object, name: entry.hookName, packageId: entry.packageId },
+          () => entry.handler(wholeOpCtx));
       } catch (e) {
         throw hookStoppedRefusal(e, event, object, entry.hookName);
       }

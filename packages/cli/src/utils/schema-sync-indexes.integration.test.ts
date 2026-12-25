@@ -77,15 +77,17 @@ afterEach(async () => {
 });
 
 describe('[#32460] which indexes the plan reads: the ones apply builds', () => {
-  it('lists the five schema sync builds, and not the overlay indexes, which it does not', () => {
+  it('lists the six schema sync builds, and not the overlay indexes, which it does not', () => {
     expect(SCHEMA_SYNC_INDEX_MIGRATIONS).toEqual([
       'ensureUserPermissionSetPackagelessIndex',
       // [#31699] The connector connection's package-less guard rides the grant's seam.
       'ensureConnectorConnectionPackagelessIndex',
-      // [#42938] The three `createRuntimeIndexesAtSchemaSync` builds.
+      // [#42938] Those `createRuntimeIndexesAtSchemaSync` builds.
       'ensureSysSettingIdentityIndex',
       'ensureNotificationPreferenceIdentityIndex',
       'ensureActivationLedgerPackagelessIndex',
+      // [#44073] The position assignment's, over assignments without a business unit.
+      'ensureUserPositionUnitlessIndex',
     ]);
     // Each one is described by the preflight, which every other field is read from.
     const described = runtimeIndexProbes().map((p) => p.migration);
@@ -170,8 +172,8 @@ describe('[#32460] collectSchemaSyncIndexes: a step only where apply would build
         status: 'unreadable',
         detail: expect.stringContaining('connection reset'),
       }),
-      // [#42938] The three on their own tables, read through the same seam.
-      ...['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) =>
+      // [#42938] The rest on their own tables, read through the same seam.
+      ...['sys_setting', 'sys_notification_preference', 'sys_metadata_activation', 'sys_user_position'].map((table) =>
         expect.objectContaining({ table, status: 'unreadable', detail: expect.stringContaining('connection reset') })),
     ]);
   });
@@ -187,7 +189,7 @@ describe('[#32460] collectSchemaSyncIndexes: a step only where apply would build
   });
 });
 
-describe('[#42938] the three that are work of their own', () => {
+describe('[#42938] those that are work of their own', () => {
   const alone = (extra: Partial<CollectSchemaSyncIndexesInput> = {}) => input({ applyPerformsWork: false, ...extra });
   const SETTING_INDEX = 'uniq_sys_setting_organization_id_namespace_key_scope_user_id';
 
@@ -218,6 +220,20 @@ describe('[#42938] the three that are work of their own', () => {
     expect(await collectSchemaSyncIndexes(alone())).toEqual([]);
   });
 
+  it('[#44073] an assignment table missing its guard is work of its own: `apply` builds it with nothing else to apply', async () => {
+    await knex.raw(
+      'CREATE TABLE sys_user_position (id TEXT PRIMARY KEY, user_id TEXT, position TEXT, business_unit_id TEXT, organization_id TEXT)',
+    );
+    expect(await collectSchemaSyncIndexes(alone())).toEqual([{
+      migration: 'ensureUserPositionUnitlessIndex',
+      table: 'sys_user_position',
+      index: 'uniq_sys_user_position_unitless',
+      keyParts: ['user_id', 'position', 'organization_id'],
+      rowScope: 'business_unit_id IS NULL',
+      status: 'build',
+    }]);
+  });
+
   it('with one to build, a missing grant guard is listed too: the same flush builds it', async () => {
     await createSettingTable();
     await createGrantTable();
@@ -240,12 +256,13 @@ describe('[#42938] the three that are work of their own', () => {
       config: { client: 'mysql2' },
       execute: async (sql: string) => {
         if (sql.includes('VERSION()')) return [[{ version: '10.2.44-MariaDB' }], []];
-        // Every table is there; the ledger's index stands, and the declared keys hold the other two names.
+        // Every table is there; the ledger's and the assignment's indexes stand, and the declared keys hold the other two names.
         if (/information_schema\.tables/i.test(sql)) return [[{ present: 1 }], []];
         return [[{ column_name: 'k', non_unique: 0 }], []];
       },
     };
-    const unsupported = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) =>
+    const tables = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation', 'sys_user_position'];
+    const unsupported = tables.map((table) =>
       expect.objectContaining({ table, status: 'unsupported', detail: expect.stringContaining('MariaDB') }));
 
     const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) }));
@@ -253,12 +270,12 @@ describe('[#42938] the three that are work of their own', () => {
     expect(schemaSyncIndexesAreWork(steps)).toBe(false);
     expect(describeUnsettledIndexes(steps)).toContain('this server cannot build an index');
 
-    const pending = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation']
+    const pending = tables
       .map((table) => ({ kind: 'create_table' as const, table })) as unknown as CollectSchemaSyncIndexesInput['pending'];
     const created = await collectSchemaSyncIndexes(input({ engine: engineOf(maria), pending }));
     expect(created.filter((s) => s.table !== GRANTS && s.table !== 'sys_connector_connection')).toEqual(unsupported);
 
-    // The ledger's index missing alone: said, and still no work.
+    // Those two missing as well: said, and still no work.
     const without: typeof maria = {
       ...maria,
       execute: async (sql) => (/information_schema\.statistics/i.test(sql) ? [[], []] : maria.execute(sql)),
@@ -301,14 +318,14 @@ describe('[#42938] the three that are work of their own', () => {
     const dead = { config: { client: 'better-sqlite3' }, execute: async () => { throw new Error('connection reset'); } };
     const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(dead) }));
     expect(steps.map((s) => [s.table, s.status])).toEqual(
-      ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) => [table, 'unreadable']),
+      ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation', 'sys_user_position'].map((table) => [table, 'unreadable']),
     );
     expect(schemaSyncIndexesAreWork(steps)).toBe(false);
     expect(describeUnsettledIndexes(steps)).toContain('could not be read');
     expect(describeUnsettledIndexes([])).toBeUndefined();
   });
 
-  it('a database without the three tables: no step, and no statement the database refuses', async () => {
+  it('a database without these tables: no step, and no statement the database refuses', async () => {
     const refused: string[] = [];
     const watched = {
       config: { client: 'better-sqlite3' },
