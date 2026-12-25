@@ -5,7 +5,7 @@ A small Cloudflare Worker that receives the fleet's write requests from the flee
 - **`record`, the default:** it records each relay request and writes nothing. `.github/workflows/fleet-write.yml` does every write. The service makes no call to GitHub.
 - **`trial`:** it also executes comments and label changes, as the fleet App, for the seats that ask for it with `OS_FLEET_ROUTE=service`. Every other seat stays on the relay. It needs the App's private key.
 - **`write`:** the same, for every seat.
-- **`write-all`:** also assignees, card edits, new cards, new pull requests, review requests, ready, draft and auto-merge. `ALL_SERVICE_OPS` in `service-route.mjs` is the list. A stroke with one of the last three gets a token that also holds `contents`, and `workflows` for turning auto-merge on; it is made for that stroke and not kept.
+- **`write-all`:** also assignees, card edits, new cards, new pull requests, review requests, ready, draft and auto-merge. `ALL_SERVICE_OPS` in `service-route.mjs` is the list. A stroke with one of the last three gets a token that also holds `contents`, and `workflows` for turning auto-merge on; it is made for that stroke and revoked after it.
 
 ⛔ In every mode, strokes for a private repository stay on the relay, all but those that only set labels, people or a state (`TEXTLESS_OPS`). A seat's tool reads that from GitHub before each stroke, and the service refuses one that comes all the same, with zero writes; an answer that is not a plain "public" counts as private.
 

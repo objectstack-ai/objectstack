@@ -227,12 +227,11 @@ export class FleetWriter {
   }
 
   async handle(row) {
-    const { request_id: id, sender } = row;
+    const { request_id: id } = row;
     const late = this.tooLate(row);
     if (late) return this.finish(id, late);
     const payload = JSON.parse(row.payload);
 
-    let checkId;
     let token;
     try {
       token = await this.github.writeToken(payload);
@@ -240,6 +239,16 @@ export class FleetWriter {
       if (error.final) return this.finish(id, outcome('failure', `GitHub gives the service no token for the target (HTTP ${error.status}): zero writes`));
       return void this.sql('UPDATE requests SET due_at = ? WHERE request_id = ?', this.retryAt(), id);
     }
+    try {
+      return await this.strokeWith(token, payload, row);
+    } finally {
+      await this.github.release(token);
+    }
+  }
+
+  async strokeWith(token, payload, row) {
+    const { request_id: id, sender } = row;
+    let checkId;
     try {
       // One made just before a restart is used, not joined by a second.
       checkId = row.check_id ?? (await this.makeCheck(row, { status: 'in_progress', started_at: new Date(this.now()).toISOString() }));

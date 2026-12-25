@@ -6,7 +6,7 @@
  *
  * The App key can mint every permission the App holds. This file asks for `checks` on the board, and on the stroke's one
  * repository for `WRITE_PERMISSIONS` and what `FURTHER_PERMISSIONS` adds for its ops. A token with more is made for its
- * one stroke and not kept. ⛔ Nothing here logs, and no error carries an answer's text.
+ * one stroke and revoked after it (`release`). ⛔ Nothing here logs, and no error carries an answer's text.
  */
 
 import { buildAppJwt, readPrivateKey } from '../fleet-token.mjs';
@@ -54,6 +54,7 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
   const send = githubFetch(fetchImpl);
   const tokens = new Map();
   const publicUntil = new Map();
+  const single = new Set();
   let installation = null;
 
   const call = async (method, path, bearer, body) => {
@@ -84,6 +85,7 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
     const minted = await call('POST', `/app/installations/${installation}/access_tokens`, jwt, { repositories: [repo.split('/')[1]], permissions });
     if (minted.status !== 201 || typeof minted.json?.token !== 'string') throw new GitHubRefusal('the token mint', minted);
     if (keep) tokens.set(slot, { token: minted.json.token, until: now() + TOKEN_KEEP_MS });
+    else single.add(minted.json.token);
     return minted.json.token;
   }
 
@@ -93,6 +95,10 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
     writeToken({ repo, actions }) {
       const further = Object.assign({}, ...actions.map(({ op }) => FURTHER_PERMISSIONS[op]));
       return tokenFor(repo, { ...WRITE_PERMISSIONS, ...further }, { keep: Object.keys(further).length === 0 });
+    },
+    /** Revokes a token made for one stroke. One GitHub does not take back, or whose stroke a restart cut off, ends by itself within the hour. */
+    async release(token) {
+      if (single.delete(token)) await call('DELETE', '/installation/token', token);
     },
     /** Whether the target reads as public. ⛔ Whatever goes wrong on the way is a no. */
     async isPublic(repo) {

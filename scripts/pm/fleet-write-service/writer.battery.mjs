@@ -28,7 +28,7 @@ const answerWith = (status, json, headers = {}) => new Response(status === 204 ?
 
 /** GitHub: check runs, comments and labels, kept. `on(call, body)` may answer first. */
 function gitHub({ clock, deliver, on = () => undefined }) {
-  const state = { calls: [], checks: [], comments: [], mints: [], permission: 'write' };
+  const state = { calls: [], checks: [], comments: [], mints: [], revoked: [], permission: 'write' };
   let nextId = 100;
   state.fetch = async (url, init = {}) => {
     const { pathname, searchParams } = new URL(url);
@@ -44,6 +44,10 @@ function gitHub({ clock, deliver, on = () => undefined }) {
       return answerWith(204);
     }
     if (call === REPOSITORY) return answerWith(200, { private: false });
+    if (call === 'DELETE /installation/token') {
+      state.revoked.push(init.headers.authorization.split('_').pop());
+      return answerWith(204);
+    }
     if (call === 'GET /installation') return answerWith(200, { id: 7 });
     if (call.endsWith('/access_tokens')) {
       state.mints.push(body);
@@ -163,7 +167,7 @@ export const WRITER_BATTERIES = Object.freeze({
   'the pace: one for the whole App': 15,
   'the status: said while it writes, and silent by itself': 6,
   'the drain, and a service that only records': 9,
-  'the mode write-all: more ops, and the seat reads which': 15,
+  'the mode write-all: more ops, and the seat reads which': 17,
   'a private target: the relay, whatever the mode': 10,
 });
 
@@ -639,6 +643,20 @@ export function writerBatteries(paceFile) {
     await both.write('fw-and-again', [ADDED.pr_ready, comment('y')]);
     await both.pass(20_000);
     t('⛔ a token that can do more serves its one stroke: the small one is kept for the others, and the next ready gets a new one', [both.rows().map(({ conclusion }) => conclusion), minted(both.github)], [Array(4).fill('success'), [SMALL, `${SMALL},contents,workflows`, `${SMALL},contents`, `${SMALL},contents`]]);
+    const wide = (it) => it.github.mints.flatMap(({ permissions }, i) => (permissions.contents ? [String(i + 1)] : []));
+    t('⛔ …and each of those, and no other, is revoked after its stroke', [both.github.revoked.length, both.github.revoked], [3, wide(both)]);
+    const broken = await all((call) => {
+      if (call === 'POST /graphql') return answerWith(502, {});
+      return call === 'DELETE /installation/token' && broken.stuck ? answerWith(500, {}) : undefined;
+    });
+    await broken.write('fw-broken-state', [ADDED.pr_ready]);
+    await broken.pass(5000);
+    const revoked = [...broken.github.revoked];
+    broken.stuck = true;
+    await broken.write('fw-stuck', [ADDED.pr_ready]);
+    await broken.write('fw-behind-it', [comment('x')]);
+    await broken.pass(10_000);
+    t('⛔ …also after a stroke that failed; and one GitHub does not take back changes no answer and holds up nobody', [revoked, wide(broken).slice(0, 1), broken.rows().map(({ conclusion }) => conclusion)], [wide(broken).slice(0, 1), revoked, ['timed_out', 'timed_out', 'success']]);
     t('the seat reads the number of a new card off the answer, and lists nothing to find it', [rounds.issue_create.result.annotations.rows.map(({ number }) => number), rounds.issue_create.result.readBack.state, rounds.issue_create.calls.includes('GET /issues')], [[41], 'landed', false]);
     t('⛔ the number counts on the first lines alone: a summary that quotes such a line names no card', [serviceAnnotations(`${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}\n\nx`).length, serviceAnnotations(`### x\n${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}`)], [1, []]);
 
