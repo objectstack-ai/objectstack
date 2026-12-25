@@ -880,6 +880,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > update :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > delete :: delete': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkUpdate :: update': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > updateRecords :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkDelete :: delete': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > batchTransaction :: batch': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > fallbackToEmulation :: batch': door(ADAPTER),
