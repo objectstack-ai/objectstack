@@ -640,7 +640,9 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   It is not offered while an earlier answer still holds an answered tool
   approval: the chat runtime would write the resume into that answer instead.
   Whether a turn may be resumed is the server's call; the chat never reads it
-  from `reason`.
+  from `reason`. An answer the person stopped is not offered one, and neither
+  is an answer whose resume broke off while the last read of the conversation
+  holds a newer turn end than the one on screen.
 - Pressing it calls `onResumeTurn` with the turn end's `turnId`.
   `useObjectChat().resumeTurn` sends a chat request with
   `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message,
@@ -733,8 +735,41 @@ export function useChatWithStop(
   the stopped turn's. The console's chat pane looks at once and then at about
   2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
   again.
+- After a Continue the turn keeps its `turnId` and its earlier answer, so the
+  `turnId` alone finds the answer the person had before. `onStopped` then also
+  gives `resumedAnswerIn(messages)`: whether the conversation as read from the
+  store holds the answer this Continue gave. Until it does, a host leaves the
+  streamed text on screen. `onError(error, turn)` names the turn the same way
+  for a stream that broke off, so a host can look for the answer even when its
+  first read of the conversation fails with the connection. Both leave
+  `resumedAnswerIn` out on a request that was no Continue, and no Retry or
+  Regenerate right after one.
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
+- `reload` (Retry and Regenerate) names the turn its question belongs to, in a
+  restored conversation as in a live one: the `turnId` on the restored message
+  (`initialMessages`, or `setMessages` with the stored rows), and the message's
+  own id only when it carries none. Its request ends on that question, also when
+  the turn has more than one answer. The server then knows the turn, and does
+  not run and store the question a second time.
+- `reload` does nothing while a request runs.
+- The server answers a turn it knows with the turn's last answer alone, as text.
+  On a turn that Continue carried on, a `reload` therefore leaves the thread
+  short of what the store holds: the earlier answers, and every tool step and
+  turn end. When it has ended, `useObjectChat({ onRerunEnd })` names the turn,
+  with `carriedOn: true`; `onStopped` and `onError` name it the same way when
+  the request was stopped or failed. A host then reads the conversation and
+  draws it with `setMessages`, as the console's chat pane does. Until that read
+  is in, the earlier answers are not on screen. A request the server refused
+  leaves the question alone on screen, and the chat draws no control to ask it
+  again there: Regenerate sits under an answer, so it is back once the host has
+  drawn the stored ones.
+- A message sent before that read is in moves the thread on, and no callback
+  names its answered turn as one to read. A host that drops the read then has to
+  read again when that request has ended, as the console's chat pane does.
+- When the Continue still runs after the time the server waits for it, or stored
+  no answer, `reload` is given the earlier answer again. The console then keeps
+  looking for the Continue's answer for as long as after a Stop.
 
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 

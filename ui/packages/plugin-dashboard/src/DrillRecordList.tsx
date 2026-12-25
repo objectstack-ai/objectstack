@@ -35,12 +35,14 @@
 import React from 'react';
 import { PageRegionPostureReset } from '@object-ui/components';
 import { ComponentRegistry, resolveFilterPlaceholders, resolveNameField } from '@object-ui/core';
+import { deriveLookupColumns } from '@object-ui/fields';
 import { SchemaRenderer, SchemaRendererContext, useDrillNavigation, useFilterScope } from '@object-ui/react';
 import type { DrillRecordOrigin } from '@object-ui/react';
 import { FILTER_DATE_LIKE_TYPES } from '@object-ui/types';
 import { Loader2 } from 'lucide-react';
 import { RecordDetailDrawer } from './RecordDetailDrawer';
-import { drillListConditions } from './drillConditions';
+import { drillColumnFields, drillListConditions } from './drillConditions';
+import { drillListFields, uniformColumns } from './drillListColumns';
 import { drillRecordOrigin } from './drillRecordSteps';
 
 /** The registry key of the standard list (`@object-ui/plugin-list`). */
@@ -57,7 +59,11 @@ export interface DrillRecordListProps {
   filter?: Record<string, unknown>;
   /** An authored column whitelist (`drillDown.columns`): shown as written. */
   columns?: string[];
-  /** The columns the drill stands for (the grouped and measured fields), after the record's name. */
+  /**
+   * The fields the drill stands for (grouped and measured), always among the
+   * default columns: the record's name and the fields a lookup picker of the
+   * object lists too (`deriveLookupColumns`: its `highlightFields` first).
+   */
   defaultColumns?: string[];
   /** Rows per page (`drillDown.maxRows`). */
   maxRows?: number;
@@ -72,6 +78,8 @@ export interface DrillRecordListProps {
 }
 
 type Summary = string | Record<string, unknown>;
+/** What the drill reads of the object's definition. */
+type DrillObjectDefinition = { fields?: Record<string, { type?: string; hidden?: boolean }> } | null | undefined;
 
 /** The types the list's filter draws as dates (its own set). */
 const DATE_TYPES: ReadonlySet<string> = new Set<string>(FILTER_DATE_LIKE_TYPES);
@@ -117,11 +125,13 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
     return () => { live = false; };
   }, [dataSource, objectName, definition]);
   const nameField = definition === undefined ? undefined : columns?.length ? null : resolveNameField(definition) ?? null;
+  // Fixed for the life of this mount, as the filter is.
+  const [countedFields] = React.useState<ReadonlySet<string>>(() => new Set(defaultColumns));
   const conditions = React.useMemo(() => {
-    const fields = (definition as { fields?: Record<string, { type?: string }> } | null)?.fields ?? {};
+    const fields = (definition as DrillObjectDefinition)?.fields ?? {};
     const dateFields = new Set(Object.keys(fields).filter((f) => DATE_TYPES.has(fields[f]?.type ?? '')));
-    return drillListConditions(resolved, { dateFields });
-  }, [definition, resolved]);
+    return drillListConditions(resolved, { dateFields, countedFields });
+  }, [definition, resolved, countedFields]);
 
   const [added, setAdded] = React.useState<string[]>([]);
   const [summaries, setSummaries] = React.useState<Record<string, Summary>>({});
@@ -142,9 +152,14 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
 
   const baseColumns = React.useMemo(() => {
     if (columns?.length) return columns;
-    const lead = nameField ? [nameField] : [];
-    return Array.from(new Set([...lead, ...(defaultColumns ?? [])]));
-  }, [columns, defaultColumns, nameField]);
+    const object = definition as DrillObjectDefinition;
+    const own = deriveLookupColumns(object, { displayField: nameField ?? '', max: Infinity }).map((column) => column.field);
+    return drillListFields(
+      nameField,
+      drillColumnFields(own.filter((field) => object?.fields?.[field]), object),
+      drillColumnFields(defaultColumns ?? [], object),
+    );
+  }, [columns, defaultColumns, nameField, definition]);
 
   if (nameField === undefined) {
     return (
@@ -155,9 +170,9 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   }
 
   const listedFields = [...baseColumns, ...added.filter((f) => !baseColumns.includes(f))];
-  const listColumns = listedFields.map((field) =>
+  const listColumns = uniformColumns(listedFields.map((field) =>
     summaries[field] ? { field, summary: summaries[field] } : field,
-  );
+  ));
   const schema = {
     type: DRILL_LIST_COMPONENT,
     // The page node's binding (`PageComponentSchema.dataSource`): the block
@@ -179,6 +194,7 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
       schema={schema as any}
       dataSource={dataSource}
       initialFilters={conditions.chips}
+      hostDrawnConditionFields={conditions.quietFields}
       showViewSwitcher={false}
       addedFields={added}
       onAddedFieldsChange={setAdded}

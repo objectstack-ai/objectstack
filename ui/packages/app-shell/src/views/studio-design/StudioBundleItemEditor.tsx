@@ -926,7 +926,7 @@ export function StudioBundleItemEditor({
           {shownError.detail && (
             <details data-testid="studio-bundle-editor-error-detail" className="mt-1">
               <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{shownError.detail}</pre>
+              <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{shownError.detail}</pre>
             </details>
           )}
         </div>
@@ -996,7 +996,7 @@ export function StudioBundleItemEditor({
           <div
             className={cn(
               'min-w-0 p-4 lg:overflow-auto',
-              pageSurface && 'order-last min-h-0 overflow-auto border-t lg:border-l lg:border-t-0',
+              pageSurface && 'order-last min-h-0 overflow-auto border-t lg:border-s lg:border-t-0',
             )}
             data-testid="studio-bundle-editor-form"
           >
@@ -1082,7 +1082,7 @@ export function StudioBundleItemEditor({
               </div>
             </div>
           ) : Preview && (
-            <div className="min-w-0 border-t lg:overflow-auto lg:border-l lg:border-t-0" data-testid="studio-bundle-editor-preview">
+            <div className="min-w-0 border-t lg:overflow-auto lg:border-s lg:border-t-0" data-testid="studio-bundle-editor-preview">
               {/* eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataPreview returns a registered component (stable), not one created during render */}
               <Preview type={type} name={name} draft={texts.shown} locale={locale} editing={editable} />
             </div>

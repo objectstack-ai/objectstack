@@ -130,6 +130,8 @@ export const zhCN: TranslationData = {
         nav_search_terms: { label: '检索词条' },
         nav_settings_lifecycle: { label: '数据保留', keywords: ['数据生命周期'] },
         nav_recycle_bin: { label: '回收站' },
+        nav_job_runs: { label: '任务执行' },
+        nav_settings_failing_jobs: { label: '任务失败提醒' },
         nav_public_forms: { label: '对外表单' },
         nav_notification_preferences: { label: '通知偏好' },
         nav_notification_templates: { label: '通知模板' },

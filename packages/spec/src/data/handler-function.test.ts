@@ -55,9 +55,27 @@ describe('`handler` as a function, with `capabilities` beside it', () => {
       problems('hook', { handler: fn, capabilities: ['crypto.hash'] }));
   });
 
-  it.each(slots)('%s: a memory limit is refused in words, never dropped', (slot) => {
-    expect(problems(slot, { handler: fn, capabilities: [], memoryMb: 64 }))
-      .toEqual([expect.stringMatching(/`memoryMb` is a key of `body` only.*default limit of 32 MB/)]);
+  it.each(slots)('%s: takes a memory limit, in the range and with the refusals of a `body`', (slot) => {
+    const result = SLOTS[slot]({ handler: fn, capabilities: [], memoryMb: 256 });
+    expect(result.error?.issues).toBeUndefined();
+    expect(result.data).toMatchObject({ memoryMb: 256 });
+    for (const memoryMb of [257, 0, 1.5, '64']) {
+      const inBody = problems(slot, { body: { ...body, memoryMb } }).map((problem) => problem.replace(/^body\./, ''));
+      expect(inBody, String(memoryMb)).toHaveLength(1);
+      expect(problems(slot, { handler: fn, capabilities: [], memoryMb }), String(memoryMb)).toEqual(inBody);
+    }
+  });
+
+  it.each(slots)('%s: a memory limit without a function is refused, never dropped', (slot) => {
+    expect(problems(slot, { body, memoryMb: 64 })).toEqual([expect.stringMatching(/^memoryMb: .*write `body\.memoryMb`/)]);
+    expect(problems(slot, { memoryMb: 64 })).toContainEqual(expect.stringMatching(/^memoryMb: .*or remove `memoryMb`/));
+    if (slot !== 'action') {
+      expect(problems(slot, { handler: 'registered', memoryMb: 64 })).toEqual([expect.stringMatching(/^memoryMb: .*nothing to limit/)]);
+    }
+  });
+
+  it('a hook that the build lowers from its text is told what makes the limit count', () => {
+    expect(problems('hook', { handler: fn, memoryMb: 64 })).toEqual([expect.stringMatching(/^memoryMb: .*Add `capabilities`/)]);
   });
 
   it('limits the time of a hook and an action to what a sandboxed body may have, and a job to its own', () => {

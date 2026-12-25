@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { DashboardRenderer } from '../DashboardRenderer';
+import { WidgetResizeHandle } from '../designAffordances';
 import type { DashboardComponentSchema } from '@object-ui/types';
 
 // Mock SchemaRenderer to avoid pulling in the full renderer tree.
@@ -437,6 +438,36 @@ describe('DashboardRenderer design mode — resize and add filter (objectstack#3
     expect(onWidgetResize).toHaveBeenLastCalledWith('w1', { w: 1, h: 1 });
     fireEvent.click(handle);
     expect(onWidgetClick).not.toHaveBeenCalled();
+  });
+
+  describe('in a right-to-left page (objectstack#44676)', () => {
+    beforeEach(() => document.documentElement.setAttribute('dir', 'rtl'));
+    afterEach(() => document.documentElement.removeAttribute('dir'));
+
+    it('ArrowLeft selects the next widget, ArrowRight the previous one', () => {
+      const onWidgetClick = vi.fn();
+      render(<DashboardRenderer schema={DASHBOARD_WITH_WIDGETS} designMode selectedWidgetId="w2" onWidgetClick={onWidgetClick} />);
+      fireEvent.keyDown(screen.getByTestId('dashboard-preview-widget-w2'), { key: 'ArrowLeft' });
+      expect(onWidgetClick).toHaveBeenLastCalledWith('w3');
+      fireEvent.keyDown(screen.getByTestId('dashboard-preview-widget-w2'), { key: 'ArrowRight' });
+      expect(onWidgetClick).toHaveBeenLastCalledWith('w1');
+    });
+
+    it('the handle grows the card to the left, by key and by pointer', () => {
+      const onResize = vi.fn();
+      const box = { left: 400, right: 800, width: 400, top: 0, bottom: 200, height: 200, x: 400, y: 0, toJSON: () => ({}) };
+      const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect);
+      render(<div><WidgetResizeHandle span={{ w: 4, h: 2 }} maxColumns={12} gapPx={0} label="Resize" onResize={onResize} /></div>);
+      const handle = screen.getByTestId('dashboard-widget-resize-handle');
+      fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+      expect(onResize).toHaveBeenLastCalledWith({ w: 5, h: 2 });
+      fireEvent.keyDown(handle, { key: 'ArrowRight' });
+      expect(onResize).toHaveBeenLastCalledWith({ w: 3, h: 2 });
+      fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 400, clientY: 200 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 200, clientY: 200 });
+      expect(onResize).toHaveBeenLastCalledWith({ w: 6, h: 2 });
+      rect.mockRestore();
+    });
   });
 
   it('draws the filter bar with "Add filter" in design mode, even before any filter exists', () => {

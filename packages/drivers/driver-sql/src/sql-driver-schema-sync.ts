@@ -186,6 +186,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { recoverUnencodedJsonText } from './unencoded-json-text.js';
 import { SQLITE_BOOLEAN_TEXT_SPELLINGS } from './sql-driver-sqlite-serialisation.js';
 import { renderExistingTableAdoptionRefusal } from './existing-table-refusal.js';
+import { holdUndeclared } from './held-drift-report.js';
 import { renderDeclaredRenameRefusal } from './declared-rename.js';
 import { aggregandColumnClass } from '@objectstack/core';
 import { FILE_REFERENCE_TYPES, isRuntimeDefaultToken, NUMERIC_VALUE_TYPES, parseAutonumberFormat, resolveAutonumberFormat, type AutonumberToken } from '@objectstack/spec/data';
@@ -1677,14 +1678,26 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
 export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
+  // [#45343] What no declaration explains waits while a host still registers
+  // installed apps (`held-drift-report.ts`); every other entry is reported here.
+  const reportNow = (entries: ManagedDriftEntry[]): Promise<void> => warnDrift.call(this, holdUndeclared(this.driftWarned, tableName, entries, {
+    report: (held) => warnDrift.call(this, held),
+    say: (d, text) => {
+      const k = driftKey(d);
+      if (this.driftWarned.has(k)) return;
+      this.driftWarned.add(k);
+      this.logger.warn(`[schema-drift] ${text}`);
+    },
+  }));
+
   let drift: ManagedDriftEntry[];
   try {
     drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
-    return;
+    return reportNow([]);
   }
-  if (drift.length === 0) return;
+  if (drift.length === 0) return reportNow([]);
 
   const autoOn = this.autoMigrate === 'safe' && this.schemaMode === 'managed';
   if (autoOn && this.isProductionEnv()) {
@@ -1719,6 +1732,11 @@ export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMig
     }
   }
 
+  await reportNow(drift);
+}
+
+/** The boot's line for each drift entry, once per driver. */
+async function warnDrift(this: Pick<SchemaSyncHost, 'driftWarned' | 'isTenantKeyCertified' | 'logger'>, drift: readonly ManagedDriftEntry[]): Promise<void> {
   // [ADR-0131 D10 item 5] An `organization_id` drop is the ownership
   // ceremony's until the database is certified: `--allow-destructive` is
   // refused there, so the line names the ceremony instead. Asked once per
