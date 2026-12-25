@@ -147,6 +147,7 @@
     "DeciderCredential": "src/contracts/automation-service.ts#DeciderCredential (type)",
     "DefineSharingRuleInput": "src/contracts/sharing-service.ts#DefineSharingRuleInput (interface)",
     "DelegableAdminScope": "src/contracts/security-service.ts#DelegableAdminScope (interface)",
+    "DelegableRemoval": "src/contracts/security-service.ts#DelegableRemoval (interface)",
     "DelegableScope": "src/contracts/security-service.ts#DelegableScope (interface)",
     "DelegationNarrowing": "src/contracts/security-service.ts#DelegationNarrowing (type)",
     "DeletePreconditionOptions": "src/contracts/data-engine.ts#DeletePreconditionOptions (interface)",

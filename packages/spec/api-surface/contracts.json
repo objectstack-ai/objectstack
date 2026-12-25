@@ -147,6 +147,7 @@
     "DeciderCredential (type)",
     "DefineSharingRuleInput (interface)",
     "DelegableAdminScope (interface)",
+    "DelegableRemoval (interface)",
     "DelegableScope (interface)",
     "DelegationNarrowing (type)",
     "DeletePreconditionOptions (interface)",
