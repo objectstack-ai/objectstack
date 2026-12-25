@@ -65,7 +65,7 @@ import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
-import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { REPORT_MISSING_MS, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
 import { waitingWriteLimit } from './remote-write-gate.js';
@@ -297,6 +297,13 @@ export interface TursoDriverConfig {
    * datasource does not take the key.
    */
   shortTransactions?: boolean;
+
+  /**
+   * [#45232] Called when a short transaction has ended, with how long it waited
+   * for the database and how long it kept every other write waiting. For the
+   * host's log. An error it throws is logged and goes nowhere else.
+   */
+  onShortTransaction?: (reading: ShortTransactionReading) => void;
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -4593,6 +4600,13 @@ export class TursoDriver extends SqlDriver {
       takePlace: () => this.shortTransactionPlaces.take(),
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
+      onReading: (reading) => {
+        try {
+          this.tursoConfig.onShortTransaction?.(reading);
+        } catch (error) {
+          this.logger.warn(`[TursoDriver] \`onShortTransaction\` threw. ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
       onHandle: (handle, owner) => {
         const transport = root.forUnit(owner, handle);
         if (counterFault) this.shortTransactionCounterFaults.set(transport, counterFault.error);

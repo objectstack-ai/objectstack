@@ -67,6 +67,22 @@ export interface ShortTransactionOptions {
   maxHoldMs?: number;
 }
 
+/** What one short transaction cost the database, for the host's log. No data of the save. */
+export interface ShortTransactionReading {
+  /** From its first request until the database had the transaction, or until it gave up. */
+  waitedMs: number;
+  /** How long it kept every other write waiting. 0 when it never got the lock. */
+  heldMs: number;
+  /** Requests to the database. */
+  requests: number;
+  /**
+   * `rolled-back`: its caller gave it up, or its COMMIT was refused or did not
+   * run. Any other word but `committed` is the {@link RemoteUnitReason} for which
+   * it ended before its caller was done.
+   */
+  outcome: 'committed' | 'rolled-back' | RemoteUnitReason;
+}
+
 /** The handle of a short transaction, or of a part of one. It travels in `options.transaction`. */
 export interface ShortTransaction {
   /** Run `body` in a part of its own: kept when `body` succeeds, undone when it throws. */
@@ -141,6 +157,8 @@ export interface RemoteUnitHost {
   onHandle(handle: ShortTransaction, unit: RemoteUnit): void;
   /** Called once, when the unit has ended. */
   onEnd(): void;
+  /** Called once, when it is known how the unit ended. Not for one that sent nothing. */
+  onReading?(reading: ShortTransactionReading): void;
 }
 
 /** A caller whose request waits in the queue or at the database. */
@@ -199,6 +217,7 @@ export class RemoteUnit {
   private readonly maxWaitMs: number | undefined;
   private readonly maxHoldMs: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private askedAt = 0;
   private heldSince = 0;
   private requests = 0;
 
@@ -300,6 +319,7 @@ export class RemoteUnit {
       }, this.maxWaitMs)
       : undefined;
     waiting.sent = true;
+    if (this.requests === 0) this.askedAt = Date.now();
     this.requests += 1;
     try {
       if (!this.stream) await this.myTurn();
@@ -491,6 +511,7 @@ export class RemoteUnit {
     else if (reading) this.end = new RemoteUnitError('ended', `The answer to COMMIT was lost, and the database had not run it. ${NOTHING_STORED}`);
     this.settling = false;
     this.leaveLine();
+    this.tellReading();
     const outcome = this.committed ? 'was stored' : reading ? 'was not stored' : `is not known after ${SETTLE_MS} ms`;
     this.host.warn(`[TursoDriver] The answer to the COMMIT of a short transaction was lost. The receipt was asked: the save ${outcome}.`);
     if (this.committed) return;
@@ -570,11 +591,17 @@ export class RemoteUnit {
 
   /** {@link finish}, when neither the caller nor a refused statement ended it: see {@link ShortTransaction.endedEarly}. */
   private finishEarly(...how: Parameters<RemoteUnit['finish']>): RemoteUnitError {
-    if (!this.end) this.early = this.finish(...how);
+    if (!this.end) {
+      this.endsEarly = true;
+      this.finish(...how);
+    }
     return this.end!;
   }
 
-  private early: RemoteUnitError | undefined;
+  private endsEarly = false;
+  private get early(): RemoteUnitError | undefined {
+    return this.endsEarly ? this.end : undefined;
+  }
 
   private close(end: RemoteUnitError): void {
     this.end = end;
@@ -598,6 +625,18 @@ export class RemoteUnit {
       );
     }
     this.host.onEnd();
+    if (!this.settling) this.tellReading();
+  }
+
+  private tellReading(): void {
+    if (this.requests === 0) return;
+    const now = Date.now();
+    this.host.onReading?.({
+      waitedMs: (this.started ? this.heldSince : now) - this.askedAt,
+      heldMs: this.started ? now - this.heldSince : 0,
+      requests: this.requests,
+      outcome: this.committed ? 'committed' : (this.end!.reason === 'commit-unknown' ? this.end : this.early)?.reason ?? 'rolled-back',
+    });
   }
 
   /** The next unit of this process may go to the database. */
