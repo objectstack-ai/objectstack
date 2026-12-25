@@ -102,7 +102,7 @@ const makeDataSource = () => ({
 /** Mount the component directly, with the records on the host `data` prop. */
 const renderMap = async (schema: Record<string, unknown>) => {
   const utils = render(<ObjectMap schema={schema as any} data={COORDINATE_RECORDS} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   return utils;
 };
 

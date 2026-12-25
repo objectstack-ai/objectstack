@@ -258,7 +258,8 @@ export class ProtocolClassHeadFacet {
     static objectExtensionItemRefusal(host: Pick<ProtocolHost, 'engine' | 'resolveWritePackageScope'>, type: string,
             item: unknown,
             name: string,
-            binding: string | null | undefined,): Error | undefined {
+            binding: string | null | undefined,
+            requestObjectExtensions?: readonly unknown[],): Error | undefined {
         if (pluralToSingular(type) !== OBJECT_EXTENSION_TYPE) return undefined;
         return objectExtensionItemRefusal(OBJECT_EXTENSION_TYPE, {
             item,
@@ -266,6 +267,7 @@ export class ProtocolClassHeadFacet {
             binding,
             registry: host.engine?.registry as ObjectExtensionRegistry | undefined,
             scope: host.resolveWritePackageScope(binding),
+            requestObjectExtensions,
         });
     }
 

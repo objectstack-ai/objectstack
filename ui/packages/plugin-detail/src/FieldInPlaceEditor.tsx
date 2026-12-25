@@ -33,6 +33,11 @@
  * field with the editor left open and the typed value kept, the 409 dialog and
  * the fill-in dialog. The record is read again after a save, so every
  * condition that depends on the field is judged anew.
+ *
+ * A record the page read again under the open editor (objectstack#44608) leaves
+ * the typed value alone. When that read brought another value for THIS field,
+ * the save goes out on the version the edit began on, so the server's 409 asks
+ * before the newer value is replaced.
  */
 
 import * as React from 'react';
@@ -50,7 +55,7 @@ import {
   hasFieldEditWidget,
   hasInCellPanelEditWidget,
 } from '@object-ui/fields';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { InlineEditProvider, useInlineEdit, useOpenRowEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
 import { InlineFieldInput } from './InlineFieldInput';
@@ -142,7 +147,13 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   const uploadGate = useInlineEditUploadGate();
   const uploading = !!uploadGate?.uploading;
   const saveRef = React.useRef<InlineEditSave | null>(null);
-  const savedValue = record?.[name];
+  // The record the edit began on: what the reader saw, and types over.
+  const [startedOn] = React.useState(record);
+  const savedValue = startedOn?.[name];
+  // Only a change of this field is a question for the reader. A newer version
+  // that left it alone, such as the reader's own save of the field before, is
+  // the one to write over.
+  const savedOver = sameValue(savedValue, record?.[name]) ? record : startedOn;
   const [value, setValue] = React.useState<unknown>(toggle ? savedValue !== true : savedValue);
   // The value last handed over, read by a save that runs before a re-render.
   const stagedRef = React.useRef<{ value: unknown } | null>(toggle ? { value: savedValue !== true } : null);
@@ -156,6 +167,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   }, [enter, name]);
 
   const editing = !!session?.editing;
+  // The session ends once its save has settled, every question on the way included.
+  useOpenRowEdit(writer.recordId, editing);
   React.useEffect(() => {
     if (editing) {
       enteredRef.current = true;
@@ -225,7 +238,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       dataSource={writer.dataSource}
       objectName={writer.objectName}
       recordId={writer.recordId}
-      data={record}
+      data={savedOver}
       refresh={writer.refresh}
       onNotExecuted={setNotExecutedNotice}
     />

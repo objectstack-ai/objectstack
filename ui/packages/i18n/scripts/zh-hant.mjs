@@ -125,6 +125,18 @@ export const MENU_PATHS = Object.freeze([
 ].map((pair) => Object.freeze(pair)));
 
 /**
+ * The same rule for the pack itself: a sentence that counts a page's own kind of
+ * item, on that page, uses the word the page's menu entry and title use. Keyed on
+ * the counted phrase, so no other string takes these words (objectstack#44746).
+ *
+ * @type {ReadonlyArray<readonly [string, string]>}
+ */
+const PACK_COUNTED_KINDS = Object.freeze([
+  ['条分配规则', '條指派規則'],
+  ['条共享规则', '條共用規則'],
+].map((pair) => Object.freeze(pair)));
+
+/**
  * The locative 里 → 裡, only behind a listed word: a two-character STPhrases
  * entry that pins 里 (a place name, a measure word) can match across the word
  * boundary and take the locative with it. A whitelist by construction, because
@@ -339,6 +351,15 @@ const SOURCE_DECLARATION = '\nconst zh = {';
 const SOURCE_EXPORT = 'export default zh;';
 
 /**
+ * @param {string} body
+ * @param {ReadonlyArray<readonly [string, string]>} words Simplified phrase → its Traditional wording
+ * @returns {string}
+ */
+function inPlatformWords(body, words) {
+  return words.reduce((text, [simplified, traditional]) => text.replaceAll(simplified, traditional), body);
+}
+
+/**
  * `zhHansSource` converted: the source's doc comment becomes `header`, the
  * declaration `zh` becomes `zhHant`, and the body passes through `prepare`
  * before the conversion. Refuses (throws) when the conversion no longer answers
@@ -372,12 +393,13 @@ function convertCatalogue(zhHansSource, header, prepare) {
  * the same keys in the same order, the same comments (converted), the same
  * `as const`. Only the pack's doc comment and its own name change (`zh` →
  * `zhHant`) and the header says the file is generated.
+ * {@link PACK_COUNTED_KINDS} go in the platform's words.
  *
  * @param {string} zhHansSource the text of `src/locales/zh-Hans.ts`
  * @returns {string} the text of `src/locales/zh-Hant.ts`
  */
 export function generateZhHantPack(zhHansSource) {
-  return convertCatalogue(zhHansSource, GENERATED_HEADER, (body) => body);
+  return convertCatalogue(zhHansSource, GENERATED_HEADER, (body) => inPlatformWords(body, PACK_COUNTED_KINDS));
 }
 
 /**
@@ -390,9 +412,7 @@ export function generateZhHantPack(zhHansSource) {
  * @returns {string} the text of `src/namespaces/<ns>/zh-Hant.ts`
  */
 export function generateZhHantNamespaceCatalogue(zhHansSource) {
-  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) =>
-    MENU_PATHS.reduce((text, [simplified, traditional]) => text.replaceAll(simplified, traditional), body),
-  );
+  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) => inPlatformWords(body, MENU_PATHS));
 }
 
 /**
