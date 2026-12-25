@@ -133,14 +133,14 @@ export const STUDIO_RAIL_GROUP_NARROW =
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:border-t ' +
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:pt-1 ' +
   'group-data-[studio-slot=open]/studio-pillars:group-data-[rail-peek=off]/studio-rail:@max-[900px]/studio-pillars:[&>:not([data-studio-rail-item])]:hidden';
-export const STUDIO_RAIL_HEADER = 'flex h-11 shrink-0 items-center gap-2 pl-4 pr-3';
+export const STUDIO_RAIL_HEADER = 'flex h-11 shrink-0 items-center gap-2 ps-4 pe-3';
 export const STUDIO_RAIL_HEADING = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground';
 export const STUDIO_RAIL_COUNT = 'inline-flex h-[18px] min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground';
-export const STUDIO_RAIL_SEARCH = 'h-8 w-full rounded-md border bg-background pl-8 pr-2.5 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:ring-1 focus:ring-primary';
+export const STUDIO_RAIL_SEARCH = 'h-8 w-full rounded-md border bg-background ps-8 pe-2.5 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:ring-1 focus:ring-primary';
 export const STUDIO_RAIL_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]';
 export const STUDIO_RAIL_ROW_ACTIVE = 'bg-primary/10 font-medium text-primary';
 export const STUDIO_RAIL_ROW_IDLE = 'text-foreground/90 hover:bg-muted/60 hover:text-foreground';
-export const STUDIO_RAIL_ROW_INDENT = 'pl-[22px]';
+export const STUDIO_RAIL_ROW_INDENT = 'ps-[22px]';
 export const STUDIO_RAIL_GROUP = 'mt-1.5 flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground';
 
 /** Content column: the item header row, its tab row and the body under them. */

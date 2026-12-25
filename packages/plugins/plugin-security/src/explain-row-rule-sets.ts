@@ -15,6 +15,11 @@
  * declared `defaultRowScope`) names no set, so it adds no contributor here;
  * the layer's `detail` already names that source.
  *
+ * Whether that collection is asked for at all is the door's decision too: for a
+ * holder of View All the door skips it on some objects and keeps it on the
+ * rest, and the engine asks `rowRulesSkippedForSuperuser`
+ * (`superuser-row-rule-skip.ts`), the function the door asks (#44927).
+ *
  * Read class only (`read`, `export`). A write's Layer 1 is not the collection
  * as collected: the platform floor can be dropped for the object's write
  * model and an empty write class derives its scope from the read narrowing,

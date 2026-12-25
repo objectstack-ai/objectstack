@@ -670,7 +670,7 @@ export function useObjectGridGenerateColumns({
                 const prefixEl = prefixValue != null && prefixValue !== ''
                   ? PrefixRenderer
                     ? <PrefixRenderer value={prefixValue} field={{ name: prefixConfig.field, type: BADGE_PREFIX_RENDERER_KEY } as any} />
-                    : <span className="text-muted-foreground text-xs mr-1.5">{String(prefixValue)}</span>
+                    : <span className="text-muted-foreground text-xs me-1.5">{String(prefixValue)}</span>
                   : null;
                 return (
                   <span className="flex items-center gap-1.5">

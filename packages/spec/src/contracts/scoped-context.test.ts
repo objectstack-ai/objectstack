@@ -440,6 +440,7 @@ describe('IScopedContext is implementable', () => {
       insert: async (data) => data,
       update: async (data) => data,
       updateById: async (id, data) => ({ id, ...data }),
+      updateEach: async (entries) => ({ changed: entries.length, unchanged: [] }),
     };
 
     const api: IScopedContext = {

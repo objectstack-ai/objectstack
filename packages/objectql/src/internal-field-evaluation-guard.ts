@@ -97,14 +97,16 @@ function gateOf(schemaOf: SchemaOf, object: string): ObjectGate | null {
 /**
  * Every column a filter READS: each condition key's head and every `{ $field }`
  * comparand's head, at any depth, combinators and operator bags descended.
+ * `elsewhere`: the values under a key that hold a condition on another object,
+ * whose names are that object's and are not taken.
  */
-export function collectFilterReads(root: unknown, out: Set<string>): void {
+export function collectFilterReads(root: unknown, out: Set<string>, elsewhere?: ReadonlySet<unknown>): void {
   const seenAsCondition = new WeakSet<object>();
   const seenAsComparand = new WeakSet<object>();
   const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];
   while (pending.length > 0) {
     const { node, condition } = pending.pop() as { node: unknown; condition: boolean };
-    if (node === null || typeof node !== 'object') continue;
+    if (node === null || typeof node !== 'object' || (!condition && elsewhere?.has(node))) continue;
     const seen = condition ? seenAsCondition : seenAsComparand;
     if (seen.has(node)) continue;
     seen.add(node);

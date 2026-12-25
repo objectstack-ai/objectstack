@@ -76,6 +76,8 @@ const flatGroup = (group: SetupAccessGroup) => ({
 const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: Record<string, string> }> = {
   positions: flatGroup('positions'),
   members: flatGroup('members'),
+  directory: flatGroup('directory'),
+  upgradeNotices: flatGroup('upgradeNotices'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */

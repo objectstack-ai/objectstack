@@ -294,6 +294,9 @@ export const ApiErrorSchema = lazySchema(() => z.object({
    * this way when it declares status `503` and a positive `retryAfterSeconds`;
    * ⛔ code that may already have written something must not throw that shape.
    * A `503` without these members (a store that cannot be read) promises nothing.
+   *
+   * On the `409` of an atomic batch it says the same of the batch: the database
+   * was busy, or ended the transaction, and nothing of the batch was stored.
    */
   retryable: z.boolean().optional().describe('Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed'),
   retryStrategy: RetryStrategy.optional().describe('Recommended retry strategy'),
