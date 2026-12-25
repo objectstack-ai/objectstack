@@ -54,12 +54,11 @@ function makeMemoryDriver() {
     }
     return true;
   };
-  let reads = 0;
   const driver: any = {
     name: 'memory', version: '0.0.0', supports: {} as any,
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
-    async find(o: string, ast: any) { reads += 1; const rows = Array.from(storeFor(o).values()).filter((r) => matchesWhere(r, ast?.where)); return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows; },
-    async findOne(o: string, ast: any) { reads += 1; for (const r of storeFor(o).values()) if (matchesWhere(r, ast?.where)) return r; return null; },
+    async find(o: string, ast: any) { const rows = Array.from(storeFor(o).values()).filter((r) => matchesWhere(r, ast?.where)); return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows; },
+    async findOne(o: string, ast: any) { for (const r of storeFor(o).values()) if (matchesWhere(r, ast?.where)) return r; return null; },
     async create(o: string, data: Record<string, unknown>) { nextId += 1; const id = (data.id as string) ?? `r_${nextId}`; const row = { ...data, id }; storeFor(o).set(id, row); return row; },
     async update(o: string, id: string, data: Record<string, unknown>) { const s = storeFor(o); const cur = s.get(id); if (!cur) throw new Error(`not found ${o}/${id}`); const u = { ...cur, ...data, id }; s.set(id, u); return u; },
     async upsert(o: string, data: Record<string, unknown>) { const id = data.id as string | undefined; if (id && storeFor(o).has(id)) return this.update(o, id, data); return this.create(o, data); },
@@ -70,7 +69,7 @@ function makeMemoryDriver() {
     async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
     async commit() {}, async rollback() {},
   };
-  return { driver, stores, reads: () => reads };
+  return { driver, stores };
 }
 
 const RULE = 'flow-decider-write-ungranted';
@@ -113,7 +112,12 @@ const approval = (over: Record<string, unknown> = {}) => ({
 
 async function boot(finance: Record<string, unknown> = READ) {
   const engine = new ObjectQL();
-  const { driver, reads } = makeMemoryDriver();
+  const { driver } = makeMemoryDriver();
+  let reads = 0;
+  for (const read of ['find', 'findOne']) {
+    const own = driver[read].bind(driver);
+    driver[read] = (...args: unknown[]) => { reads += 1; return own(...args); };
+  }
   engine.registerDriver(driver, true);
   await engine.init();
   engine.registry.registerObject(sysMetadataObject, 'test-package');
@@ -142,10 +146,10 @@ async function boot(finance: Record<string, unknown> = READ) {
     setup('position_extension', 'buy_finance', difference && { extend: 'buy_finance', ...difference });
   /** Save an item of the customer's own package: who the warning names, and what the save read. */
   const save = async (type: 'flow' | 'permission', item: { name: string } & Record<string, unknown>) => {
-    const before = reads();
+    const before = reads;
     const saved = await protocol.saveMetaItem({ type, name: item.name, item, packageId: OURS });
     const warned = (saved.advisories ?? []).filter((a: any) => a.rule === RULE);
-    return { warned: warned.map((a: any) => /position "([^"]+)"/.exec(a.message)?.[1]), reads: reads() - before };
+    return { warned: warned.map((a: any) => /position "([^"]+)"/.exec(a.message)?.[1]), reads: reads - before };
   };
   return { engine, protocol, save, changeSet, changePosition };
 }
