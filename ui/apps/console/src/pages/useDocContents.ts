@@ -8,8 +8,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAdapter } from '@object-ui/app-shell';
-import { useDataInvalidation } from '@object-ui/react';
 import type { SearchableDoc } from './docs-index';
+import { useReadAgain } from './useReadAgain';
 
 export interface DocContents {
   state: 'idle' | 'loading' | 'ready' | 'error';
@@ -51,7 +51,7 @@ function toSearchable(it: unknown): SearchableDoc | null {
 export function useDocContents(wanted: boolean): DocContents {
   const adapter = useAdapter();
   const [data, setData] = useState<DocContents>(IDLE);
-  const again = useDataInvalidation(data.state === 'error' ? 'doc' : undefined);
+  const again = useReadAgain('doc', data.state === 'loading' ? 'pending' : data.state === 'error' ? 'failed' : 'answered');
   // Once wanted, wanted for good: clearing the query keeps the answer held.
   const [sticky, setSticky] = useState(wanted);
   if (wanted && !sticky) setSticky(true);
