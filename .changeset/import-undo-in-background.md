@@ -17,6 +17,7 @@ Metadata-protocol: none
 - **New response keys, all optional.** `running` on the undo answer. `undo` on the job's progress, results and history rows: `state` (`running`, `interrupted`, `finished`), `startedAt`, `total`, `processed`, `deleted`, `restored`, `failed`; on progress and results also `failures` and `unrecorded` once the undo is not running.
 - **One undo at a time.** While one runs the job is not `undoable`, and a second request starts nothing and answers how far it got.
 - **An undo that was cut off can be run again.** What is reverted is recorded as it goes. An undo whose server went away reads `interrupted` after two minutes, and undoing again goes on with the rows that remain.
+- **The server keeps answering while an undo runs.** On SQLite an undo used to hold every other request until its last row.
 - **A created record that no longer exists counts as undone,** not as a failure. It is not counted in `deleted`.
 - **Console.** The import history and the cancelled-import screen show how far an undo is, follow one started elsewhere, and say when one was cut off.
 - Rows are still reverted one at a time, each under the object's hooks, permissions, record locks and recycle bin.
