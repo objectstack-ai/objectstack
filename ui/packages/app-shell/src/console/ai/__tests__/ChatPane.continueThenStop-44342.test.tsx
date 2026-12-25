@@ -661,27 +661,55 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
       onChat = next;
       return answer;
     }
-    /** The same, with the next message waiting in the composer; its own answer is held back. */
-    async function queueNext(next: (turnId: string) => void = (turnId) => { rows = answered(turnId); }) {
+    /** What the service does with the next message: it stores its answer, or it streams and has none yet. */
+    let turn = '';
+    const stores = (turnId: string) => { rows = answered(turnId); };
+    const streams = (turnId: string) => {
+      turn = turnId;
+      rows = asked(turnId);
+      stream = { breaks: () => {}, words: STREAMED };
+    };
+    /**
+     * Regenerate, and `words` sent before the read that draws the thread again is in:
+     * waiting in the composer (`queued`), or typed once the Regenerate has ended.
+     * Returns with the next request running and that read in, which draws nothing.
+     */
+    async function sentBeforeTheRead(next: (turnId: string) => void, words = [NEXT], queued = true) {
       const answer = await regenerate(next);
-      ask(NEXT);
-      expect(screen.getAllByTestId('composer-queued-item')).toHaveLength(1);
-      const answerNext = answersFromStore();
+      let readIsIn = () => {};
+      slowRead = new Promise<void>((resolve) => { readIsIn = resolve; });
+      const send = () => words.reduce(async (sent, text, i) => {
+        await sent;
+        ask(text);
+        if (queued) await waitFor(() => expect(screen.getAllByTestId('composer-queued-item')).toHaveLength(i + 1));
+      }, Promise.resolve());
+      if (queued) await send();
+      const answerNext = next === stores ? answersFromStore() : undefined;
+      const before = reads;
       await answer();
-      return answerNext;
+      if (!queued) {
+        await idle();
+        await send();
+      }
+      await running(2);
+      expect(reads).toBe(before + 1);
+      slowRead = undefined;
+      readIsIn();
+      await settle();
+      expect(screen.queryByText(EARLIER)).toBeNull();
+      return answerNext ?? (async () => {});
     }
 
-    it('queued while the Retry waits, and answered: all answers, as stored', async () => {
-      const answerNext = await queueNext();
-      await running(2);
-      await settle();
-      // The read is not drawn into the request that runs.
-      expect(screen.queryByText(EARLIER)).toBeNull();
+    it.each([
+      ['queued while the Retry waits', true],
+      ['typed right after the Retry ended', false],
+    ])('%s, and answered: all answers, as stored', async (_when, queued) => {
+      const answerNext = await sentBeforeTheRead(stores, [NEXT], queued);
+      expectText(NEXT);
       const before = reads;
       await answerNext();
       await idle();
       await settle();
-      expectText(EARLIER, STORED, NEXT, NEXT_ANSWER);
       await everyLook();
       expect(reads).toBe(before + 1);
       await expectAsStored(EARLIER, STORED, NEXT_ANSWER);
@@ -689,10 +717,18 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
 
     it('queued, and refused: the answers are drawn again, and the refusal stays said', async () => {
       const answer = await regenerate(() => {});
+      let readIsIn = () => {};
+      slowRead = new Promise<void>((resolve) => { readIsIn = resolve; });
       ask(NEXT);
+      await screen.findByTestId('composer-queued-item');
       refuses = true;
+      const before = reads;
       await answer();
       await running(2);
+      // The first read is dropped, and the refused message starts the next one.
+      await waitFor(() => expect(reads).toBe(before + 2));
+      slowRead = undefined;
+      readIsIn();
       await settle();
       expect(refusal()).toBeInTheDocument();
       expect(thread().join()).not.toContain(NEXT);
@@ -700,12 +736,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     });
 
     it('two queued, the first answered and the second refused: the first is drawn with the rest', async () => {
-      const answer = await regenerate((turnId) => { rows = answered(turnId); });
-      ask(NEXT);
-      ask('And after that?');
-      const answerNext = answersFromStore();
-      await answer();
-      await running(2);
+      const answerNext = await sentBeforeTheRead(stores, [NEXT, 'And after that?']);
       refuses = true;
       await answerNext();
       await running(3);
@@ -714,39 +745,11 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
       await expectAsStored(EARLIER, STORED, NEXT_ANSWER);
     });
 
-    it('typed right after the Retry ended, before the read is in: the same once it is answered', async () => {
-      const answer = await regenerate((turnId) => { rows = answered(turnId); });
-      let readIsIn = () => {};
-      slowRead = new Promise<void>((resolve) => { readIsIn = resolve; });
-      await answer();
-      await idle();
-      ask(NEXT);
-      const answerNext = answersFromStore();
-      await running(2);
-      slowRead = undefined;
-      readIsIn();
-      await settle();
-      expect(screen.queryByText(EARLIER)).toBeNull();
-      expectText(NEXT);
-      await answerNext();
-      await idle();
-      await settle();
-      await expectAsStored(EARLIER, STORED, NEXT_ANSWER);
-    });
-
     it.each([
       ['Stop', pressStop],
       ['a stream that breaks off', breakOff],
     ])('queued, then %s: its text stays until its answer is stored, and then all are drawn', async (_what, leave) => {
-      let turn = '';
-      const answer = await regenerate((turnId) => {
-        turn = turnId;
-        rows = asked(turnId);
-        stream = { breaks: () => {}, words: STREAMED };
-      });
-      ask(NEXT);
-      await answer();
-      await running(2);
+      await sentBeforeTheRead(streams);
       await screen.findByText(STREAMED);
       await leave();
       await settle();
@@ -760,17 +763,11 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     });
 
     it('queued, broken off, and its own Retry answered: all answers, as stored', async () => {
-      const answer = await regenerate((turnId) => {
-        rows = asked(turnId);
-        stream = { breaks: () => {}, words: STREAMED };
-      });
-      ask(NEXT);
-      await answer();
-      await running(2);
+      await sentBeforeTheRead(streams);
       await screen.findByText(STREAMED);
       await breakOff();
       await waitFor(() => expect(retryButton()).toBeInTheDocument());
-      onChat = (turnId) => { rows = answered(turnId); };
+      onChat = stores;
       const answerNext = answersFromStore();
       press('Retry');
       await running(3);
@@ -781,7 +778,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     });
 
     it('CONTROL: once the thread is drawn, a message that is answered reads nothing', async () => {
-      const answer = await regenerate((turnId) => { rows = answered(turnId); });
+      const answer = await regenerate(stores);
       await answer();
       await idle();
       await settle();
