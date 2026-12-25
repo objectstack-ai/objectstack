@@ -104,6 +104,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
+import { isReadRefusal } from '../engine-file-reference-hydration.js';
 import type { EffectiveObjectPermissionsResolver } from '../engine-security-resolvers.js';
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
@@ -152,7 +153,7 @@ export type ApprovalCancelledRestoreJudge = (
 /** What {@link restoreRecycleBinEntry} reads off the engine. */
 export interface RecycleBinRestoreHost {
   readonly _registry: { getObject(name: string): unknown };
-  readonly logger: Pick<Logger, 'warn' | 'error'>;
+  readonly logger: Pick<Logger, 'debug' | 'warn' | 'error'>;
   /**
    * The approvals plugin's restore judge, read off the engine's
    * {@link APPROVAL_CANCELLED_RESTORE_JUDGE} slot at use; `undefined` when no
@@ -730,14 +731,15 @@ async function judgeParentLoops(
  * for a parent-loop refusal to name; `undefined` when the caller may not query
  * `field`, and the refusal then tells no parent of any record. The read is the
  * engine's, as the caller, and sorts by `field`, so it is refused as a listing
- * sorted by it is, whether or not the ids are stored. A read that fails, or
- * answers a row without the field, counts as refused: the restore is refused
- * either way, and only its sentence says less. The system's own read returns
- * every stored one; a call with no context has no caller to read as, and may
- * name all.
+ * sorted by it is, whether or not the ids are stored. A refusal of the caller's
+ * read ({@link isReadRefusal}), or a row answered without the field, gives
+ * `undefined`. A read that fails for any other reason is an error: it is thrown
+ * on, and the restore ends with it before it writes. The system's own read
+ * returns every stored one; a call with no context has no caller to read as,
+ * and may name all.
  */
 async function readableRecords(
-  this: Pick<RecycleBinRestoreHost, 'find'>,
+  this: Pick<RecycleBinRestoreHost, 'find' | 'logger'>,
   object: string,
   field: string,
   ids: readonly string[],
@@ -747,7 +749,11 @@ async function readableRecords(
   try {
     const rows = await this.find(object, { where: { id: { $in: [...ids] } }, fields: ['id', field], orderBy: [{ field }], limit: ids.length, context });
     return rows.every((row) => Object.prototype.hasOwnProperty.call(row, field)) ? new Set(rows.map((row) => String(row.id))) : undefined;
-  } catch {
+  } catch (error) {
+    if (!isReadRefusal(error)) throw error;
+    this.logger.debug(`[recycle-bin] the caller's read of '${object}' by '${field}' was refused, so the refusal of this restore names no parent`, {
+      object, field, error: (error as Error)?.message ?? String(error),
+    });
     return undefined;
   }
 }

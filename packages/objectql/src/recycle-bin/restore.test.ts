@@ -1085,9 +1085,20 @@ describe('a restore that would close a parent loop', () => {
   }
   const withoutRecord = (id: string) => (rows: Row[]) => rows.filter((r) => r.id !== id);
   const withoutParent = (rows: Row[]) => rows.map(({ parent: _parent, ...row }) => row);
-  /** The caller may not query the parent field: a read that sorts by it is refused, whatever it would find. */
+  /**
+   * The caller may not query the parent field: a read that sorts by it is refused, whatever it would find,
+   * with what plugin-security's `assertReadableQueryFields` throws (`PermissionDeniedError`).
+   */
   const parentNotQueryable = (rows: Row[], ast: any) => {
-    if (ast.orderBy?.some((by: any) => by.field === 'parent')) throw new Error('refused');
+    if (ast.orderBy?.some((by: any) => by.field === 'parent')) {
+      throw Object.assign(new Error(`[Security] Access denied: query on '${ast.object}' references field(s) not readable by the caller: parent.`), {
+        name: 'PermissionDeniedError',
+        code: 'PERMISSION_DENIED',
+        status: 403,
+        statusCode: 403,
+        details: { object: ast.object, fields: ['parent'], reason: 'field_predicate_denied' },
+      });
+    }
     return rows;
   };
   const valueOf = (made: Made, entryId: string, options: any = ORG1_USER) =>
@@ -1237,6 +1248,25 @@ describe('a restore that would close a parent loop', () => {
       );
       expect(await valueOf(made, entryId)).not.toHaveProperty('value');
     }
+  });
+
+  it('ends with the error of a read as the caller that fails for another reason, and writes nothing', async () => {
+    const { made, entryId } = await deleteMiddle();
+    await move(made, 'x', 'b');
+    const failure = Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+    const find = made.driver.find;
+    vi.spyOn(made.driver, 'find').mockImplementation(async (...args: unknown[]) => {
+      const [object, ast] = args as [string, any];
+      if (object === 'area' && ast.orderBy) throw failure;
+      return find.apply(made.driver, args);
+    });
+    const writes = ['create', 'update', 'delete'].map((verb) => vi.spyOn(made.driver, verb));
+    made.published.length = 0;
+
+    await expect(made.engine.restore(entryId, ORG1_USER)).rejects.toBe(failure);
+    expect(writes.map((spy) => spy.mock.calls)).toEqual([[], [], []]);
+    expect(entryOf(made.driver, 'a').id).toBe(entryId);
+    expect(made.published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
   });
 
   it('reads nothing as the caller when nothing is refused: the re-link comes straight after the check', async () => {
