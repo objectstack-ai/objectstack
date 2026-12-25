@@ -661,9 +661,10 @@ export interface IDataEngine {
    * **A throw is about the whole call**, and it says nothing about what was
    * stored. One record can cause it: a unique violation (`DUPLICATE_RECORD`), a
    * `beforeInsert` hook and an `afterInsert` hook are among the things that
-   * throw, and so is any other refusal by the store. A caller that wants one answer per record runs the call in a
-   * transaction or a savepoint, and inserts the records one by one once that
-   * has rolled back. The hooks then run a second time.
+   * throw, and so is any other refusal by the store. A caller that wants one
+   * answer per record runs the call in a transaction or a savepoint, and
+   * inserts the records one by one once that has rolled back. The hooks then
+   * run a second time.
    *
    * `ERR_SUMMARY_RECOMPUTE` is the exception: the records ARE stored, and the
    * error's `written` holds the outcomes the call would have answered.

@@ -416,11 +416,13 @@ describe('create_record over a list — values, names and refusals before any wr
     });
 
     it.each([
-        ['a value that cannot be computed', [{ name: 'a' }, { nickname: 'b' }], 2],
-        ['a value that is no list', { name: 'a' }, 0],
-        ['a list over the cap', Array.from({ length: 10_001 }, () => ({ name: 'a' })), 10_001],
-    ])('lets a fault path read that nothing was created after %s', async (_what, list, total) => {
+        ['a value that cannot be computed', [{ name: 'a' }, { nickname: 'b' }], 2, 'people'],
+        ['a value that is no list', { name: 'a' }, 0, 'people'],
+        ['a list over the cap', Array.from({ length: 10_001 }, () => ({ name: 'a' })), 10_001, 'people'],
+        ['a list expression that fails', [{ name: 'a' }], 0, 'people[7]'],
+    ])('lets a fault path read that nothing was created after %s', async (_what, list, total, collection) => {
         const crm = await boot('sqlite', {
+            config: { collection: cel(collection) },
             nodes: (enroll) => ({
                 nodes: [
                     { id: 'before', type: 'assignment', label: 'Before', config: { assignments: { enrolled: 'an earlier result' } } },

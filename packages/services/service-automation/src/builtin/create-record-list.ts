@@ -105,7 +105,14 @@ export async function createRecordList(
     const bind = (tally: ListTally): void => {
         if (cfg.outputVariable) variables.set(cfg.outputVariable, tally.result());
     };
-    const collection = resolveCollectionSlot(deps.engine, cfg.collection, variables, context);
+    let collection: unknown;
+    try {
+        collection = resolveCollectionSlot(deps.engine, cfg.collection, variables, context);
+    } catch (error) {
+        // Not before the expression, which may read that very variable.
+        bind(new ListTally(0));
+        throw error;
+    }
     if (!Array.isArray(collection)) {
         bind(new ListTally(0));
         return { success: false, error: `create_record '${node.id}': ${collectionNotAList(cfg.collection, collection)}` };
