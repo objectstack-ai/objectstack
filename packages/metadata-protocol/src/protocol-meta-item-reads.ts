@@ -58,6 +58,7 @@ import {
 import { packagelessContentPackage } from './protocol-environment-rows.js';
 import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { servedVersionToken } from './protocol-stored-overlay-reads.js';
 import { readEffectiveForms, type FormReadHost } from './protocol-form-reads.js';
 import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
 import {
@@ -836,7 +837,7 @@ export interface PrereadActiveRows {
     readonly rows: readonly StoredOverlayRow[];
 }
 
-export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'draftPublishJudgement' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'isStoredFlowEntryOfShippedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'readVersionToken' | 'registryMemberServedAt' | 'resolveAppPackageIdKey' | 'resolveCascadeDeleteObjects' | 'resolveDisabledActionsReader' | 'resolveFlowRegistrationReader' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'shippedArtifactsOf' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>, request: {
+export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'convertStoredItem' | 'declinesStoredRow' | 'draftPublishJudgement' | 'engine' | 'findPairAddedMemberRow' | 'findServedOverlayRow' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'isArtifactBacked' | 'isStoredEntryOfDeclinedName' | 'isStoredFlowEntryOfShippedName' | 'lookupArtifactItem' | 'overlayLockLayerAt' | 'packagelessAddress' | 'readItemActiveRows' | 'readItemFromMetadataService' | 'readVersionToken' | 'receiptVersion' | 'registryMemberServedAt' | 'resolveAppPackageIdKey' | 'resolveCascadeDeleteObjects' | 'resolveDisabledActionsReader' | 'resolveFlowRegistrationReader' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'servedLockState' | 'shippedArtifactsOf' | 'strictDraftReadAddress' | 'throwMetadataServiceUnavailable'>, request: {
         type: string, name: string, packageId?: string, state?: 'active' | 'draft', previewDrafts?: boolean,
         member?: string,
         /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
@@ -1881,7 +1882,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         editable: lockState.editable,
         deletable: lockState.deletable,
         resettable: lockState.resettable,
-        // [#22114] The active row's version token ({@link readVersionToken}).
+        // [#22114] The active row's version token ({@link readVersionToken}),
+        // [#44842] on the API faces made of the rows read above ({@link servedVersionToken}).
         // No row was found at any candidate this read consults — which
         // include the save's own address — so `null` needs no second read.
         // [#43523] …nor where another body is served in place of the row found.
@@ -1893,7 +1895,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             ? {}
             : {
                 version: storedRowServed && !servesInPlaceOfDeclinedRow
-                    ? await host.readVersionToken({ ...request, member }, 'active', packagelessBinding)
+                    ? await servedVersionToken(host, { ...request, member }, packagelessBinding, opts.face === undefined ? undefined : activeRows)
                     : null,
             }),
         ...trailers,
