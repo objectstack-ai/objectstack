@@ -74,7 +74,7 @@ export function ColumnChip({
   return (
     <div className="relative flex items-stretch">
       {dropBefore && (
-        <span className="pointer-events-none absolute -left-1 top-0 h-full w-0.5 rounded bg-primary" />
+        <span className="pointer-events-none absolute -start-1 top-0 h-full w-0.5 rounded bg-primary" />
       )}
       <div
         role="button"

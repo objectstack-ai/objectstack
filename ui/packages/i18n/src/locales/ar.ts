@@ -2521,7 +2521,7 @@ const ar = {
     },
     objectData: {
       badge: "البيانات",
-      description: "شريحة بيانات محددة عبر الرابط — غير مرتبطة بأي عرض محفوظ.",
+      description: "يعرض فقط السجلات المطابقة لعوامل التصفية أدناه.",
       filteredBy: "مُرشَّح حسب",
       removeFilter: "إزالة عامل التصفية {{field}}",
       saveAsView: "الحفظ كعرض",

@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, LookupValuePicker, Skeleton } from '@object-ui/components';
 import { ChevronDown, X, Plus } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
-import { isMultiValueField, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
+import { isMultiValueField, isViewFilterFieldReference, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import { ComponentRegistry } from '@object-ui/core';
 import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 // THE GATE the maintainer ruled onto `@object-ui/fields`' surface
@@ -985,7 +985,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
                 onChange={(value) => {
                   const arr = Array.isArray(value)
                     ? value
-                    : (value === undefined || value === null || value === '')
+                    : (value === undefined || value === null || value === '' || isViewFilterFieldReference(value))
                       ? []
                       : [value];
                   handleChange(f.field, arr);

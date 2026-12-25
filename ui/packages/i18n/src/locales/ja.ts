@@ -2313,7 +2313,7 @@ const ja = {
     },
     objectData: {
       badge: "データ",
-      description: "URL で定義されたデータの断面 — 保存済みビューには紐づいていません。",
+      description: "下の絞り込み条件に一致するレコードだけを表示しています。",
       filteredBy: "絞り込み条件",
       removeFilter: "絞り込み {{field}} を解除",
       saveAsView: "ビューとして保存",

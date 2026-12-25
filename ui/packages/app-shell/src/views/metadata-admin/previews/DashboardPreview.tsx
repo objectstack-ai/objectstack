@@ -305,7 +305,7 @@ function SelectedWidgetStrip({
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="flex-1 min-w-0 truncate text-left font-medium hover:underline"
+            className="flex-1 min-w-0 truncate text-start font-medium hover:underline"
             title={tr('engine.dashboardPreview.clickToRename', locale)}
           >
             {currentTitle || (
