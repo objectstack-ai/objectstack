@@ -589,6 +589,14 @@
  * The filter-bar FIELD list (`userFilters.fields`) is not judged here: it
  * offers a field to filter on, it does not filter.
  *
+ * ## [#45477] A filter that compares two fields
+ *
+ * A rule's `value` may name another field of the record (`{ $field: 'x' }`).
+ * That name is judged like a filter key (it exists on the object), and the pair
+ * by {@link FILTER_FIELD_COMPARISON_REFUSED}, `error`: the two are of one kind,
+ * and two amounts or two quantities are in one currency or unit. The whole
+ * judgement is `filter-field-comparison.ts`, shared with the page rule.
+ *
  * ## Skips — the same three every field-existence rule in this package takes
  *
  * Resolution is {@link resolveFieldPath}'s and its `unknowable` verdicts are
@@ -636,7 +644,8 @@ import {
   isJudgeableAggregateType,
   refusedAggregateRemedy,
 } from './aggregate-pair-verdict.js';
-import { walkFilterFieldKeys } from './filter-walk.js';
+import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
+import { walkFilterFieldKeys, type FilterFieldKey } from './filter-walk.js';
 import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
@@ -2411,6 +2420,24 @@ export function validateListViewFieldRefs(
       });
     };
 
+    // [#45477] The other half of a rule that compares two fields: the field its
+    // `value` names exists, and the two may be compared. A formula on the left
+    // is `checkFilterVirtual`'s, which says it once.
+    const checkComparedWith = (field: string, comparedWith: FilterFieldKey['comparedWith'], filterWhere: string): void => {
+      if (!comparedWith) return;
+      check(comparedWith.field, bound, 'error', filterWhere, comparedWith.path, 'the field compared with', 'filter');
+      if (resolvesToVirtualField(resolveFieldPath(graph, bound, field))) return;
+      const refusal = fieldComparisonRefusal(graph, bound, field, comparedWith.field);
+      if (!refusal) return;
+      findings.push({
+        severity: 'error',
+        rule: FILTER_FIELD_COMPARISON_REFUSED,
+        where: filterWhere,
+        path: comparedWith.path,
+        ...refusal,
+      });
+    };
+
     // [#43834] `related` judges a key on a field of a related record; only the
     // view's own filter has one, since a preset is sent as it is written.
     const checkFilter = (
@@ -2420,7 +2447,8 @@ export function validateListViewFieldRefs(
       related?: (field: unknown) => ReturnType<typeof relatedCondition>,
     ): void => {
       if (filter === undefined || filter === null) return;
-      walkFilterFieldKeys(filter, filterPath, ({ field, path: at }) => {
+      walkFilterFieldKeys(filter, filterPath, ({ field, path: at, comparedWith }) => {
+        checkComparedWith(field, comparedWith, filterWhere);
         const verdict = related?.(field);
         if (verdict === 'served') return;
         if (verdict !== undefined) {

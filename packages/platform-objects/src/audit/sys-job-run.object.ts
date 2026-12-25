@@ -44,6 +44,22 @@ export const SysJobRun = ObjectSchema.create({
   nameField: 'job_name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['job_name', 'status', 'started_at', 'duration_ms', 'attempt'],
 
+  // The Setup entry Job Runs opens this view, and the notice about a job that
+  // keeps failing links to it, filtered by the job (#45484): newest first, with
+  // the error in the list.
+  listViews: {
+    recent: {
+      type: 'grid',
+      name: 'recent',
+      label: 'Recent',
+      data: { provider: 'object', object: 'sys_job_run' },
+      columns: ['job_name', 'status', 'started_at', 'duration_ms', 'attempt', 'trigger', 'error'],
+      sort: [{ field: 'started_at', order: 'desc' }],
+      pagination: { pageSize: 50 },
+      emptyState: { title: 'No job runs', message: 'No background job has run yet.' },
+    },
+  },
+
   fields: {
     id: Field.text({ label: 'Run ID', required: true, readonly: true, group: 'System' }),
 
