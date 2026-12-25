@@ -340,9 +340,9 @@ function withoutRefusedPairs<T extends Record<string, any>>(face: T, mayWrite: F
  * this person may write (objectstack#45325). The save leaves a refused field
  * out, so a pick that filled it would show a value nobody stores.
  *
- * - Only the person's permission is asked (`mayWrite`, the predicate the save
- *   strips by). A field the author locked (`readonly`, `readonlyWhen`) keeps
- *   its pair: a pick is how such a field gets its value.
+ * - Only the person's permission is asked: `mayWrite`, the predicate the save
+ *   strips by. A field only the author locked (`readonly` in the layout,
+ *   `readonlyWhen`) keeps its pair, and a pick still fills it.
  * - The pair is dropped before the lookup is stamped, so every reader of the
  *   declaration agrees: a pick, the fill of a create form's opening value and
  *   the currency judgement of the other targets. A refused target the form
