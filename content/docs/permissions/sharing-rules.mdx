@@ -542,6 +542,16 @@ and the rule backfill re-derives the grants of one that is switched on
 `plugin-sharing/src/sharing-plugin.ts`). Sending the same switch again re-runs
 the reconcile without waiting for a restart.
 
+### Where an administrator sees declared rules
+
+Setup → Sharing Rules lists the organization's own rules only. When installed
+apps have sharing rules in force, a line above the list says how many, and an
+administrator who can open Studio follows its link to Studio's list of sharing
+rules across every package. A disabled app's rules, and a rule that is switched
+off, are not counted. The line needs read access to `sys_metadata_activation`,
+where those switches are kept: an administrator without it sees no line, so an
+empty list is not proof that nothing is in force.
+
 ### There is no "share every record" rule
 
 The predicate is **mandatory on every authoring path**, whether you declare
