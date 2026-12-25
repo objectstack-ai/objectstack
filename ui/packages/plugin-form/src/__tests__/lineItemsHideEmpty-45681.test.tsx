@@ -16,7 +16,7 @@
  * flight, a failed read, no parent. None of them may read as "no lines".
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor, screen, act } from '@testing-library/react';
+import { render, cleanup, waitFor, screen } from '@testing-library/react';
 import React from 'react';
 import { SchemaRenderer, SchemaRendererProvider, PrintPageProvider } from '@object-ui/react';
 import { preloadGridField } from '@object-ui/fields';
@@ -65,8 +65,6 @@ function draw(find: () => Promise<unknown>, over: Record<string, unknown> = {}, 
   return adapter;
 }
 
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -90,36 +88,33 @@ describe('record:line_items with hideEmpty', () => {
   });
 
   it('draws the block while the lines are loading', async () => {
-    draw(() => new Promise(() => undefined));
-    await settle();
+    const adapter = draw(() => new Promise(() => undefined));
+    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
+    expect(screen.getByText('Loading…')).toBeTruthy();
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 
   it('draws the block when the lines could not be read', async () => {
-    const adapter = draw(() => Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 })));
-    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
-    await settle();
+    draw(() => Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 })));
+    await waitFor(() => expect(document.querySelector('[data-testid="md-lines-load-failed"]')).not.toBeNull());
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 
   it('draws the block when there is no record to read the lines of', async () => {
     draw(NONE, { parentId: undefined });
-    await settle();
+    await screen.findByText(/save the record/i);
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 
   it('CONTROL: without the key, an empty table is drawn with its title', async () => {
-    const adapter = draw(NONE, { hideEmpty: undefined });
-    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
-    await settle();
+    draw(NONE, { hideEmpty: undefined });
+    expect(await screen.findByRole('table')).toBeTruthy();
     expect(screen.getByText(TITLE)).toBeTruthy();
-    expect(screen.getByRole('table')).toBeTruthy();
   });
 
   it('CONTROL: a table that takes input keeps its way to the first line', async () => {
-    const adapter = draw(NONE, { readonly: undefined });
-    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
-    await settle();
+    draw(NONE, { readonly: undefined });
+    expect(await screen.findByRole('button', { name: /add/i })).toBeTruthy();
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 });
