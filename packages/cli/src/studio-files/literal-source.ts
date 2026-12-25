@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A definition file read and written as plain values: `export const NAME = { … }`.
+ * A definition file read and written as plain values: `export const NAME = { … }`,
+ * for an object inside `ObjectSchema.create( … )`.
  *
  * Read with the TypeScript parser and never evaluated. Only a literal is read
  * (objects, arrays, strings, numbers, booleans, `null`), so a file that computes
@@ -100,6 +101,14 @@ export function exportedExpression(source: ts.SourceFile, name: string): ts.Expr
     }
   }
   return undefined;
+}
+
+/** Whether `import { exported as local } from 'from'` is one of the file's imports. */
+export function importsName(source: ts.SourceFile, from: string, exported: string, local: string): boolean {
+  return source.statements.some((statement) => ts.isImportDeclaration(statement)
+    && ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text === from
+    && statement.importClause?.namedBindings !== undefined && ts.isNamedImports(statement.importClause.namedBindings)
+    && statement.importClause.namedBindings.elements.some((e) => e.name.text === local && (e.propertyName ?? e.name).text === exported));
 }
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;

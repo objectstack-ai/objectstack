@@ -92,6 +92,27 @@ describe('publishing', () => {
     `);
   });
 
+  it('declares an object with `ObjectSchema.create`, the one shape of an object file, and a view or an app as a typed literal', () => {
+    expect(FULL[OBJECT_FILE]).toBe(`import { ObjectSchema } from '@objectstack/spec/data';
+
+export const leave_request = ObjectSchema.create({
+  name: 'leave_request',
+  label: 'Leave Request',
+  fields: {
+    name: {
+      type: 'text',
+      label: 'Name',
+    },
+    days: {
+      type: 'number',
+      label: 'Days',
+    },
+  },
+});
+`);
+    expect(FULL['apps/leave_app.app.ts']).toContain('export const leave_app: UI.App = {');
+  });
+
   it('touches only the file of the item that changes, and only the change in it', () => {
     const served = { ...REQUEST, isSystem: false, _packageId: 'com.acme.leave', fields: { ...REQUEST.fields, created_at: { type: 'datetime', system: true } } };
     const writes = plan(FULL, [item('object', 'leave_request', { ...served, label: 'Leave' }, served)]);
@@ -164,6 +185,15 @@ describe('a file that holds more than plain values', () => {
   ])('is refused, naming the file: %s', (_name, text) => {
     const files = { ...FULL, [OBJECT_FILE]: FULL[OBJECT_FILE]!.replace("label: 'Leave Request'", text) };
     expect(refusal(files)).toMatchObject({ code: 'ITEM_LOCKED', status: 409, message: expect.stringContaining(`${WHERE}/${OBJECT_FILE}`) });
+  });
+
+  it.each([
+    ['a plain literal', (text: string) => text.replace('ObjectSchema.create({', '{').replace('});', '};'), 'ObjectSchema.create( … )'],
+    ['a function of the same name from elsewhere', (text: string) => text.replace("'@objectstack/spec/data'", "'./own.js'"), 'is not a plain value'],
+  ])('is refused when an object is declared as %s', (_name, rewrite, said) => {
+    const files = { ...FULL, [OBJECT_FILE]: rewrite(FULL[OBJECT_FILE]!) };
+    expect(refusal(files)).toMatchObject({ code: 'ITEM_LOCKED', message: expect.stringContaining(said) });
+    expect(plan(files, [item('object', 'leave_request', REQUEST, REQUEST)])).toEqual({});
   });
 
   it('is left alone by a publish that changes nothing in it', () => {

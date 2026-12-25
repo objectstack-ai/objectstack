@@ -384,6 +384,10 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+        // Nothing in the config says these are in the build (#45442).
+        if (loaded.packageFolders.length > 0) {
+          printInfo(`Loaded with no import in ${path.basename(absolutePath)}: ${loaded.packageFolders.join(', ')}. To leave one out, rename its folder.`);
+        }
       }
       // 1c. A metadata file no import reaches — the call `os validate` makes at
       //     its step 1c. Reports, never refuses.
@@ -1691,6 +1695,7 @@ export default class Compile extends Command {
           success: true,
           output: artifactPath,
           size: jsonContent.length,
+          packageFolders: loaded.packageFolders,
           handlersBundled: lowering.count,
           runtimeModule: runtimeBundle?.outputFileName ?? null,
           runtimeModuleSize: runtimeBundle?.size ?? 0,

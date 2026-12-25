@@ -231,15 +231,18 @@ with the name of the item or the file:
 - anything other than an object, a list view or an app in such a package;
 - a file that changed after you opened your draft of it;
 - a file that holds more than plain values, such as a function or a variable.
-  Edit that one by hand.
+  Edit that one by hand;
+- an object that is not declared with `ObjectSchema.create({ … })`, the shape
+  Studio writes. Wrap its definition in that call.
 
 Packages that were already in the database stay there. The flag needs a project
 (`objectstack.config.ts`) and does not combine with `--artifact`.
 
 A package folder, `packages/<id>/index.ts` that ends in
 `export default defineStack({ manifest: { id: '<id>', … } })`, is loaded by
-every command that reads the project, with or without the flag. An error in it
-fails the build, as an error in the config does. To keep such a folder out of
+every command that reads the project, with or without the flag. `os build` and
+`os dev` name each one that `objectstack.config.ts` does not import. An error in
+it fails the build, as an error in the config does. To keep such a folder out of
 the project, rename it.
 
 Every other folder is left out, and none of its code runs. You see a warning if

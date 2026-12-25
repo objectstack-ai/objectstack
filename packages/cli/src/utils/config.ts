@@ -88,6 +88,12 @@ export interface LoadedConfig {
    * bundle and are not listed.
    */
   loadedFiles: readonly string[];
+  /**
+   * The package folders that are part of the project with no import in the
+   * config (`packages/com.acme.leave`), which `os build` and `os dev` name:
+   * nothing in the config says they are there.
+   */
+  packageFolders: readonly string[];
 
   /**
    * What became of the hook, action and job definitions whose `handler` is a
@@ -826,7 +832,7 @@ export async function bundleConfigModule(
   absolutePath: string,
   plugins?: Plugin[],
   overlay?: FileOverlay,
-): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports }> {
+): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports; packageFolders?: string[] }> {
   const overlaid = overlay ? [fileOverlayPlugin(overlay)] : [];
   const own = await bundleModule(absolutePath, [...(plugins ?? []), ...overlaid]);
   if (plugins?.length) return own;
@@ -854,6 +860,7 @@ export async function bundleConfigModule(
     return own;
   }
   const stacks: ObjectStackDefinition[] = [];
+  const packageFolders: string[] = [];
   const loadedFiles = [...own.loadedFiles];
   const logicExports = new Map(own.logicExports);
   for (const directory of directories) {
@@ -870,13 +877,14 @@ export async function bundleConfigModule(
       continue;
     }
     stacks.push(exported as ObjectStackDefinition);
+    packageFolders.push(`${PACKAGES_DIRECTORY}/${directory.id}`);
     loadedFiles.push(...loaded.loadedFiles);
     for (const [value, from] of loaded.logicExports) logicExports.set(value, from);
   }
   if (stacks.length === 0) return own;
   // The project's own stack last: the artifact keeps its identity (`manifest`).
   const composed = composeStacks([...stacks, base as ObjectStackDefinition], { manifest: 'preserve' });
-  return { mod: { ...own.mod, default: composed }, loadedFiles, logicExports };
+  return { mod: { ...own.mod, default: composed }, loadedFiles, logicExports, packageFolders };
 }
 
 /**
@@ -1006,7 +1014,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   const absolutePath = resolveConfigPath(source);
   const start = Date.now();
 
-  const { mod, loadedFiles, logicExports } = await bundleConfigModule(
+  const { mod, loadedFiles, logicExports, packageFolders = [] } = await bundleConfigModule(
     absolutePath,
     options?.authoredSource ? [authoredSourcePlugin(absolutePath)] : undefined,
     options?.overlay,
@@ -1092,6 +1100,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
     stackProvenance,
     stackConversions,
     loadedFiles,
+    packageFolders,
     handlerBundling,
   };
 }

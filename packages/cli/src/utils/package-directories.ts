@@ -24,7 +24,7 @@ import path from 'node:path';
 import type { Plugin } from 'esbuild';
 import ts from 'typescript';
 import { MANIFEST_ID_PATTERN } from '@objectstack/spec/kernel';
-import { exportedExpression, parseSource, propertyKey, unwrapExpression } from '../studio-files/literal-source.js';
+import { exportedExpression, importsName, parseSource, propertyKey, unwrapExpression } from '../studio-files/literal-source.js';
 
 /** Where a project keeps its packages, relative to its config. */
 export const PACKAGES_DIRECTORY = 'packages';
@@ -97,12 +97,7 @@ export function declaredPackageId(file: string, text: string): string | undefine
   const exported = exportedExpression(source, 'default');
   const call = exported && unwrapExpression(exported);
   if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.arguments.length !== 1) return undefined;
-  const callee = call.expression.text;
-  const isDefineStack = source.statements.some((statement) => ts.isImportDeclaration(statement)
-    && ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text === '@objectstack/spec'
-    && statement.importClause?.namedBindings !== undefined && ts.isNamedImports(statement.importClause.namedBindings)
-    && statement.importClause.namedBindings.elements.some((e) => e.name.text === callee && (e.propertyName ?? e.name).text === 'defineStack'));
-  if (!isDefineStack) return undefined;
+  if (!importsName(source, '@objectstack/spec', 'defineStack', call.expression.text)) return undefined;
   const manifest = valueOf(call.arguments[0]!, 'manifest');
   const id = manifest && valueOf(manifest, 'id');
   return id && ts.isStringLiteralLike(id) ? id.text : undefined;

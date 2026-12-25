@@ -19,7 +19,7 @@ import ts from 'typescript';
 import type { PackageSourceChange, PackageSourceItem, PackageSourceItemRef } from '@objectstack/metadata-protocol';
 import { PackageSourceRefusal } from '@objectstack/metadata-protocol';
 import {
-  commentInside, exportedExpression, literalOf, NotLiteral, parseSource, printKey, printLiteral, printString,
+  commentInside, exportedExpression, importsName, literalOf, NotLiteral, parseSource, printKey, printLiteral, printString,
   propertyKey, sameLiteral, unwrapExpression, type Literal,
 } from './literal-source.js';
 import { mergeAuthored, withoutPlatformKeys } from './merge.js';
@@ -36,21 +36,25 @@ interface ItemKind {
   readonly collection: 'objects' | 'views' | 'apps';
   readonly suffix: string;
   readonly importLine: string;
-  readonly type: string;
+  /** A new file's statement for the definition `literal` spells. */
+  readonly declare: (local: string, literal: string) => string;
 }
+
+const typed = (type: string) => (local: string, literal: string): string => `export const ${local}: ${type} = ${literal};`;
 
 const KINDS: Readonly<Record<string, ItemKind>> = {
   object: {
     collection: 'objects', suffix: 'object',
-    importLine: "import type * as Data from '@objectstack/spec/data';", type: 'Data.ServiceObject',
+    importLine: "import { ObjectSchema } from '@objectstack/spec/data';",
+    declare: (local, literal) => `export const ${local} = ObjectSchema.create(${literal});`,
   },
   view: {
     collection: 'views', suffix: 'view',
-    importLine: "import type * as UI from '@objectstack/spec/ui';", type: 'UI.ListView',
+    importLine: "import type * as UI from '@objectstack/spec/ui';", declare: typed('UI.ListView'),
   },
   app: {
     collection: 'apps', suffix: 'app',
-    importLine: "import type * as UI from '@objectstack/spec/ui';", type: 'UI.App',
+    importLine: "import type * as UI from '@objectstack/spec/ui';", declare: typed('UI.App'),
   },
 };
 
@@ -161,12 +165,30 @@ function listedViews(entry: Entry): ListedViews | undefined {
 
 interface Located { readonly file: string; readonly exported: string }
 
-function readable(texts: PackageTexts, at: Located): { source: ts.SourceFile; expression: ts.Expression } | undefined {
+interface Definition {
+  readonly source: ts.SourceFile;
+  /** What the definition says: the argument of `ObjectSchema.create( … )`, or the exported value itself. */
+  readonly expression: ts.Expression;
+  /** Whether it is the argument of `ObjectSchema.create( … )`, the one shape of a `*.object.ts` (#17418). */
+  readonly created: boolean;
+}
+
+function readable(texts: PackageTexts, at: Located): Definition | undefined {
   const text = texts.get(at.file);
   if (text === undefined) return undefined;
   const source = parseSource(at.file, text);
-  const expression = exportedExpression(source, at.exported);
-  return expression ? { source, expression } : undefined;
+  const exported = exportedExpression(source, at.exported);
+  if (!exported) return undefined;
+  const argument = createArgument(source, unwrapExpression(exported));
+  return { source, expression: argument ?? exported, created: argument !== undefined };
+}
+
+/** The one argument of `ObjectSchema.create( … )`, where `ObjectSchema` is the one `@objectstack/spec/data` exports. */
+function createArgument(source: ts.SourceFile, call: ts.Expression): ts.Expression | undefined {
+  if (!ts.isCallExpression(call) || call.arguments.length !== 1) return undefined;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'create' || !ts.isIdentifier(callee.expression)) return undefined;
+  return importsName(source, '@objectstack/spec/data', 'ObjectSchema', callee.expression.text) ? call.arguments[0] : undefined;
 }
 
 /** What a file holds beside the plain definition of one item, `undefined` when that is all: deleting the item deletes the file. */
@@ -206,6 +228,7 @@ function locate(texts: PackageTexts, entry: Entry, item: PackageSourceItemRef): 
 function nameIn(texts: PackageTexts, at: Located): string | undefined {
   const found = readable(texts, at);
   const value = found && unwrapExpression(found.expression);
+  // Another factory's argument too: the name says which item a file of code defines.
   const literal = value && ts.isCallExpression(value) && value.arguments[0] ? unwrapExpression(value.arguments[0]) : value;
   if (!literal || !ts.isObjectLiteralExpression(literal)) return undefined;
   const name = propertyOf(literal, 'name')?.initializer;
@@ -314,7 +337,7 @@ export function planPackageWrite(texts: PackageTexts, change: Pick<PackageSource
       }
       const kind = KINDS[item.type]!;
       const local = newLocal(item);
-      writes.set(file, `${kind.importLine}\n\nexport const ${local}: ${kind.type} = ${printLiteral(authoredDraft)};\n`);
+      writes.set(file, `${kind.importLine}\n\n${kind.declare(local, printLiteral(authoredDraft))}\n`);
       added.set(local, { file, collection: kind.collection });
       return local;
     }
@@ -338,6 +361,14 @@ export function planPackageWrite(texts: PackageTexts, change: Pick<PackageSource
     }
     const merged = mergeAuthored(authored, authoredServed, authoredDraft);
     if (printLiteral(merged) === printLiteral(authored)) return found.local;
+    if (item.type === 'object' && !current.created) {
+      return refuse(
+        'file-holds-code',
+        `Cannot change object '${item.name}': ${target} does not declare it with \`ObjectSchema.create({ … })\`, the one shape of an object file. `
+          + "Wrap the definition in `ObjectSchema.create( … )`, drop its type annotation, and import `ObjectSchema` from '@objectstack/spec/data'.",
+        item,
+      );
+    }
     const comment = commentInside(current.expression);
     if (comment) return code(comment.message);
     const literal = unwrapExpression(current.expression);

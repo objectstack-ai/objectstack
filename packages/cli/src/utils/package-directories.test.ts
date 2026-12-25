@@ -18,6 +18,8 @@ const manifest = (id: string, namespace: string): string =>
 const stack = (id: string, namespace: string, rest = ''): string =>
   `import { defineStack } from '@objectstack/spec';\nexport default defineStack({ ${manifest(id, namespace)}, ${rest} });\n`;
 const object = (name: string): string => `{ name: '${name}', label: '${name}', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }`;
+const objectFile = (name: string): string =>
+  `import { ObjectSchema } from '@objectstack/spec/data';\nexport const leave_request = ObjectSchema.create(${object(name)});\n`;
 
 const roots: string[] = [];
 function project(files: Record<string, string>): { root: string; config: string } {
@@ -36,7 +38,7 @@ const LEAVE = {
 import { leave_request } from './objects/leave_request.object.js';
 export default defineStack({ ${manifest('com.acme.leave', 'leave')}, objects: [leave_request] });
 `,
-  'packages/com.acme.leave/objects/leave_request.object.ts': `export const leave_request = ${object('leave_request')} as const;\n`,
+  'packages/com.acme.leave/objects/leave_request.object.ts': objectFile('leave_request'),
 };
 /** The objects a stack defines, whichever of its packages holds them. */
 const names = (config: any): string[] => [config, ...(config.packages ?? []).flatMap((p: any) => [p, p.manifest])]
@@ -49,8 +51,9 @@ afterAll(() => { for (const root of roots) fs.rmSync(root, { recursive: true, fo
 
 describe('packages/ID of a project', () => {
   it('is part of what the config loads, and the project keeps its own identity', async () => {
-    const { config } = await loadConfig(project({ ...CONFIG, ...LEAVE }).config);
+    const { config, packageFolders } = await loadConfig(project({ ...CONFIG, ...LEAVE }).config);
     expect(names(config)).toEqual(['desk_note', 'leave_request']);
+    expect(packageFolders).toEqual(['packages/com.acme.leave']);
     expect(config.manifest.id).toBe('com.acme.desk');
     expect(config.packages.map((p: any) => p.manifest.id).sort()).toEqual(['com.acme.desk', 'com.acme.leave']);
   });
@@ -63,7 +66,7 @@ describe('packages/ID of a project', () => {
   });
 
   it('is not loaded twice when the config imports it', async () => {
-    const { config } = await loadConfig(project({
+    const { config, packageFolders } = await loadConfig(project({
       ...LEAVE,
       'objectstack.config.ts': `import { composeStacks, defineStack } from '@objectstack/spec';
 import leave from './packages/com.acme.leave/index.js';
@@ -71,6 +74,7 @@ export default composeStacks([leave, defineStack({ ${manifest('com.acme.desk', '
 `,
     }).config);
     expect(names(config)).toEqual(['leave_request']);
+    expect(packageFolders).toEqual([]);
   });
 
   // A project may have such a folder for a reason of its own. It built before
@@ -117,7 +121,7 @@ export default composeStacks([leave, defineStack({ ${manifest('com.acme.desk', '
     const { root, config: file } = project({ ...CONFIG, ...LEAVE });
     const at = (name: string): string => path.join(root, 'packages', name);
     const overlay = {
-      [at('com.acme.leave/objects/leave_request.object.ts')]: `export const leave_request = ${object('leave_day')} as const;\n`,
+      [at('com.acme.leave/objects/leave_request.object.ts')]: objectFile('leave_day'),
       [at('com.acme.new/index.ts')]: stack('com.acme.new', 'new', `objects: [${object('new_thing')}]`),
     };
     expect(names((await loadConfig(file, { overlay })).config)).toEqual(['desk_note', 'leave_day', 'new_thing']);

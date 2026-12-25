@@ -5,6 +5,7 @@
 '@objectstack/objectql': patch
 '@objectstack/runtime': patch
 '@object-ui/app-shell': patch
+'create-objectstack': patch
 ---
 
 feat(cli): Studio can keep a new application package in the project's files (`os dev --studio-files`)
@@ -21,9 +22,9 @@ With it, in a project made by `create-objectstack`:
 - **The running server serves the files.** A publish, or an edit made by hand, is served with no restart and the records are kept.
 - **`os build`** includes the package.
 
-Refused, naming the item or the file: another metadata type; a file changed since the draft was opened; a file that holds more than plain values. Deleting or renaming the whole package is refused as well: change its files. Disabling it works as before.
+Refused, naming the item or the file: another metadata type; a file changed since the draft was opened; a file that holds more than plain values; an object file that does not use `ObjectSchema.create({ … })`, the shape Studio writes. Deleting or renaming the whole package is refused as well: change its files. Disabling it works as before.
 
-**A package folder is part of the project, with or without the switch.** `packages/ID/index.ts` that ends in `export default defineStack({ manifest: { id: 'ID', … } })` is loaded by `os build`, `os validate`, `os dev`, `os serve` and the other commands that read `objectstack.config.ts`, and `os dev` rebuilds when it changes. Loading it with no line in the config is new, so an error in such a package now fails the build as an error in the config does. If you have such a folder and do not want it in the project, rename it.
+**A package folder is part of the project, with or without the switch.** `packages/ID/index.ts` that ends in `export default defineStack({ manifest: { id: 'ID', … } })` is loaded by `os build`, `os validate`, `os dev`, `os serve` and the other commands that read `objectstack.config.ts`, and `os dev` rebuilds when it changes. Loading it with no line in the config is new, so an error in such a package now fails the build as an error in the config does. `os build` and `os dev` name each such folder the config does not import (`packageFolders` in `os build --json`). If you have one and do not want it in the project, rename it.
 
 Any other folder there is left out and the project builds as before. The declaration is read from the text, so no code of a folder that is left out runs. A folder named like a package id (`packages/com.acme.old`) gets a warning when its `index.ts` declares another id or no package, or when `objectstack.config.ts` exports a plain object instead of what `defineStack` returns. `packages/web` is not looked at, and a file the config already imports is not loaded twice.
 
