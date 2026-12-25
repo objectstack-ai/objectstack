@@ -250,6 +250,7 @@ import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
+import { moveApproverGroups, type ApproverGroups } from './approval-service/approver-groups.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
 import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
@@ -6374,16 +6375,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertReassignTargetResolves(to, raw.organization_id ?? null);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     const now = this.clock.now().toISOString();
-    // per_group / quorum (#3266): carry the delegated slot's group membership to
-    // the new approver in the snapshot, so their approval still counts for the
-    // original group.
+    // The tally counts against the open-time snapshot, so every slot this call
+    // takes off the slate leaves the snapshot too, and the new approver counts
+    // for all of them (`approval-service/approver-groups.ts`).
     let configPatch: Record<string, unknown> = {};
     try {
       const cfg = parseJson<any>(raw.node_config_json, null);
-      const groups = cfg?.__approverGroups as Record<string, string[]> | undefined;
-      if (groups && groups[from] && !groups[to]) {
-        groups[to] = groups[from];
-        delete groups[from];
+      const groups = cfg?.__approverGroups as ApproverGroups | undefined;
+      if (groups && moveApproverGroups(groups, pending.filter((a) => !next.includes(a)), to)) {
         configPatch = { node_config_json: JSON.stringify(cfg) };
       }
     } catch { /* snapshot left untouched on parse failure */ }
@@ -6396,7 +6395,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // hands over no slot, and its row names none.
     const handedOver: Array<string | null> = replaced ? (replaced.length ? replaced : [null]) : [from];
     // A slot that moved with nobody on its trail is taken back. Several rows are
-    // ONE write, so a failure leaves none of them behind.
+    // ONE write, so a failure leaves none of them behind. That relies on the
+    // driver's `bulkCreate`: without one, the engine writes each row by itself.
     await recordClaimedAction(this.transitions, claim, { kind: 'reassign', actorId: recordedActor(context) }, async () => {
       const rows = await Promise.all(handedOver.map((slotAddress) => this.display.actionRow(raw, {
         id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
