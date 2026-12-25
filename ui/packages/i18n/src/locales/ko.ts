@@ -854,6 +854,7 @@ const ko = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "조회 권한 없음",
+      fieldGone: "{{column}}(필드가 더 이상 없음)",
       sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2361,7 +2362,7 @@ const ko = {
     },
     objectData: {
       badge: "데이터",
-      description: "URL로 정의된 데이터 구간 — 저장된 뷰에 연결되어 있지 않습니다.",
+      description: "아래 필터 조건에 맞는 레코드만 표시합니다.",
       filteredBy: "필터 조건",
       removeFilter: "필터 {{field}} 제거",
       saveAsView: "뷰로 저장",

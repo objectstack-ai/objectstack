@@ -1525,6 +1525,8 @@ export interface ImportJobProgressInfo {
   undo?: ImportJobProgress['undo'];
   /** Failure detail when `status === 'failed'`. */
   error?: string;
+  /** Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`. */
+  code?: ImportJobProgress['code'];
   /** ISO-8601 start timestamp. */
   startedAt?: string;
   /** ISO-8601 completion timestamp. */

@@ -81,6 +81,8 @@ const zhHant = {
       importComplete: '匯入完成',
       importPartial: '匯入完成，但有錯誤',
       importFailed: '匯入失敗',
+      importInterrupted: '匯入在完成前中斷，至少已處理 {{processed}}/{{total}} 行。已寫入的行會保留，之後的行可能未匯入。',
+      importInterruptedUndo: '可以撤銷此次匯入：重新開啟此對話方塊，選擇“歷史”，再選擇“撤銷匯入”。',
       imported: '已匯入 {{count}} 條',
       skippedCount: '已跳過 {{count}} 條',
       moreErrors: '…還有 {{count}} 個錯誤',

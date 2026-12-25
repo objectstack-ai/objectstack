@@ -213,7 +213,7 @@ export function StudioTranslationTable({
             {tFormat('engine.studio.translationTable.count', locale, { untranslated, total })}
           </p>
         )}
-        <label className="ml-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
+        <label className="ms-auto inline-flex items-center gap-2 text-xs text-muted-foreground">
           <Switch
             data-testid="studio-translation-only-missing"
             checked={onlyMissing}
@@ -312,7 +312,7 @@ function TranslationGroup({
         <span className="text-sm font-medium">{named || item}</span>
         {named && named !== item && <code className="font-mono text-[11px] text-muted-foreground">{item}</code>}
         {missing > 0 && (
-          <span className="ml-auto text-[11px] text-amber-700 dark:text-amber-300">
+          <span className="ms-auto text-[11px] text-amber-700 dark:text-amber-300">
             {tFormat('engine.studio.translationTable.groupMissing', locale, { count: missing })}
           </span>
         )}

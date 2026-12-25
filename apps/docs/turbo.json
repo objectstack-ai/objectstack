@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "env": ["OS_DOCS_CHANNEL"]
+      "env": ["OS_DOCS_CHANNEL", "OS_DOCS_OTHER_CHANNEL_FILE"]
     }
   }
 }

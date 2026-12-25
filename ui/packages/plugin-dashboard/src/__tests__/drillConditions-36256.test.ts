@@ -4,7 +4,7 @@
  * filter where none can.
  */
 import { describe, it, expect } from 'vitest';
-import { drillListConditions, measuredFieldsOf } from '../drillConditions';
+import { drillColumnFields, drillListConditions, measuredFieldsOf, withoutRecordIdLeg } from '../drillConditions';
 
 const rows = (filter: Record<string, unknown>) =>
   drillListConditions(filter).chips.conditions.map(({ field, operator, value }) => ({ field, operator, value }));
@@ -139,5 +139,65 @@ describe('measuredFieldsOf', () => {
   it('names the fields a measure scope says hold a value', () => {
     expect(measuredFieldsOf({ $and: [{ stage: 'won' }, { amount: { $null: false } }] })).toEqual(['amount']);
     expect(measuredFieldsOf({})).toEqual([]);
+  });
+});
+
+describe('what only counting states (objectstack#44995)', () => {
+  const counted = new Set(['item']);
+
+  it("keeps a counted field's 「is not null」 in the base filter, never as a chip", () => {
+    const { chips, rest, quietFields } = drillListConditions(
+      { $and: [{ priority: 'high' }, { item: { $null: false } }] },
+      { countedFields: counted },
+    );
+    expect(chips.conditions.map((c) => c.field)).toEqual(['priority']);
+    expect(rest).toEqual({ item: { $null: false } });
+    expect(quietFields).toEqual(['item']);
+  });
+
+  it('does not silence a counted field the base filter says more about', () => {
+    const { quietFields } = drillListConditions(
+      { $and: [{ item: { $null: false } }, { item: { $regex: 'x' } }] },
+      { countedFields: counted },
+    );
+    expect(quietFields).toBeUndefined();
+  });
+
+  it('keeps every other condition a chip: another field, another operator', () => {
+    const { chips, rest } = drillListConditions(
+      { $and: [{ warehouse: { $null: false } }, { item: { $null: true } }, { item: 'i1' }] },
+      { countedFields: counted },
+    );
+    expect(chips.conditions.map((c) => [c.field, c.operator])).toEqual([
+      ['warehouse', 'is_not_null'],
+      ['item', 'is_null'],
+      ['item', 'equals'],
+    ]);
+    expect(rest).toBeUndefined();
+  });
+
+  it('drops 「id is not null」 where it is ANDed, and nothing else', () => {
+    const leg = { id: { $null: false } };
+    expect(withoutRecordIdLeg(leg)).toBeUndefined();
+    expect(withoutRecordIdLeg({ status: 'open', ...leg })).toEqual({ status: 'open' });
+    expect(withoutRecordIdLeg({ $and: [{ status: 'open' }, leg] })).toEqual({ $and: [{ status: 'open' }] });
+    expect(withoutRecordIdLeg({ $and: [leg] })).toBeUndefined();
+    for (const kept of [
+      { id: { $null: true } },
+      { id: 'a' },
+      { id: { $null: false, $ne: 'a' } },
+      { $or: [leg, { status: 'open' }] },
+      { $not: leg },
+      { account: leg },
+      { $and: [{ status: 'open' }] },
+      [{ field: 'id', operator: 'is_not_null' }],
+      undefined,
+    ]) expect(withoutRecordIdLeg(kept)).toBe(kept);
+  });
+
+  it('gives no column to the record id or a hidden field', () => {
+    const definition = { fields: { status: {}, base_quantity: { hidden: true } } };
+    expect(drillColumnFields(['status', 'id', 'base_quantity', 'amount'], definition)).toEqual(['status', 'amount']);
+    expect(drillColumnFields(['id', 'amount'], null)).toEqual(['amount']);
   });
 });

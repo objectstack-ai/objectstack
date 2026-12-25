@@ -830,6 +830,7 @@ const zhHant = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '無權檢視',
+      fieldGone: '{{column}}（欄位已不存在）',
       sortUnsupported: '關聯欄位暫不支援',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -3075,7 +3076,7 @@ const zhHant = {
     },
     objectData: {
       badge: '資料',
-      description: '由 URL 定義的資料切面——不繫結任何已儲存檢視。',
+      description: '只顯示符合下方篩選條件的記錄。',
       filteredBy: '篩選條件',
       removeFilter: '移除篩選 {{field}}',
       saveAsView: '另存為檢視',

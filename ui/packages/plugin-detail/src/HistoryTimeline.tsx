@@ -336,7 +336,7 @@ export function HistoryTimeline({
                   action === 'create' ? (
                     <details className="mt-1 group">
                       <summary className="cursor-pointer list-none text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
-                        <span className="transition-transform group-open:rotate-90">▸</span>
+                        <span className="transition-transform group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90">▸</span>
                         <span>
                           {t('detail.historyPopulated', {
                             count: entry.changes.length,
@@ -345,7 +345,7 @@ export function HistoryTimeline({
                           })}
                         </span>
                       </summary>
-                      <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground pl-4">
+                      <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground ps-4">
                         {entry.changes.map((c) => (
                           <li key={c.field} className="leading-relaxed">
                             <span className="font-medium text-foreground">{c.label || c.field}</span>
@@ -361,9 +361,9 @@ export function HistoryTimeline({
                         <li key={c.field} className="leading-relaxed">
                           <span className="font-medium text-foreground">{c.label || c.field}</span>
                           {': '}
-                          <span className="line-through opacity-70">{formatDiffValue(c.from)}</span>
-                          {' → '}
-                          <span className="text-foreground">{formatDiffValue(c.to)}</span>
+                          <span className="line-through [unicode-bidi:isolate] opacity-70">{formatDiffValue(c.from)}</span>
+                          {' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}
+                          <span className="text-foreground [unicode-bidi:isolate]">{formatDiffValue(c.to)}</span>
                         </li>
                       ))}
                     </ul>

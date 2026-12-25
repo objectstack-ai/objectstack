@@ -203,6 +203,8 @@ const pt = {
       importComplete: "Importação concluída",
       importPartial: "Importação concluída com erros",
       importFailed: "Falha na importação",
+      importInterrupted: "A importação foi interrompida antes de terminar. Pelo menos {{processed}} de {{total}} linhas foram processadas. As linhas já gravadas permanecem; as seguintes podem não ter sido importadas.",
+      importInterruptedUndo: "Você pode desfazer esta importação: abra esta caixa de diálogo novamente, escolha “Histórico” e depois “Desfazer a importação”.",
       imported: "{{count}} importado(s)",
       skippedCount: "{{count}} pulado(s)",
       moreErrors: "…e {{count}} erro(s) a mais",

@@ -1123,6 +1123,7 @@ const en = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -3633,7 +3634,7 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',

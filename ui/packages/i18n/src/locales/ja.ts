@@ -854,6 +854,7 @@ const ja = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "閲覧権限がありません",
+      fieldGone: "{{column}}（項目はもう存在しません）",
       sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2361,7 +2362,7 @@ const ja = {
     },
     objectData: {
       badge: "データ",
-      description: "URL で定義されたデータの断面 — 保存済みビューには紐づいていません。",
+      description: "下の絞り込み条件に一致するレコードだけを表示しています。",
       filteredBy: "絞り込み条件",
       removeFilter: "絞り込み {{field}} を解除",
       saveAsView: "ビューとして保存",

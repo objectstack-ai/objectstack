@@ -316,7 +316,7 @@ export function HistoryPanel({
         </Empty>
       )}
       {!loading && events.length > 0 && (
-        <ol className="space-y-2 relative pl-6 border-l">
+        <ol className="space-y-2 relative ps-6 border-s">
           {events.map((ev, i) => {
             const isOpen = expanded === i;
             const op = shownOp(ev, events[i + 1]);
@@ -328,7 +328,7 @@ export function HistoryPanel({
               && op !== 'tombstone';
             return (
               <li key={`${ev.seq ?? i}-${i}`} className="relative">
-                <span className="absolute -left-[27px] top-2 w-3 h-3 rounded-full bg-primary ring-4 ring-background" />
+                <span className="absolute -start-[27px] top-2 w-3 h-3 rounded-full bg-primary ring-4 ring-background" />
                 <div
                   role="button"
                   tabIndex={0}
@@ -405,7 +405,7 @@ export function HistoryPanel({
                     </p>
                   )}
                   {isOpen && (
-                    <pre className="mt-2 text-xs font-mono bg-muted/30 rounded p-2 overflow-auto max-h-[280px]">
+                    <pre dir="ltr" className="mt-2 text-xs font-mono bg-muted/30 rounded p-2 overflow-auto max-h-[280px]">
                       {safeStringify(ev)}
                     </pre>
                   )}

@@ -830,6 +830,7 @@ const zh = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '无权查看',
+      fieldGone: '{{column}}（字段已不存在）',
       sortUnsupported: '关联字段暂不支持',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -3075,7 +3076,7 @@ const zh = {
     },
     objectData: {
       badge: '数据',
-      description: '由 URL 定义的数据切面——不绑定任何已保存视图。',
+      description: '只显示符合下方筛选条件的记录。',
       filteredBy: '筛选条件',
       removeFilter: '移除筛选 {{field}}',
       saveAsView: '另存为视图',

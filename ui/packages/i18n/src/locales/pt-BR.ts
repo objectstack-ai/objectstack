@@ -868,6 +868,7 @@ const pt = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Sem acesso",
+      fieldGone: "{{column}} (o campo não existe mais)",
       sortUnsupported: "A ordenação por um campo relacionado ainda não é compatível",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2412,7 +2413,7 @@ const pt = {
     },
     objectData: {
       badge: "Dados",
-      description: "Recorte de dados definido pela URL — não vinculado a nenhuma visão salva.",
+      description: "Mostra apenas os registros que atendem aos filtros abaixo.",
       filteredBy: "Filtrado por",
       removeFilter: "Remover o filtro {{field}}",
       saveAsView: "Salvar como visão",
