@@ -16,6 +16,7 @@
  *    writer stored in between is what the write is judged against, whatever the
  *    caller pinned;
  *  - that a failed read is not kept, and is the gate's 503, not an unlocked item;
+ *  - that a bundled row's member is filled before the rows are held;
  *  - that the refusals keep their order and words;
  *  - when the history counters are asked for.
  *
@@ -329,6 +330,34 @@ describe('[#44844] a read that fails is not an answer, and is not kept', () => {
         h.faults.rows = undefined;
         await save();
         expect(h.boards()).toEqual([{ state: 'draft', label: 'Mine' }]);
+    });
+});
+
+describe('[#44844] a bundled row stored before its member column existed, saved first by a process that hydrated nothing', () => {
+    const letter = (subject: string) => ({
+        name: 'order_shipped', label: 'Order shipped', locale: 'de-DE', category: 'workflow', subject, bodyHtml: '<p>Hallo</p>',
+    });
+    const letterRow = (state: 'active' | 'draft', subject: string): Row => ({
+        id: `${state}-letter`, type: 'email_template', name: 'order_shipped', state, package_id: PKG,
+        metadata: JSON.stringify(letter(subject)), checksum: `sum-${state}`, version: 1,
+    });
+
+    it.each([
+        { state: 'active', mode: 'publish' },
+        { state: 'draft', mode: 'draft' },
+    ] as const)('mode $mode: the save replaces that row, and is not refused as a conflict with it', async ({ state, mode }) => {
+        const h = setup({ rows: [letterRow(state, 'Alt')] });
+        const save = (subject: string) => h.protocol.saveMetaItem({
+            type: 'email_template', name: 'order_shipped', packageId: PKG, item: letter(subject), mode,
+        });
+        const letters = async () => (await h.engine.find('sys_metadata', { where: { type: 'email_template' } }))
+            .map((row: Row) => ({ id: row.id, member: row.bundle_member, subject: JSON.parse(row.metadata).subject }));
+
+        await save('Neu');
+        expect(await letters()).toEqual([{ id: `${state}-letter`, member: 'de-DE', subject: 'Neu' }]);
+        // The control: a warm process, its rows filled, saves the same way.
+        await save('Neuer');
+        expect(await letters()).toEqual([{ id: `${state}-letter`, member: 'de-DE', subject: 'Neuer' }]);
     });
 });
 

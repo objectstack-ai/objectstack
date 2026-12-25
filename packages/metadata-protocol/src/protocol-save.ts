@@ -806,6 +806,13 @@ export class ProtocolSaveFacet {
         // is gone. One request, one refusal code, on both kernels — the
         // `_lock` gate never pre-empts `NOT_OVERRIDABLE` on either topology.
         //
+        // [#44844] Before those rows are read, as a publish has it: the first
+        // write of a process on a host that hydrates nothing fills the member
+        // of bundled rows stored before that column existed. Held as they were
+        // before the fill, such a row is not this save's parent, and the write,
+        // which reads it filled, would refuse the save as a conflict with
+        // itself. Once per process; a warm one asks the store nothing here.
+        await host.ensureOverlayIndex();
         // [#44844] The item's stored rows are read here, once, and held for
         // this save: this gate, the lock family, the create-only check and the
         // parent below are picked from the one answer. The write judges a read
@@ -1135,7 +1142,7 @@ export class ProtocolSaveFacet {
         // `saveMetaItem` still returned a SUCCESS RECEIPT for a write the
         // runtime had discarded (#6995, the silent write-side divergence).
         // The receipt and the registry now agree because the write never
-        // happens: this precedes `ensureOverlayIndex` and every `put`.
+        // happens: this precedes every `put`.
         //
         // [#23514] The same holds for an object its package-less definition
         // owns (the `'sys_metadata'` sentinel): a save naming a package beside
@@ -2288,8 +2295,8 @@ export class ProtocolSaveFacet {
         //    ADR-0005 (revised 2026-05): isolation key is `organization_id`
         //    (each env = its own DB, so environment_id is redundant). Org-scoped
         //    rows belong to the active organization in the request; env-wide
-        //    overlays are written with organization_id = NULL.
-        await host.ensureOverlayIndex();
+        //    overlays are written with organization_id = NULL. The table's
+        //    indexes were made sure of before the item's rows were read, above.
 
         // ADR-0008 — persistence has exactly ONE route: the repository write
         // path. Every mutation appends to the change log and emits a watch
