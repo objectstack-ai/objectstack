@@ -88,6 +88,7 @@ import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
 import type { ObjectQL } from './engine.js';
 import { isCompanySource } from './owning-company-declaration.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
+import { trioCommitQueueOf } from './unit-detach.js';
 import { ValidationError, buildFieldError, type ValidationMessageContext } from './validation/record-validator.js';
 
 const COMPANY_FIELD = SystemFieldName.OWNING_BUSINESS_UNIT_ID;
@@ -110,15 +111,18 @@ export interface OwningCompanyHost {
 /**
  * What stands for the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
  * wants it: the engine's own record of the unit, which is new for every unit even
- * where a driver hands one handle out twice, else the handle. None inside a savepoint (`runInSavepoint`): a rollback to it takes
- * back rows that a read in it has seen, so nothing read there is kept.
+ * where a driver hands one handle out twice, else the handle. A handle may be a
+ * function: the SQL driver's is. None inside a savepoint (`runInSavepoint`): a
+ * rollback to it takes back rows that a read in it has seen, so nothing read
+ * there is kept.
  */
 export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
   const ambient = engine['txStore'].getStore() as { transaction?: unknown; savepoint?: boolean } | undefined;
   if (ambient?.savepoint) return undefined;
   const named: unknown = context?.transaction;
   const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
-  return typeof handle === 'object' && handle !== null ? engine['openedUnits'].get(handle) ?? handle : undefined;
+  if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
+  return engine['openedUnits'].get(handle) ?? trioCommitQueueOf(handle) ?? handle;
 }
 
 /** One new row, with the organization it lands in, as far as the insert knows it. */
@@ -213,7 +217,7 @@ const readsOfTransaction = new WeakMap<object, Map<string, { version: number; ro
 /**
  * Per object, by its stored name, or `''` for a write of nobody knows what: how
  * many writes have ended, and how many are running. Only a name the registry
- * resolves gets an entry, so there are no more of them than objects.
+ * resolves gets an entry, and it resolves an object by two names at most.
  */
 const writesOf = new Map<string, { ended: number; running: number }>();
 

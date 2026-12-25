@@ -20,7 +20,7 @@
 // (`owningBusinessUnit.inheritFrom`); a contact and a quote line declare
 // nothing and are the details of one master.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
@@ -188,6 +188,33 @@ describe('[#44081] a new record names the company it belongs to', () => {
     expect(await markOf(QUOTE, quote)).toBe('ocs_east');
     const line = await create('zhang', QUOTE_LINE, { quote });
     expect(await markOf(QUOTE_LINE, line)).toBe('ocs_east');
+  });
+
+  it('a quote saved with its lines reads the units and the quote once for all the lines', async () => {
+    const driver = ql.getDriverForObject('sys_business_unit');
+    const save = async (lines: number) => {
+      const find = vi.spyOn(driver, 'find');
+      try {
+        const res = await stack.apiAs(token.zhang, 'POST', '/batch', {
+          operations: [
+            { object: QUOTE, action: 'create', data: { name: 'q', account: groupAccount } },
+            ...Array.from({ length: lines }, (_, i) => ({ object: QUOTE_LINE, action: 'create', data: { name: `l${i}`, quote: { $ref: 0 } } })),
+          ],
+        });
+        const answer = (await res.json()) as { results: Array<{ id: string }> };
+        expect(res.status, JSON.stringify(answer)).toBe(200);
+        for (const line of answer.results.slice(1)) expect(await markOf(QUOTE_LINE, String(line.id))).toBe('ocs_east');
+        const asked = find.mock.calls.filter(([, query]) => ['kind', 'parent_business_unit_id', 'primary_business_unit_id', COLUMN]
+          .some((column) => (query as { fields?: string[] })?.fields?.includes(column)));
+        return { transactions: new Set(asked.map(([, , options]) => typeof (options as any)?.transaction)), asked: asked.map(([of]) => of) };
+      } finally {
+        find.mockRestore();
+      }
+    };
+    const one = await save(1);
+    expect(one.transactions).toEqual(new Set(['function']));
+    expect(one.asked).toContain('sys_business_unit');
+    expect((await save(10)).asked).toEqual(one.asked);
   });
 
   it('an account the group shares keeps its company; its quotes take the seller\'s, its contacts take the account\'s', async () => {

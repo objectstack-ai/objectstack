@@ -213,7 +213,11 @@ describe('[ADR-0117] the company of a new record', () => {
     const moveOwnerTo = (unit: string, context: any) =>
       engine.update('sys_user', { id: 'zhang', primary_business_unit_id: unit } as any, { context: { ...context, isSystem: true } } as any);
 
-    it('reads what its inserts share once: a document and ten lines cost one read more than the document', async () => {
+    it.each([
+      ['an object', () => ({})],
+      ['a function, as the SQL driver\'s is', () => () => {}],
+    ])('reads what its inserts share once: a document and ten lines cost one read more than the document (the handle is %s)', async (_, handle) => {
+      d.driver.beginTransaction = async () => handle();
       const lines = await inOne(async (context) => {
         d.reads.length = 0;
         const quote = await create('quote', { name: 'q' }, context);
@@ -324,6 +328,25 @@ describe('[ADR-0117] the company of a new record', () => {
       expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('east');
       d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
       expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('south');
+    });
+
+    it('two transactions begun and committed by hand on one handle share nothing', async () => {
+      const handle = () => {};
+      d.driver.beginTransaction = async () => handle;
+      const scoped = (engine as any).createContext(as('zhang'));
+      const one = async () => {
+        const unit = await scoped.beginTransaction();
+        const mark = async () => markOf('order', (await unit.ctx.object('order').insert({ name: 'o' })).id);
+        const marks = [await mark()];
+        d.reads.length = 0;
+        marks.push(await mark());
+        expect(asked()).toEqual([]);
+        await scoped.commitTransaction(unit.handle);
+        return marks;
+      };
+      expect(await one()).toEqual(['east', 'east']);
+      d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+      expect(await one()).toEqual(['south', 'south']);
     });
 
     it('a hook of the write that moves a person reads before and after it', async () => {
