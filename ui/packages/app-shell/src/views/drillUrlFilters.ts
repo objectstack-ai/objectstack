@@ -769,7 +769,7 @@ export function groupFilterChips(
     }
     const text =
       gte || lt
-        ? `${gte ? String(gte[2]) : '…'} → ${lt ? String(lt[2]) : '…'}`
+        ? `${gte ? String(gte[2]) : '…'} – ${lt ? String(lt[2]) : '…'}`
         : `= ${comparandText(field, list[0][2])}`;
     return { field, text };
   });

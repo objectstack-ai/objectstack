@@ -84,6 +84,8 @@ const zh = {
       importComplete: '导入完成',
       importPartial: '导入完成，但有错误',
       importFailed: '导入失败',
+      importInterrupted: '导入在完成前中断，至少已处理 {{processed}}/{{total}} 行。已写入的行会保留，之后的行可能未导入。',
+      importInterruptedUndo: '可以撤销此次导入：重新打开此对话框，选择“历史”，再选择“撤销导入”。',
       imported: '已导入 {{count}} 条',
       skippedCount: '已跳过 {{count}} 条',
       moreErrors: '…还有 {{count}} 个错误',

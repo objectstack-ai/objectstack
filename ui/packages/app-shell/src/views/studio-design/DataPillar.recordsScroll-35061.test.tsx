@@ -16,6 +16,10 @@
  * styles the browser reads; it is no screenshot.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Module scope: the cold transform is paid during collection, which no test or
@@ -194,6 +198,40 @@ describe('revealColumn (objectstack#35061)', () => {
       { key: 'a', left: 450, width: 500 },
     ]);
     expect(revealColumn(th('a'))).toBe(250);
+  });
+
+  describe('right to left, where the box counts its scroll down from 0 (objectstack#44676)', () => {
+    beforeEach(() => document.documentElement.setAttribute('dir', 'rtl'));
+    afterEach(() => document.documentElement.removeAttribute('dir'));
+
+    it('scrolls a column past the left edge in', () => {
+      const { box, th } = table([
+        { key: 'name', left: 400, width: 200, sticky: true },
+        { key: 'a', left: 100, width: 300 },
+        { key: 'b', left: -150, width: 250 },
+      ]);
+      expect(revealColumn(th('b'))).toBe(-150);
+      expect(box.scrollLeft).toBe(-150);
+    });
+
+    it('scrolls a column hidden under the frozen name column back out from under it', () => {
+      const { box, th } = table([
+        { key: 'name', left: 400, width: 200, sticky: true },
+        { key: 'a', left: 180, width: 300 },
+      ]);
+      box.scrollLeft = -400;
+      expect(revealColumn(th('a'))).toBe(-320);
+    });
+
+    it('keeps clear of the pinned row actions on the left, and leaves a column in view where it is', () => {
+      const { th } = table([
+        { key: 'name', left: 400, width: 200, sticky: true },
+        { key: 'a', left: 20, width: 200 },
+        { key: '_actions', left: 0, width: 60, sticky: true },
+      ]);
+      expect(revealColumn(th('a'))).toBe(-40);
+      expect(revealColumn(th('name'))).toBeNull();
+    });
   });
 });
 

@@ -67,6 +67,7 @@ import type {
   DeleteViewResult,
   ViewHomeDeleteOutcome,
   BatchTransactionOperation,
+  BatchTransactionOptions,
   BulkWriteResult,
   RecordUpdate,
   RecordUpdateOutcome,
@@ -101,6 +102,10 @@ import {
   declaredUserMessage,
   captureUpdateUndoVersions,
   type DatasetDrillRange,
+  newRepeatableSave,
+  SaveNotConfirmedError,
+  isSaveNotConfirmed,
+  isSaveAlreadyStored,
 } from '@object-ui/core';
 import { MetadataCache } from './cache/MetadataCache';
 import { AppBundleStore, indexAppBundle, type AppBundleAnswer, type AppBundlePeek } from './app-bundle';
@@ -111,7 +116,8 @@ type SpecApiSchemas = typeof import('./specApiSchemas.js');
 const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchemas.js');
 import { authoredPublished, type AuthoredLayers } from './authored-layers';
 import { formatMetadataError } from './metadata-error';
-import { getSharedDiscovery } from './sharedDiscovery';
+import { dropSharedDiscovery, getSharedDiscovery } from './sharedDiscovery';
+import { namesRecordsOnly, sendRepeatableSave } from './repeatableSave';
 import {
   ENVIRONMENT_START_BUDGET_MS,
   isResendableRead,
@@ -1068,12 +1074,17 @@ export { ENVIRONMENT_START_BUDGET_MS } from './startingEnvironment';
 export function readTransactionalBatchCapability(
   discovery: unknown,
 ): boolean | undefined {
+  return readDeclaredCapability(discovery, 'transactionalBatch');
+}
+
+/** One `capabilities` entry of a discovery document, in either of its two forms. */
+function readDeclaredCapability(discovery: unknown, name: string): boolean | undefined {
   const caps = (discovery as { capabilities?: unknown } | null | undefined)?.capabilities;
   if (!caps || typeof caps !== 'object') return undefined;
-  const value = (caps as Record<string, unknown>).transactionalBatch;
-  // Flat form: `{ transactionalBatch: true }`.
+  const value = (caps as Record<string, unknown>)[name];
+  // Flat form: `{ <name>: true }`.
   if (typeof value === 'boolean') return value;
-  // Hierarchical form: `{ transactionalBatch: { enabled: true } }`.
+  // Hierarchical form: `{ <name>: { enabled: true } }`.
   if (
     value &&
     typeof value === 'object' &&
@@ -3835,6 +3846,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // possible; dropping it there would turn "saves, less safe" into "no save
   // path" on older backends (#2679 compatibility constraint).
   private atomicBatchCapability: boolean | undefined;
+  // Whether the server stores one save per key (`capabilities.idempotentBatch`,
+  // objectstack#44545). Only then does batchTransaction repeat a save by itself:
+  // any other server ignores the key and would store the save twice.
+  private idempotentBatchCapability = false;
   // Subscribers registered via onMutation(). Emitted after each successful
   // create/update/delete so data-bound views (ListView, ObjectView, kanban,
   // calendar) auto-refresh — the interface ListView relies on to reflect
@@ -3975,42 +3990,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private async attemptConnect(): Promise<void> {
     try {
-      // Use the module-level discovery cache so multiple adapter instances
-      // (or React StrictMode double-mounts) at the same baseUrl share a
-      // single network round trip. We inject the result into the client's
-      // private `discoveryInfo` field to avoid client.connect() re-fetching.
-      const baseUrl = this.baseUrl;
-      const discoveryUrl = `${baseUrl}/api/v1/discovery`;
-
-      const data = await getSharedDiscovery(baseUrl, async () => {
-        const res = await this.fetchImpl(discoveryUrl, {
-          method: 'GET',
-          headers: this.token
-            ? { Authorization: `Bearer ${this.token}` }
-            : undefined,
-        });
-        if (!res.ok) {
-          // The server answered: its status rides on the error, so the
-          // ConnectionError below carries the server's status rather than
-          // none (objectstack#29916).
-          throw Object.assign(new Error(`discovery ${res.status} ${res.statusText}`), {
-            status: res.status,
-          });
-        }
-        const body = await res.json();
-        return body && typeof body.success === 'boolean' && 'data' in body
-          ? body.data
-          : body;
-      });
-
-      // Prime the underlying client's cached discovery so capability/route
-      // helpers continue to work without a redundant fetch.
-      (this.client as unknown as { discoveryInfo?: unknown }).discoveryInfo = data;
-
-      // Record the declared cross-object atomic-batch capability (objectstack-ai/objectstack#3298) so
-      // batchTransaction can decide declaratively at call time whether it may
-      // trust server atomicity instead of runtime-probing 404/405/501.
-      this.atomicBatchCapability = readTransactionalBatchCapability(data);
+      await this.readDiscovery();
 
       this.connected = true;
       this.reconnectAttempts = 0;
@@ -4037,6 +4017,47 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         throw connectionError;
       }
     }
+  }
+
+  /** Read what the server declares, and keep what batchTransaction decides by. */
+  private async readDiscovery(): Promise<void> {
+    // Use the module-level discovery cache so multiple adapter instances
+    // (or React StrictMode double-mounts) at the same baseUrl share a
+    // single network round trip. We inject the result into the client's
+    // private `discoveryInfo` field to avoid client.connect() re-fetching.
+    const baseUrl = this.baseUrl;
+    const discoveryUrl = `${baseUrl}/api/v1/discovery`;
+
+    const data = await getSharedDiscovery(baseUrl, async () => {
+      const res = await this.fetchImpl(discoveryUrl, {
+        method: 'GET',
+        headers: this.token
+          ? { Authorization: `Bearer ${this.token}` }
+          : undefined,
+      });
+      if (!res.ok) {
+        // The server answered: its status rides on the error, so the
+        // ConnectionError below carries the server's status rather than
+        // none (objectstack#29916).
+        throw Object.assign(new Error(`discovery ${res.status} ${res.statusText}`), {
+          status: res.status,
+        });
+      }
+      const body = await res.json();
+      return body && typeof body.success === 'boolean' && 'data' in body
+        ? body.data
+        : body;
+    });
+
+    // Prime the underlying client's cached discovery so capability/route
+    // helpers continue to work without a redundant fetch.
+    (this.client as unknown as { discoveryInfo?: unknown }).discoveryInfo = data;
+
+    // Record the declared cross-object atomic-batch capability (objectstack-ai/objectstack#3298) so
+    // batchTransaction can decide declaratively at call time whether it may
+    // trust server atomicity instead of runtime-probing 404/405/501.
+    this.atomicBatchCapability = readTransactionalBatchCapability(data);
+    this.idempotentBatchCapability = readDeclaredCapability(data, 'idempotentBatch') === true;
   }
 
   /**
@@ -5496,9 +5517,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    *     still possible. Removing that here would regress older backends from
    *     "saves, less safe" to "no save path" (#2679 compatibility constraint).
    *     The non-atomic fallback stays isolated to THIS adapter.
+   *
+   * Sent twice (objectstack#44545): where discovery also declares
+   * `idempotentBatch`, every save carries a key and is repeated once by itself
+   * after an answer that was lost ({@link sendRepeatableSave}). `options.save`
+   * keeps that key across attempts; a call without one gets a key of its own.
    */
   async batchTransaction(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }> {
     // Ensure discovery (and thus the objectstack-ai/objectstack#3298 capability) is loaded so the
     // decision below is declarative, not "fire a batch and read the status".
@@ -5510,19 +5537,32 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // fallback below stays active.
     const guaranteed = this.atomicBatchCapability === true;
 
+    // An earlier attempt of this save may be stored, and the server no longer
+    // says that it stores one save per key (objectstack#44545). Without the key
+    // the document would be stored twice, so nothing is sent.
+    if (options?.save?.unconfirmed.length && !(guaranteed && this.idempotentBatchCapability)) {
+      throw new SaveNotConfirmedError(undefined, { canAskAgain: false });
+    }
+
     // Already degraded on a non-declaring backend — skip the SDK call.
     // (Unreachable once `guaranteed`: that path never sets `batchUnsupported`.)
     if (!guaranteed && this.batchUnsupported) {
       return emulateBatchTransaction(this, operations);
     }
 
+    const save = options?.save ?? newRepeatableSave();
     try {
       // Typed SDK method — guaranteed present by the `@objectstack/client@^16`
       // dependency floor (objectstack-ai/objectstack#3271). No hand-rolled POST /api/v1/batch.
-      const payload = await this.client.data.batchTransaction(operations);
-      this.emitBatchMutations(operations, payload?.results);
-      this.notifyBatchDroppedFields(operations, payload);
-      return payload;
+      if (guaranteed && this.idempotentBatchCapability) {
+        return await sendRepeatableSave(
+          operations,
+          save,
+          (ops, idempotencyKey) => this.sendBatch(ops, { idempotencyKey }),
+          options?.onConfirming,
+        );
+      }
+      return await this.sendBatch(operations);
     } catch (err) {
       // On a non-declaring backend, endpoint missing (404/405) or a runtime that
       // can't do transactions (the framework rest-server answers 501
@@ -5536,8 +5576,76 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       if (!guaranteed && this.batchStatusUnsupported(status)) {
         return this.fallbackToEmulation(operations, status);
       }
+      // The server took back what it had declared, for example after a restart
+      // with other settings: ask it again and go by its present answer. ⛔ Never
+      // while an earlier attempt may be stored, since row by row would store it
+      // twice: that ends as SaveNotConfirmedError, which has no status.
+      if (guaranteed && status === 501 && !(await this.stillDeclaresBatch())) {
+        return this.fallbackToEmulation(operations, status);
+      }
+      if (isSaveNotConfirmed(err) && this.errorStatusOf(err.cause) === 501
+        && !((await this.stillDeclaresBatch()) && this.idempotentBatchCapability)) {
+        throw new SaveNotConfirmedError(err.cause, { canAskAgain: false });
+      }
+      // The repeat was refused, which does not say what became of the attempt
+      // whose answer was lost. A caller with a `save` of its own sees that there;
+      // any other is told here.
+      if (!options?.save && save.unconfirmed.length > 0 && !isSaveNotConfirmed(err) && !isSaveAlreadyStored(err)) {
+        throw new SaveNotConfirmedError(err);
+      }
       throw err;
     }
+  }
+
+  /** One `POST /batch`, and what its answer says to the rest of the console. */
+  private async sendBatch(
+    operations: BatchTransactionOperation[],
+    options?: { idempotencyKey: string },
+  ): Promise<{ results: any[] }> {
+    const payload = await this.client.data.batchTransaction(operations, ...(options ? [options] : []));
+    // The answer to a repeat carries no field values: read them, so that a form
+    // that stays open sends the right versions with its next save.
+    if (options && namesRecordsOnly(payload?.results)) {
+      payload.results = await this.readStored(operations, payload.results);
+    }
+    this.emitBatchMutations(operations, payload?.results);
+    this.notifyBatchDroppedFields(operations, payload);
+    return payload;
+  }
+
+  /** The records a stored save names, as they are now; the id alone where one cannot be read. */
+  private async readStored(
+    operations: BatchTransactionOperation[],
+    results: Array<{ id: string }>,
+  ): Promise<any[]> {
+    const ids = new Map<string, string[]>();
+    operations.forEach((op, i) => {
+      if (op.action === 'delete' || !results[i]) return;
+      ids.set(op.object, [...(ids.get(op.object) ?? []), results[i].id]);
+    });
+    const records = new Map<string, any>();
+    await Promise.all([...ids].map(async ([object, wanted]) => {
+      try {
+        const { data } = await this.find(object, { $filter: { id: { $in: wanted } }, $top: wanted.length });
+        for (const record of data as any[]) records.set(JSON.stringify([object, record.id]), record);
+      } catch {
+        // The save is stored either way.
+      }
+    }));
+    return results.map((r, i) => (operations[i]?.action === 'delete'
+      ? true
+      : records.get(JSON.stringify([operations[i]?.object, r.id])) ?? r));
+  }
+
+  /** Ask the server again whether it saves a batch whole. An answer that fails counts as yes. */
+  private async stillDeclaresBatch(): Promise<boolean> {
+    dropSharedDiscovery(this.baseUrl);
+    try {
+      await this.readDiscovery();
+    } catch {
+      return true;
+    }
+    return this.atomicBatchCapability === true;
   }
 
   /** True for statuses that mean "this backend can't do a transactional batch". */

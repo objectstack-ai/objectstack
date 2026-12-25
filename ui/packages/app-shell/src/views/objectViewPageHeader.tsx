@@ -648,7 +648,7 @@ export const OBJECT_VIEW_PAGE_COLUMN_ATTR = 'data-object-view-page-column';
  * last control there is ⋮, a 28px box around a 16px icon, so 2px more puts
  * that icon's edge 16px in, where the footer's padding ends (objectstack#35663).
  */
-export const VIEW_BAR_END_INSET = 'sm:pr-0.5';
+export const VIEW_BAR_END_INSET = 'sm:pe-0.5';
 
 /**
  * objectstack#36113 — the list's width under which 「Import / Export」 always
@@ -746,7 +746,7 @@ export function ObjectViewBarTrailing({ tools, exportDoor, ...props }: ObjectVie
         >
             <div className="flex items-center gap-0.5" data-testid="list-view-bar-tools">
                 {tools}
-                <span className="hidden items-center gap-1 pl-1 sm:flex" data-testid="list-view-bar-actions">
+                <span className="hidden items-center gap-1 ps-1 sm:flex" data-testid="list-view-bar-actions">
                     <ObjectViewPageBarActions {...props} barEnd={{ exportDoor, folded: narrow, crowded: fold > 0, actionRoom: toolbarActionRoom(fold, buttons) }} />
                 </span>
             </div>

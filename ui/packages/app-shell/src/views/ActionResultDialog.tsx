@@ -464,7 +464,7 @@ function CopyButton({
     <>
       <Button type="button" variant="outline" size="sm" onClick={copy} aria-label={label ? undefined : name}>
         {copied ? <Check className="w-4 h-4" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
-        {label ? <span className="ml-2">{label}</span> : null}
+        {label ? <span className="ms-2">{label}</span> : null}
       </Button>
       <span role="status" className="sr-only">
         {copied ? t('actions.resultDialog.copied') : ''}
@@ -609,7 +609,7 @@ function JsonBlock({ value, copyName }: { value: unknown; copyName: string }) {
   }, [value]);
   return (
     <div className="space-y-2">
-      <pre className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 text-xs font-mono">
+      <pre dir="ltr" className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 text-xs font-mono">
         {text}
       </pre>
       <div className="flex justify-end">

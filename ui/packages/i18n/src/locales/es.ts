@@ -232,6 +232,21 @@ const es = {
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
     environmentStarting: "El sistema se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
     environmentStartingNoButton: "El sistema se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
+    saveOutcome: {
+      confirming: "Comprobando si se guardó",
+      checkAgain: "Comprobar de nuevo",
+      openSaved: "Abrir la versión guardada",
+      closeTitle: "¿Cerrar sin saber si se guardó?",
+      closeMessage: "Es posible que esto ya se haya guardado. Consulta la lista antes de volver a introducirlo.",
+      closeAnyway: "Cerrar de todos modos",
+      unconfirmed: "Se perdió la conexión y aún no se sabe si esto se guardó. Todo lo que escribiste sigue aquí. Haz clic en «{{button}}»: si no se guardó, se guardará ahora. No se guardará dos veces.",
+      unconfirmedList: "Se perdió la conexión y no se sabe si esto se guardó. Revisa la lista antes de volver a intentarlo.",
+      alreadySaved: "Esto ya se guardó, pero sin tus últimos cambios. Anótalos, abre la versión guardada y vuelve a introducirlos allí.",
+      busy: "Otras personas están guardando, por lo que esto no se guardó. Inténtalo de nuevo en un momento.",
+      interrupted: "El guardado se interrumpió, por lo que esto no se guardó. Inténtalo de nuevo.",
+      tooLarge: "Es demasiado grande para guardarse de una vez, por lo que esto no se guardó. Guárdalo con menos líneas y añade después el resto.",
+      earlierAttempt: "Es posible que un intento anterior ya se haya guardado.",
+    },
     saveTooLarge: "Este guardado contiene {{changes}} cambios y solo se pueden guardar {{max}} a la vez. No se guardó nada y todo lo que escribiste sigue aquí. Deshaz al menos {{over}} de los cambios, guarda y vuelve a hacerlos después.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
@@ -827,6 +842,7 @@ const es = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Sin acceso",
+      fieldGone: "{{column}} (el campo ya no existe)",
       sortUnsupported: "Aún no se puede ordenar por un campo relacionado",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2351,7 +2367,7 @@ const es = {
     },
     objectData: {
       badge: "Datos",
-      description: "Segmento de datos definido por la URL — no vinculado a ninguna vista guardada.",
+      description: "Muestra solo los registros que cumplen los filtros de abajo.",
       filteredBy: "Filtrado por",
       removeFilter: "Quitar el filtro {{field}}",
       saveAsView: "Guardar como vista",
