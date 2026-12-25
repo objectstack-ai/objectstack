@@ -20,7 +20,7 @@ export interface CommentActionSheetProps {
 }
 
 const ROW =
-  'flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-base text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted';
+  'flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-start text-base text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted';
 
 /**
  * The phone's comment actions (objectstack#36076 item 5): a sheet up from the

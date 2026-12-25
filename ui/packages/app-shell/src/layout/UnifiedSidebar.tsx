@@ -967,7 +967,7 @@ export function UnifiedSidebar({
                 className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background/60 px-2 text-muted-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="flex-1 truncate text-left text-sm">{t('console.search', { defaultValue: 'Search…' })}</span>
+                <span className="flex-1 truncate text-start text-sm">{t('console.search', { defaultValue: 'Search…' })}</span>
                 <kbd className="pointer-events-none inline-flex h-5 items-center gap-0.5 rounded border bg-background px-1.5 text-xs font-medium text-muted-foreground">
                   <span className="text-xs">⌘</span>K
                 </kbd>

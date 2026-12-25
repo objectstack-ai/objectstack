@@ -582,13 +582,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     return <AddressField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'location') {
-    // Two boxes, each with a name of its own ("Latitude", "Longitude"), so the
-    // label names the pair, as `AddressField` and `GeolocationField` do it.
-    return (
-      <div role="group" aria-labelledby={labelledBy}>
-        <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} aria-labelledby={undefined} />
-      </div>
-    );
+    return <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'geolocation') {
     return <GeolocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;

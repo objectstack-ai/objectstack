@@ -9,6 +9,8 @@
  * `sys_user` row.
  */
 
+// The rules' evaluator loads here, not inside the first case that reaches it.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -130,11 +132,11 @@ describe('the cells', () => {
     expect(cell('en')).toHaveTextContent(/^English$/);
   });
 
-  it('only the Arabic name runs right to left; its cell stays left-aligned', async () => {
+  it('only the Arabic name runs right to left; its cell starts where the text of the page starts', async () => {
     mount();
     await screen.findByTestId('language-dialog');
     expect(cell('ar').querySelector('bdi')?.getAttribute('dir')).toBe('rtl');
-    expect(cell('ar').className).toContain('text-left');
+    expect(cell('ar').className).toContain('text-start');
     expect(cell('fr').querySelector('bdi')?.getAttribute('dir')).toBeNull();
   });
 

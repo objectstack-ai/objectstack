@@ -472,6 +472,70 @@ const sidebarLogicalInsetPatches = [
 }));
 
 /**
+ * The rows of the sidebar read with the page (objectstack#44676).
+ *
+ * The panel already sits on the side a right-to-left document starts from
+ * (`sidebarLogicalInsetPatches`), but upstream writes what is inside a row with
+ * physical sides: the text aligns `left`, so in Arabic an entry's name stood at
+ * the far end of its row, away from its icon; the action and the badge lie at
+ * `right-*`, over the icon; the line of a sub-menu runs along its far edge.
+ * Every one takes the logical name. In a left-to-right document each computes to
+ * the physical side it replaces, so nothing moves there.
+ *
+ * @type {LocalPatch[]}
+ */
+const sidebarReadingSidePatches = [
+  {
+    id: 'sidebar-reading-side-row-text',
+    reason: "Starts an entry's name beside its icon in either direction.",
+    find: 'overflow-hidden rounded-md p-2 text-left text-sm',
+    replace: 'overflow-hidden rounded-md p-2 text-start text-sm',
+  },
+  {
+    id: 'sidebar-reading-side-row-action-room',
+    reason: "Keeps the room for an entry's action at the end of the row, where the action lies.",
+    find: 'group-has-[[data-sidebar=menu-action]]/menu-item:pr-8',
+    replace: 'group-has-[[data-sidebar=menu-action]]/menu-item:pe-8',
+  },
+  {
+    id: 'sidebar-reading-side-group-action',
+    reason: "Puts a group's action at the end of its heading.",
+    find: '"absolute right-3 top-3.5 flex',
+    replace: '"absolute end-3 top-3.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-action',
+    reason: "Puts an entry's action at the end of its row, not over its icon.",
+    find: '"absolute right-1 top-1.5 flex',
+    replace: '"absolute end-1 top-1.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-badge',
+    reason: "Puts an entry's badge at the end of its row, not over its icon.",
+    find: '"pointer-events-none absolute right-1 flex h-5',
+    replace: '"pointer-events-none absolute end-1 flex h-5',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu',
+    reason: 'Draws the line of a sub-menu on the side its entries start from; its one-pixel shift is mirrored with it.',
+    find: 'translate-x-px flex-col gap-1 border-l border-sidebar-border',
+    replace: 'translate-x-px rtl:-translate-x-px flex-col gap-1 border-s border-sidebar-border',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu-row',
+    reason: "Mirrors the sub-menu entry's shift back over that line.",
+    find: '"flex h-7 min-w-0 -translate-x-px items-center',
+    replace: '"flex h-7 min-w-0 -translate-x-px rtl:translate-x-px items-center',
+  },
+  {
+    id: 'sidebar-reading-side-inset-gap',
+    reason: 'Keeps the gap between a collapsed panel and an `inset` page on the side the panel is.',
+    find: 'peer-data-[variant=inset]:ml-2 md:peer-data-[variant=inset]:ml-0',
+    replace: 'peer-data-[variant=inset]:ms-2 md:peer-data-[variant=inset]:ms-0',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
+
+/**
  * The sidebar phone-drawer accessible-name patches (objectstack#37018).
  *
  * Below the mobile breakpoint `Sidebar` renders a Sheet, a dialog whose `sr-only`
@@ -1334,6 +1398,15 @@ const drawerSurfacePatches = [
     marker: 'flex-col rounded-t-[1.25rem] border',
     occurrences: 1,
   },
+  {
+    id: 'drawer-header-reading-side',
+    issue: 'objectstack#44676',
+    reason: 'Starts the title of a drawer on the right in a right-to-left page; left to right it computes to the same side.',
+    find: 'grid gap-1.5 p-4 text-center sm:text-left',
+    replace: 'grid gap-1.5 p-4 text-center sm:text-start',
+    marker: 'grid gap-1.5 p-4 text-center sm:text-start',
+    occurrences: 1,
+  },
 ];
 
 /** Upstream's sheet overlay class string, and the same string patched. */
@@ -1618,6 +1691,7 @@ export const LOCAL_PATCHES = {
     ...sidebarOptionalContextPatches,
     ...sidebarOffcanvasStateQualifierPatches,
     ...sidebarLogicalInsetPatches,
+    ...sidebarReadingSidePatches,
     ...sidebarDrawerLabelPatches,
   ],
   slider: sliderThumbPassThroughPatches,
