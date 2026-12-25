@@ -59,6 +59,7 @@ import {
   type SuggestedBinding,
 } from '../../../services/suggestedBindingsApi.js';
 import { usePositionsCopy } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import {
   declaredSetsOf,
   everyoneSuggestions,
@@ -297,7 +298,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
     if (name === supplemental && addedByOrg.has(name)) return c('sets.state.supplemental');
     if (addedByOrg.has(name)) return c('sets.state.added');
     const others = otherPositionsUsing(name, position.name, data.positions);
-    return others.length > 0 ? c('sets.alsoUsedBy', { positions: others.join(c('list.sep')) }) : '';
+    return others.length > 0 ? c('sets.alsoUsedBy', { positions: joinNames(others, c('list.sep')) }) : '';
   };
 
   const removeAction = (name: string): React.ReactNode => {

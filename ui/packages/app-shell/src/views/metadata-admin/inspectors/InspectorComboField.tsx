@@ -156,6 +156,19 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
    * empty, as before.
    */
   emptyLabel?: string;
+  /**
+   * Keep the groups in the order the options are given while the author types,
+   * where the caller's order means something (platform objects last). Omitted,
+   * the group with the closest match leads.
+   */
+  keepGroupOrder?: boolean;
+  /**
+   * Show a labelled choice's value after its label on the trigger too, for a
+   * catalog whose labels repeat (two apps' objects of one name).
+   */
+  valueOnTrigger?: boolean;
+  /** ARIA the host owns, carried by the trigger beside its name: a required row, a grid cell's heading. */
+  triggerAria?: Pick<React.AriaAttributes, 'aria-labelledby' | 'aria-required'>;
   /** The caller refuses the value as it stands: the trigger is announced as invalid. */
   invalid?: boolean;
   /** Id of the text that says why, or of another note on this control. */
@@ -221,6 +234,9 @@ export function InspectorComboField({
   mono,
   nameOnHover,
   emptyLabel,
+  keepGroupOrder,
+  valueOnTrigger,
+  triggerAria,
   invalid,
   describedBy,
   className,
@@ -256,22 +272,23 @@ export function InspectorComboField({
 
   const filtered = React.useMemo(() => rankOptions(options, search), [options, search]);
   const groups = React.useMemo(() => {
-    const order: string[] = [];
+    const order: string[] = keepGroupOrder ? [...new Set(options.map((o) => o.group ?? ''))] : [];
     const byGroup = new Map<string, InspectorComboOption[]>();
     for (const o of filtered) {
       const g = o.group ?? '';
       if (!byGroup.has(g)) {
         byGroup.set(g, []);
-        order.push(g);
+        if (!keepGroupOrder) order.push(g);
       }
       byGroup.get(g)!.push(o);
     }
-    return order.map((g) => ({ heading: g, items: byGroup.get(g)! }));
-  }, [filtered]);
+    return order.flatMap((g) => (byGroup.has(g) ? [{ heading: g, items: byGroup.get(g)! }] : []));
+  }, [filtered, keepGroupOrder, options]);
 
   const trimmed = search.trim();
   const showCustom =
     allowCustom && !!trimmed && !options.some((o) => o.value === trimmed);
+  const showEmptyValue = !!emptyLabel && !trimmed;
   // The custom row's sentence is the locale's; the typed text is a slot in it.
   const [customLead, customTail = ''] = t('engine.inspector.combo.useCustom', locale).split('{value}');
 
@@ -296,6 +313,7 @@ export function InspectorComboField({
           role="combobox"
           id={triggerId}
           aria-label={ariaLabel}
+          {...triggerAria}
           aria-expanded={open}
           aria-invalid={invalid ? true : undefined}
           aria-describedby={describedBy}
@@ -304,6 +322,12 @@ export function InspectorComboField({
         >
           <span className={cn('truncate', mono && !selectedLabelled && 'font-mono', !selected && !value && 'text-muted-foreground')}>
             {triggerText}
+            {valueOnTrigger && selectedLabelled && (
+              <>
+                {' '}
+                <span className="ms-1 font-mono text-2xs text-muted-foreground">{value}</span>
+              </>
+            )}
           </span>
           <ChevronsUpDown className="ms-2 h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
@@ -315,8 +339,11 @@ export function InspectorComboField({
         <Command shouldFilter={false}>
           <CommandInput value={search} onValueChange={setSearch} placeholder={searchPlaceholder} />
           <CommandList>
-            {!showCustom && filtered.length === 0 && !emptyLabel && <CommandEmpty>{emptyText}</CommandEmpty>}
-            {emptyLabel && !trimmed && (
+            {/* Drawn only where no row is: neither the typed text nor the empty value's row below. */}
+            {!showCustom && filtered.length === 0 && !showEmptyValue && (
+              <CommandEmpty>{loading ? t('engine.inspector.combo.loading', locale) : emptyText}</CommandEmpty>
+            )}
+            {showEmptyValue && (
               <CommandGroup>
                 <CommandItem value="__empty__" onSelect={() => commit('')}>
                   <Check className={cn('h-3.5 w-3.5', value === '' ? 'opacity-100' : 'opacity-0')} />
@@ -332,10 +359,11 @@ export function InspectorComboField({
                     {o.label && o.label !== o.value && nameOnHover ? (
                       <span className="truncate" title={o.value}>{o.label}</span>
                     ) : o.label && o.label !== o.value ? (
-                      <>
-                        <span className="truncate">{o.label}</span>{' '}
-                        <span className="ms-1 truncate font-mono text-[10px] text-muted-foreground">{o.value}</span>
-                      </>
+                      // In a narrow list the name goes under the label rather than cutting it.
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+                        <span className="max-w-full truncate">{o.label}</span>{' '}
+                        <span className="max-w-full truncate font-mono text-3xs text-muted-foreground">{o.value}</span>
+                      </div>
                     ) : (
                       <span className="truncate font-mono">{o.value}</span>
                     )}

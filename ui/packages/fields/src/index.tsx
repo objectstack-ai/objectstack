@@ -39,7 +39,7 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // The same arrangement for numbers: one formatting call shared with
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
-import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
+import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale, storedFraction } from './widgets/number-format.js';
 import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
@@ -230,7 +230,7 @@ function resolveLookupRecordName(
 }
 
 /** The two members of the permission context the lookup cell's read gate asks. */
-type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
+export type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
 
 /**
  * Heuristic: detect strings that look like opaque foreign-key IDs (e.g. nanoid
@@ -378,6 +378,41 @@ function useLookupName(
   if (entry.record == null) return { state: 'absent' };
   const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
   return name ? { state: 'named', name } : undefined;
+}
+
+/**
+ * The name a reference cell shows for one value, as text: what copying the cell
+ * writes (objectstack#45404). It resolves the name as the cells do, from the
+ * record served or read for the cell and the referenced object's schema, with
+ * the fields `policy` denies removed. A value no record is at hand for is its id.
+ */
+export function referenceCellText(
+  value: unknown,
+  field: { type?: unknown; reference?: unknown; displayField?: unknown; reference_field?: unknown },
+  policy: FieldReadPolicy,
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (isReferenceNameOnly(value)) return value.name;
+  const text = (x: unknown): string | undefined => (typeof x === 'string' && x !== '' ? x : undefined);
+  const person = field.type === 'user' || field.type === 'owner';
+  const referenceTo = person ? 'sys_user' : text(field.reference);
+  const displayField = person ? undefined : text(field.displayField) ?? text(field.reference_field);
+  let record: Record<string, unknown> | undefined;
+  if (typeof value === 'object') {
+    record = value as Record<string, unknown>;
+  } else if (referenceTo && (typeof value === 'string' || typeof value === 'number')) {
+    const read = lookupNameCache.get(referenceRecordKey(referenceTo, value, displayField));
+    record = (read?.state === 'ok' ? (read.record as Record<string, unknown> | undefined) : undefined)
+      ?? heldReferenceRecord(referenceTo, value);
+  }
+  const id = typeof value === 'object' ? referencedRecordId(value) : value;
+  if (person) {
+    const shown = record && withoutDeniedFields(record, policy, referenceTo);
+    return text(shown?.name) ?? text(shown?.username) ?? String(id ?? '');
+  }
+  const schema = referenceTo ? refObjectSchemaCache.get(referenceTo) : undefined;
+  return resolveLookupRecordName(record, schema?.state === 'ok' ? schema.schema : undefined, displayField, policy, referenceTo)
+    ?? String(id ?? '');
 }
 
 /**
@@ -730,6 +765,8 @@ export function formatNumber(value: number, decimals: number = 2, locale?: strin
  * the same field reads the same answer by reference (objectui#11475).
  */
 export { percentCellScale };
+/** The stored fraction a displayed percentage stands for, the conversion `PercentField` writes by. */
+export { storedFraction };
 
 /**
  * Format a stored percentage at the storage the caller STATES.
@@ -5443,7 +5480,7 @@ export * from './widgets/VectorField.js';
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
 export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
 export { decimalSum } from './widgets/decimalSum.js';
-export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
+export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the

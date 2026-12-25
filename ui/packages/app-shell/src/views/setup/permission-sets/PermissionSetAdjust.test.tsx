@@ -295,14 +295,13 @@ describe('[#41801] each tab in 「调整」 mode', () => {
 
   it('objects: 添加对象 searches by label, offers no platform object, and says the S17 hint', () => {
     adjust('/crm_sales_user/objects');
-    fireEvent.click(screen.getByTestId('permission-set-object-add'));
-    const search = screen.getByTestId('permission-set-object-search');
-    expect(within(search).getByTestId('permission-set-object-add-hint')).toHaveTextContent(ZH['adj.addHint']);
-    const offered = within(search).getAllByTestId('permission-set-object-search-option').map((o) => o.getAttribute('data-object'));
+    expect(screen.getByTestId('permission-set-object-add-hint')).toHaveTextContent(ZH['adj.addHint']);
+    fireEvent.click(screen.getByRole('combobox', { name: ZH['obj.add'] }));
+    const offered = within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent).join(' ');
     expect(offered).toContain('showcase_project');
     expect(offered).not.toContain('sys_user');
-    fireEvent.change(within(search).getByTestId('permission-set-object-search-input'), { target: { value: '项目' } });
-    const options = within(search).getAllByTestId('permission-set-object-search-option');
+    fireEvent.change(screen.getByPlaceholderText(ZH['adj.addSearch']), { target: { value: '项目' } });
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
     expect(options).toHaveLength(1);
     fireEvent.click(options[0]);
     expect(within(rowOf('showcase_project')).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.added']);

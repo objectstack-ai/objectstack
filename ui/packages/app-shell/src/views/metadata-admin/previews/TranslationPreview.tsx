@@ -41,6 +41,7 @@ import {
   FormInput,
   Gauge,
   Globe2,
+  Inbox,
   LayoutDashboard,
   Languages,
   ListChecks,
@@ -57,15 +58,13 @@ import {
 import { EmptyDescription } from '@object-ui/components';
 import type { TranslationDataSchema } from '@objectstack/spec/system';
 import type { MetadataPreviewProps } from '../preview-registry.js';
-import { t as tr, tFormat } from '../i18n.js';
+import { t as tr, tFormat, translateMetadataType } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 
 type Dict = Record<string, unknown>;
 
-interface CategoryDef {
+type CategoryDef = {
   key: string;
-  /** The catalogue row of the category's heading, read in the preview's locale (objectui#10862). */
-  label: string;
   icon: React.ComponentType<{ className?: string }>;
   /** When true, the value is { key: string } (flat). Otherwise { key: nestedObject }. */
   flat: boolean;
@@ -74,7 +73,19 @@ interface CategoryDef {
    * sample shows in place of its inner key count (objectui#11755).
    */
   nodeLabel?: boolean;
-}
+} & CategoryHeading;
+
+/**
+ * Where the category's heading comes from, read in the preview's locale
+ * (objectui#10862): a catalogue row of its own, or the name of the metadata
+ * type whose items the group translates.
+ */
+type CategoryHeading =
+  | { label: string; type?: undefined }
+  | { type: string; label?: undefined };
+
+/** {@link CategoryDef} without the key, which is the row's own. */
+type CategoryRow = Pick<CategoryDef, 'icon' | 'flat' | 'nodeLabel'> & CategoryHeading;
 
 /** A group of the per-app `TranslationDataSchema`. */
 type TranslationGroup = keyof (typeof TranslationDataSchema)['shape'];
@@ -108,13 +119,15 @@ const CATEGORY_DEFS = {
   hooks: { label: 'engine.translationPreview.category.hooks', icon: Webhook, flat: false },
   positions: { label: 'engine.translationPreview.category.positions', icon: Users, flat: false },
   permissions: { label: 'engine.translationPreview.category.permissions', icon: ShieldCheck, flat: false },
+  // A declared ownership queue's label and description, headed by the type's own name.
+  queues: { type: 'queue', icon: Inbox, flat: false },
   books: { label: 'engine.translationPreview.category.books', icon: BookOpen, flat: false },
   mappings: { label: 'engine.translationPreview.category.mappings', icon: FileInput, flat: false },
   // A package's own name and description, keyed by its manifest id (objectstack#35513).
   packages: { label: 'engine.translationPreview.category.packages', icon: Package, flat: false },
   metadataForms: { label: 'engine.translationPreview.category.metadataForms', icon: FileText, flat: false },
   settingsCommon: { label: 'engine.translationPreview.category.settingsCommon', icon: Settings2, flat: false },
-} satisfies Record<TranslationGroup, Omit<CategoryDef, 'key'>>;
+} satisfies Record<TranslationGroup, CategoryRow>;
 
 const CATEGORIES: CategoryDef[] = Object.entries(CATEGORY_DEFS).map(([key, def]) => ({ key, ...def }));
 
@@ -210,7 +223,7 @@ function CategoryCard({
       <div className="flex items-center justify-between border-b px-2.5 py-1.5">
         <div className="flex items-center gap-1.5">
           <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs font-medium">{tr(cat.label, locale)}</span>
+          <span className="text-xs font-medium">{cat.type !== undefined ? translateMetadataType(cat.type, locale) : tr(cat.label, locale)}</span>
         </div>
         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono">{cat.count}</span>
       </div>

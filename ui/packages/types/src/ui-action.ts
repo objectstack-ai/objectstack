@@ -1290,8 +1290,24 @@ export interface ActionContext {
    */
   reportsSuccess?: boolean;
 
+  /**
+   * The record the action was pressed on, `null` for none. Set for one
+   * dispatch, through `ActionRunner.execute`'s `callContext`, by the surface
+   * that draws that record. The page a `type: 'modal'` action opens reads it,
+   * and never `record`: another block of the page may have written that.
+   */
+  actionRecord?: ActionRecord | null;
+
   /** Additional context data */
   [key: string]: any;
+}
+
+/** A record, named by its object and its id. */
+export interface ActionRecord {
+  /** The object's machine name, e.g. `crm_order`. */
+  objectName: string;
+  /** The record's id. */
+  recordId: string;
 }
 
 /**
@@ -1381,6 +1397,14 @@ export interface ActionResult {
 
   /** Error message if failed */
   error?: string;
+
+  /**
+   * The locale-pack key `error` is the English source of, when the sentence is
+   * the console's own and not the server's (a crash the server withholds,
+   * objectstack#42846). A host that shows `error` to the user translates it
+   * through this key; with no key, `error` is shown as it is.
+   */
+  errorKey?: string;
 
   /**
    * The per-field entries of a refused write, as the server answered them

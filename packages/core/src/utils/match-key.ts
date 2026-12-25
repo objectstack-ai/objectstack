@@ -120,20 +120,29 @@ export function inexactKeyRefusal(
     : { messageKey: 'import_inexact_match_key', fields: inexactFields };
 }
 
+/** Is this key value blank: `undefined`, `null` or `''`? */
+const isBlankKeyValue = (value: unknown): boolean => value === undefined || value === null || value === '';
+
 /**
  * The key set a row is matched by: the first set whose fields are all
  * non-blank on the row (`undefined`, `null` and `''` are blank), and only that
  * set — a miss on it is a miss, not a reason to try the next. `undefined`
  * when every set has a blank field.
+ *
+ * [#44912] A field named in `blankKeyFields` may be blank: the row is then
+ * matched by the set all the same, and the blank is part of its key. At least
+ * one field of the set still holds a value, whatever the list names: a row
+ * blank on all of them has no key.
  */
 export function keySetOf(
   keySets: readonly string[][],
   data: Readonly<Record<string, unknown>>,
+  blankKeyFields: readonly string[] = [],
 ): string[] | undefined {
-  return keySets.find((set) => set.every((f) => {
-    const v = data[f];
-    return !(v === undefined || v === null || v === '');
-  }));
+  return keySets.find((set) => {
+    const blank = set.filter((f) => isBlankKeyValue(data[f]));
+    return blank.length === 0 || (blank.length < set.length && blank.every((f) => blankKeyFields.includes(f)));
+  });
 }
 
 /**
@@ -187,6 +196,13 @@ export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' 
  * fields for a `'non_scalar'` answer, `inexactFields` those for an
  * `'inexact'` one; each is absent otherwise.
  *
+ * [#44912] A blank field of the key set, which only `blankKeyFields` lets
+ * through, matches the records where the field is empty, by the filter operator
+ * `$empty`: the field's declared type says what empty is, so a text field
+ * holding `''` is found as one holding `null` is. The tenant column is the
+ * exception: left blank, it is the caller's organization, which a created row
+ * would be stamped with.
+ *
  * `read` is the door's own read, run as the caller (see the module header):
  * it receives the filter and the limit and answers the records it found.
  */
@@ -196,18 +212,23 @@ export async function findExisting(args: {
   scope: { field: string; organization: string } | null;
   /** The row's fields whose value no longer names one record (#42994, {@link inexactKeyFields}). */
   inexactFields?: readonly string[];
+  /** The key fields a row may leave blank (#44912, {@link keySetOf}); none by default. */
+  blankKeyFields?: readonly string[];
   read: (where: Record<string, unknown>, limit: number) => Promise<readonly Record<string, any>[]>;
 }): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> {
-  const { keySets, data, scope, inexactFields = [], read } = args;
+  const { keySets, data, scope, inexactFields = [], blankKeyFields, read } = args;
   const nonScalarFields = nonScalarMatchKeyFields(keySets, data);
   if (nonScalarFields.length > 0) return { match: 'non_scalar', keySet: [], nonScalarFields };
-  const keySet = keySetOf(keySets, data);
+  const keySet = keySetOf(keySets, data, blankKeyFields);
   if (!keySet) return { match: 'blank', keySet: [] };
   const inexact = keySet.filter((f) => inexactFields.includes(f));
   if (inexact.length > 0) return { match: 'inexact', keySet, inexactFields: inexact };
   const filter: Record<string, unknown> = {};
-  if (scope && !keySet.includes(scope.field)) filter[scope.field] = scope.organization;
-  for (const f of keySet) filter[f] = data[f];
+  if (scope && (!keySet.includes(scope.field) || isBlankKeyValue(data[scope.field]))) filter[scope.field] = scope.organization;
+  for (const f of keySet) {
+    if (!isBlankKeyValue(data[f])) filter[f] = data[f];
+    else if (f !== scope?.field) filter[f] = { $empty: true };
+  }
   const recs = await read(filter, 2);
   if (recs.length === 0) return { match: 'none', keySet };
   if (recs.length > 1) return { match: 'ambiguous', keySet };
@@ -235,20 +256,24 @@ export async function findExisting(args: {
  * such and not as a duplicate. So does a row whose key lost its digits to a
  * number (`inexactFieldsPerRow`, index-aligned): two such rows look alike only
  * after the rounding.
+ *
+ * [#44912] A field of `blankKeyFields` left blank is one value of the key, so
+ * two rows with the same other fields and that one blank share a key.
  */
 export function rowsSharingKey(
   keyedRows: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>,
   keySets: readonly string[][],
   inexactFieldsPerRow: ReadonlyArray<readonly string[] | undefined> = [],
+  blankKeyFields: readonly string[] = [],
 ): Map<number, { rowNos: number[]; keySet: string[] }> {
   const shared = new Map<number, { rowNos: number[]; keySet: string[] }>();
   const byKey = new Map<string, { at: number[]; keySet: string[] }>();
   for (let i = 0; i < keyedRows.length; i++) {
     const data = keyedRows[i];
     if (!data || nonScalarMatchKeyFields(keySets, data).length > 0) continue;
-    const keySet = keySetOf(keySets, data);
+    const keySet = keySetOf(keySets, data, blankKeyFields);
     if (!keySet || keySet.some((f) => inexactFieldsPerRow[i]?.includes(f))) continue;
-    const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => data[f])]);
+    const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => (isBlankKeyValue(data[f]) ? null : data[f]))]);
     const group = byKey.get(key);
     if (group) group.at.push(i); else byKey.set(key, { at: [i], keySet });
   }

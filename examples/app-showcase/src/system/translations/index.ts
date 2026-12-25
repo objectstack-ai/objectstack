@@ -266,30 +266,14 @@ export const ShowcaseTranslationBundle = {
           },
         },
       },
-      // Translated at birth, like `globalActions` below and for the same
-      // reason: `incurred_at` is a NEW declared label (objectui#3569's inline-
-      // grid datetime fixture), and check-i18n-coverage freezes this example at
-      // its current untranslated count — a new label that skips zh-CN widens
-      // the debt and fails the ratchet.
-      //
-      // DELIBERATELY only this one field. The rest of the expense family
-      // (object labels, `incurred_on`, `merchant`, …) predates the ratchet and
-      // is part of the frozen baseline; translating it here too would push the
-      // count BELOW the baseline, which the same gate rejects as an
-      // un-ratcheted improvement. Paying that debt down is its own change.
+      // Only this field here: the object's other English labels stand on the
+      // object itself, and the zh-CN block below translates all of them.
       showcase_expense_line: {
         fields: {
           incurred_at: { label: 'Incurred At' },
         },
       },
-      // Same rule, same reason as `showcase_expense_line` above: `service_start`
-      // is a NEW declared label (objectui#3569's inline-grid TIME fixture), so
-      // it must be translated at birth or check-i18n-coverage sees the example's
-      // untranslated count grow and fails. And DELIBERATELY only this one field
-      // — `product`, `description`, `quantity`, `unit_price`, `receipt` and
-      // `amount` predate the ratchet and are part of the frozen baseline;
-      // translating them here would push the count BELOW the baseline, which the
-      // same gate rejects as an un-ratcheted improvement.
+      // Same as `showcase_expense_line` above.
       showcase_invoice_line: {
         fields: {
           service_start: { label: 'Service Start' },
@@ -373,9 +357,8 @@ export const ShowcaseTranslationBundle = {
     },
     // Translated at birth, same rule as the widgets above: the done rate moved
     // here from the delivery cube (#20943) as two new dataset measures, born
-    // under the ratchet. The task dataset's older labels predate it and stay in
-    // the frozen baseline, except the three the Chart Gallery shows as KPI
-    // subtitles, which carry their authored labels here beside the zh-CN ones.
+    // under the ratchet. The Chart Gallery's KPI subtitles carry their authored
+    // labels here beside the zh-CN ones; every other label is on its dataset.
     datasets: {
       showcase_task_metrics: {
         measures: {
@@ -653,13 +636,15 @@ export const ShowcaseTranslationBundle = {
       showcase_account: {
         label: '客户',
         pluralLabel: '客户',
+        description: '本组织为其交付项目的公司。',
         fields: {
           name: { label: '客户名称' },
-          industry: { label: '行业' },
+          industry: { label: '行业', options: { technology: '科技', finance: '金融', healthcare: '医疗', retail: '零售' } },
           annual_revenue: { label: '年收入' },
           website: { label: '网站' },
           hq: { label: '总部' },
-          status: { label: '生命周期' },
+          status: { label: '生命周期', options: { prospect: '潜在客户', active: '活跃', churned: '已流失' } },
+          signed_on: { label: '成为客户日期' },
           tax_id: { label: '税号' },
           billing_email: { label: '账单邮箱' },
           support_config: { label: '支持配置' },
@@ -875,20 +860,43 @@ export const ShowcaseTranslationBundle = {
         // title is the group's label (#41414).
         _sections: { report: { label: '报销单' }, lines: { label: '费用明细' }, totals: { label: '汇总' } },
       },
-      // See the `en` side for why this entry translates exactly ONE field and
-      // no more (check-i18n-coverage is a two-sided ratchet). The line's other
-      // labels are still in the baseline: only the report list is a first
-      // screen.
+      // 费用明细 is the heading its grid already has on the report
+      // (`_sections.lines` above). The status words are the report's own, and
+      // 已驳回 is the word of its `rejected_count` column.
       showcase_expense_line: {
+        label: '费用明细',
+        pluralLabel: '费用明细',
+        description: '报销单上的一笔费用；所属报销单按条件汇总这些明细。',
         fields: {
+          expense_report: { label: '报销单' },
+          merchant: { label: '商户' },
+          category: {
+            label: '类别',
+            options: { travel: '差旅', meals: '餐饮', lodging: '住宿', supplies: '办公用品', software: '软件', other: '其他' },
+          },
+          amount: { label: '金额' },
+          billable: { label: '可向客户收费' },
+          status: { label: '明细状态', options: { submitted: '已提交', approved: '已批准', rejected: '已驳回' } },
+          incurred_on: { label: '发生日期' },
           incurred_at: { label: '发生时间' },
         },
       },
-      // See the `en` side for why this entry translates exactly ONE field and
-      // no more (check-i18n-coverage is a two-sided ratchet).
+      // 发票明细 is the grid heading on the invoice (`_sections.lines`); 单价
+      // and 描述 are the product's words for the values a line copies from it.
       showcase_invoice_line: {
+        label: '发票明细',
+        pluralLabel: '发票明细',
+        description: '发票上的一条计费明细。',
         fields: {
+          invoice: { label: '发票' },
+          position: { label: '序号' },
+          product: { label: '产品' },
+          description: { label: '描述' },
           service_start: { label: '服务开始时间' },
+          quantity: { label: '数量' },
+          unit_price: { label: '单价' },
+          receipt: { label: '收据' },
+          amount: { label: '金额' },
         },
       },
       showcase_preference: {
@@ -932,13 +940,22 @@ export const ShowcaseTranslationBundle = {
         fields: { name: { label: '名称' }, parent: { label: '上级' }, color: { label: '颜色' }, sort_order: { label: '排序' } },
         _sections: { category: { label: '分类' }, display: { label: '显示' } },
       },
-      // `_views` only: this object has no zh-CN block of its own, and its
-      // object/field debt is inside the ratchet's baseline. Translating the
-      // VIEW labels the coverage fix newly surfaces is what kept the gate from
-      // widening; the rest is left exactly as it was. (showcase_business_unit
-      // below started the same way and now carries its object block too.)
-      // (`default` = the container's DEFAULT list — see showcase_project.)
+      // The list's own word (客户询问) names the object. The public form it is
+      // created from asks for 姓名 / 邮箱 / 公司 / 留言, the words of the
+      // `showcase_contact_form` page. (`_views.default` is the container's
+      // DEFAULT list — see showcase_project.)
       showcase_inquiry: {
+        label: '客户询问',
+        pluralLabel: '客户询问',
+        description: '公开联系表单的一次提交——由访客通过公开的线索收集表单匿名创建（ADR-0056 方案 A）。',
+        fields: {
+          name: { label: '姓名' },
+          email: { label: '邮箱' },
+          company: { label: '公司' },
+          message: { label: '留言' },
+          status: { label: '状态', options: { new: '新建', contacted: '已联系', closed: '已关闭' } },
+          source: { label: '来源' },
+        },
         _views: {
           default: { label: '客户询问' },
           triage: { label: '询问分流' },
@@ -1010,36 +1027,73 @@ export const ShowcaseTranslationBundle = {
         },
         _sections: { selection: { label: '级联选择' } },
       },
-      // `_sections` only, on the same footing as the two `_views`-only blocks
-      // above: this ADR-0085 fixture has no zh-CN block of its own and its
-      // object/field debt sits inside the ratchet's baseline. Its two
-      // `fieldGroups` headings are what the coverage walker newly surfaces
-      // (#5405), and translating exactly those is what keeps the gate from
-      // widening; the rest is left exactly as it was. `财务信息` follows the
-      // group's own description ("Financial fields"), not the bare word Money.
+      // `财务信息` follows the group's own description ("Financial fields"),
+      // not the bare word Money. 动物园 is the word `showcase_field_zoo` has.
       showcase_semantic_zoo: {
+        label: '语义动物园',
+        pluralLabel: '语义动物园',
+        description: 'ADR-0085 语义角色的运行时夹具（规范写法）。',
+        fields: {
+          name: { label: '名称' },
+          status: { label: '状态', options: { draft: '草稿', active: '进行中', done: '已完成' } },
+          code: { label: '编码' },
+          amount: { label: '金额' },
+          budget: { label: '预算' },
+          notes: { label: '备注' },
+        },
         _sections: {
           basics: { label: '基本信息' },
           money: { label: '财务信息' },
         },
       },
-      // #32168: these five objects have no zh-CN block of their own either, so each
-      // carries only the `fieldGroups` headings it newly declares, on the footing of
-      // showcase_semantic_zoo above: translated at birth so the ratchet does not widen.
+      showcase_semantic_zoo_legacy: {
+        label: '语义动物园（旧版）',
+        pluralLabel: '语义动物园（旧版）',
+        description: 'ADR-0085 语义角色的运行时夹具（stageField: false 时不显示阶段）。',
+        fields: {
+          name: { label: '名称' },
+          status: { label: '状态', options: { red: '红色', green: '绿色' } },
+          amount: { label: '金额' },
+        },
+        _sections: { details: { label: '详细信息' } },
+      },
       showcase_announcement: {
+        label: '公告',
+        pluralLabel: '公告',
+        description: '团队公告：人人可读，只有负责人可编辑——`read` 组织级默认可见性（OWD，ADR-0056）。',
+        fields: { title: { label: '标题' }, body: { label: '正文' }, owner_id: { label: '负责人' } },
         _sections: { announcement: { label: '公告' } },
       },
       showcase_private_note: {
+        label: '个人笔记',
+        pluralLabel: '个人笔记',
+        description: '只有负责人自己可见的私人笔记——声明式的 `private` 组织级默认可见性（OWD，ADR-0056）。',
+        fields: { title: { label: '标题' }, body: { label: '正文' }, pinned: { label: '置顶' }, owner_id: { label: '负责人' } },
         _sections: { note: { label: '笔记' } },
       },
       showcase_ext_customer: {
+        label: '外部客户',
+        pluralLabel: '外部客户',
+        description: '来自外部分析数据库的联邦客户（ADR-0015），通过 external.remoteName 绑定到远程表 `customers`。',
+        fields: {
+          name: { label: '名称' },
+          email: { label: '邮箱' },
+          region: { label: '区域' },
+          lifetime_value: { label: '客户终身价值' },
+        },
         _sections: { customer: { label: '客户' } },
       },
       showcase_ext_order: {
+        label: '外部订单',
+        pluralLabel: '外部订单',
+        description: '来自外部分析数据库的联邦订单（ADR-0015），通过 external.remoteName 绑定到远程表 `orders`。',
+        fields: {
+          customer_id: { label: '客户 ID' },
+          amount: { label: '金额' },
+          status: { label: '状态' },
+          placed_on: { label: '下单日期' },
+        },
         _sections: { order: { label: '订单' } },
-      },
-      showcase_semantic_zoo_legacy: {
-        _sections: { details: { label: '详细信息' } },
       },
       showcase_field_zoo: {
         label: '字段动物园', pluralLabel: '字段动物园',
@@ -1350,70 +1404,76 @@ export const ShowcaseTranslationBundle = {
         },
       },
     },
-    // The done rate's two measures, translated at birth (#20943) — see the `en`
-    // block. The other task-dataset labels stay in the frozen baseline, except
-    // the three the Chart Gallery shows as KPI subtitles: 任务数 matches
-    // showcase_project's `task_count` column, 总预算 the `kpi_total_budget`
-    // widget and the command center's `cc_k6`.
+    // Each member reads the word of the field it is computed from: 预计工时 is
+    // showcase_task's `estimate_hours`, 生命周期 showcase_account's `status`,
+    // 任务数 showcase_project's `task_count` column, 总预算 the
+    // `kpi_total_budget` widget and the command center's `cc_k6`, 已付比例
+    // Revenue Pulse's `kpi_paid_rate`.
     //
     // Every member's `description` is its business definition (ADR-0149 D1),
     // translated at birth beside the authored English on the dataset; the
     // `synonyms` are not here, they are matched in every language at once.
     datasets: {
       showcase_task_metrics: {
+        label: '任务指标',
         dimensions: {
-          status: { description: '任务在交付看板上所处的状态：待规划、待办、进行中、评审中或已完成。' },
-          priority: { description: '任务的紧急程度：低、中、高或紧急。' },
-          progress: { description: '任务的完成程度，即任务上填写的 0 到 100 的百分比。' },
-          created_at: { description: '任务的创建日期，按自然月归组。' },
+          status: { label: '状态', description: '任务在交付看板上所处的状态：待规划、待办、进行中、评审中或已完成。' },
+          priority: { label: '优先级', description: '任务的紧急程度：低、中、高或紧急。' },
+          progress: { label: '进度', description: '任务的完成程度，即任务上填写的 0 到 100 的百分比。' },
+          created_at: { label: '创建时间', description: '任务的创建日期，按自然月归组。' },
         },
         measures: {
           task_count: { label: '任务数', description: '任务的个数，涵盖从待规划到已完成的所有状态。' },
-          est_hours: { description: '各任务预计工时的合计；未填写预计工时的任务不计入。' },
-          avg_estimate: { description: '单个任务的平均预计工时；未填写预计工时的任务不参与平均。' },
-          avg_progress: { description: '各任务的平均进度，以 0 到 100 的百分点表示。' },
+          est_hours: { label: '预计工时', description: '各任务预计工时的合计；未填写预计工时的任务不计入。' },
+          avg_estimate: { label: '平均预计工时', description: '单个任务的平均预计工时；未填写预计工时的任务不参与平均。' },
+          avg_progress: { label: '平均进度', description: '各任务的平均进度，以 0 到 100 的百分点表示。' },
           done_count: { label: '已完成任务', description: '处于已完成状态的任务个数。' },
           done_rate: { label: '完成率', description: '已完成任务所占的比例：已完成任务数除以任务数，以百分比显示。' },
         },
       },
       showcase_project_metrics: {
+        label: '项目指标',
         dimensions: {
-          account: { description: '项目所服务的客户公司；结果显示客户名称。' },
-          status: { description: '项目所处的状态：计划中、进行中、已暂停、已完成或已取消。' },
-          health: { description: '项目报告的健康度：绿色表示进展正常，黄色表示需要关注，红色表示存在风险。' },
+          account: { label: '客户', description: '项目所服务的客户公司；结果显示客户名称。' },
+          status: { label: '状态', description: '项目所处的状态：计划中、进行中、已暂停、已完成或已取消。' },
+          health: { label: '健康度', description: '项目报告的健康度：绿色表示进展正常，黄色表示需要关注，红色表示存在风险。' },
         },
         measures: {
           project_count: { label: '项目数', description: '项目的个数，涵盖所有状态：已完成和已取消的项目也计入。' },
           budget_sum: { label: '总预算', description: '各项目计划预算的合计，涵盖所有状态。' },
-          spent_sum: { description: '各项目迄今已花费金额的合计，涵盖所有状态；与总预算对照可看出预算已用了多少。' },
+          spent_sum: { label: '已花费总额', description: '各项目迄今已花费金额的合计，涵盖所有状态；与总预算对照可看出预算已用了多少。' },
         },
       },
       showcase_invoice_metrics: {
+        label: '发票指标',
         dimensions: {
-          status: { description: '发票所处的状态：草稿、已发送、已付款或已作废。' },
-          region: { description: '发票所属的开票区域：美洲、欧洲、中东和非洲，或亚太。' },
-          issued_on: { description: '发票的开具日期，按自然月归组。' },
-          account: { description: '发票开给的客户公司；结果显示客户名称。' },
+          status: { label: '状态', description: '发票所处的状态：草稿、已发送、已付款或已作废。' },
+          region: { label: '区域', description: '发票所属的开票区域：美洲、欧洲、中东和非洲，或亚太。' },
+          issued_on: { label: '开具日期', description: '发票的开具日期，按自然月归组。' },
+          account: { label: '客户', description: '发票开给的客户公司；结果显示客户名称。' },
         },
         measures: {
-          invoice_count: { description: '发票的张数，涵盖所有状态：草稿和已作废的发票也计入。' },
+          invoice_count: { label: '发票数', description: '发票的张数，涵盖所有状态：草稿和已作废的发票也计入。' },
           total_home_sum: {
+            label: '含税总额（本位币）',
             description: '所有状态发票的含税总额，每张都折算为组织的本位币，因此以不同币种开具的发票可以相加。',
           },
-          paid_count: { description: '处于已付款状态的发票张数。' },
-          paid_rate: { description: '已付款发票所占的比例：已付款发票数除以发票数，以百分比显示。' },
+          paid_count: { label: '已付款发票', description: '处于已付款状态的发票张数。' },
+          paid_rate: { label: '已付比例', description: '已付款发票所占的比例：已付款发票数除以发票数，以百分比显示。' },
         },
       },
       showcase_account_metrics: {
+        label: '客户指标',
         dimensions: {
-          industry: { description: '客户公司所在的行业：科技、金融、医疗或零售。' },
-          status: { description: '客户在生命周期中所处的阶段：潜在客户、活跃客户或已流失。' },
-          sales_region: { description: '负责该客户的销售区域：美洲、欧洲、中东和非洲，或亚太。' },
-          signed_on: { description: '公司成为客户的日期，按自然月归组。' },
+          industry: { label: '行业', description: '客户公司所在的行业：科技、金融、医疗或零售。' },
+          status: { label: '生命周期', description: '客户在生命周期中所处的阶段：潜在客户、活跃客户或已流失。' },
+          sales_region: { label: '销售区域', description: '负责该客户的销售区域：美洲、欧洲、中东和非洲，或亚太。' },
+          signed_on: { label: '成为客户日期', description: '公司成为客户的日期，按自然月归组。' },
         },
         measures: {
-          account_count: { description: '客户的个数：潜在客户和已流失的客户也计入。' },
+          account_count: { label: '客户数', description: '客户的个数：潜在客户和已流失的客户也计入。' },
           revenue_sum: {
+            label: '年收入',
             description: '各客户公司年收入的合计，潜在客户和已流失的客户也计入；这是每家公司自身的年营收，而不是向它开票的金额。',
           },
         },
@@ -1422,12 +1482,9 @@ export const ShowcaseTranslationBundle = {
     // Page component copy became declared surface with `pages.<name>.components`
     // (#6080), so these keys are born under the ratchet: leaving any of them
     // untranslated widens the frozen baseline and fails `check-i18n-coverage`.
-    // Most pages' own label/title/subtitle predate the ratchet and stay in the
-    // frozen baseline, same as Revenue Pulse's older widget titles above. The
-    // exceptions are the pages a visitor lands on first, whose `label` is the
-    // page heading: each reads the word its sidebar entry already uses
-    // (`apps.showcase_app.navigation`), so the heading matches the link that
-    // opened it.
+    // A page's `label` is its heading: each reads the word its sidebar entry
+    // already uses (`apps.showcase_app.navigation`), so the heading matches the
+    // link that opened it.
     // [ADR-0159 D8] The showcase's `form` items (`forms.<name>`), src/ui/forms/.
     forms: {
       // The public web-to-lead form's thank-you panel — the confirmation an
@@ -1447,7 +1504,31 @@ export const ShowcaseTranslationBundle = {
       showcase_capability_map: { label: '能力地图' },
       showcase_my_work: { label: '我的工作', subtitle: '你的待办队列、团队产出，以及需要关注的事项。' },
       showcase_review_queue: { label: '审批' },
+      showcase_start_here: { label: '页面搭建' },
+      showcase_component_gallery: {
+        label: '组件画廊',
+        title: 'ObjectStack 功能展示',
+        subtitle: '全部元数据类型、全部视图、全部图表——尽在一个工作区。',
+      },
+      showcase_project_workspace: {
+        label: '新建项目 + 任务',
+        subtitle: '主从录入——填写项目，就地添加任务，一次保存。',
+      },
+      showcase_project_detail: { label: '项目' },
+      showcase_task_workbench: { label: '任务工作台' },
+      showcase_task_triage: { label: '任务分流（标签页）' },
       showcase_task_board: { label: '任务看板' },
+      showcase_task_calendar: { label: '任务日历' },
+      showcase_task_gallery: { label: '任务画廊' },
+      showcase_task_schedule: { label: '团队排期' },
+      showcase_task_timeline: { label: '活动时间线' },
+      showcase_task_map: { label: '工作地点地图' },
+      showcase_task_all_views: { label: '全部视图' },
+      showcase_settings: { label: '设置' },
+      showcase_command_center_jsx: { label: '指挥中心' },
+      showcase_crm_workbench: { label: 'CRM 工作台 · 主从视图' },
+      showcase_task_desk: { label: '任务处理台 · 抽屉与弹窗' },
+      showcase_renewals_pipeline: { label: '续约管道 · 汇总与区块' },
       showcase_active_projects: { label: '进行中的项目' },
       showcase_employees: { label: '员工' },
       // `ui/pages/invoice-document.page.ts` — the invoice print page.
@@ -1456,11 +1537,15 @@ export const ShowcaseTranslationBundle = {
       // Only its `title` has a key on this face; its `body` carries its
       // zh-CN text inline on the page (see the comment on the node there).
       showcase_task_detail: {
+        label: '任务',
         components: {
           review_alert: { title: '待评审' },
         },
       },
       showcase_contact_form: {
+        label: '联系表单',
+        title: '联系我们',
+        subtitle: '纯 SDUI 表单——每个文本框写入一个页面变量，「提交咨询」把它们作为一个请求发出，无需自定义代码。',
         components: {
           field_name: { label: '姓名', placeholder: '艾达·洛夫莱斯' },
           field_email: { label: '邮箱', placeholder: 'ada@example.com' },
@@ -1470,6 +1555,9 @@ export const ShowcaseTranslationBundle = {
         },
       },
       showcase_page_variables: {
+        label: '页面变量',
+        title: '页面变量',
+        subtitle: '选择一个项目——页面自身的状态实时决定下方显示的内容。',
         components: {
           project_picker: { label: '项目', placeholder: '选择项目…' },
         },
@@ -1477,6 +1565,7 @@ export const ShowcaseTranslationBundle = {
       // `ui/pages/new-project-wizard.page.ts` — the create wizard's form, its
       // heading and the thank-you panel it swaps in after the create.
       showcase_new_project_wizard: {
+        label: '新建项目（向导）',
         components: {
           new_project_form: {
             title: '创建项目',
@@ -1495,6 +1584,7 @@ export const ShowcaseTranslationBundle = {
       // ratchet had never counted. Nothing about the AUTHORED metadata changed;
       // the extractor stopped omitting it.
       showcase_command_center: {
+        label: '指挥中心（大屏）',
         components: {
           cc_k1: { label: '活跃项目' },
           cc_k2: { label: '待办任务' },
@@ -1505,6 +1595,7 @@ export const ShowcaseTranslationBundle = {
         },
       },
       showcase_styling_gallery: {
+        label: '样式（ADR-0065）',
         components: {
           cta_Free: { label: '开始使用' },
           cta_Solo: { label: '升级到 Solo' },
@@ -1524,41 +1615,102 @@ export const ShowcaseTranslationBundle = {
             fields: { new_assignee: { label: '新负责人' } },
           },
         },
+        nodes: {
+          start: { label: '开始' },
+          apply: { label: '应用重新分配' },
+          end: { label: '结束' },
+        },
       },
       // The save notice the person who marks a task done reads with the save.
       showcase_task_completed: {
+        label: '任务完成时通知',
         notices: { tell_saver: { message: '已将 {{ record.title }} 标记为完成，正在通知负责人' } },
+        nodes: {
+          start: { label: '任务更新时' },
+          summarize: { label: '生成摘要' },
+          tell_saver: { label: '告知保存者' },
+          notify: { label: '通知处理人' },
+          end: { label: '结束' },
+        },
       },
       // The approval flows: the flow's name and each approval step's name, as
       // the approvals inbox, the record's approval panel and the request page
-      // show them in the reader's locale.
+      // show them in the reader's locale. `nodes` names the other steps, as the
+      // Studio canvas draws them.
       showcase_budget_approval: {
         label: '项目预算审批',
         approvals: { manager_review: { label: '经理审核' }, exec_review: { label: '高管审核' } },
+        nodes: {
+          start: { label: '预算较大时' },
+          wait_revision: { label: '等待修改' },
+          needs_exec: { label: '预算超过 50 万美元？' },
+          approved: { label: '已批准' },
+          rejected: { label: '已驳回' },
+        },
       },
       showcase_closure_signoff: {
         label: '结项签批（审批子流程）',
         approvals: { ask_signoff: { label: '经理签批' } },
+        nodes: {
+          start: { label: '开始' },
+          mark_approved: { label: '记录批准' },
+          mark_rejected: { label: '记录驳回' },
+          end_ok: { label: '已签批' },
+          end_no: { label: '已拒绝' },
+        },
       },
       showcase_invoice_signoff: {
         label: '发票双重签批（并行审批）',
         approvals: { dual_signoff: { label: '财务 + 法务签批' } },
+        nodes: {
+          start: { label: '发票发送时' },
+          notify_cleared: { label: '通知：已放行' },
+          flag_held: { label: '标记：已搁置' },
+          end_ok: { label: '已发送' },
+          end_held: { label: '已搁置' },
+        },
       },
       showcase_one_task_signoff: {
         label: '单个任务签批（逐项子流程）',
         approvals: { review: { label: '任务签批' } },
+        nodes: {
+          start: { label: '开始' },
+          mark_ok: { label: '已批准' },
+          mark_no: { label: '已驳回' },
+          end_ok: { label: '已签批' },
+          end_no: { label: '已拒绝' },
+        },
       },
       showcase_expense_signoff: {
         label: '费用报告签批',
         approvals: { dual_signoff: { label: '经理 + 财务签批' } },
+        nodes: {
+          start: { label: '提交时' },
+          mark_approved: { label: '标记报销单为已批准' },
+          return_to_draft: { label: '将报销单退回草稿' },
+          approved: { label: '已批准' },
+          rejected: { label: '已驳回' },
+        },
       },
       showcase_committee_quorum: {
         label: '大额费用 — 委员会多数签批',
         approvals: { committee: { label: '委员会签批（三分之二）' } },
+        nodes: {
+          start: { label: '大额报销单提交时' },
+          mark_approved: { label: '标记报销单为已批准' },
+          return_to_draft: { label: '将报销单退回草稿' },
+          approved: { label: '已批准' },
+          rejected: { label: '已驳回' },
+        },
       },
       showcase_dynamic_approval: {
         label: '公告动态审批',
         approvals: { lead_review: { label: '负责人审核' }, co_sign: { label: '会签' } },
+        nodes: {
+          start: { label: '公告标题变更时' },
+          approved: { label: '已批准' },
+          rejected: { label: '已驳回' },
+        },
       },
       showcase_approver_bindings: {
         label: '审批人绑定示例（#3508）',
@@ -1569,6 +1721,236 @@ export const ShowcaseTranslationBundle = {
           by_position: { label: '岗位任职者' },
           by_manager: { label: '提交人的经理' },
           by_field: { label: '触发字段中的用户' },
+        },
+        nodes: {
+          start: { label: '字段动物园更新时' },
+          approved: { label: '已批准' },
+          rejected: { label: '已驳回' },
+        },
+      },
+      // Every other flow: its name, and each step's name as the Studio canvas
+      // and a manual's flow drawing show it. `os i18n check` asks only for the
+      // steps a manual draws; the canvas draws the technical ones too, and the
+      // steps inside a loop, a branch or a try, so those are here as well. A
+      // label that is only an address or a product's own name keeps its source
+      // text and has no key.
+      showcase_task_assigned_notify: {
+        label: '任务分配时通知处理人',
+        nodes: {
+          start: { label: '任务处理人变更时' },
+          has_assignee: { label: '已分配给某人？' },
+          notify_assignee: { label: '通知处理人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_task_completed_slack: {
+        label: '任务完成时发送到 Slack',
+        nodes: {
+          start: { label: '任务更新时' },
+          post_to_slack: { label: '发送到 #wins' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_scheduled_digest: {
+        label: '定时项目摘要（固定间隔）',
+        nodes: {
+          start: { label: '每 60 秒（演示）' },
+          digest: { label: '发送摘要到收件箱' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_task_completed_rest_ping: {
+        label: '任务完成时调用 REST 接口',
+        nodes: {
+          start: { label: '任务更新时' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_declarative_connector_ping: {
+        label: '声明式连接器调用（ADR-0097）',
+        nodes: {
+          start: { label: '任务创建时' },
+          ping: { label: 'GET /api/v1/health（声明式）' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_mcp_connector_echo: {
+        label: 'MCP 连接器回显（ADR-0097）',
+        nodes: {
+          start: { label: '任务创建时' },
+          echo: { label: '通过 MCP 调用 echo_upper（声明式）' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_task_follow_up: {
+        label: '任务跟进提醒（等待）',
+        nodes: {
+          start: { label: '任务创建时' },
+          hold: { label: '等待 1 分钟' },
+          has_assignee: { label: '已分配给某人？' },
+          remind: { label: '提醒处理人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_notify_owner: {
+        label: '通知负责人（可复用子流程）',
+        nodes: {
+          start: { label: '开始' },
+          notify: { label: '通知负责人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_task_done_notify_owner: {
+        label: '任务完成 → 通知负责人（子流程）',
+        nodes: {
+          start: { label: '任务完成时' },
+          call_notify: { label: '通知负责人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_project_closure: {
+        label: '项目结项签批（嵌套暂停）',
+        nodes: {
+          start: { label: '项目完成时' },
+          signoff: { label: '请求签批' },
+          notify_owner: { label: '将决定通知负责人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_batch_reminders: {
+        label: '批量任务提醒（循环）',
+        nodes: {
+          start: { label: '开始' },
+          loop_tasks: { label: '遍历每个任务' },
+          guard_reminder: { label: '受保护的单次循环' },
+          send_reminder: { label: '发送提醒' },
+          reminder_failed: { label: '提醒失败（已隔离）' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_fan_out_notify: {
+        label: '多路通知（并行）',
+        nodes: {
+          start: { label: '任务完成时' },
+          fan_out: { label: '并行通知' },
+          notify_owner: { label: '通知负责人' },
+          slack_post: { label: 'Slack 通知' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_nested_fan_out_reminders: {
+        label: '嵌套多路提醒（循环内并行）',
+        nodes: {
+          start: { label: '开始' },
+          each_task: { label: '遍历每个任务' },
+          fan_out_audiences: { label: '同时通知两方' },
+          notify_owner: { label: '通知负责人' },
+          notify_watcher: { label: '通知关注者' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_resilient_sync: {
+        label: '容错同步（捕获异常并重试）',
+        nodes: {
+          start: { label: '开始' },
+          guarded_push: { label: '推送并重试' },
+          push: { label: '推送到 CRM' },
+          record_failure: { label: '标记同步失败' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_project_escalation: {
+        label: '项目风险上报（组合流程）',
+        nodes: {
+          start: { label: '健康度变为红色时' },
+          triage: { label: '预算是否重大？' },
+          alert: { label: '并行告警' },
+          has_owner: { label: '有负责人？' },
+          alert_owner: { label: '告警负责人' },
+          alert_exec: { label: '告警高管' },
+          push_incident: { label: '推送到事件系统' },
+          push: { label: '提交事件' },
+          log_fail: { label: '记录推送失败' },
+          notify_normal: { label: '通知负责人' },
+          converge: { label: '上报已处理' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_release_signoff: {
+        label: '发布签批（批量审批 / 逐项映射）',
+        nodes: {
+          start: { label: '开始' },
+          signoffs: { label: '逐个签批任务' },
+          notify_done: { label: '通知：发布已放行' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_inbound_task_webhook: {
+        label: '入站任务 Webhook',
+        nodes: {
+          start: { label: '收到 Webhook 时' },
+          create_task: { label: '创建任务' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_inquiry_purge: {
+        label: '清除已关闭的客户询问',
+        nodes: {
+          start: { label: '开始' },
+          purge_check: { label: '查找已关闭的询问' },
+          any_found: { label: '有需要清除的吗？' },
+          purge: { label: '删除这些询问' },
+          report: { label: '报告清理结果' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_task_due_reminder: {
+        label: '任务到期提醒',
+        nodes: {
+          start: { label: '每日巡检' },
+          has_assignee: { label: '已分配给某人？' },
+          remind_owner: { label: '提醒负责人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_urgent_task_alert: {
+        label: '紧急任务告警（新建或调为紧急）',
+        nodes: {
+          start: { label: '任务创建或更新时' },
+          alert: { label: '通知处理人' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_recalc_estimates: {
+        label: '重算预计工时',
+        nodes: {
+          start: { label: '开始' },
+          collect_ids: { label: '本次请求指定的任务' },
+          recalc_each: { label: '重算每个任务' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_recalc_task_estimate: {
+        label: '重算单个任务的预计工时',
+        nodes: {
+          start: { label: '开始' },
+          load_task: { label: '读取排期区间' },
+          compute_estimate: { label: '区间天数 × 8 小时' },
+          write_estimate: { label: '写入预计工时' },
+          end: { label: '结束' },
+        },
+      },
+      showcase_exchange_rate_sync: {
+        label: '汇率同步（模板）',
+        nodes: {
+          start: { label: '每天 06:00' },
+          fetch_rates: { label: '获取汇率' },
+          to_rows: { label: '每种货币一条记录' },
+          each_rate: { label: '遍历每种货币' },
+          guard_write: { label: '跳过已载入的日期' },
+          write_rate: { label: '写入汇率' },
+          rate_skipped: { label: '汇率已跳过' },
+          end: { label: '结束' },
         },
       },
     },
