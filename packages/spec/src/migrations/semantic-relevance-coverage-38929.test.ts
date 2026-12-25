@@ -368,6 +368,7 @@ const ACTION_BODY = [
   'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
+  'body-update-each-write-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -412,6 +413,7 @@ const FIELD = [
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
+  'roll-up-over-unreturned-column-refused',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
 ];
@@ -483,6 +485,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'object-extension-patched-label-clash-judged',
       'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
       'object-extension-rule-stops-sign-up-refused', 'object-extension-stops-sign-up-refused',
+      'home-amount-extension-result-not-added-refused',
     ],
   },
   {
@@ -510,6 +513,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
+      'body-update-each-write-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
@@ -540,7 +544,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -560,6 +564,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-variable-name-unreadable-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
+      'revise-window-way-back-label-refused',
       'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
       'system-work-names-the-organization-day',

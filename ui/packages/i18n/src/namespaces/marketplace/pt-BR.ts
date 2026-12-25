@@ -112,6 +112,8 @@ const pt = {
       upToDate: "Atualizado",
       about: "Sobre",
       noReadme: "Sem readme disponível.",
+      unlisted: "O marketplace não lista este aplicativo, por exemplo porque ele foi instalado a partir de um arquivo. Esta página mostra o que este sistema sabe sobre ele.",
+      disabledBadge: "Desativado",
       versions: "Versões",
       noApprovedVersions: "Sem versões aprovadas.",
       prerelease: "Pré-lançamento",

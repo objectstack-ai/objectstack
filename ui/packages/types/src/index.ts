@@ -1300,6 +1300,7 @@ export type {
   DeclaredActionsRefusal,
   DeclaredActionsResolution,
   ActionContext,
+  ActionRecord,
   ActionResult,
   ActionFieldError,
   ActionRefusalLine,

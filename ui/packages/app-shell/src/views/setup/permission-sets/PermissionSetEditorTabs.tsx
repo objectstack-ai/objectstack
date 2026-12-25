@@ -47,6 +47,7 @@ import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { InspectorComboField } from '../../metadata-admin/inspectors/InspectorComboField.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
   APP_VISIBILITY,
@@ -313,21 +314,22 @@ export interface EditorTabNarrowing {
   addObjectHint?: string;
   /**
    * Which group 「添加对象」 lists this object under: groups by ascending
-   * `rank`, each an optgroup titled `label`, objects in served order inside
-   * one. Absent: one flat list, as before.
+   * `rank`, each under its `label`, objects in served order inside one.
+   * Absent: the platform's own objects last, under their own heading
+   * (objectstack#44757).
    */
   groupObject?: (name: string) => ObjectPickGroup;
   /** Whether 应用可见 lists this app (one the set already names is always listed); absent: every app. */
   offerApp?: (name: string) => boolean;
 }
 
-/** One optgroup of 「添加对象」: where it sorts, and its title. */
+/** One group of 「添加对象」: where it sorts, and its heading (`''` draws none). */
 export interface ObjectPickGroup {
   rank: number;
   label: string;
 }
 
-/** `candidates` as optgroups: ascending rank, served order kept inside a group, empty groups absent. */
+/** `candidates` in groups: ascending rank, served order kept inside a group, empty groups absent. */
 function groupedCandidates<T extends { name: string }>(
   candidates: readonly T[],
   groupObject: (name: string) => ObjectPickGroup,
@@ -363,8 +365,6 @@ export function ObjectPermissionsTab({
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
-  const [adding, setAdding] = React.useState(false);
-  const [search, setSearch] = React.useState('');
   const rows = objectGrantsOf(definition);
   const ro = !onChange;
   const app = adjust?.editing ? adjust.app : null;
@@ -378,8 +378,10 @@ export function ObjectPermissionsTab({
       (!offerObject || offerObject(o.name)) &&
       (!app || (o.name !== '*' && !hasPlatformObjectPrefix(o.name))),
   );
-  const needle = search.trim().toLowerCase();
-  const found = app ? candidates.filter((o) => !needle || o.label.toLowerCase().includes(needle) || o.name.toLowerCase().includes(needle)) : candidates;
+  const platform = new Set(objects.flatMap((o) => (o.isSystem || hasPlatformObjectPrefix(o.name) ? [o.name] : [])));
+  const groupOf =
+    groupObject ??
+    ((name: string): ObjectPickGroup => (platform.has(name) ? { rank: 1, label: c('obj.groupPlatform') } : { rank: 0, label: '' }));
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
   const restore = (object: string, cell: string) => app && onChange?.(withCellRestored(definition, app, 'object', object, cell));
   const scopeSelect = (object: string, key: 'readScope' | 'writeScope', value: unknown, testId: string) => (
@@ -504,92 +506,29 @@ export function ObjectPermissionsTab({
           </Table>
         </div>
       )}
-      {onChange && app && adding && (
-        <div className="max-w-md space-y-1 rounded-md border p-2" data-testid="permission-set-object-search">
-          <input
-            autoFocus
-            type="search"
-            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
-            placeholder={c('adj.addSearch')}
-            aria-label={c('adj.addSearch')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            data-testid="permission-set-object-search-input"
+      {onChange && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="permission-set-object-add">
+          <InspectorComboField
+            ariaLabel={c('obj.add')}
+            placeholder={c('obj.add')}
+            searchPlaceholder={c('adj.addSearch')}
+            emptyText={c('adj.addNone')}
+            value=""
+            onCommit={(name) => onChange(withObject(definition, name))}
+            options={groupedCandidates(candidates, groupOf).flatMap(({ group, members }) =>
+              members.map((o) => ({ value: o.name, label: o.label, group: group.label })),
+            )}
+            keepGroupOrder
+            allowCustom={false}
+            className="max-w-md"
           />
-          {found.length === 0 ? (
-            <p className="px-1 text-xs text-muted-foreground">{c('adj.addNone')}</p>
-          ) : (
-            <ul className="max-h-48 overflow-auto text-sm">
-              {found.slice(0, 50).map((o) => (
-                <li key={o.name}>
-                  <button
-                    type="button"
-                    className="w-full rounded px-2 py-1 text-left hover:bg-muted"
-                    onClick={() => {
-                      onChange(withObject(definition, o.name));
-                      setAdding(false);
-                      setSearch('');
-                    }}
-                    data-testid="permission-set-object-search-option"
-                    data-object={o.name}
-                  >
-                    {o.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex items-center justify-between gap-2">
+          {(addObjectHint ?? (app ? c('adj.addHint') : undefined)) && (
             <span className="text-xs text-muted-foreground" data-testid="permission-set-object-add-hint">
-              {c('adj.addHint')}
+              {addObjectHint ?? c('adj.addHint')}
             </span>
-            <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAdding(false)}>
-              {c('adj.addCancel')}
-            </Button>
-          </div>
+          )}
         </div>
       )}
-      {onChange &&
-        !(app && adding) &&
-        (adding ? (
-          <select
-            autoFocus
-            className={SELECT_CLASS}
-            defaultValue=""
-            onChange={(e) => {
-              if (e.target.value) onChange(withObject(definition, e.target.value));
-              setAdding(false);
-            }}
-            onBlur={() => setAdding(false)}
-            data-testid="permission-set-object-pick"
-          >
-            <option value="">{c('obj.addPick')}</option>
-            {groupObject
-              ? groupedCandidates(candidates, groupObject).map(({ group, members }) => (
-                  <optgroup key={group.rank} label={group.label} data-testid="permission-set-object-pick-group">
-                    {members.map((o) => (
-                      <option key={o.name} value={o.name}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))
-              : candidates.map((o) => (
-                  <option key={o.name} value={o.name}>
-                    {o.label}
-                  </option>
-                ))}
-          </select>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="permission-set-object-add">
-              {c('obj.add')}
-            </Button>
-            {(addObjectHint ?? (app ? c('adj.addHint') : undefined)) && (
-              <span className="text-xs text-muted-foreground">{addObjectHint ?? c('adj.addHint')}</span>
-            )}
-          </div>
-        ))}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
     </div>
   );

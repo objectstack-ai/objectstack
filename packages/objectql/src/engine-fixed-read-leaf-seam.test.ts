@@ -8,8 +8,8 @@
  * to the driver by reference, or refuses before any driver is asked with
  * `INTERNAL_ERROR` / 500.
  *
- * The step-1 conformance cases (`SHARED_RECORD_IDS_CASE_SET.seam`) run here
- * against the seam itself. A case whose filter holds a composed `ReadableIds`
+ * Every leaf's conformance cases (`FIXED_READ_LEAF_CASE_SETS`, the `seam` half)
+ * run here against the seam itself. A case whose filter holds a composed `ReadableIds`
  * scope is driven the only way such a scope reaches a driver: the caller
  * writes `ReadableIds.of(P)` and the security service answers `P`'s read
  * filter with the scope, which the engine composes at its boundary.
@@ -21,9 +21,11 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  FIXED_READ_LEAF_CASE_SETS,
+  FIXED_READ_LEAF_NAMES,
   ReadableIds,
-  SHARED_RECORD_IDS_CASE_SET,
   SharedRecordIds,
+  UnitSharedRecordIds,
   isComposedReadableIds,
   isFixedReadLeaf,
   type EngineAggregateOptions,
@@ -35,7 +37,7 @@ import { driverEvaluatesFixedReadLeaf, fixedReadLeafClassOfEngine } from './inde
 
 interface SeenCall { verb: string; object: string; ast: any }
 
-const DECLARES = { readableIdsLeaf: true, fixedReadLeaves: ['SharedRecordIds'] };
+const DECLARES = { readableIdsLeaf: true, fixedReadLeaves: [...FIXED_READ_LEAF_NAMES] };
 
 function makeRecordingDriver(name: string, supports: Record<string, unknown>) {
   const calls: SeenCall[] = [];
@@ -72,6 +74,9 @@ const OBJECTS = [
   { name: 'srid_doc', fields: { owner: text('owner'), label: text('label') } },
   { name: 'srid_note', fields: { record_id: text('record_id') } },
   { name: 'srid_other', fields: { title: text('title') } },
+  { name: 'usrid_doc', fields: { owner: text('owner'), label: text('label') } },
+  { name: 'usrid_note', fields: { record_id: text('record_id') } },
+  { name: 'usrid_other', fields: { title: text('title') } },
   { name: 'srid_far', datasource: 'far', fields: { owner: text('owner') } },
   {
     name: 'sys_record_share',
@@ -157,11 +162,11 @@ function run(engine: ObjectQL, c: Pick<FixedReadLeafSeamCase, 'operation' | 'obj
   }
 }
 
-describe('[ADR-0155 D1, D4] the step-1 seam cases, against the engine\'s seam', () => {
+for (const set of FIXED_READ_LEAF_CASE_SETS) describe(`[ADR-0155 D1, D4] the ${set.leaf} seam cases, against the engine's seam`, () => {
   let booted: Awaited<ReturnType<typeof bootEngine>>;
   beforeEach(async () => { booted = await bootEngine(); });
 
-  for (const c of SHARED_RECORD_IDS_CASE_SET.seam) {
+  for (const c of set.seam) {
     it(`${c.verdict}: ${c.name}`, async () => {
       const scopes = new Map<string, unknown>();
       const built = c.filter();
@@ -281,6 +286,65 @@ describe('[ADR-0155 D4, ② as ruled] the two classes the seam recognises', () =
     engine.registerHook('beforeFind', () => {}, { object: ['sys_record_share', 'srid_other'], excludeObjects: 'sys_record_share' });
     await engine.find('srid_doc', { where: where() }, { context: ASKER as any });
     expect(calls.map((c) => c.verb)).toEqual(['find']);
+  });
+});
+
+describe('[ADR-0170 D3] the unit leaf, held by the same declaration and classes', () => {
+  const leaf = (object = 'usrid_doc', user = 'u1') => UnitSharedRecordIds.read({
+    object, user, recipientType: 'business_unit', organization: 'org_a', units: ['bu_east'],
+  });
+  const where = (object?: string) => ({ id: { $in: leaf(object) } }) as unknown as FilterCondition;
+
+  it('a driver that lists only the first leaf is refused for this one before any driver is asked, naming this leaf', async () => {
+    const { engine, calls } = await bootEngine({ supports: { readableIdsLeaf: true, fixedReadLeaves: ['SharedRecordIds'] } });
+    const err = await refusalOf(engine.find('usrid_doc', { where: where() }, { context: ASKER as any }));
+    expect(envelopeOf(err)).toEqual(REFUSED);
+    expect(err?.message).toContain("'recording'");
+    expect(err?.message).toContain('UnitSharedRecordIds');
+    expect(calls).toEqual([]);
+    // CONTROL: the leaf it lists still passes, so the refusal is per leaf.
+    await engine.find('srid_doc', { where: { id: { $in: SharedRecordIds.read('srid_doc', 'u1') } } }, { context: ASKER as any });
+    expect(calls.map((c) => c.verb)).toEqual(['find']);
+  });
+
+  it('and the other way round: a driver that lists only this leaf is refused for the first one', async () => {
+    const { engine, calls } = await bootEngine({ supports: { fixedReadLeaves: ['UnitSharedRecordIds'] } });
+    const first = { id: { $in: SharedRecordIds.read('srid_doc', 'u1') } };
+    expect(envelopeOf(await refusalOf(engine.find('srid_doc', { where: first }, { context: ASKER as any })))).toEqual(REFUSED);
+    expect(calls).toEqual([]);
+    await engine.find('usrid_doc', { where: where() }, { context: ASKER as any });
+    expect(calls.map((c) => c.verb)).toEqual(['find']);
+  });
+
+  it('an object bound to another datasource than sys_record_share is refused', async () => {
+    const { engine, farCalls } = await bootEngine();
+    expect(fixedReadLeafClassOfEngine(engine, leaf('srid_far'))).toMatchObject({ class: 'other-datasource' });
+    expect(envelopeOf(await refusalOf(engine.find('srid_far', { where: where('srid_far') }, { context: ASKER as any })))).toEqual(REFUSED);
+    expect(farCalls).toEqual([]);
+  });
+
+  it('a middleware or a find hook registered for sys_record_share by name is refused', async () => {
+    for (const register of [
+      (e: ObjectQL) => e.registerMiddleware(async (_ctx, next) => next(), { object: 'sys_record_share' }),
+      (e: ObjectQL) => e.registerHook('beforeFind', () => {}, { object: 'sys_record_share' }),
+    ]) {
+      const { engine, calls } = await bootEngine();
+      register(engine);
+      expect(fixedReadLeafClassOfEngine(engine, leaf())).toMatchObject({ class: 'registration-by-name', table: 'sys_record_share' });
+      expect(envelopeOf(await refusalOf(engine.find('usrid_doc', { where: where() }, { context: ASKER as any })))).toEqual(REFUSED);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('a refusal names the leaf and never the person or a unit; an unbranded copy stays INVALID_FILTER / 400', async () => {
+    const { engine, calls } = await bootEngine();
+    const other = await refusalOf(engine.find('usrid_doc', { where: { id: { $in: leaf('usrid_doc', 'u-secret-42') } } as any }, { context: ASKER as any }));
+    expect(envelopeOf(other)).toEqual(REFUSED);
+    expect(other?.message).not.toContain('u-secret-42');
+    expect(other?.message).not.toContain('bu_east');
+    const copy = JSON.parse(JSON.stringify(where()));
+    expect(envelopeOf(await refusalOf(engine.find('usrid_doc', { where: copy }, { context: ASKER as any })))).toEqual({ code: 'INVALID_FILTER', status: 400 });
+    expect(calls).toEqual([]);
   });
 });
 

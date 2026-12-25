@@ -301,8 +301,9 @@ export function RecordDetailPanel({
     /* One inline-edit session scoped to this overlay. `canEdit` gates on
        handler presence so an omitted onFieldSave yields a strictly
        read-only panel (objectui#2407 P1) — and on the `recordEdit` verdict
-       above, so a handler the caller may not use yields the same panel. */
-    <InlineEditProvider canEdit={!!fieldSave}>
+       above, so a handler the caller may not use yields the same panel. The
+       session names its record: the one around the panel may be the page's. */
+    <InlineEditProvider canEdit={!!fieldSave} record={record}>
       <InlineEditUploadGateProvider>
       <DetailView
         dataSource={dataSource}

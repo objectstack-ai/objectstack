@@ -515,6 +515,9 @@ export interface ScreenFieldSpec {
      * either — a client that renders this predicate but validates over the full
      * field list dead-ends the run: Submit blocks on a field the user was never
      * shown, and no resume is ever issued (#3528).
+     *
+     * `today()`, `daysFromNow()` and `daysAgo()` in it name the day in
+     * {@link ScreenSpec.timezone}, for the client and for the submit check.
      */
     visibleWhen?: string;
 }
@@ -583,6 +586,19 @@ export interface ScreenSpec {
      * it drew before this member existed.
      */
     progress?: ScreenProgressSpec;
+    /**
+     * The IANA time zone whose calendar day `today()`, `daysFromNow()` and
+     * `daysAgo()` name in this screen's {@link ScreenFieldSpec.visibleWhen}
+     * predicates: the run's {@link AutomationContext.timezone} at the pause
+     * (ADR-0053 D-D1 item 16). Absent is UTC.
+     *
+     * The submit is judged in the zone served here, not in the setting as it
+     * stands by then, so a client that evaluates the predicates in it and the
+     * server read one calendar. A client that ignores it shows the fields of
+     * the UTC day, and in the hours where the two days differ its submit can be
+     * refused for a field it did not show.
+     */
+    timezone?: string;
 }
 
 /**
@@ -1570,6 +1586,14 @@ export interface SyncPurgeJob {
     packageId?: string;
 }
 
+/** A job that writes the same records as the purged mapping, through another one. */
+export interface SyncPurgeSharingJob extends SyncPurgeJob {
+    /** The mapping it pulls. */
+    mapping: string;
+    /** The package that holds that mapping; absent for one the environment holds. */
+    mappingPackage?: string;
+}
+
 /** A purge that started: nothing refused it, and it now removes the rows in the background. */
 export interface SyncPurgeStarted {
     /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
@@ -1589,6 +1613,13 @@ export interface SyncPurgeStarted {
     /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
     withoutSource: number;
     jobs: SyncPurgeJob[];
+    /**
+     * [ADR-0153 D3] The enabled jobs that write the same records through
+     * another mapping. Records of theirs can be among the removed rows, and
+     * their mapping's read position stays, so an incremental pull does not
+     * bring those back. Absent when there is none, and when no row is removed.
+     */
+    sharedWith?: SyncPurgeSharingJob[];
 }
 
 /**

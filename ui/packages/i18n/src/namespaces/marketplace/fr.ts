@@ -112,6 +112,8 @@ const fr = {
       upToDate: "À jour",
       about: "À propos",
       noReadme: "Aucun readme disponible.",
+      unlisted: "La place de marché ne référence pas cette application, par exemple parce qu’elle a été installée depuis un fichier. Cette page affiche ce que ce système sait d’elle.",
+      disabledBadge: "Désactivée",
       versions: "Versions",
       noApprovedVersions: "Aucune version approuvée.",
       prerelease: "Prélancement",
