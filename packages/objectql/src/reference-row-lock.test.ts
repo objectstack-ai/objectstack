@@ -100,7 +100,9 @@ function store(name: string, holds: boolean) {
   if (holds) {
     driver.rowHoldFor = (object: string, hold: string) => async (query: Row, options: Row) => {
       const { id } = query.where;
-      calls.push(`${hold} ${object} ${JSON.stringify(id?.$in ?? id)} ${within(options)}`);
+      // A save asks for the `id` of what it holds and no other field; a delete reads its own row.
+      const more = hold === 'remove' || String(query.fields) === 'id' ? '' : ' with more than the id';
+      calls.push(`${hold} ${object} ${JSON.stringify(id?.$in ?? id)} ${within(options)}${more}`);
       // As a database that keeps its keys in small letters.
       return driver.find(object, { where: { id: typeof id === 'string' ? id.toLowerCase() : id } });
     };
@@ -169,6 +171,63 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(driver.calls.splice(0).slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
     await engine.update('offer', { customer: 'c1', price: 4 }, { where: { id: { $in: ['o1'] } }, multi: true, ...USER } as any);
     expect(driver.calls.slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
+  });
+
+  it('a link is checked before the record it names is held, and once where nothing changed', async () => {
+    const { engine, driver } = await rig();
+    driver.supports.atomicIncrement = true;
+    driver.incrementById = async (object: string, id: string) => { driver.calls.push(`increment ${object}`); return { ...driver.of(object).get(id) }; };
+    driver.of('offer').set('o1', { id: 'o1', customer: 'c1', count: 1, price: 1, double: 2 });
+    const find = driver.find;
+    driver.find = async (object: string, query: Row, options?: Row) => { if (object === 'customer' && options) driver.calls.push(`ask ${object}`); return find(object, query); };
+    const ways: Array<[Row, Row]> = [
+      [{ id: 'o1' }, { increment: { count: { by: 1 } }, ...USER }],
+      [{ id: 'o1', price: 3 }, USER],
+      [{ price: 4 }, { where: { id: { $in: ['o1'] } }, multi: true, ...USER }],
+    ];
+    const asks = () => driver.calls.splice(0).filter((call: string) => /customer/.test(call));
+    await engine.update('offer', { id: 'o1', customer: 'c1' }, USER);
+    const once = asks().filter((call: string) => call.startsWith('ask'));
+    expect(once.length).toBeGreaterThan(0);
+    for (const [data, options] of ways) {
+      await engine.update('offer', { ...data, customer: 'c2' }, options as any);
+      // Held first, and held again with the write.
+      expect(asks()).toEqual([...once, 'keep customer ["c2"] in', 'keep customer ["c2"] in']);
+      await expect(engine.update('offer', { ...data, customer: 'gone' }, options as any)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'customer', code: 'reference_not_found' }] });
+      expect(asks().filter((call: string) => call.startsWith('keep'))).toEqual([]);
+    }
+  });
+
+  it('a link that a hook changes after the first hold is checked again', async () => {
+    const { engine, driver } = await rig();
+    driver.supports.atomicIncrement = true;
+    driver.incrementById = async (object: string, id: string) => ({ ...driver.of(object).get(id) });
+    driver.of('offer').set('o1', { id: 'o1', customer: 'c1', count: 1, price: 1, double: 2 });
+    const asked: string[] = [];
+    const find = driver.find;
+    driver.find = async (object: string, query: Row, options?: Row) => { if (object === 'customer' && options) asked.push(JSON.stringify(query.where)); return find(object, query); };
+    const count = () => engine.update('offer', { id: 'o1', customer: 'c2' }, { increment: { count: { by: 1 } }, ...USER } as any);
+    await count();
+    const sent = asked.splice(0);
+    expect(sent.every((where) => where.includes('c2'))).toBe(true);
+    engine.registerHook('beforeUpdate', async (ctx: any) => { ctx.input.data.customer = 'c1'; }, { object: 'offer' } as any);
+    await count();
+    expect(asked).toEqual([...sent, ...sent.map((where) => where.replace('c2', 'c1'))]);
+  });
+
+  it('a link the stored row answered for is checked again once that row is locked', async () => {
+    const { engine, driver } = await rig();
+    driver.of('offer').set('o1', { id: 'o1', customer: 'old', price: 1, double: 2 });
+    const find = driver.find;
+    driver.find = async (object: string, query: Row, options?: Row) => {
+      if (object === 'customer' && options) driver.calls.push('check');
+      if (options?.lockRows) driver.calls.push(`lock ${object}`);
+      return find(object, query);
+    };
+    await engine.update('offer', { id: 'o1', customer: 'old', price: 3 }, USER);
+    const calls: string[] = driver.calls;
+    expect(calls.indexOf('check')).toBeLessThan(calls.indexOf('lock offer'));
+    expect(calls.lastIndexOf('check')).toBeGreaterThan(calls.indexOf('lock offer'));
   });
 
   it('the parent whose total moves is held first where the roll-up runs in the same transaction, and only there', async () => {

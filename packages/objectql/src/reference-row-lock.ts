@@ -28,7 +28,9 @@
  * around it and the write where none is open: the hooks and the roll-up of a
  * parent run outside it, as before. The lock of a save (`keep`) asks only that
  * the record stays. Any number of saves hold it on one record, and an update of
- * that record goes on beside them.
+ * that record goes on beside them. Inside an open transaction, each update of a
+ * row that moves a total of its parent sends one statement more, to hold the
+ * parent first: the lock the roll-up takes on it anyway, taken earlier.
  *
  * ## Where it holds nothing, and everything stays as it was
  *
@@ -48,12 +50,13 @@
  *   record without any delete beside it.
  */
 
-import { driverSupportsTransactions, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, driverSupportsTransactions, referenceTargetOf } from '@objectstack/spec/data';
 import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
 import { keepsFlowWriteReferenceCheck } from '@objectstack/core';
 import { storedReferencesCallerReads } from './engine-referential-integrity.js';
+import type { StoredReferenceRows } from './engine-referential-integrity.js';
 import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js';
 import { isFederatedObject } from './federated-object.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
@@ -165,16 +168,56 @@ export async function writeHoldingReferences<T>(
  * that is open: a count-up, or a write that calculates a stored field from its
  * fresh row. A delete takes the named record first and the row after it, and
  * an update that took them the other way round could wait for the delete while
- * the delete waits for it. A record that is gone is refused where the write
- * is judged, not here.
+ * the delete waits for it. A parent whose total moves ({@link
+ * ReferencingWrite.rollsUpInto}) is held here too.
+ *
+ * A link is checked before the record it names is held: `check` is the
+ * reference check, and a link it refuses holds nothing. The refusal itself, and
+ * that of a record gone since, is given where the write is judged, not here.
  *
  * It holds what the payload names at that moment, and the write holds its links
  * again. For a count-up the moment is before the hooks: a link that a hook sets
  * is held only after the row, and one that is taken out of the payload stays
  * held until the transaction ends.
  */
-export async function holdReferencesFirst(w: ReferencingWrite): Promise<void> {
-  if (isOpen(w.driverOptions)) await holdAll(namedReferences(w), w.driverOptions);
+export async function holdReferencesFirst(w: ReferencingWrite, check: () => Promise<void>): Promise<void> {
+  if (!isOpen(w.driverOptions)) return;
+  let named = namedReferences(w);
+  if (named.some((one) => one.hold === 'keep')) {
+    try {
+      await check();
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      named = named.filter((one) => one.hold !== 'keep');
+    }
+  }
+  await holdAll(named, w.driverOptions);
+}
+
+type ReferenceCheck = (data: Row, storedRows: StoredReferenceRows, messages?: ValidationMessageContext) => Promise<void>;
+
+/**
+ * The reference check of one update, which {@link holdReferencesFirst} asks
+ * before the write is judged. `judge` does not ask again for links that
+ * `beforeHold` passed, unless a hook changed one, or the stored row had a part
+ * in the answer: that row is read again once it is locked.
+ */
+export function referenceCheckOfUpdate(schema: unknown, check: ReferenceCheck): { beforeHold: ReferenceCheck; judge: ReferenceCheck } {
+  let passed: unknown[][] | undefined;
+  const linksOf = (data: Row) => Object.entries((schema as { fields?: Record<string, { type?: unknown } | undefined> } | undefined)?.fields ?? {})
+    .filter(([, def]) => REFERENCE_VALUE_TYPES.has(String(def?.type))).map(([field]) => valuesOf(data[field]));
+  return {
+    beforeHold: async (data, storedRows, messages) => {
+      let stored = false;
+      await check(data, () => { stored = true; return storedRows(); }, messages);
+      if (!stored) passed = linksOf(data);
+    },
+    judge: async (data, storedRows, messages) => {
+      const now = passed && linksOf(data);
+      if (now?.every((values, i) => values.length === passed![i]!.length && values.every((one, j) => Object.is(one, passed![i]![j])))) return;
+      await check(data, storedRows, messages);
+    },
+  };
 }
 
 /** `driver`'s creating members, holding what the rows' links name; `driver` itself when there is nothing to hold. */
@@ -190,9 +233,12 @@ export function creatingWithReferencesHeld(w: ReferencingWrite): IDataDriver {
 }
 
 /**
- * The links of the write that a delete of the named record would follow, and
- * that `assertReferencesResolve` judged before it: the same writes, the same
- * fields, the same values.
+ * What the write holds. `keep`: the links of the write that a delete of the
+ * named record would follow, the same writes, fields and values that
+ * `assertReferencesResolve` judges, for {@link writeHoldingReferences} and
+ * {@link holdReferencesFirst} alike. `change`: the parents whose total it moves
+ * in the open transaction; one that is gone is held by nobody and refuses
+ * nothing.
  */
 function namedReferences(w: ReferencingWrite): Named[] {
   const judged = !w.context?.isSystem || keepsFlowWriteReferenceCheck(w.context);

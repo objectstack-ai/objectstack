@@ -83,7 +83,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
-import { holdReferencesFirst, writeHoldingReferences } from './reference-row-lock.js';
+import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
 import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
@@ -645,12 +645,15 @@ export class UpdateFacet {
        const summaryKeysOf = (payload: unknown): string[] => summaryKeysMoved(
          summariesAndExpansionHost.of(this.facade).getSummaryDescriptors(object), payload as Record<string, unknown>, updateSchema as any,
        );
-       // [#44795] What the write's links name, held before the row itself is locked.
-       const holdFirst = (payload: unknown, row: Record<string, unknown> | null) => holdReferencesFirst({
+       const references = referenceCheckOfUpdate(updateSchema, (payload, storedRows, messages) => this.assertReferencesResolve(
+         updateSchema, payload, opCtx.data as Record<string, unknown>, opCtx.context, messages, storedRows,
+       ));
+       // [#44795] What the write's links name, checked, and held before the row itself is locked.
+       const holdFirst = (payload: unknown, row: Record<string, unknown> | null, check: () => Promise<void>) => holdReferencesFirst({
          engine: this.facade, driver, schema: updateSchema, context: opCtx.context,
          driverOptions: this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck }), rows: [{ data: payload, supplied: opCtx.data }],
          rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf(payload))[0] : undefined,
-       });
+       }, check);
        // [#44246] The row, locked until this write's unit ends (or compared by
        // the statement, where no lock can be held), and the numbers
        // settled on it. They replace the provisional ones in the payload and in
@@ -661,7 +664,7 @@ export class UpdateFacet {
        if (increment) {
          await place?.enter();
          lockedIn = this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction;
-         if (guard!.by !== 'compare') await holdFirst(opCtx.data, unlockedRow);
+         if (guard!.by !== 'compare') await holdFirst(opCtx.data, unlockedRow, () => references.beforeHold(opCtx.data as Record<string, unknown>, async () => [unlockedRow]));
          lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, guard!.by === 'compare' ? opCtx.options : { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
          if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
          settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
@@ -1810,6 +1813,9 @@ export class UpdateFacet {
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
                // transaction of its own (the call below the step's end).
+               const writtenReferences = () => referencesBesideStoredMembers(
+                 hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field,
+               );
                const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
@@ -1979,12 +1985,7 @@ export class UpdateFacet {
                // [#29029] Before the record's validation rules unless this is a
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
-               const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema,
-                 referencesBesideStoredMembers(hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field),
-                 opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
-                 async () => [priorRecord],
-               );
+               const checkReferences = () => references.judge(writtenReferences(), async () => [priorRecord], updateMsgCtx);
                if (referencesFirst) await checkReferences();
                emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: priorRecord, logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: roWhenParent, previousParent: roWhenPreviousParent, related: relatedForUpdate, permissions: permissionsForUpdate, formulaValues: formulaValuesFor(updateSchema, opCtx.context, permissionsForUpdate), timezone: opCtx.context?.timezone }), this.logger, object);
                if (!referencesFirst) await checkReferences();
@@ -2050,7 +2051,7 @@ export class UpdateFacet {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null);
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
                        if (!row) throw recordNotFoundError(object, id, opCtx.context);
                        return row;
@@ -2562,11 +2563,7 @@ export class UpdateFacet {
                // [#29029] Before the record's validation rules unless this is a
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
-               const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema, hookContext.input.data as Record<string, unknown>,
-                 opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
-                 readPriorRows,
-               );
+               const checkReferences = () => references.judge(hookContext.input.data as Record<string, unknown>, readPriorRows, updateMsgCtx);
                if (referencesFirst) await checkReferences();
                // One formula closure for the batch: its plan is built once.
                const bulkFormulaValues = formulaValuesFor(updateSchema, opCtx.context, bulkPermissions);
@@ -2721,7 +2718,9 @@ export class UpdateFacet {
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, ast,
                      first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
                      read: async (reach, locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, null);
+                       if (locked) await holdFirst(hookContext.input.data, null, () => references.beforeHold(
+                         hookContext.input.data as Record<string, unknown>, async () => (priorRowsRead ? priorRows : findMatchedRows(ast, false)),
+                       ));
                        return findMatchedRows(reach, locked);
                      },
                    }, async (fresh, options) => {

@@ -341,8 +341,8 @@ describe('[#43202] the version phase locks every versioned row before it compare
   /**
    * Every read the driver runs, in order, with whether it asked for the row
    * locks, and with the strength where the lock is a hold of the engine
-   * (`rowHoldFor`) and not of the version phase: a write in the batch holds the
-   * invoice whose total it moves, and a delete holds its line.
+   * (`rowHoldFor`) and not of the version phase: an update of a line holds the
+   * invoice whose total it moves.
    */
   function traceReads(engine: ObjectQL) {
     const driver: any = engine.getDriverByName(engine.getDefaultDriverName()!);
@@ -408,7 +408,7 @@ describe('[#43202] the version phase locks every versioned row before it compare
     expect(reads.find((r) => r.transaction !== undefined)!.lock).toBe(true);
   });
 
-  it('an object the caller is refused the read of is not locked, and the batch answers as it did without the lock', async () => {
+  it('an object the caller is refused the read of is not locked by the version phase, and the batch answers as it did without the lock', async () => {
     const ctx = await boot();
     ctx.engine.registerMiddleware(async (op, next) => {
       if (op.operation === 'find' && op.object === 'ev_invoice' && op.context?.userId === 'test-user') {
