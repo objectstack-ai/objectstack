@@ -6927,6 +6927,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/read-dispatches-45602.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/record-lookup-expand.integration.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -7543,6 +7548,11 @@
     },
     {
       "file": "packages/services/service-storage/src/tombstone-download-live-reference.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/triggers/trigger-schedule/src/failed-sweep-record-45602.test.ts",
       "verb": "update",
       "pinned": 1
     }

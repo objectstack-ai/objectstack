@@ -4,6 +4,7 @@
 // records' claims. One query for each 500 keys, whatever the ledger holds.
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { AutomationEngine } from './engine.js';
 import { ObjectStoreFlowDispatchStore } from './flow-dispatch-store.js';
 import type { FlowDispatchStoreEngine } from './flow-dispatch-store.js';
@@ -27,7 +28,10 @@ function ledger(rows: Array<Record<string, unknown>>) {
             return typeof options?.limit === 'number' ? found.slice(0, options.limit) : found;
         },
         async insert() { throw new Error('a read writes nothing'); },
-        async update() { throw new Error('a read writes nothing'); },
+        async update(_table, data, options) {
+            assertEngineUpdateDispatch(data, options);
+            throw new Error('a read writes nothing');
+        },
     };
     return { engine, reads };
 }
