@@ -1195,6 +1195,7 @@ const zh = {
     itemTitle: '时间线条目',
   },
   gantt: {
+    loading: '甘特图加载中…',
     column: {
       taskName: '任务名称',
       start: '开始',

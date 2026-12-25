@@ -1196,6 +1196,7 @@ const fr = {
     itemTitle: "Élément de la chronologie",
   },
   gantt: {
+    loading: "Chargement du diagramme de Gantt…",
     viewMode: {
       day: "Jour",
       week: "Semaine",

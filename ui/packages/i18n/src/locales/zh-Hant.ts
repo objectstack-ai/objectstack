@@ -1195,6 +1195,7 @@ const zhHant = {
     itemTitle: '時間線條目',
   },
   gantt: {
+    loading: '甘特圖載入中…',
     column: {
       taskName: '任務名稱',
       start: '開始',
