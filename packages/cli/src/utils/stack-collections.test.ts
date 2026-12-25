@@ -18,8 +18,8 @@ import {
   artifactObjectNames,
   authoringRuleUnionStack,
   bundleDeclaresTranslations,
-  externalDriverNames,
   hasMetadataPlugin,
+  odataDriverNames,
   resolveStackCollection,
   shouldAutoRegisterObjectQL,
   shouldAutoRegisterStorageDriver,
@@ -126,17 +126,15 @@ describe('which plugin provides the default store, beside an external service\'s
     expect(shouldAutoRegisterStorageDriver(stack(datasource()), [odata('erp'), odata('crm')])).toBe(true);
   });
 
-  it.each(['external', 'validate-only'])('builds it beside a DriverPlugin whose driver serves a declared `%s` datasource', (schemaMode) => {
-    expect(shouldAutoRegisterStorageDriver(stack(datasource({ schemaMode })), [own('erp')])).toBe(true);
+  it.each(['external', 'validate-only', 'managed'])('stands down for a lone custom driver that also serves a declared `%s` datasource: it holds the platform\'s tables today', (schemaMode) => {
+    expect(shouldAutoRegisterStorageDriver(stack(datasource({ schemaMode })), [own('erp')])).toBe(false);
+    expect(shouldAutoRegisterStorageDriver(stack(datasource({ schemaMode })), [own('erp'), odata('crm')])).toBe(false);
   });
 
-  it('reads the datasource from `packages[]` on the option-B shape', () => {
-    const base = optionB();
-    const packaged = {
-      ...base,
-      packages: [{ manifest: { ...base.packages[0]!.manifest, datasources: [{ ...datasource(), label: 'ERP', config: {}, external: {} }] } }],
-    };
-    expect(shouldAutoRegisterStorageDriver(packaged, [own('erp')])).toBe(true);
+  it('stands down for a custom external driver beside another store', () => {
+    const primary = new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } });
+    expect(shouldAutoRegisterStorageDriver(stack(datasource()), [primary, own('erp')])).toBe(false);
+    expect(shouldAutoRegisterStorageDriver(stack(datasource()), [own('acme_store'), own('erp')])).toBe(false);
   });
 
   it.each([
@@ -158,20 +156,16 @@ describe('which plugin provides the default store, beside an external service\'s
     expect(shouldAutoRegisterStorageDriver(stack(datasource()), [odata('erp'), primary])).toBe(false);
   });
 
-  it('stands down for a driver serving a MANAGED datasource, and for one sharing a built-in id with a federated database', () => {
-    expect(shouldAutoRegisterStorageDriver(stack(datasource({ schemaMode: 'managed' })), [own('erp')])).toBe(false);
-    expect(shouldAutoRegisterStorageDriver(stack(datasource({ schemaMode: undefined })), [own('erp')])).toBe(false);
-    // `driver: 'sqlite'` names a driver KIND the platform builds itself (ADR-0015), not this plugin's driver.
-    expect(shouldAutoRegisterStorageDriver(stack(datasource({ driver: 'sqlite' })), [own('sqlite')])).toBe(false);
-  });
-
   it('keeps counting a driver-named plugin that exposes no driver: it may be the only store', () => {
     expect(shouldAutoRegisterStorageDriver(stack(datasource()), [{ name: 'com.acme.driver-own' }])).toBe(false);
   });
 
-  it('names the external drivers the no-storage boot guard leaves out', () => {
-    expect([...externalDriverNames(stack(datasource(), datasource({ name: 'wh', driver: 'postgres' })), [odata('crm'), own('acme_store')])])
-      .toEqual(['erp', 'crm']);
+  it('leaves alone a plugin that is not named like a driver, as the virtual-objects guide writes one', () => {
+    expect(shouldAutoRegisterStorageDriver(stack(datasource()), [{ name: 'com.example.port-schedule' }])).toBe(true);
+  });
+
+  it('names only the OData drivers for the no-storage boot guard', () => {
+    expect([...odataDriverNames([odata('erp'), own('acme_store'), odata('crm')])]).toEqual(['erp', 'crm']);
   });
 });
 

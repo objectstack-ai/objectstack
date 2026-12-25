@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 40 — spawns the real producer once per single-cause fixture: four `os serve` boots, started together in one beforeAll (an OData plugin alone, one beside a DefaultDatasourcePlugin, one beside the stack's own DriverPlugin, one in production with no database URL); no CI reading yet
+// test-budget: 45 — spawns the real producer once per single-cause fixture: five `os serve` boots, started together in one beforeAll (an OData plugin alone, one beside a DefaultDatasourcePlugin, one beside the stack's own DriverPlugin, one custom driver that is both the store and an external datasource, one in production with no database URL); no CI reading yet
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
@@ -46,7 +46,10 @@ import {
  *     for a platform table;
  *  2. a `DefaultDatasourcePlugin` beside it ⇒ that one is the only database;
  *  3. the stack's own `DriverPlugin` beside it ⇒ that one is the only database;
- *  4. production with no URL ⇒ refused for having no storage, with the remedy.
+ *  4. one custom driver that is the stack's only store AND serves the datasource
+ *     it declares `external` ⇒ still the only database: a second one would become
+ *     the default and leave the stack's users and records behind;
+ *  5. production with no URL ⇒ refused for having no storage, with the remedy.
  *
  * The decision for every other store shape is pinned function-level in
  * `src/utils/stack-collections.test.ts`.
@@ -115,8 +118,8 @@ function link(dir: string, name: string): void {
   symlinkSync(pkgRoot, join(dir, 'node_modules', '@objectstack', name), 'dir');
 }
 
-/** The docs' shape: one object of the app's own, one bound to the service, and `store` before the OData plugin. */
-function project(name: string, store = ''): string {
+/** The docs' shape: one object of the app's own, one bound to datasource `erp`, which the OData plugin serves by default. */
+function project(name: string, store = '', erp = `createODataDriverPlugin({ name: 'erp', serviceRoot: ${JSON.stringify(serviceRoot)} })`): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: `fx-${name}`, private: true, type: 'module' }));
@@ -134,7 +137,7 @@ function project(name: string, store = ''): string {
         fields: { order_number: { type: 'text', label: 'Order' }, customer_name: { type: 'text', label: 'Customer' } },
       },
     ],
-    plugins: [${store} createODataDriverPlugin({ name: 'erp', serviceRoot: ${JSON.stringify(serviceRoot)} })],
+    plugins: [${store} ${erp}],
   }`;
   writeFileSync(
     join(dir, 'objectstack.config.ts'),
@@ -240,6 +243,7 @@ describe('os serve — an external service\'s driver is not the platform\'s own 
   let odataOnly: Boot;
   let besideDefaultDatasource: Boot;
   let besideOwnDriver: Boot;
+  let loneCustomDriver: Boot;
   let production: Boot;
 
   beforeAll(async () => {
@@ -248,13 +252,12 @@ describe('os serve — an external service\'s driver is not the platform\'s own 
     await startService();
     const alone = project('alone');
     const withDefault = project('default-datasource', `new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: './${OWN_DB}' } }),`);
-    const withDriver = project(
-      'own-driver',
-      `new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: './${OWN_DB}' }, useNullAsDefault: true })),`,
-    );
+    const ownDriver = `new SqlDriver({ client: 'better-sqlite3', connection: { filename: './${OWN_DB}' }, useNullAsDefault: true })`;
+    const withDriver = project('own-driver', `new DriverPlugin(${ownDriver}),`);
+    const lone = project('lone-custom-driver', '', `new DriverPlugin(Object.defineProperty(${ownDriver}, 'name', { value: 'erp' }))`);
     const inProduction = project('production');
-    [odataOnly, besideDefaultDatasource, besideOwnDriver, production] = await Promise.all([
-      bootDev(alone), bootDev(withDefault), bootDev(withDriver), bootProductionWithoutUrl(inProduction),
+    [odataOnly, besideDefaultDatasource, besideOwnDriver, loneCustomDriver, production] = await Promise.all([
+      bootDev(alone), bootDev(withDefault), bootDev(withDriver), bootDev(lone), bootProductionWithoutUrl(inProduction),
     ]);
   }, 240_000);
 
@@ -293,9 +296,10 @@ describe('os serve — an external service\'s driver is not the platform\'s own 
   });
 
   it.each([
-    ['a DefaultDatasourcePlugin', () => besideDefaultDatasource],
-    ['the stack\'s own DriverPlugin', () => besideOwnDriver],
-  ])('%s beside it stays the one database', (_store, boot) => {
+    ['a DefaultDatasourcePlugin beside it', () => besideDefaultDatasource],
+    ['the stack\'s own DriverPlugin beside it', () => besideOwnDriver],
+    ['a lone custom driver that also serves the external datasource', () => loneCustomDriver],
+  ])('%s stays the one database', (_store, boot) => {
     const { ready, dir, output, exitCode } = boot();
     expect(ready, `the boot did not reach its banner (exit ${exitCode})\n--- output ---\n${output()}`).toBe(true);
     expect(tablesOf(dir, OWN_DB)).toEqual(expect.arrayContaining(['sys_organization', 'sales_note']));

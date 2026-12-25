@@ -10,23 +10,23 @@ name contains `driver`, so it built none, not even the one `OS_DATABASE_URL`
 names, and looked for the platform's own tables in the OData service. The boot
 ended with `FORM_TYPE_SWITCH_REQUIRED`, which had nothing to do with it.
 
-`os serve` now builds the database unless a plugin provides it. A driver that
-serves an external service is left out of that question: the OData plugin's, and
-any plugin's whose exposed driver serves a declared datasource with
-`schemaMode: 'external'` or `'validate-only'` on a driver the platform does not
-ship. In production with no `OS_DATABASE_URL`, such a stack is now told that it
-has no storage and how to give it some.
+`os serve` no longer takes the OData plugin for the platform's database, so it
+builds one unless another plugin provides it. In production with no
+`OS_DATABASE_URL`, such a stack is now told that it has no storage and how to
+give it some.
 
 A stack that mounts its own store (`new DriverPlugin(driver)`,
-`DefaultDatasourcePlugin`) keeps it as its only database, as before. If you
-added a `DefaultDatasourcePlugin` only to get an OData stack to boot, it keeps
-working; to drop it, set `OS_DATABASE_URL` to the same database first.
+`DefaultDatasourcePlugin`) keeps it as its only database, as before, also when
+that driver serves a datasource declared `schemaMode: 'external'`. If you added a
+`DefaultDatasourcePlugin` only to get an OData stack to boot, it keeps working;
+to drop it, set `OS_DATABASE_URL` to the same database first.
 
-If you wrote your own plugin for an external driver from the earlier recipe in the
-virtual objects guide (a plugin that registers a `driver.<name>` service from
-`init`), it did not boot before and still does not: the plugin exposes no driver,
-so `os serve` cannot tell it from a store of your own. Mount the driver with
-`new DriverPlugin(driver)` from `@objectstack/runtime` instead.
+If you wrote your own plugin for an external driver from the recipe in the
+virtual objects guide, and the stack has no store of its own, it did not boot
+before and still does not: the recipe named the plugin
+`com.example.driver-port-schedule`, and `os serve` takes a plugin with `driver`
+in its name for the platform's database. Rename the plugin so that its name does
+not contain `driver`. The guide now does.
 
 Clause-②: no
 Metadata-protocol: none

@@ -168,8 +168,8 @@ const SERVE_ONLY: Record<string, string> = {
     + 'alone (an in-memory database without it, which nothing can migrate). The one-shot boot\'s primary is the '
     + 'standalone stack\'s, through the shared resolution (resolveStandaloneDatabase) — the same file whenever '
     + 'OS_DATABASE_URL names one, as os dev does for the serve it spawns — and the sibling is keyed on it',
-  externalDriverNames:
-    'names the drivers serve\'s no-storage guard does not take for storage (an OData service\'s): the one-shot '
+  odataDriverNames:
+    'names the drivers serve\'s no-storage guard does not take for storage (the OData services\'): the one-shot '
     + 'boot has no such guard, because its primary is always the standalone stack\'s own',
   shouldBootWithLibrary:
     'serve\'s boot-mode dispatch between the standalone stack and a host config\'s own plugins; the one-shot '

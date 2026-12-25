@@ -239,21 +239,34 @@ trust a plugin driver to have applied the query: it re-applies it
 ### 2. The plugin
 
 A plugin publishes the driver as the service `driver.<name>` during `init`. That is the
-whole server half of the integration, and `DriverPlugin` does it. Mount it in the stack's
-`plugins` like any other plugin
-([Register with the kernel](/docs/plugins/development#step-6-register-with-the-kernel)):
+whole server half of the integration.
 
 ```typescript
-import { DriverPlugin } from '@objectstack/runtime';
+import type { Plugin, PluginContext } from '@objectstack/core';
+import type { IDataDriver } from '@objectstack/spec/contracts';
 
-plugins: [new DriverPlugin(createPortScheduleDriver(myTransport))],
+export function portScheduleDriverPlugin(driver: IDataDriver): Plugin {
+  return {
+    name: 'com.example.port-schedule', // no `driver` in it: see below
+    version: '1.0.0',
+    init: async (ctx: PluginContext) => {
+      ctx.registerService(`driver.${driver.name}`, driver);
+    },
+  };
+}
 ```
 
-`os serve` still builds the platform's own database beside it, from `OS_DATABASE_URL`: it
-sees that the driver serves the external datasource of step 3. ⛔ Do not write a plugin of
-your own that only registers the service. If its name contains `driver`, `os serve` cannot
-see which datasource the driver serves, takes it for the platform's own store, and builds
-no database.
+Mount it in the stack's `plugins` like any other plugin
+([Register with the kernel](/docs/plugins/development#step-6-register-with-the-kernel)):
+`plugins: [portScheduleDriverPlugin(createPortScheduleDriver(myTransport))]`. Register the
+service in `init`, not `start`: the engine adopts `driver.*` services, and the datasource
+connect step looks the driver up, once every plugin has initialised.
+
+`os serve` builds the platform's own database beside it, from `OS_DATABASE_URL`. ⛔ Keep the
+word `driver` out of the plugin's `name`, and do not mount this driver with `DriverPlugin`:
+`os serve` takes a plugin named like a driver for the platform's own store, builds no
+database, and the boot fails on the platform's first table. The exception is a stack that
+mounts its own store as well, which `os serve` leaves as it is.
 
 ### 3. The datasource, the object, the hook, the views
 

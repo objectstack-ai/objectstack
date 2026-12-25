@@ -76,7 +76,6 @@
  * that silence.
  */
 
-import { resolveDriverId } from '@objectstack/spec/data';
 import { collectFromPackageBodies, resolveStackCollection, stackPackageBodies } from '@objectstack/core';
 import { AssembledPackageBodySchema, ObjectStackDefinitionSchema } from '@objectstack/spec';
 
@@ -148,48 +147,20 @@ export function hasMetadataPlugin(plugins: readonly unknown[]): boolean {
 /** What every `createODataDriverPlugin` instance is named, before its datasource's name. */
 const ODATA_DRIVER_PLUGIN_NAME = 'com.objectstack.driver-odata.';
 
-/** The name of the driver a plugin exposes as `driver` (`DriverPlugin` and the OData plugin both do). */
-function exposedDriverName(plugin: unknown): string | undefined {
-  const name = asBag(asBag(plugin)?.driver)?.name;
-  return typeof name === 'string' ? name : undefined;
+function isODataDriverPlugin(plugin: unknown): boolean {
+  const name = asBag(plugin)?.name;
+  return typeof name === 'string' && name.startsWith(ODATA_DRIVER_PLUGIN_NAME);
 }
 
 /**
- * The drivers in this composition that serve somebody else's records and can
- * never hold the platform's own tables, by driver name (the `<name>` of the
- * `driver.<name>` service).
- *
- * Two sources:
- *
- *  - **The stack's declaration.** A datasource whose `schemaMode` is not
- *    `managed` and whose `driver` is not a built-in id is served by a plugin's
- *    driver over a schema the platform does not own. The engine holds exactly
- *    these drivers behind its external-driver floor (`needsExternalDriverFloor`,
- *    `@objectstack/objectql`; spelled out here because every command loads this
- *    module and the engine is not a price they should pay for it).
- *  - **The OData plugin itself**, whether or not a datasource names it yet: an
- *    OData service takes no DDL, so its driver is never a default store.
- *
- * An ADR-0015 federated database (a built-in driver on `schemaMode:
- * 'external'`) is not in the set: `sqlite` there names a driver KIND, and says
- * nothing about a plugin whose own driver is the default store.
+ * The names of the drivers `createODataDriverPlugin` mounts (the `<name>` of
+ * each `driver.<name>` service). An OData service takes no DDL, so none of them
+ * can hold the platform's own tables: `serve.ts`'s no-storage guard does not
+ * take them for storage.
  */
-export function externalDriverNames(stack: unknown, plugins: readonly unknown[]): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const entry of resolveStackCollection(stack, 'datasources')) {
-    const def = asBag(entry);
-    if (typeof def?.driver !== 'string') continue;
-    if (def.schemaMode === undefined || def.schemaMode === 'managed') continue;
-    if (resolveDriverId(def.driver) === undefined) names.add(def.driver);
-  }
-  for (const plugin of plugins) {
-    const pluginName = asBag(plugin)?.name;
-    const driverName = exposedDriverName(plugin);
-    if (driverName !== undefined && typeof pluginName === 'string' && pluginName.startsWith(ODATA_DRIVER_PLUGIN_NAME)) {
-      names.add(driverName);
-    }
-  }
-  return names;
+export function odataDriverNames(plugins: readonly unknown[]): ReadonlySet<string> {
+  return new Set(plugins.filter(isODataDriverPlugin)
+    .map((plugin) => (asBag(plugin)?.name as string).slice(ODATA_DRIVER_PLUGIN_NAME.length)));
 }
 
 /**
@@ -200,28 +171,26 @@ export function externalDriverNames(stack: unknown, plugins: readonly unknown[])
  * connection service, so building a storage driver beside it would construct a
  * duplicate pool the engine then discards as already-registered.
  *
- * So does a plugin named like a driver, unless the driver it exposes is one of
- * {@link externalDriverNames}: an OData service beside no other store used to
- * count, so the boot built no database, the engine made the service its
- * default driver, and the platform's own tables were looked up in it.
+ * So does every plugin named like a driver, except the OData plugin: beside no
+ * other store it used to count, so the boot built no database, the engine made
+ * the service its default driver, and the platform's own tables were looked up
+ * in it.
  *
- * ⚠️ Doubt keeps the old answer. A plugin that exposes no `driver` still
- * counts: it may be a stack's only store, and a second database beside that
- * one would become the default and leave its records behind.
+ * ⛔ A datasource declared `schemaMode: 'external'` on a plugin's driver is not a
+ * reason to leave that plugin out. A stack may keep the platform's tables in
+ * its one custom driver and also read existing tables through it: such a stack
+ * boots, and a second database beside that driver would become the default and
+ * leave its users and records behind. Nothing a driver states about itself
+ * tells the two apart.
  */
-function hasDefaultStorePlugin(stack: unknown, plugins: readonly unknown[]): boolean {
-  const candidates = plugins.filter((p) => {
+function hasDefaultStorePlugin(plugins: readonly unknown[]): boolean {
+  return plugins.some((p) => {
+    if (isODataDriverPlugin(p)) return false;
     const plugin = asBag(p);
     const name = plugin?.name;
     const ctor = (plugin?.constructor as { name?: string } | undefined)?.name;
     return (typeof name === 'string' && (name.includes('driver') || name === 'com.objectstack.runtime.default-datasource'))
       || (typeof ctor === 'string' && (ctor.includes('Driver') || ctor === 'DefaultDatasourcePlugin'));
-  });
-  if (candidates.length === 0) return false;
-  const external = externalDriverNames(stack, plugins);
-  return candidates.some((plugin) => {
-    const driverName = exposedDriverName(plugin);
-    return driverName === undefined || !external.has(driverName);
   });
 }
 
@@ -254,7 +223,7 @@ export function shouldAutoRegisterObjectQL(stack: unknown, plugins: readonly unk
 
 /** `os serve` step 2 — should this boot auto-register a storage driver? */
 export function shouldAutoRegisterStorageDriver(stack: unknown, plugins: readonly unknown[]): boolean {
-  return declaresObjects(stack) && !hasDefaultStorePlugin(stack, plugins);
+  return declaresObjects(stack) && !hasDefaultStorePlugin(plugins);
 }
 
 /**
