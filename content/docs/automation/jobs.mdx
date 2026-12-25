@@ -816,10 +816,14 @@ follow. Send the test again with the `paging` the source's own documentation nam
 
 **A source that counts its pages from 0** is named `zero_based`: a pull asks for page 1
 first, so it would leave out the first page. The test finds this in the answer, or by
-comparing page 1 with what the source sends when no page is named. With `paging` in the
-request, a source that does not send this list without the parameter cannot be compared,
-and the report stands on the pages it did answer. If the source also takes a number of
-records to skip, use `offset`.
+comparing page 1 with what the source sends when no page is named. If the source also
+takes a number of records to skip, use `offset`.
+
+With `paging` in the request, that comparison is the last call of the test. Where the
+source does not send this list without the parameter, or where the call fails or runs out
+of time, nothing is compared: the report stands on the pages the source did answer, and
+it does not say so. For a slow source, or one that needs the parameter, check in its own
+documentation that it counts its pages from 1.
 
 To test the parameter that asks for changed records, send `watermark` with the
 `field`, the parameter's name as `param`, and the `testFrom` of that field as
