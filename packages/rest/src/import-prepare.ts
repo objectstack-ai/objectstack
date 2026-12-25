@@ -54,11 +54,13 @@ function partMatchKeyRefusal(
 
 /**
  * The columns the platform writes itself on a create, whatever their
- * definitions declare: the record id, the audit columns and `tenant_id` (the
- * engine plugin's `sys_stamp_audit_insert`) and an empty `owner_id` (the
- * security plugin's `stampEmptyOwner`). The owner stamp has exceptions this door
- * cannot see (no security plugin, a record parked in a queue); it is counted as
- * made, because a wrong guess the other way repeats the record on each import.
+ * definitions declare: the record id (the driver), the audit columns and
+ * `tenant_id` (the engine plugin's `sys_stamp_audit_insert`) and an empty
+ * `owner_id` (the security plugin's `stampEmptyOwner`). Some stamps are not made
+ * for every create: `created_by` and `updated_by` need a caller with a user id,
+ * `tenant_id` one with an organization, and the owner the security plugin and a
+ * record that is not parked in a queue. This door counts each as made, because a
+ * wrong guess the other way repeats the record on each import.
  */
 const STAMPED_ON_CREATE: ReadonlySet<string> = new Set<string>([
     SystemFieldName.ID, ...AUDIT_PROVENANCE_FIELDS, SystemFieldName.OWNER_ID, 'tenant_id',
@@ -92,7 +94,7 @@ function createFillsBlank(name: string, def: TemplateFieldDef | undefined): stri
  *   never blank there, and each upsert would create the row once more. An
  *   update creates nothing, and a record that is blank there may exist. The
  *   tenant column is not judged: left blank, the lookup asks for the caller's
- *   organization, which is what a create stamps.
+ *   organization where there is one, which is what a create stamps.
  * - No row has the column. Every row would read as the general one, so a
  *   misspelt heading would write one customer's price over the price for
  *   everybody. A JSON row states a blank with `null`.

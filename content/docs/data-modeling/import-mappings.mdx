@@ -339,9 +339,13 @@ The import is refused with `400 INVALID_REQUEST` before any row in two cases:
   heading. In JSON rows, write `null`; a JSON row that leaves the column out is blank when another
   row has it.
 
-Two things can fill the field that the import cannot see: a hook that runs on create, and the
-`expression` of a [stored computed field](/docs/data-modeling/field-types#expression-on-a-stored-field), which may or may not give
-a value. Do not list such a field: each upsert would create the row again, with no message.
+Something the import cannot see may fill the field too: for example a [hook](/docs/automation/hooks)
+or a [flow](/docs/automation/flows) that runs on create, an
+[assignment rule](/docs/automation/queues-and-assignment-rules), which sets the `queue` of a record
+without an owner, or the `expression` of a
+[stored computed field](/docs/data-modeling/field-types#expression-on-a-stored-field), which may or
+may not give a value. Do not list such a field: each upsert would create the row again, with no
+message.
 
 Before the first import with `blankKeyFields`, remove the copies that earlier imports made: a row
 that matches two blank records fails with `AMBIGUOUS_MATCH`. A unique index does not prevent such
