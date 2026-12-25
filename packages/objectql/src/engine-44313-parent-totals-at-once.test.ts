@@ -26,7 +26,7 @@ const matches = (row: Row, where: any): boolean => !where || Object.entries(wher
 function makeDriver() {
   const tables = new Map<string, Map<string, Row>>();
   const table = (name: string) => tables.get(name) ?? tables.set(name, new Map()).get(name)!;
-  const seen = { atOnce: 0, updates: [] as string[], refuse: new Map<string, Error>() };
+  const seen = { atOnce: 0, updates: [] as string[], refuse: new Map<string, Error>(), unique: undefined as string | undefined };
   let underWay = 0;
   const driver: any = {
     name: 'memory', version: '0.0.0', supports: { transactions: true },
@@ -48,6 +48,9 @@ function makeDriver() {
         await new Promise((resolve) => setTimeout(resolve, seen.updates.length < 4 ? 8 : 1));
         const refusal = seen.refuse.get(id);
         if (refusal) throw refusal;
+        const taken = seen.unique !== undefined && seen.unique in data
+          && [...table(object).values()].some((r) => r.id !== id && r[seen.unique!] === data[seen.unique!]);
+        if (taken) throw new Error(`UNIQUE constraint failed: ${object}.${seen.unique}`);
         const row = { ...table(object).get(id), ...data, id };
         table(object).set(id, row);
         return { ...row };
@@ -67,7 +70,7 @@ async function setUp(over: { order?: Row; line?: Row; more?: Row[] } = {}) {
   engine.registerDriver(d.driver, true);
   await engine.init();
   const objects = [
-    { name: 'pt_order', fields: { name: { type: 'text' }, total: TOTAL, ...over.order?.fields }, ...(over.order?.validations ? { validations: over.order.validations } : {}) },
+    { name: 'pt_order', fields: { name: { type: 'text' }, total: TOTAL, ...over.order?.fields }, ...(over.order?.validations ? { validations: over.order.validations } : {}), ...(over.order?.indexes ? { indexes: over.order.indexes } : {}) },
     { name: 'pt_line', fields: { amount: { type: 'number' }, order: { type: 'lookup', reference: 'pt_order' }, ...over.line } },
     ...(over.more ?? []),
   ];
@@ -180,6 +183,54 @@ describe('[#44313] the totals are written one after the other', () => {
     await t.lines(10);
     expect(t.seen.atOnce).toBe(1);
     expect(t.totals()).toEqual(expected(10));
+  });
+
+  it('when it reads it in two steps, through a formula of an object between them', async () => {
+    const t = await setUp({
+      order: {
+        fields: { region: { type: 'lookup', reference: 'pt_region' } },
+        validations: [{ type: 'script', name: 'step', message: 'Too far above the order before it', condition: 'record.total > record.region.before + 11' }],
+      },
+      more: [{ name: 'pt_region', fields: {
+        flagship: { type: 'lookup', reference: 'pt_order' },
+        before: { type: 'formula', returnType: 'number', expression: 'record.flagship.total' },
+      } }],
+    });
+    for (let i = 0; i < 10; i++) await t.driver.create('pt_region', { id: `r${i}`, flagship: `o${Math.max(i - 1, 0)}` });
+    await t.orders(10, (i) => ({ region: `r${i}` }));
+    await t.lines(10);
+    expect(t.seen.atOnce).toBe(1);
+    expect(t.totals()).toEqual(expected(10));
+  });
+
+  it.each([
+    ['the total is unique', 'total', { fields: { total: { ...TOTAL, unique: true } } }],
+    ['a unique index names the total', 'total', { indexes: [{ fields: ['total'], unique: 'global' }] }],
+    ['a stored field computed from the total is unique', 'code', { fields: { code: { type: 'number', expression: 'record.total * 2', unique: true } } }],
+  ])('when %s: one parent can take the value another gives up', async (_name, unique, order) => {
+    const t = await setUp({ order });
+    t.seen.unique = unique;
+    // Each order moves to the total that the one before it leaves.
+    await t.orders(10, (i) => ({ total: (10 - i) * 5, code: (10 - i) * 10 }));
+    for (let i = 0; i < 10; i++) await t.driver.create('pt_line', { id: `was${i}`, order: `o${i}`, amount: (10 - i) * 5 });
+    await t.engine.insert('pt_line', Array.from({ length: 10 }, (_, i) => ({ id: `new${i}`, order: `o${i}`, amount: 5 })) as any);
+    expect(t.seen.atOnce).toBe(1);
+    expect(t.totals()).toEqual(Array.from({ length: 10 }, (_, i) => (11 - i) * 5));
+  });
+
+  it('when a middleware is registered for the parent object by name: it is the app\'s own logic, as a hook by name is', async () => {
+    const t = await setUp({ more: [{ name: 'pt_counter', fields: { changes: { type: 'number' } } }] });
+    await t.driver.create('pt_counter', { id: 'all', changes: 0 });
+    t.engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      await next();
+      if (ctx.operation !== 'update') return;
+      const { changes } = await t.driver.findOne('pt_counter', { where: { id: 'all' } });
+      await t.driver.update('pt_counter', 'all', { changes: changes + 1 });
+    }, { object: 'pt_order' });
+    await t.orders(10);
+    await t.lines(10);
+    expect(t.seen.atOnce).toBe(1);
+    expect(t.table('pt_counter').get('all')!.changes).toBe(10);
   });
 
   it('but a rule that reads only its own row holds nothing back', async () => {

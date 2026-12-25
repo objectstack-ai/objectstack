@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
+import { isUniqueDeclared, REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -46,7 +46,7 @@ import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
-import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
+import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
@@ -214,11 +214,15 @@ const PARENTS_AT_ONCE = 8;
  * - an app's own logic on the update, a hook from metadata or one registered for
  *   the object by name (a record-triggered flow is one): it can write a row that
  *   several parents share. The platform's hooks on every object (audit, search)
- *   concern the one row written, as they do for two requests at the same time;
+ *   concern the one row written, as they do for two requests at the same time.
+ *   A middleware registered for the object by name is such logic too;
  * - a hook that asks for its write's transaction (`requireTransaction`): each
  *   parent would hold a connection of its own, and the locks its hooks take;
- * - a rule that reads a roll-up of `descriptors`, where one of `objects` refers
- *   to one of them: the rule of one parent can read the total of another.
+ * - a unique value the write stores ({@link storesUniqueTotal}): one parent can
+ *   take the value another gives up, and is refused when it arrives first;
+ * - a rule that reads a roll-up of `descriptors`, where the references of one of
+ *   `objects` lead to one of them, in any number of steps: the rule of one
+ *   parent can read the total of another, through a formula of an object between.
  */
 function parentsAreIndependent(
   host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex'>,
@@ -227,12 +231,44 @@ function parentsAreIndependent(
 ): boolean {
   const { hooks } = hooksAndFunctionsHost.of(host.facade);
   const updateHooks = ['beforeUpdate', 'afterUpdate'].flatMap((event) => hooks.get(event) ?? []);
-  const refersToOneOfThem = (object: string): boolean =>
-    Object.values(host._registry.getObject(object)?.fields ?? {}).some((field) => objects.has(referenceTargetOf(field as never) ?? ''));
-  const names = [...objects];
-  return names.every((object) => host.getSummaryDescriptors(object).length === 0
-      && !updateHooks.some((entry) => hookNamesObject(entry, object) || ((entry.meta !== undefined || entry.requireTransaction) && hookMatchesObject(entry, object))))
-    && !(names.some(refersToOneOfThem) && rollUpReadByARule(host, descriptors));
+  for (const object of objects) {
+    if (host.getSummaryDescriptors(object).length > 0 || host.facade.hasObjectMiddleware(object) || storesUniqueTotal(host._registry.getObject(object))) return false;
+    if (updateHooks.some((entry) => hookNamesObject(entry, object) || ((entry.meta !== undefined || entry.requireTransaction) && hookMatchesObject(entry, object)))) return false;
+  }
+  return !rollUpReadByARule(host, descriptors) || !referencesLeadBack(host, objects);
+}
+
+/**
+ * [#44313] Does a write of a roll-up on `schema` store a value that must be
+ * unique: a summary, a stored field computed on the write, or an amount the
+ * write converts? Which of them the roll-up moves is not asked: one too many
+ * costs only time.
+ */
+function storesUniqueTotal(schema: ServiceObject | undefined): boolean {
+  const fields = (schema?.fields ?? {}) as Record<string, { type?: unknown; unique?: unknown; expression?: unknown } | undefined>;
+  const unique = new Set(Object.keys(fields).filter((name) => isUniqueDeclared(fields[name]?.unique)));
+  for (const index of (schema?.indexes ?? []) as Array<{ unique?: unknown; fields?: readonly string[] }>) {
+    if (isUniqueDeclared(index.unique)) for (const name of index.fields ?? []) unique.add(name);
+  }
+  if (unique.size === 0) return false;
+  const converted = new Set([...convertedFields(fields).values()].flat());
+  return [...unique].some((name) => fields[name]?.type === 'summary' || fields[name]?.expression !== undefined || converted.has(name));
+}
+
+/** [#44313] Do the references of one of `objects` lead to one of them (itself included), in any number of steps? */
+function referencesLeadBack(host: Pick<SummariesAndExpansionHost, '_registry'>, objects: ReadonlySet<string>): boolean {
+  const reached = new Set<string>();
+  const next = [...objects];
+  for (let object = next.pop(); object !== undefined; object = next.pop()) {
+    for (const field of Object.values(host._registry.getObject(object)?.fields ?? {})) {
+      const target = referenceTargetOf(field as never);
+      if (target === undefined || reached.has(target)) continue;
+      if (objects.has(target)) return true;
+      reached.add(target);
+      next.push(target);
+    }
+  }
+  return false;
 }
 
 /** [#44307] What every key of one row in {@link SummaryBatchScope.converted} starts with, whoever wrote it. */
