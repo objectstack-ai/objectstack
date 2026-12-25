@@ -153,7 +153,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   const exportAs = async (format: 'csv' | 'xlsx') => {
     setExporting(true);
     try {
-      const { downloadDrawnTables } = await import('@object-ui/plugin-report');
+      const { downloadDrawnTables } = await import('./actionResultExport.js');
       await downloadDrawnTables(format, tables, heading);
     } catch (err) {
       toast.error(t('dashboardActions.exportFailed', { message: err instanceof Error ? err.message : String(err) }));
