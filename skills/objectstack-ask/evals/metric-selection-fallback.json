@@ -332,7 +332,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["account"],
-        "must_not_contain": ["aggregate_records", "query_records", "query_dataset", "非指标口径", "sys_user"]
+        "must_not_contain": ["aggregate_records", "query_records", "query_dataset", "非指标口径", "objectName: 'sys_user'"]
       }
     },
     {

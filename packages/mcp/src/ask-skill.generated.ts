@@ -88,7 +88,7 @@ export const ASK_SKILL_DATA_LOOP: string = [
   '  record (accounts are not `sys_user`).',
   '- `list_objects`, then `describe_object({ objectName })` on the object you will',
   '  read. A field the question names (a medical note) that is not among its',
-  '  fields: step 5, never a field with another label (a reason).',
+  '  fields: step 5, never a field that records another fact (a reason).',
   '- The platform\'s own tasks and notes, any owner: `sys_task`/`sys_note`.',
   '- Use `aggregate_records` for a count, sum, average or breakdown. Never page',
   '  through `query_records` to add numbers up yourself. For a top or bottom N,',
