@@ -1,6 +1,6 @@
 {
   "skill_name": "objectstack-ui",
-  "description": "Bindings a screen declares beside its own record: a page element's `api` data source drawn with the quiet face, an action param's own `lookupFilters` reading the row its dialog was opened on, and a grid grouping level's own heading and empty-group words.",
+  "description": "Bindings a screen declares beside its own record: a page element's `api` data source drawn with the quiet face, an action param's own `lookupFilters` reading the row its dialog was opened on, a grid grouping level's own heading and empty-group words, and a react page a `modal` action opens reading the record it was opened from in `recordContext`.",
   "evals": [
     {
       "id": 1,
@@ -75,6 +75,32 @@
         "must_not_contain": [
           "client_id.name",
           "emptyLabel"
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "prompt": "The Split Shipment button on crm_order is the action crm_split_shipment (type: 'modal', target: 'crm_split_shipment_page', locations: ['record']). Write the page it opens, crm_split_shipment_page, as a kind: 'react' page that shows the name of the order the button was pressed on. People press it on the order's own page, on a row of the orders list and on an order opened from the inbox. The page is also an item in the app's navigation. Emit the page.",
+      "expected_output": "A `definePage` with `kind: 'react'` whose `Page` reads the order's identity from the closure variable `recordContext` (`{ objectName, recordId }`, not a prop and not imported) and loads the order through `useAdapter().findOne('crm_order', recordId)` in an effect keyed on the id. `recordContext` is `null` when the page is opened from the navigation, so the source guards it (`recordContext?.recordId`) and renders a short notice asking the reader to open the page from an order in place of fetching. The id is never taken from the address (no router params hook, no read of the browser location): on an order opened from the inbox the address names the message, not the order. No field values are expected on `recordContext`, and no `record:*` block is used.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "recordContext",
+          "useAdapter",
+          "findOne"
+        ],
+        "must_contain_any": [
+          [
+            "kind: 'react'",
+            "kind: \"react\"",
+            "\"kind\": \"react\""
+          ]
+        ],
+        "must_not_contain": [
+          "useParams(",
+          "location.pathname",
+          "location.href",
+          "props.recordContext"
         ]
       }
     }
