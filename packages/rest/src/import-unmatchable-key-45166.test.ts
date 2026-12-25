@@ -62,7 +62,7 @@ async function boot() {
     name, label: name, sourceFormat: 'csv', targetObject: TASK, mode: 'upsert',
     fieldMapping: FIELDS.map((f) => ({ ...f, transform: 'none' })), ...over,
   } as any, 'name' as any);
-  const stored = async () => (await engine.find(TASK, { orderBy: [{ field: 'code', order: 'asc' }] } as any))
+  const stored = async () => (await engine.find(TASK, { orderBy: [{ field: 'code', order: 'asc' }] }))
     .map((r: any) => `${r.code} ${r.title}`);
   return { engine, importInto, nameMapping, stored };
 }
@@ -124,6 +124,21 @@ describe('[#45166] an import whose match key no row can carry', () => {
     await upsertsTwice(by('good'));
   });
 
+  it.each([
+    ['a join', { source: ['Area', 'Zone'], target: 'region', transform: 'join' }],
+    ['a split', { source: 'Area', target: ['region'], transform: 'split' }],
+    ['a map', { source: 'Area', target: 'region', transform: 'map', params: { valueMap: { E: 'EU' } } }],
+    ['a blank constant', { source: 'Code', target: 'region', transform: 'constant', params: { value: '' } }],
+  ])('a saved mapping that fills the key by %s of nothing', async (_label, entry) => {
+    const fieldMapping = [...FIELDS.map((f) => ({ ...f, transform: 'none' })), entry];
+    ctx.nameMapping('nothing', { upsertKey: ['region'], fieldMapping });
+    await refused({ format: 'csv', csv: CSV, mappingName: 'nothing' }, 'upsertKey names "region", but no column');
+    // One of its columns is there, if only by a template's header, so a blank is the row's own.
+    if (entry.transform === 'constant') return;
+    const csv = 'Code,Title,Area *\nT-1,new title,\nT-2,second,';
+    expect((await ctx.importInto({ format: 'csv', csv, mappingName: 'nothing', dryRun: true })).body).toMatchObject({ created: 2, errors: 0 });
+  });
+
   it('a key a mapping fills itself, and one the file does fill, still match', async () => {
     ctx.nameMapping('constant', {
       upsertKey: ['code', 'region'],
@@ -132,7 +147,7 @@ describe('[#45166] an import whose match key no row can carry', () => {
         { source: 'Code', target: 'region', transform: 'constant', params: { value: 'EU' } },
       ],
     });
-    await ctx.engine.update(TASK, { region: 'EU' }, { where: { id: 't1' } } as any);
+    await ctx.engine.update(TASK, { region: 'EU' }, { where: { id: 't1' } });
     await upsertsTwice({ format: 'csv', csv: CSV, mappingName: 'constant' });
   });
 

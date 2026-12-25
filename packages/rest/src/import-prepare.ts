@@ -726,6 +726,10 @@ export async function prepareImportRequest(
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
     }
 
+    // [#45166] What the sheet can fill, read before a saved mapping renames it.
+    const columns = Array.isArray(body) || (body?.format === 'json' && Array.isArray(body.rows)) ? undefined : new Set<string>();
+    if (columns) for (const row of rows) for (const key of Object.keys(row)) columns.add(key);
+
     if (mappingArtifact) {
         // [#20150] A target that names no field of the object is refused HERE,
         // before any row — on the dry run and the commit alike, because both
@@ -781,8 +785,7 @@ export async function prepareImportRequest(
     // [#45166] Asked of the rows as they will be written: a key none of them can
     // be matched by would create every one again on each run.
     const unmatchable = writeMode === 'insert' ? undefined : unmatchableKeyRefusal({
-        objectName, objectSchema: schema, matchFields, keyedBy: matchFieldsFrom, rows, skipBlankMatchKey,
-        tabular: !(body?.format === 'json' && Array.isArray(body.rows)) && !Array.isArray(body), mapping: mappingArtifact,
+        objectName, objectSchema: schema, matchFields, keyedBy: matchFieldsFrom, rows, columns, mapping: mappingArtifact, skipBlankMatchKey,
     });
     if (unmatchable) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: unmatchable };
 

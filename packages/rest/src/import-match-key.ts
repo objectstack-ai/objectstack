@@ -12,8 +12,8 @@
  * mapping's targets (`refuseUnknownMappingTargets`).
  */
 
-import type { MappingArtifactLike } from '@objectstack/core';
-import { importMappingEntryTargets, indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { importMappingEntrySources, isBlank, type MappingArtifactLike } from '@objectstack/core';
+import { IMPORT_REQUIRED_HEADER_MARK, importMappingEntryTargets, indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
 import { isMatchKeySets } from '@objectstack/spec/api';
 
 /**
@@ -23,7 +23,8 @@ import { isMatchKeySets } from '@objectstack/spec/api';
  *   may write (`judgeImportMappingTarget`), in every key set. An object whose
  *   fields cannot be read is not judged.
  * - **A field nothing fills**: the file has no column for it, or the saved
- *   mapping does not write it. A blank cell is a fact about its row and is not
+ *   mapping does not write it, writes it from columns the file does not have, or
+ *   writes a blank constant. A blank cell is a fact about its row and is not
  *   judged, however many rows have one. A JSON row that leaves the field out is
  *   such a row, unless a saved mapping decides what is written. Two forms that
  *   create no row for a blank key are not judged either: ordered key sets,
@@ -37,13 +38,13 @@ export function unmatchableKeyRefusal(args: {
     keyedBy: string;
     /** The rows as they will be written: a mapping's constant or default is on them. */
     rows: ReadonlyArray<Readonly<Record<string, unknown>>>;
-    /** Whether the rows were read from a sheet (CSV, xlsx), so each carries every column of it. */
-    tabular: boolean;
+    /** The columns of the sheet (CSV, xlsx), before the saved mapping; `undefined` for JSON rows, which name none. */
+    columns: ReadonlySet<string> | undefined;
     /** The saved mapping the rows went through, if one did. */
     mapping: MappingArtifactLike | undefined;
     skipBlankMatchKey: boolean;
 }): string | undefined {
-    const { objectName, objectSchema, matchFields, keyedBy, rows, tabular, mapping, skipBlankMatchKey } = args;
+    const { objectName, objectSchema, matchFields, keyedBy, rows, columns, mapping, skipBlankMatchKey } = args;
     const before = 'the import is refused before any row';
     const index = indexImportMappingTargets(objectSchema);
     const names = new Set((matchFields as Array<string | string[]>).flat());
@@ -56,19 +57,21 @@ export function unmatchableKeyRefusal(args: {
     }
     if (skipBlankMatchKey || isMatchKeySets(matchFields) || rows.length === 0) return undefined;
     const unfilled = [...names].filter((name) =>
-        rows.every((row) => row[name] === undefined) && !blankByRow(name, tabular, mapping));
+        rows.every((row) => isBlank(row[name])) && !canFill(name, columns, mapping));
     if (unfilled.length === 0) return undefined;
     return `${keyedBy} names ${quoted(unfilled)}, but no column of this import fills ${unfilled.length === 1 ? 'it' : 'them'}, `
         + `so no record can be matched and ${before}. Map a column to ${quoted(unfilled)}, or match on a field that has one.`;
 }
 
-/** Whether a field no row carries is one its rows left blank, and not one the request has no column for. */
-function blankByRow(name: string, tabular: boolean, mapping: MappingArtifactLike | undefined): boolean {
-    if (!mapping) return !tabular;
-    return mapping.fieldMapping.some((entry) =>
-        importMappingEntryTargets(entry).some(({ target }) => target === name)
-        // A `split` writes a part only on the rows that have one.
-        && (!tabular || entry.transform === 'split'));
+/** Whether the request has something to fill the field with, though it left every row blank. */
+function canFill(name: string, columns: ReadonlySet<string> | undefined, mapping: MappingArtifactLike | undefined): boolean {
+    if (!mapping) return !columns || columns.has(name);
+    return mapping.fieldMapping.some((entry) => {
+        if (!importMappingEntryTargets(entry).some(({ target }) => target === name)) return false;
+        if (entry.transform === 'constant') return !isBlank(entry.params?.value);
+        return !columns || importMappingEntrySources(entry)
+            .some((source) => columns.has(source) || columns.has(source + IMPORT_REQUIRED_HEADER_MARK));
+    });
 }
 
 const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ');
