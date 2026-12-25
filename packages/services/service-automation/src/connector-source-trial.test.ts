@@ -366,6 +366,65 @@ describe('whether every page can be read', () => {
             expect((await source(answer).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state });
         });
 
+        const plainly = (without: Answer, base: number) => (q: Rec): Answer => (q.page === undefined ? without : paged(250, 100, base)(q));
+
+        it.each<[string, Answer, Rec]>([
+            ['a rate limit', ok({}, 429), { sourceStatus: 429 }],
+            ['an error of its own', ok({}, 503), { sourceStatus: 503 }],
+            ['no answer', new Error('ECONNRESET'), {}],
+            ['no answer in time', new Promise<never>(() => {}), {}],
+        ])('a declared page is not taken where the comparison may only have failed for now: %s', async (_what, without, status) => {
+            for (const base of [0, 1]) {
+                const report = await source(plainly(without, base), { waitMs: 20 }).run({ paging: PAGE });
+                expect(report).toMatchObject({ outcome: 'records', records: 100, calls: 3 });
+                expect(report.paging).toEqual({ ...PAGE, state: 'second_page_failed', ...status });
+            }
+        });
+
+        it('nor is a first page that looks like everything', async () => {
+            const report = await source((q) => (q.page === undefined ? ok({}, 429) : paged(150, 100)(q))).run({ paging: PAGE });
+            expect(report).toMatchObject({ records: 50, calls: 3, paging: { ...PAGE, state: 'second_page_failed', sourceStatus: 429 } });
+        });
+
+        it.each<[string, Answer]>([
+            ['400', ok({}, 400)], ['403', ok({}, 403)], ['404', ok({}, 404)], ['422', ok({}, 422)],
+            ['an answer that is not JSON', ok('<html>')], ['no list', ok({ error: 'page is required' })], ['a list of ids', ok(['c1', 'c2'])],
+        ])('a declared page is taken where the source refuses the request without it, or answers in another shape: %s', async (_what, without) => {
+            expect((await source(plainly(without, 1)).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state: 'proven' });
+        });
+
+        it('a source that cannot be read without the parameter can still be saved: name page 1 in the fixed query', async () => {
+            const s = source(plainly(ok({}, 500), 1));
+            expect((await s.run({ query: { page: 1 }, paging: PAGE })).paging).toEqual({ ...PAGE, state: 'proven' });
+            expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }, { page: 1 }]);
+        });
+
+        describe('a slow source', () => {
+            const slow = (seconds: number, base: number, more: Partial<ConnectorSourceTrialInput>) => {
+                vi.useFakeTimers();
+                const answered = source((q) => new Promise<never>((done) => { setTimeout(() => done(paged(250, 100, base)(q) as never), seconds * 1000); })).run(more);
+                return vi.advanceTimersByTimeAsync(60_000).then(() => answered);
+            };
+
+            it.each([
+                ['named', 12, 1, 'proven'], ['named', 14, 1, 'proven'], ['named', 12, 0, 'zero_based'],
+                ['guessed', 12, 1, 'proven'], ['guessed', 14, 1, 'proven'], ['guessed', 12, 0, 'zero_based'],
+            ] as const)('a page that is %s, %i seconds a call, counted from %i: %s', async (how, seconds, base, state) => {
+                const report = await slow(seconds, base, how === 'named' ? { paging: PAGE } : {});
+                expect(report).toMatchObject({ outcome: 'records', calls: 3, durationMs: seconds * 3000 });
+                expect(report.paging).toEqual({ ...PAGE, state });
+            });
+
+            it('is waited for 45 seconds at most, and the two pages for 30', async () => {
+                vi.useFakeTimers();
+                const run = source((q) => (q.page === undefined ? new Promise<never>(() => {})
+                    : new Promise<never>((done) => { setTimeout(() => done(paged(250, 100, 1)(q) as never), 14_900); }))).run({ paging: PAGE });
+                await vi.advanceTimersByTimeAsync(60_000);
+                expect(await run).toMatchObject({ durationMs: 44_800, paging: { state: 'second_page_failed' } });
+                expect(await slow(16, 1, { paging: PAGE })).toMatchObject({ calls: 2, durationMs: 30_000, paging: { state: 'second_page_failed' } });
+            });
+        });
+
         it('a list that says it is everything stands, with its marker, once page 1 was seen to be it', async () => {
             const paging = { ...PAGE, nextPath: 'body.has_more' };
             const s = source(slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, has_more: next !== undefined })));

@@ -20,9 +20,10 @@
  * - **It writes nothing** but one log line, which names who asked for what and
  *   never a value: no record, no `sys_sync_run` row, no read position, no lease.
  * - **It calls the connector at most {@link MAX_CALLS} times**, waits
- *   {@link TRIAL_WAIT_MS} in all, and answers at most {@link SAMPLE_RECORDS}
- *   records. The connector may send one call again after a `429`, a `5xx` or a
- *   network failure, as it does for a pull.
+ *   {@link TRIAL_WAIT_MS} for the pages and up to half as long again for the
+ *   start, and answers at most {@link SAMPLE_RECORDS} records. The connector may
+ *   send one call again after a `429`, a `5xx` or a network failure, as it does
+ *   for a pull.
  *
  * The wait cannot end the request behind it (a connector handler takes no
  * signal), so a test that timed out keeps its person's place on that connector
@@ -47,7 +48,11 @@ import { declaredRecordFields } from './source-drift.js';
 
 /** The most calls one test makes: the first page, the second, and the start a pull reads from. */
 export const MAX_CALLS = 3;
-/** How long one test waits for the source, over all its calls. */
+/**
+ * How long one test waits for the source: for its first two calls together. The
+ * third, for the start, may have what one of two calls has on average even when
+ * nothing is left, so a source slow enough to take all of it can still be tested.
+ */
 export const TRIAL_WAIT_MS = 30_000;
 /** The most records an answer carries. */
 export const SAMPLE_RECORDS = 20;
@@ -80,6 +85,9 @@ export class SourceTrialError extends Error {
         this.name = 'SourceTrialError';
     }
 }
+
+/** Ends one try could give and the next not: they say nothing of how the source answers this request. */
+const PASSING: ReadonlySet<Report['outcome']> = new Set(['timed_out', 'unreachable', 'rate_limited', 'source_error']);
 
 /** Ends the test with what is known: the source was asked. */
 class TrialEnd extends Error {
@@ -516,7 +524,8 @@ function outcomeOfThrown(err: unknown): TrialEnd {
 
 async function readTrial(read: TrialRead): Promise<Report> {
     const { deps, request, paging, began } = read;
-    const until = began + (deps.waitMs ?? TRIAL_WAIT_MS);
+    const wait = deps.waitMs ?? TRIAL_WAIT_MS;
+    let until = began + wait;
     let calls = 0;
     // The last call is kept for the start: the reader goes on past a page with no records.
     let mayCall = MAX_CALLS - 1;
@@ -637,13 +646,16 @@ async function readTrial(read: TrialRead): Promise<Report> {
         return answer('records', { ...page, paging: { ...by, ...second, state } });
     }
     mayCall = MAX_CALLS;
+    until = Math.max(until, Date.now() + wait / 2);
     let asked: Rec[];
     try {
         asked = (await pagesOf(paging ? undefined : { style: by.style, param: by.param }).next()).value?.records ?? [];
     } catch (err) {
         if (!(err instanceof TrialEnd || err instanceof PageRefused)) throw err;
-        // A source may need the parameter, so with nothing to compare the declared way stands. A pull needs page 1.
-        const failed = paging ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
+        // A source may need the parameter: where it refuses the request without one, or answers it in another shape, there is
+        // nothing to compare and the declared way stands. A failure that may pass says nothing. A pull needs page 1.
+        const stands = paging !== undefined && !(err instanceof TrialEnd && PASSING.has(err.outcome));
+        const failed = stands ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
         return answer('records', { ...page, paging: { ...by, ...failed } });
     }
     const starts = paging ? asked.length === 0 || startsWith(records, asked, page.keys[0]) : startsWith(asked, records, page.keys[0]);
