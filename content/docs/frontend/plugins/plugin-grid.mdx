@@ -234,6 +234,15 @@ caller's **delete** or **update** grant. A closed row removes the button, and
 with it the dialog, its undo and its retry. `custom` entries are unchanged.
 With no permission provider mounted both read open.
 
+An `operation: 'update'` entry also reads the server's answer for each selected
+record, the one the row menu's Edit reads. The button is not shown when none of
+the selected records may be edited. When only some may, the run covers those
+records, and its dialog says how many of the selection it leaves out. A record
+the server gave no answer for stays in the run, and the server judges its write.
+After **Select all matching** the button stays, because records that are not on
+screen have not been asked about; the run still leaves out the ones known to be
+refused.
+
 The result of an `operation: 'update'` run offers **Undo**, which writes back
 what each record held before the run. Just before its first write the run reads
 those values from the data source, so a field no column shows, and a lookup

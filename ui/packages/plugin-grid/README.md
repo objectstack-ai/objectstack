@@ -195,7 +195,8 @@ import type {
 
 `RecordPointerCell` is the face a `referenceVia` pointer column draws: given an
 (object name, record id) pair and a data source, it names the record by its
-display name, batching every cell's read into one `find` per object. A page
+display name (a choice name field as its option's label in the reader's
+language), batching every cell's read into one `find` per object. A page
 that lists such pairs outside a grid (the Console's audit log) draws the same
 face.
 

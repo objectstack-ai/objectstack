@@ -337,8 +337,8 @@ const LOADING_GROUP_EN = 'Loading…';
  * joined when objectui#12956 dropped the cloud noun from its `en` value
  * (`Loading environment…` became `Loading…`); every pack now renders it the
  * way it renders the rest of the group, and `designMode.menu.loading`, the
- * design mode's menu picker (objectstack#36363), and the two of Setup's
- * positions pages (objectstack#44832). Pinned by name so the
+ * design mode's menu picker (objectstack#36363), and the three of Setup's
+ * positions and permission-set pages (objectstack#44832). Pinned by name so the
  * uniformity rule below cannot go green by the group quietly emptying out —
  * a uniformity assertion over nothing passes, which is this pin's failure mode.
  */
@@ -356,6 +356,7 @@ const LOADING_GROUP = [
   'lookup.loading',
   'report.loading',
   'setupAccess.members.loading',
+  'setupAccess.permissionSets.list.loading',
   'setupAccess.positions.list.loading',
 ] as const;
 
@@ -369,14 +370,16 @@ const LOADING_GROUP = [
  * namespace to the passive rather than by keeping the carve-out. See the
  * resolved fork note above for why.
  *
- * The four rows today are two phrases of Setup's positions pages: their
- * approved Chinese copy (objectstack#41276, objectstack#41278) says 「正在加载…」
- * and 「正在读取…」, and objectstack#44832 moved that copy into the packs with
+ * The six rows today are three phrases of Setup's positions and permission-set
+ * pages: their approved Chinese copy (objectstack#41276, objectstack#41278) says
+ * 「正在加载…」 and 「正在读取…」, and objectstack#44832 moved that copy into the packs with
  * its Chinese words unchanged, by ruling.
  */
 const LOADING_GROUP_FORKS: ReadonlyArray<{ lang: Lang; key: string; value: string }> = [
   { lang: 'zh-Hans', key: 'setupAccess.positions.list.loading', value: '正在加载…' },
   { lang: 'zh-Hant', key: 'setupAccess.positions.list.loading', value: '正在載入…' },
+  { lang: 'zh-Hans', key: 'setupAccess.permissionSets.list.loading', value: '正在加载…' },
+  { lang: 'zh-Hant', key: 'setupAccess.permissionSets.list.loading', value: '正在載入…' },
   { lang: 'zh-Hans', key: 'setupAccess.members.loading', value: '正在读取…' },
   { lang: 'zh-Hant', key: 'setupAccess.members.loading', value: '正在讀取…' },
 ];
@@ -388,7 +391,7 @@ describe('objectui#5972 — each pack renders the merged `Loading…` group exac
     // this file reasons about is no longer the group it names, and the rule
     // below would be silently measuring something else.
     const derived = PACKS.en.filter(([, value]) => value === LOADING_GROUP_EN).map(([key]) => key);
-    expect(derived.length, 'the group emptied or changed size — re-measure before editing the list').toBe(14);
+    expect(derived.length, 'the group emptied or changed size — re-measure before editing the list').toBe(15);
     expect([...derived].sort()).toEqual([...LOADING_GROUP].sort());
 
     // And every pack must actually define every member. An absent key is a key-set
@@ -447,14 +450,14 @@ describe('objectui#5972 — each pack renders the merged `Loading…` group exac
     // Converge a row later and this goes red until it is removed, so a
     // waiver cannot outlive its reason.
     //
-    // Four as of objectstack#44832 (see the note above the array). The row it held
+    // Six as of objectstack#44832 (see the note above the array). The row it held
     // before objectui#6611 (`de` / `auth.device.loading`) was resolved by converging the whole
     // `auth.device.*` namespace to the passive rather than by keeping the
     // carve-out — see the resolved fork note above LOADING_GROUP_FORKS.
     // Pinning the count, rather than leaving this an unchecked no-op loop,
     // means a row silently reappearing here still gets caught by name the
     // next time this test is read, not just by the uniformity test above.
-    expect(LOADING_GROUP_FORKS).toHaveLength(4);
+    expect(LOADING_GROUP_FORKS).toHaveLength(6);
 
     for (const { lang, key, value } of LOADING_GROUP_FORKS) {
       const byKey = new Map(PACKS[lang]);

@@ -886,6 +886,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > updateRecords :: update': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulkDelete :: delete': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > batchTransaction :: batch': door(ADAPTER),
+  'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > sendBatch :: batch': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > fallbackToEmulation :: batch': door(ADAPTER),
   'packages/data-objectstack/src/index.ts :: ObjectStackAdapter > bulk :: update': door(ADAPTER),
   'packages/data-objectstack/src/userState.ts :: createPreferenceRowWriter > upsert :: update':
@@ -957,7 +958,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily('a public embeddable form submits with no signed-in principal, so there is no grant to read; the server\'s public-form policy decides'),
   'packages/plugin-form/src/LineItemsPanel.tsx :: LineItemsPanel > save :: batch':
     mapped(['relatedNew', 'relatedRowDelete', 'editFormFields'], 'packages/plugin-form/src/LineItemsPanel.tsx', FIELD_WRITE_GATE),
-  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailForm > sendBatch :: batch': {
+  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailDocument > sendBatch :: batch': {
     ...mapped(['createFormFields', 'editFormFields', 'relatedNew', 'relatedRowDelete'], MASTER_DETAIL, FIELD_WRITE_GATE),
     note: "the master's fields are its header ObjectForm's; its line grids' add reads relatedNew of the child, and remove relatedRowDelete on an EDIT form only — a create form's batch holds only creates, so a removed line there is never a server delete",
   } as WriteSite,

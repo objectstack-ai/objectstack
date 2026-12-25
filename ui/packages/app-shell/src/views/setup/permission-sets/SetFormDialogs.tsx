@@ -154,7 +154,7 @@ export function NewSetDialog({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-lg" data-testid="permission-set-new-dialog">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{c('new.title')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -302,7 +302,7 @@ export function EditSetDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="permission-set-edit-dialog">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{c('edit.title')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-1.5">
