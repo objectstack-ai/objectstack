@@ -402,16 +402,16 @@ V=$(npm view @objectstack/spec dist-tags.latest)
 B=docs-release/${V%%.*}
 W=claude/docs-$V
 TAG=@objectstack/spec@$V
+D=../objectstack-docs-release
 git fetch origin main "+refs/heads/$B:refs/remotes/origin/$B" "+refs/tags/$TAG:refs/tags/$TAG"
-git worktree add --no-track ../objectstack-docs-release -b "$W" "origin/$B"
-cd ../objectstack-docs-release
-git merge -s ours --allow-unrelated-histories --no-edit "$TAG"
-git restore --source="$TAG" --staged --worktree -- content/docs packages/spec
-git restore --source=origin/main --staged --worktree -- . ':(exclude)content/docs' ':(exclude)packages/spec'
+git worktree add --no-track "$D" -b "$W" "origin/$B"
+git -C "$D" merge -s ours --allow-unrelated-histories --no-edit "$TAG"
+git -C "$D" restore --source="$TAG" --staged --worktree -- content/docs packages/spec
+git -C "$D" restore --source=origin/main --staged --worktree -- . ':(exclude)content/docs' ':(exclude)packages/spec'
 # The first correction: 19.0.0 says on its upgrade pages that they are built from main.
-[ "$V" = 19.0.0 ] && git restore --source=origin/main --staged --worktree -- packages/spec/scripts/lib/upgrade-guide-docs.ts
-pnpm install --lockfile-only && git add pnpm-lock.yaml
-git commit -m "docs: $B describes $V"
+[ "$V" = 19.0.0 ] && git -C "$D" restore --source=origin/main --staged --worktree -- packages/spec/scripts/lib/upgrade-guide-docs.ts
+pnpm --dir "$D" install --lockfile-only && git -C "$D" add pnpm-lock.yaml
+git -C "$D" commit -m "docs: $B describes $V"
 ```
 
 The `merge -s ours` line is only for the build on your machine: the spec build looks up the commit
@@ -423,6 +423,7 @@ Check it and build it before you push. The first command asks what the deploy as
 and refuses a branch that holds `main`'s text under the release's number:
 
 ```bash
+cd "$D"
 node apps/docs/scripts/docs-channel.mjs check
 pnpm install --frozen-lockfile
 node apps/docs/scripts/docs-channel.mjs other --channel released --other-file /tmp/other-channel.json
