@@ -465,7 +465,7 @@ errorMessage: Couldn't reassign this lead — try again.
 
 ### Result Dialog (one-shot reveals)
 
-For API actions that return a value the user must copy **now** (a freshly minted secret, TOTP URI, or backup codes), `resultDialog` renders the response in an acknowledge-only dialog instead of a toast:
+For API actions that return a value the user must copy **now** (a freshly minted secret, TOTP URI, or backup codes), `resultDialog` renders the response in a dialog instead of a toast. The dialog's button, the cross in its corner and Escape all close it; a click outside does not. A value the server shows once is gone after that, so say so in the dialog's `description`:
 
 ```yaml
 name: create_oauth_application
@@ -475,6 +475,7 @@ method: POST
 target: /api/v1/auth/sys-oauth-application/register
 resultDialog:
   title: Application Registered
+  description: Copy the secret now. It is shown only once.
   acknowledge: I have saved the secret
   fields:
     - { path: client.client_id, label: Client ID, format: text }

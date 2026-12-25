@@ -110,7 +110,7 @@ export function ColumnChip({
           }
         }}
         className={
-          'group inline-flex items-center gap-1.5 rounded-md border bg-card py-1 pl-1.5 pr-1 text-xs transition-colors hover:border-primary/40 ' +
+          'group inline-flex items-center gap-1.5 rounded-md border bg-card py-1 ps-1.5 pe-1 text-xs transition-colors hover:border-primary/40 ' +
           (selected ? 'border-primary ring-1 ring-primary' : 'border-border') +
           (canEdit ? ' cursor-grab active:cursor-grabbing' : '')
         }
@@ -407,13 +407,13 @@ export function AddFieldPopover({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-0">
         <div className="relative border-b p-2">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('engine.form.searchFields', locale)}
-            className="h-8 w-full rounded border border-input bg-background pl-7 pr-2 text-xs outline-none focus:border-primary"
+            className="h-8 w-full rounded border border-input bg-background ps-7 pe-2 text-xs outline-none focus:border-primary"
           />
         </div>
         <div className="max-h-72 overflow-auto p-1">

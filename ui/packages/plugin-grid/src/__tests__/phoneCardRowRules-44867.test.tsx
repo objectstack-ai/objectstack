@@ -157,11 +157,12 @@ describe('row rules on a phone card (objectstack#44867)', () => {
     expect(cardOf('Lathe 2 overdue').classList).not.toContain('ring-primary');
   });
 
-  it('leaves the table rows of a desktop as they were', async () => {
+  // The row's own text and fill are pinned in `ruleRowFill-45049.test.tsx`.
+  it('leaves the precedence of a desktop\'s table rows as it was', async () => {
     await renderJobs({ rowColor: ROW_COLOR, conditionalFormatting: [RULES[1]] }, {}, 1280);
     const row = (title: string) => screen.getByText(title).closest('tr')!;
     expect(row('Press 4 stands still').className).toContain('[--os-row-tint:var(--color-red-100)]');
-    expect(row('Lathe 2 overdue')).toHaveAttribute('style', 'background-color: #fef3c7;');
+    expect(row('Lathe 2 overdue')).toHaveStyle({ backgroundColor: '#fef3c7' });
     expect(row('Saw 1 yearly check')).not.toHaveAttribute('style');
   });
 });

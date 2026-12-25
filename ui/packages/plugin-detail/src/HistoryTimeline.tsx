@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { getPersonInitials } from '@object-ui/fields';
@@ -145,10 +146,11 @@ const ACTION_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 
 function formatAbsolute(value: HistoryEntry['created_at'], locale: string): string {
   if (!value) return '';
-  const d = value instanceof Date ? value : new Date(value);
+  const d = toDisplayDate(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  // The tag is DECLARED (objectui#9786) — a bare call reads the machine's locale.
-  return d.toLocaleString(locale);
+  // The face a `datetime` cell of the same record draws: the display zone, the
+  // DECLARED locale (objectui#9786).
+  return formatDateTime(d, { locale, style: 'compact' });
 }
 
 const RELATIVE_THRESHOLDS: Array<[number, Intl.RelativeTimeFormatUnit]> = [

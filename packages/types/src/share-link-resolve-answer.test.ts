@@ -9,7 +9,9 @@
 
 import { describe, it, expect } from 'vitest';
 import type { ResolveShareLinkResult } from '@objectstack/spec/contracts';
-import { buildShareLinkResolveAnswer, projectSharedRecordFields, redactSharedRecord } from './share-link-resolve-answer.js';
+import {
+  buildShareLinkResolveAnswer, projectSharedRecordFields, readSharedRecordUnitLabels, redactSharedRecord,
+} from './share-link-resolve-answer.js';
 
 const SCHEMA = {
   name: 'deal',
@@ -120,6 +122,84 @@ describe('[#27188] a record-mode amount (ADR-0144 D2)', () => {
     expect(answer.record).toEqual({ amount: 5 });
     expect(answer.fields.amount.currencyConfig).toEqual({ currencyMode: 'record' });
     expect(answer.fields.currency_code).toBeUndefined();
+  });
+});
+
+describe('the unit a value is in (ADR-0158)', () => {
+  const UNIT_SCHEMA = {
+    name: 'order',
+    fields: {
+      weight: { name: 'weight', type: 'number', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+      quantity: { name: 'quantity', type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code' } },
+      unit_code: { name: 'unit_code', type: 'text' },
+      pack_unit: { name: 'pack_unit', type: 'text', unitConfig: { unitMode: 'code' } },
+      note: { name: 'note', type: 'text' },
+    },
+  };
+  const ROW = { weight: 18.5, quantity: 4, unit_code: 'BOX_12', pack_unit: 'H87', note: 'KGM', organization_id: 'org_a' };
+  const NO_REDACTION = { ...RESOLVED, redactFields: [] } as ResolveShareLinkResult;
+  const NOTHING_HIDDEN = { withheld: new Set<string>(), masked: {} };
+  const unitsOf = (fields: Record<string, { unit?: unknown }>) =>
+    Object.fromEntries(Object.entries(fields).flatMap(([name, field]) => (field.unit ? [[name, field.unit]] : [])));
+
+  it('names standard units with no read, and leaves an organization\'s own code bare until its name is handed in', () => {
+    expect(unitsOf(buildShareLinkResolveAnswer(ROW, NO_REDACTION, UNIT_SCHEMA).fields)).toEqual({
+      weight: { code: 'KGM', label: 'kilogram' },
+      quantity: { code: 'BOX_12' },
+      unit_code: { code: 'BOX_12' },
+      pack_unit: { code: 'H87', label: 'piece' },
+    });
+    const named = buildShareLinkResolveAnswer(ROW, NO_REDACTION, UNIT_SCHEMA, undefined, undefined, new Map([['BOX_12', 'Box of 12']]));
+    expect(named.fields.quantity.unit).toEqual({ code: 'BOX_12', label: 'Box of 12' });
+  });
+
+  it('a masked unit field is no code: the quantity carries no unit', () => {
+    const answer = buildShareLinkResolveAnswer(ROW, NO_REDACTION, {
+      ...UNIT_SCHEMA,
+      fields: { ...UNIT_SCHEMA.fields, unit_code: { ...UNIT_SCHEMA.fields.unit_code, maskingRule: { keepHead: 1, keepTail: 0 } } },
+    });
+    expect(answer.record).toMatchObject({ quantity: 4, unit_code: expect.stringContaining('*') });
+    expect(answer.fields.quantity).not.toHaveProperty('unit');
+    expect(answer.fields.unit_code).not.toHaveProperty('unit');
+  });
+
+  it('a blank code, and a quantity the record does not carry, name no unit', () => {
+    const { fields } = buildShareLinkResolveAnswer({ quantity: 4, unit_code: ' ' }, NO_REDACTION, UNIT_SCHEMA);
+    expect(unitsOf(fields)).toEqual({});
+  });
+
+  /** An engine that records its reads, over one organization unit. */
+  function unitEngine(find: (object: string, options: any) => Promise<unknown>) {
+    const reads: Array<{ object: string; options: any }> = [];
+    return {
+      reads,
+      getSchema: (name: string) => (name === 'sys_unit' ? { name } : undefined),
+      find: async (object: string, options: any) => { reads.push({ object, options }); return find(object, options); },
+    };
+  }
+  const OWNER = { userId: 'usr_1', permissions: [] } as any;
+  const read = (engine: any, over: Record<string, unknown> = {}) => readSharedRecordUnitLabels({
+    record: ROW, resolved: NO_REDACTION, schema: UNIT_SCHEMA, shape: NOTHING_HIDDEN, engine, owner: async () => OWNER, ...over,
+  } as any);
+
+  it('reads only the organization codes the answer shows, in the record\'s organization, as the link\'s owner', async () => {
+    const engine = unitEngine(async () => [{ code: 'BOX_12', label: 'Box of 12', retired: 0, organization_id: 'org_a' }]);
+    expect(await read(engine)).toEqual(new Map([['BOX_12', 'Box of 12']]));
+    expect(engine.reads).toEqual([
+      { object: 'sys_unit', options: { where: { code: { $in: ['BOX_12'] }, organization_id: 'org_a' }, context: OWNER } },
+    ]);
+  });
+
+  it('reads nothing for a unit field the link redacts, or when every unit is a standard one', async () => {
+    const engine = unitEngine(async () => []);
+    await read(engine, { resolved: { ...RESOLVED, redactFields: ['unit_code'] } });
+    await read(engine, { record: { ...ROW, unit_code: 'KGM' } });
+    expect(engine.reads).toEqual([]);
+  });
+
+  it('a read that is refused or fails names nothing and does not fail the answer', async () => {
+    expect(await read(unitEngine(async () => { throw new Error('refused'); }))).toEqual(new Map());
+    expect(await read(undefined)).toEqual(new Map());
   });
 });
 

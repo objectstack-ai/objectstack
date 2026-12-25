@@ -33,7 +33,7 @@ import { createSafeTranslation, useDisplayLocale } from "@object-ui/i18n"
 import { EyeOff, FoldHorizontal, MessageSquare, MoreHorizontal, Paperclip, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
 import { useKanbanRecordsSettled } from './KanbanRecordsSettled'
 import { useKanbanColumnSummary, sumLaneField } from './KanbanColumnSummary'
-import { laneFigureOf } from './KanbanLaneStatistic'
+import { laneFigureOf, laneUnitOfCards } from './KanbanLaneStatistic'
 import { cardFooterCountsOf, useKanbanCardDisplay } from './KanbanCardDisplay'
 import { laneCount, useKanbanLanePaging } from './KanbanLanePaging'
 import { readCollapsedLanes, useKanbanLaneMenu, writeCollapsedLanes } from './KanbanLaneMenu'
@@ -58,6 +58,10 @@ const useKanbanT = createSafeTranslation(
     // The heading of the swimlane that holds cards with no value in the
     // swimlane field, unless its grouping level names one (objectui#12899); the bucket key stays `UNCATEGORIZED_LANE`.
     'kanban.uncategorized': 'Uncategorized',
+    // The badge of a lane over its `limit`, and the board's accessible names.
+    'kanban.laneFull': 'Full',
+    'kanban.boardLabel': 'Kanban board',
+    'kanban.swimlaneBoardLabel': 'Kanban board with swimlanes',
     // The accessible names of a lane's card list and of a swimlane cell's card
     // list (objectui#12838): one sentence each, with the column (and lane)
     // label interpolated, so the words around the label are translated too.
@@ -980,6 +984,12 @@ function LaneCountPending() {
  * total is the grouped lane read's `SUM` over every record of the lane
  * (`KanbanColumnSummary.figures`). Until that read answers, or where it cannot
  * (no door, a refusal, a partial answer), the total is the page's, marked `+`.
+ *
+ * objectstack#44733 — over a measure whose unit each record names
+ * (`KanbanColumnSummary.unitOf`), a lane of one unit totals in that unit and a
+ * lane of more than one shows no total (ADR-0144 D6, ADR-0158 U7 R1). A whole
+ * lane the read found mixed stays without one, also where the page's cards
+ * share a unit.
  */
 function LaneTotal({
   laneId,
@@ -1003,6 +1013,11 @@ function LaneTotal({
   const wholeTotal = typeof whole === 'number' ? whole : null
   const total = wholeTotal ?? sumLaneField(cards, summary.field)
   if (total === null) return null
+  const wholeUnit = laneId !== undefined ? summary.units?.[laneId] : undefined
+  const unit = wholeTotal === null && wholeUnit !== null && summary.unitOf
+    ? laneUnitOfCards(cards, summary.field, summary.unitOf)
+    : wholeUnit
+  if (unit === null) return null
   const marked = wholeTotal === null && (countsAreWindowed || (summary.figures !== undefined && laneId !== undefined))
   return (
     <span
@@ -1012,7 +1027,7 @@ function LaneTotal({
     >
       <Sigma aria-hidden="true" className="h-3 w-3 shrink-0" />
       <span className="sr-only">{`${summary.label} `}</span>
-      {summary.renderTotal(total)}
+      {summary.renderTotal(total, unit)}
       {marked ? '+' : null}
     </span>
   )
@@ -1040,7 +1055,7 @@ function LaneTotal({
  * swimlane, the one the flat board draws. No read groups by the swimlane
  * field, so no cell draws one of its own.
  * Renders nothing without the statistic, or while the figure is pending or
- * unknowable.
+ * unknowable, or over a lane of more than one unit (see `LaneTotal`).
  */
 function LaneFootStatistic({
   laneId,
@@ -1062,6 +1077,10 @@ function LaneFootStatistic({
       ? summary.figures === null ? null : laneFigureOf(summary.figures, laneId, type, count.count > 0)
       : type === 'sum' ? sumLaneField(cards, summary.field) : null
   if (value === null) return null
+  const unit = summary.figures !== undefined
+    ? summary.units?.[laneId]
+    : summary.unitOf && laneUnitOfCards(cards, summary.field, summary.unitOf)
+  if (unit === null) return null
   const name = isCount ? summary.typeLabel : `${summary.typeLabel} · ${summary.label}`
   return (
     <div
@@ -1070,7 +1089,7 @@ function LaneFootStatistic({
     >
       <span className="truncate" title={name}>{name}</span>
       <span className="shrink-0 font-medium text-foreground/85">
-        {summary.renderTotal(value)}
+        {summary.renderTotal(value, unit)}
         {isCount && count.atLeast ? '+' : null}
       </span>
     </div>
@@ -1355,7 +1374,7 @@ function KanbanColumnView({
             </span>
             {isLimitExceeded && (
               <Badge variant="destructive" className="text-xs h-[20px] px-1.5">
-                Full
+                {t('kanban.laneFull')}
               </Badge>
             )}
             {/* A total over cards that have not arrived is the same false `0`. */}
@@ -2173,7 +2192,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
            become a second horizontal scroller competing with the ONE axis
            objectui#8448 settled on the header row and the lane rows. Pinned by
            `__tests__/swimlaneVerticalScroll-8449.test.tsx`. */
-        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label="Kanban board with swimlanes">
+        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label={t('kanban.swimlaneBoardLabel')}>
           {/* Column headers.
               This is a SECOND header implementation, parallel to the per-column
               `<h3 id={`kanban-col-${column.id}`}>` that `KanbanColumnView`
@@ -2390,7 +2409,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
         </div>
       ) : (
         /* Standard flat layout */
-        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label="Kanban board">
+        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label={t('kanban.boardLabel')}>
           {boardColumns.map((column) => (
             <KanbanColumnView
               key={column.id}
