@@ -31,7 +31,7 @@
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import { redactPropagatedDriverFault } from '@objectstack/types';
-import { isForOneSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
+import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginShortUnit, opensShortUnit } from './short-unit.js';
@@ -108,7 +108,7 @@ export class TransactionsSectionFacet {
       // rollback the callback may promise on the strength of it.
       return callback(baseContext, { owned: false });
     }
-    const trx = shortUnit ? await beginShortUnit(drv) : await drv.beginTransaction();
+    const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await drv.beginTransaction();
     const trxCtx = { ...(baseContext ?? {}), transaction: trx };
     // [#33760] The `async` after-hooks dispatched in this unit wait here for its outcome.
     const commitQueue = newUnitCommitQueue();

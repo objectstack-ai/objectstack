@@ -36,8 +36,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "リクエストの発生元 — ノード駆動の承認では `flow:<flowName|nodeId>`"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "提供元アプリ",
+        help: "このリクエストを開いたフローの提供元のアプリ。プラットフォームが自動で入力します。ここで作成したフローでは空です。"
       },
       process_label: {
         label: "フロー",
@@ -102,12 +102,12 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値、このリクエストが開かれた時点のレコード、および差し戻された時点のレコード"
       },
       flow_run_id: {
-        label: "Flow Run",
-        help: "Suspended automation run id this request gates. The decision resumes it."
+        label: "フロー実行",
+        help: "このリクエストが止めている、中断中の自動化実行の ID。決定が下されると、その実行が再開されます。"
       },
       flow_node_id: {
-        label: "Flow Node",
-        help: "Approval node id within the flow that opened this request."
+        label: "フローノード",
+        help: "このリクエストを開いたフロー内の承認ノードの ID。"
       },
       root_run_id: {
         label: "ルート実行",
@@ -130,8 +130,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この申請が決定された日時。その決定に続く処理がまだ判定されていない間だけ記録されます。"
       },
       node_config_json: {
-        label: "Node Config",
-        help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
+        label: "ノード設定",
+        help: "ノード駆動のリクエストで使われた承認ノードの設定（承認者／動作）のスナップショット。"
       },
       completed_at: {
         label: "完了日時"
@@ -374,54 +374,54 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_delegation: {
-    label: "Approval Delegation",
-    pluralLabel: "Approval Delegations",
+    label: "承認の委任",
+    pluralLabel: "承認の委任",
     description: "不在の間、本人に直接割り当てられた承認は代理人に回ります。各自の委任は「アカウント → 受信箱 → 不在時の委任」で設定します。",
     fields: {
       id: {
-        label: "Delegation ID"
+        label: "委任 ID"
       },
       display_title: {
-        label: "Title",
+        label: "タイトル",
         help: "レコードのタイトル：委任者と代理人の名前（読み取り時に計算）"
       },
       delegator_id: {
-        label: "Delegator",
+        label: "委任者",
         help: "不在になるユーザーです。委任できるのは自分の承認だけなので、常にあなた自身です。委任を保存するとあなたが設定され、変更できません。有効な間、その人に個別に割り当てられた承認者枠は振り替えられます。"
       },
       delegate_id: {
-        label: "Delegate",
-        help: "The backup who receives the delegator's approvals while this rule is active. Acts under their own identity."
+        label: "代理人",
+        help: "このルールが有効な間、委任者の承認を受け取る代理人。代理人自身の ID で操作します。"
       },
       valid_from: {
-        label: "Valid From",
+        label: "有効開始",
         help: "この日時からルールが有効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄 = 直ちに有効。承認がルーティングされるたびに確認されるため、スケジュールされたジョブなしで予定どおりに有効になります。"
       },
       valid_until: {
-        label: "Valid Until",
+        label: "有効終了",
         help: "この日時でルールが無効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄のままにすると終了日はありません。"
       },
       reason: {
-        label: "Reason",
-        help: "Why the delegation exists (e.g. \"Annual leave 5/26–5/30\"). Recorded on the substitution audit row."
+        label: "理由",
+        help: "委任を設定した理由（例:「年次休暇 5/26–5/30」）。代理への振り替えの監査行に記録されます。"
       },
       organization_id: {
-        label: "Organization",
+        label: "組織",
         help: "この委任が属する組織です。この組織で開始された承認だけを振り替えます。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       }
     },
     _views: {
       active: {
-        label: "Active",
+        label: "有効",
         emptyState: {
-          title: "No delegations",
-          message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+          title: "委任はありません",
+          message: "不在時の委任を登録すると、不在の間の承認が代理人に回ります。"
         }
       },
       mine: {
@@ -445,10 +445,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "「有効終了」は「有効開始」より後にする必要があります。委任は「有効開始」から「有効終了」の直前まで適用されるため、開始時点またはそれより前に終わる期間では承認が振り替えられることはありません。開始または終了を限定しない場合は、どちらかを空にしてください。"
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "代理人には委任者以外の人を指定してください。委任は、不在の間に自分の承認を別のユーザーに引き継ぐものなので、自分自身を代理人にしても承認は振り替えられません。"
       }
     }
   },

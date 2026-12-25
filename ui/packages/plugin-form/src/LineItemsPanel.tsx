@@ -804,8 +804,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           relationshipField: schema.relationshipField,
           rows,
           original,
-          // Strip computed / read-only columns from each child row payload.
+          // Strip computed / read-only columns from each child row payload,
+          // and the fields this person may not write (objectstack#44719).
           childSchema,
+          perms,
         },
       ]);
       if (ops.length) {
