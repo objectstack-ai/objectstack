@@ -147,7 +147,9 @@ async function settle(fn: () => void) {
 
 const answerLines = (read: LinesRead, ...lines: Array<{ id: string; label: string }>) =>
   settle(() => read.resolve({ data: lines }));
-const fail = (read: Deferred<any>, message: string) => settle(() => read.reject(new Error(message)));
+/** The server answered: its words are shown (a request without an answer has none to show). */
+const fail = (read: Deferred<any>, message: string) =>
+  settle(() => read.reject(Object.assign(new Error(message), { httpStatus: 503 })));
 const landSave = (save: Save) => settle(() => save.resolve({ results: [] }));
 
 /** The grid's line inputs; the grid always trails one blank entry row. */
@@ -160,8 +162,10 @@ const saveButton = () =>
     | HTMLButtonElement
     | undefined;
 const bannerShows = (message: string) =>
-  Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === message);
-const placeholder = () => document.body.querySelector('[data-testid="line-items-held-for-another-parent"]');
+  Array.from(document.body.querySelectorAll('p, [data-testid="md-lines-load-failed"] span')).some((el) => el.textContent === message);
+/** What stands in the grid's place: the failed read's notice, or the placeholder when no read was sent. */
+const placeholder = () =>
+  document.body.querySelector('[data-testid="md-lines-load-failed"], [data-testid="line-items-held-for-another-parent"]');
 const loadingShown = () => Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === 'Loading…');
 
 async function editFirstLine(to: string) {

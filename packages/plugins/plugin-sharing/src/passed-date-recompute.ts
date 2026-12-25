@@ -349,7 +349,7 @@ export class PassedDateRecompute {
         failures.add(userId);
         logger?.warn?.(
           '[sharing-rule] a membership or assignment date passed and the person\'s access could not be recomputed — it '
-            + 'stays as it was until the next run of the pass, which takes the person again',
+            + 'may not match that date until the next run of the pass, which takes the person again',
           { user: userId, object: source.object, ...what, error: err?.message ?? String(err) },
         );
       }

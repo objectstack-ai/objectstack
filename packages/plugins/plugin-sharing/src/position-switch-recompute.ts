@@ -54,7 +54,7 @@ import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-rep
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { recomputeRuleRecipients, type QueueRecipientRuleService, type RecomputeTiming } from './queue-hooks.js';
 import type { QueueLookThrough } from './recipient-membership-recompute.js';
-import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
+import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -123,7 +123,7 @@ export function bindPositionSwitchRecompute(
             reportError(
               logger,
               `[sharing-rule] position '${switched}' was switched, and the sharing rules it feeds could not be recomputed ` +
-                `after the commit, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+                `after the commit, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
               { position: switched, object: METADATA_ACTIVATION_TABLE, event, error: err?.message },
             );
           }

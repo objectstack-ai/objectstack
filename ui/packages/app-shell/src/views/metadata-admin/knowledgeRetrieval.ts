@@ -73,7 +73,8 @@ const serverUrl = (): string => (import.meta.env?.VITE_SERVER_URL || '').replace
 
 /**
  * Read the store `adapter` (else the deployment's) binds to, and its modes. The
- * door is a `POST` the adapter does not know as a read, so it is sent once, a
+ * door is a `POST` and may write: the first touch of a store creates its empty
+ * tables. So it is not on the adapter's list of reads and is sent once, a
  * starting system included (objectstack#44574).
  */
 export async function fetchStoreRetrieval(adapter: string | undefined): Promise<KnowledgeStoreRetrieval> {
