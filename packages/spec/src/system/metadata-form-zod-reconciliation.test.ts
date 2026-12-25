@@ -2067,16 +2067,7 @@ function rowsInSchemaWords(form: any, root: unknown): string[] {
  */
 const STILL_IN_SCHEMA_WORDS: Readonly<Record<string, readonly string[]>> = {
   action: ['ai: sub-rows from the schema'],
-  email_template: [
-    'label: no help',
-    'description: no help',
-    'subject: no help',
-    'bodyHtml: no help',
-    'bodyText: no help',
-    'fromOverride: sub-rows from the schema',
-  ],
   permission: ['adminScope: sub-rows from the schema'],
-  position: ['label: no help', 'description: no help'],
   // The view form follows in its own change of #45707.
   view: [
     'label: no help',
