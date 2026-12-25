@@ -2313,7 +2313,7 @@ const de = {
     },
     objectData: {
       badge: "Daten",
-      description: "Über die URL definierter Datenausschnitt — nicht an eine gespeicherte Ansicht gebunden.",
+      description: "Zeigt nur die Datensätze, die den Filtern unten entsprechen.",
       filteredBy: "Gefiltert nach",
       removeFilter: "Filter {{field}} entfernen",
       saveAsView: "Als Ansicht speichern",
