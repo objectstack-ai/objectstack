@@ -38,8 +38,8 @@ export interface IDataEngine {
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
-  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
+  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
