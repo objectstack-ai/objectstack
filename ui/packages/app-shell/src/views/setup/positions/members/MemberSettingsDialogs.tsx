@@ -318,6 +318,27 @@ export function MemberSettingsDialog({
   );
 }
 
+/** An assignment of the position a person keeps when another one of theirs goes. */
+export interface KeptAssignment {
+  id: string;
+  department: string;
+  validity: React.ReactNode;
+}
+
+/** The kept assignments, one line each: the department and how long it is valid. Nothing where none is kept. */
+export function KeptAssignments({ keeps }: { keeps: KeptAssignment[] }): React.ReactElement | null {
+  if (keeps.length === 0) return null;
+  return (
+    <ul className="list-disc space-y-0.5 ps-5 text-muted-foreground" data-testid="position-members-keeps">
+      {keeps.map((k) => (
+        <li key={k.id}>
+          <span className="font-medium text-foreground">{k.department}</span> ({k.validity})
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export interface MoveTarget {
   name: string;
   label: string;
@@ -329,6 +350,7 @@ export interface MoveTarget {
 /** Move a person to another position in one request: pick the position, keep or change the row's settings. */
 export function MoveMemberDialog({
   view,
+  keeps,
   positionLabel,
   targets,
   zone,
@@ -341,6 +363,8 @@ export function MoveMemberDialog({
   onMove,
   onClose,
 }: SettingsDialogBase & {
+  /** The person's other assignments of this position, which the move leaves in force. */
+  keeps: KeptAssignment[];
   targets: MoveTarget[];
   loadPersonRows: () => Promise<MemberRow[]>;
   onMove: (target: MoveTarget, rowsOfPerson: MemberRow[], choice: MemberSettingsChoice) => Promise<string | null>;
@@ -446,9 +470,10 @@ export function MoveMemberDialog({
             unitRequired={unitRequired === true}
           />
           {target?.administrator && <AdministratorCapabilityNotice />}
-          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {c('move.where', { name: view.personLabel, position: positionLabel })}
-          </p>
+          <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground" data-testid="position-members-move-where">
+            <p>{c(keeps.length > 0 ? 'move.whereKeeps' : 'move.where', { name: view.personLabel, position: positionLabel })}</p>
+            <KeptAssignments keeps={keeps} />
+          </div>
           {error && (
             <p className="whitespace-pre-line text-sm text-destructive" role="alert" data-testid="position-members-move-error">
               {error}

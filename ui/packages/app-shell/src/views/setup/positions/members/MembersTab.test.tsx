@@ -138,6 +138,7 @@ const adapter = {
         batchRefusal?.(op as unknown as Row, index) ?? (op.action === 'create' && createRefusal ? (createRefusal(op.data!) as Error | null) : null);
       if (refusal) throw Object.assign(refusal, { details: { failedOperation: { index, object: op.object } } });
       if (op.action === 'delete') draft = draft.filter((r) => r.id !== op.id);
+      else if (op.action === 'update') draft = draft.map((r) => (r.id === op.id ? { ...r, ...op.data } : r));
       else {
         const row = { id: `up_${nextId++}`, organization_id: 'org_1', granted_by: 'u_9', created_at: new Date(NOW).toISOString(), ...op.data };
         draft.push(row);
@@ -399,6 +400,105 @@ describe('Remove and End early', () => {
   });
 });
 
+describe('one person in several departments (objectstack#44073)', () => {
+  /** u_2 holds the position in East (`up_2`, seeded), in South too, and has an ended assignment in Finance. */
+  const inSouth = { id: 'up_s', user_id: 'u_2', position: 'sales_mgr', organization_id: 'org_1', business_unit_id: 'bu_south', granted_by: 'u_9', created_at: '2026-09-01T02:00:00.000Z' };
+  const endedInFinance = { ...inSouth, id: 'up_f', business_unit_id: 'bu_fin', valid_until: iso(NOW - 5 * DAY) };
+  const rowIn = (user: string, department: string) =>
+    screen.getAllByTestId('position-members-row').find(
+      (r) => r.getAttribute('data-user') === user && within(r).getByTestId('position-members-department').textContent === department,
+    )!;
+  const settings = async (user: string, department: string, unit: string, action = 'position-members-edit') => {
+    fireEvent.click(within(rowIn(user, department)).getByTestId(action));
+    const dialog = await screen.findByTestId('position-members-edit-dialog');
+    if (screen.queryByTestId('position-members-settings-unit') === null) {
+      fireEvent.click(screen.getByTestId('position-members-settings-pick-unit'));
+    }
+    await waitFor(() => expect(within(screen.getByTestId('position-members-settings-unit')).getAllByRole('option').length).toBeGreaterThan(2));
+    fireEvent.change(screen.getByTestId('position-members-settings-unit'), { target: { value: unit } });
+    fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
+    return dialog;
+  };
+
+  it('Remove names the assignments that stay in force, and the toast does not say the person is out', async () => {
+    rows.push(inSouth, endedInFinance);
+    await mount();
+    fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-remove'));
+    await screen.findByTestId('position-members-keeps');
+    const dialog = screen.getByTestId('position-members-remove-dialog');
+    expect(dialog).toHaveTextContent('Only this assignment ends. Li Na keeps the position through:');
+    expect(dialog).not.toHaveTextContent('loses what this position grants');
+    // The ended one in Finance gives nothing, so it is not named.
+    expect(within(dialog).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['South sales (Long-term)']);
+    fireEvent.click(screen.getByTestId('position-members-remove-confirm'));
+    await waitFor(() => expect(toasts).toEqual(['This assignment of Li Na was removed; another one of the position stays']));
+    expect(rows.filter((r) => r.user_id === 'u_2').map((r) => r.id)).toEqual(['up_s', 'up_f']);
+  });
+
+  it('End early on a delegation names them too; CONTROL: with no other assignment the person loses what the position grants', async () => {
+    await mount();
+    fireEvent.click(within(rowOf('u_3')).getByTestId('position-members-end-early'));
+    await waitFor(() => expect(screen.getByTestId('position-members-remove-dialog')).toHaveTextContent('Wu Hao loses what this position grants at once.'));
+    expect(screen.queryByTestId('position-members-keeps')).toBeNull();
+    cleanup();
+    rows.push({ ...inSouth, id: 'up_3s', user_id: 'u_3' });
+    await mount();
+    fireEvent.click(within(rowIn('u_3', 'Follows the person (East sales)')).getByTestId('position-members-end-early'));
+    await waitFor(() => expect(screen.getByTestId('position-members-keeps')).toHaveTextContent('South sales (Long-term)'));
+  });
+
+  it('Move says that only this assignment moves, and names what stays', async () => {
+    rows.push(inSouth);
+    await mount();
+    fireEvent.click(within(rowIn('u_2', 'East sales')).getByTestId('position-members-move'));
+    await screen.findByTestId('position-members-keeps');
+    const where = screen.getByTestId('position-members-move-where');
+    expect(where).toHaveTextContent('only this assignment is moved to the new position');
+    expect(where).toHaveTextContent('Li Na keeps “Sales manager” through:South sales (Long-term)');
+  });
+
+  it('Edit to a department where the person holds the position already is refused before any write', async () => {
+    rows.push(inSouth);
+    await mount();
+    await settings('u_2', 'East sales', 'bu_south');
+    await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+    expect(adapter.update).not.toHaveBeenCalled();
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Edit to a department where an assignment has ended replaces that one in the same request', async () => {
+    rows.push(endedInFinance);
+    await mount();
+    await settings('u_2', 'East sales', 'bu_fin');
+    await waitFor(() => expect(toasts).toEqual(['Saved']));
+    expect(adapter.update).not.toHaveBeenCalled();
+    expect(adapter.batchTransaction).toHaveBeenCalledWith([
+      { object: 'sys_user_position', action: 'delete', id: 'up_f' },
+      { object: 'sys_user_position', action: 'update', id: 'up_2', data: { business_unit_id: 'bu_fin' } },
+    ]);
+  });
+
+  it('Add again compares by department: held there is refused, ended there is replaced as well', async () => {
+    rows.push(inSouth, endedInFinance, { ...endedInFinance, id: 'up_e5', user_id: 'u_5', business_unit_id: 'bu_south' });
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    await settings('u_2', 'Finance', 'bu_south', 'position-members-re-add');
+    await waitFor(() => expect(screen.getByTestId('position-members-edit-error')).toHaveTextContent('Li Na already has an assignment of this position with the chosen department.'));
+    expect(adapter.batchTransaction).not.toHaveBeenCalled();
+    cleanup();
+
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    await settings('u_5', 'Follows the person (Finance)', 'bu_south', 'position-members-re-add');
+    await waitFor(() => expect(toasts).toEqual(['Chen Jing was added again, effective now']));
+    expect(adapter.batchTransaction.mock.calls[0][0].map((o: { action: string; id?: string }) => [o.action, o.id ?? null])).toEqual([
+      ['delete', 'up_4'],
+      ['delete', 'up_e5'],
+      ['create', null],
+    ]);
+  });
+});
+
 describe('Add members', () => {
   async function openAdd() {
     fireEvent.click(screen.getByTestId('position-members-add'));
@@ -517,7 +617,7 @@ describe('Add members', () => {
       expect(error).toHaveTextContent(`${name}: This person already has an assignment of this position, and for now only one per person is possible`);
     }
     expect(error).toHaveTextContent('You can change the department of the existing assignment; if it has ended, use “Add again” on it.');
-    expect(error).toHaveTextContent('run “os migrate apply” once');
+    expect(error).toHaveTextContent('has to update the database first (“os migrate apply”)');
     expect(error).toHaveTextContent('2 people were not added:');
     // CONTROL: u_4 has no other row, so there somebody was faster.
     expect(error).toHaveTextContent('Someone else just changed the members of this position');
@@ -996,7 +1096,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       fireEvent.click(screen.getByTestId('position-members-move-confirm'));
       const error = await screen.findByTestId('position-members-move-error');
       expect(error).toHaveTextContent('The change was not saved: This person already has an assignment of this position');
-      expect(error).toHaveTextContent('run “os migrate apply” once');
+      expect(error).toHaveTextContent('has to update the database first (“os migrate apply”)');
       expect(shownUsers()).toContain('u_2');
     });
 

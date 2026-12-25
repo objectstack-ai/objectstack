@@ -134,10 +134,14 @@ stand beside others that name one, and they add up. Removing one of them leaves
 the others in force.
 
 A version before this one keeps one assignment of a position for each person in
-an organization, whatever the unit. On a database upgraded from it, the old rule
-goes with the next schema sync that applies safe changes, or with
-[`os migrate apply`](/docs/deployment/cli#runtime-owned-indexes-apply-builds);
-until then a second unit is still refused.
+an organization, whatever the unit. A database upgraded from it loses the old
+rule in two steps. First the new rule is built, by a start that syncs the schema
+or by [`os migrate apply`](/docs/deployment/cli#runtime-owned-indexes-apply-builds).
+Then the next schema sync that applies safe changes, or the next `os migrate
+apply`, retires the old one. So where no start has built the new rule yet, run
+`os migrate apply` twice. Until the old rule is gone, a second unit is still
+refused. MySQL before 8.0.13 and MariaDB before 10.3 cannot build the new rule:
+they keep the old one, and a second unit stays refused there.
 
 [`os migrate record-depth`](/docs/deployment/cli) lists, for a deployment that
 is about to upgrade to these rules, the people whose reach changes, and the people

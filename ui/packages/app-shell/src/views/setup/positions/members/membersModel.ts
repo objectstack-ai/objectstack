@@ -340,6 +340,13 @@ export function refusedByOneRowPerPerson(
   return own.length > 0 && rowsInUnit(own, userId, unitId, organizationId).length === 0;
 }
 
+/** The person's other current or scheduled rows of the position in the organization of `row`: what they keep when `row` goes. */
+export function otherHoldings(row: MemberRow, rows: readonly MemberRow[], nowMs: number): MemberRow[] {
+  return rows.filter(
+    (r) => r.id !== row.id && r.userId === row.userId && r.organizationId === row.organizationId && isHolding(r, nowMs),
+  );
+}
+
 /** One person to add, and the ended row the add takes the place of, if any. */
 export interface PlannedAddition {
   userId: string;
@@ -486,7 +493,7 @@ const AUTHORITY_CODES = new Set(['PERMISSION_DENIED', 'DELEGATION_SCOPE_VIOLATIO
 /** One op of a cross-object batch, as `DataSource.batchTransaction` takes it. */
 export interface MemberBatchOp {
   object: string;
-  action: 'create' | 'delete';
+  action: 'create' | 'update' | 'delete';
   id?: string;
   data?: Record<string, unknown>;
 }
@@ -498,7 +505,7 @@ export interface MemberBatchOp {
  */
 export type MemberBatchStep = 'removal' | 'endedRemoval' | 'assignment';
 
-/** A batch and the step each of its ops is, index-aligned. */
+/** A batch and the step each of its ops is, index-aligned; an op past the steps has no name of its own (`planSettings`). */
 export interface MemberBatchPlan {
   operations: MemberBatchOp[];
   steps: MemberBatchStep[];
@@ -561,7 +568,8 @@ const removalOp = (id: string): MemberBatchOp => ({ object: MEMBER_OBJECT, actio
  * Re-adding a person whose row of `position` has ended (`replaces`): one
  * batch that removes the ended row and writes the fresh one, so the unique
  * index never answers a duplicate of the ended row and a refusal of either
- * leaves the ended row as it was.
+ * leaves the ended row as it was. `alsoEnded` are the person's ended rows of
+ * the chosen department, when that is not the department of `replaces`.
  */
 export function planReAdd(
   position: string,
@@ -569,10 +577,51 @@ export function planReAdd(
   replaces: string,
   choice: MemberSettingsChoice,
   zone: string,
+  alsoEnded: readonly string[] = [],
 ): MemberBatchPlan {
+  const ended = [replaces, ...alsoEnded];
   return {
-    operations: [removalOp(replaces), assignmentOp(position, userId, { validUntil: null }, choice, zone)],
-    steps: ['endedRemoval', 'assignment'],
+    operations: [...ended.map(removalOp), assignmentOp(position, userId, { validUntil: null }, choice, zone)],
+    steps: [...ended.map((): MemberBatchStep => 'endedRemoval'), 'assignment'],
+  };
+}
+
+/** Why settings are not written: a row that still holds (or will hold) the position stands in the chosen department. */
+export type SettingsPlanRefusal = 'unchanged' | 'alreadyHolds';
+
+/**
+ * What saving the settings of `row` writes, compared by department as an add
+ * is (objectstack#44073): the person's other rows of the position in the
+ * chosen department stand in the way. One that still holds the position there
+ * refuses the save before any write; an ended one is removed in the same
+ * request. An ended `row` is added again (`planReAdd`); a current one is one
+ * update of the row, alone or in a batch after the removal. That batch names no
+ * step for its update: a refusal of it reads as one of the whole request.
+ */
+export function planSettings(
+  row: MemberRow,
+  position: string,
+  rows: readonly MemberRow[],
+  choice: MemberSettingsChoice,
+  nowMs: number,
+  zone: string,
+): { patch: Record<string, unknown> } | { batch: MemberBatchPlan } | SettingsPlanRefusal {
+  const reAdd = statusOf(row, nowMs) === 'ended';
+  const patch = reAdd ? {} : planEdit(row, choice, zone);
+  if (patch === null) return 'unchanged';
+  const beside =
+    choice.businessUnitId === row.businessUnitId
+      ? []
+      : rowsInUnit(rows, row.userId, choice.businessUnitId, row.organizationId).filter((r) => r.id !== row.id);
+  if (beside.some((r) => isHolding(r, nowMs))) return 'alreadyHolds';
+  const ended = beside.map((r) => r.id);
+  if (reAdd) return { batch: planReAdd(position, row.userId, row.id, choice, zone, ended) };
+  if (ended.length === 0) return { patch };
+  return {
+    batch: {
+      operations: [...ended.map(removalOp), { object: MEMBER_OBJECT, action: 'update', id: row.id, data: patch }],
+      steps: ended.map((): MemberBatchStep => 'endedRemoval'),
+    },
   };
 }
 

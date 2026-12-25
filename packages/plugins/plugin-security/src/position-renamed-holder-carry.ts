@@ -827,7 +827,7 @@ export function logPositionRenameCarry(
     if (c.alreadyHolds.length === 0) continue;
     warn(
       `[security] position rename '${c.from}' → '${c.to}': ${c.alreadyHolds.length} holder row(s) were left on '${c.from}' because the same `
-        + `user already holds '${c.to}' in the same business unit of that organization (or both rows name no unit); each grants nothing now. Review them in Setup before removing either row: `
+        + `user already holds '${c.to}' in the same business unit of that organization (or both rows name no unit), or in another unit while the database still has the older key without the unit, which a later schema sync or "os migrate apply" retires: the next boot then moves the row. Each grants nothing now. Review them in Setup before removing either row: `
         + `when the row on '${c.to}' is a time-boxed delegation, the old row is the lasting assignment and is the one to re-point: ${listIds(c.alreadyHolds.map((r) => r.id))}.`,
       { alreadyHolds: c.alreadyHolds },
     );
