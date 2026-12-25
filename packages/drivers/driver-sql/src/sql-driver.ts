@@ -8356,12 +8356,13 @@ export class SqlDriver implements IDataDriver {
    * that names the columns at fault and the remedy that actually applies
    * (commits d0e3a885b and ebcc34e89).
    *
-   * ## TWO remedies, because the refusal has two causes
+   * ## One remedy per cause
    *
    * | path | the fact | what fixes it |
    * |---|---|---|
    * | **create** | the field declares no usable `maxLength` | declare one — the next create emits `varchar(n)` |
-   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | convert the column by hand |
+   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | `os migrate apply` converts it |
+   * | **too long** | every column has a length, and together they pass the bytes one key may take | shorten a column, or key fewer (`mysql-key-length.ts`, #43192) |
    *
    * One message served both until commit ebcc34e89, and on the upgrade path both of its
    * halves were false: it diagnosed a missing declaration that was present, and
