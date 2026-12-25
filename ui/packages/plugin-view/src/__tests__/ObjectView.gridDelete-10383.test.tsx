@@ -87,6 +87,7 @@ import { toast } from '@object-ui/components';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { attachCascadeDeleteObjects } from '@object-ui/core';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
 import { ObjectView } from '../ObjectView';
 import { installExplainDouble } from './explainDouble';
@@ -275,6 +276,61 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
     expect(errorSpy).toHaveBeenCalledWith('Failed to delete Test object', { description: 'refused r1' });
     expect(successSpy).not.toHaveBeenCalled();
     expect(screen.getByText('Alice')).toBeInTheDocument();
+  });
+});
+
+describe('objectstack#44886 — the question names the objects whose records go with the rows', () => {
+  const CHILDREN: Record<string, string> = { task: 'Task', member: 'Member' };
+
+  /** The object's definition carries the served cascade list; a child's label read waits for `held`. */
+  function cascading(held: Record<string, Promise<void>> = {}) {
+    const ds = makeDataSource();
+    const own = ds.getObjectSchema.getMockImplementation()!;
+    ds.getObjectSchema.mockImplementation((async (name: string) => {
+      if (!CHILDREN[name]) return attachCascadeDeleteObjects(await own(), Object.keys(CHILDREN));
+      await held[name];
+      return { name, label: CHILDREN[name], fields: {} };
+    }) as never);
+    return ds;
+  }
+  const SENTENCE = 'This also deletes their related records in: Task, Member.';
+
+  it('for one row', async () => {
+    renderView(cascading());
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    expect(await confirmDialog()).toHaveTextContent(`Are you sure you want to delete this record? ${SENTENCE}`);
+  });
+
+  it('for the selected rows', async () => {
+    renderView(cascading());
+    await settled();
+    selectRows(['Alice', 'Bob']);
+    fireEvent.click(await screen.findByTestId('bulk-action-delete'));
+    expect(await confirmDialog()).toHaveTextContent(`Delete 2 selected records? ${SENTENCE}`);
+  });
+
+  it('says nothing of them where the server sends no list', async () => {
+    renderView(makeDataSource());
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    expect(await confirmDialog()).not.toHaveTextContent('This also deletes');
+  });
+
+  it('a question asked while the names are read replaces the first, and deletes its own row alone', async () => {
+    let release!: () => void;
+    const ds = cascading({ task: new Promise<void>((resolve) => { release = resolve; }) });
+    renderView(ds);
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    await userEvent.click((await openRowMenu('Bob'))!);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    release();
+    const dialog = await confirmDialog();
+    expect(within(dialog).getByRole('heading')).toHaveTextContent('Delete Test object "Bob"?');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(ds.delete).toHaveBeenCalledTimes(1));
+    expect(ds.delete.mock.calls[0][1]).toBe('r2');
   });
 });
 
