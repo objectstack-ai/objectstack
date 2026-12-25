@@ -1001,3 +1001,267 @@ describe('an object extension stores a result in a field it adds itself', () => 
     expect(named()).toEqual([expect.stringMatching(says)]);
   });
 });
+
+// ── A record that takes over another's rate (`homeAmount.rateFrom`) ─────────
+
+/** `fx_bill`: a bill and the bill that reverses it, one object, two amounts sharing one rate field. */
+const FX_BILL = {
+  name: 'fx_bill',
+  fields: {
+    title: { type: 'text' },
+    currency_code: { type: 'text', valueDomain: 'iso_4217_currency' },
+    bill_date: { type: 'date' },
+    reverses: { type: 'lookup', label: 'Reverses', reference: 'fx_bill', deleteBehavior: 'restrict' },
+    amount: {
+      type: 'currency',
+      currencyConfig: {
+        currencyMode: 'record', currencyField: 'currency_code',
+        homeAmount: { field: 'amount_home', rateDate: 'bill_date', rateField: 'amount_rate', rateFrom: 'reverses.amount' },
+      },
+    },
+    amount_home: { type: 'currency', readonly: true },
+    amount_rate: { type: 'number', readonly: true },
+  },
+};
+
+/** `fx_credit`: a credit note of its own object, following a bill. */
+const FX_CREDIT = {
+  name: 'fx_credit',
+  fields: {
+    ...FX_BILL.fields,
+    reverses: { type: 'lookup', reference: 'fx_bill', deleteBehavior: 'restrict' },
+  },
+};
+
+describe('a record that names another takes over the rate that one stored (`homeAmount.rateFrom`)', () => {
+  let t: Awaited<ReturnType<typeof boot>>;
+  const stored = (id: string, object = 'fx_bill') => t.storeFor(object).get(id)!;
+  const money = (id: string, object = 'fx_bill') => [stored(id, object).amount_home, stored(id, object).amount_rate];
+  const run = (options: Partial<HomeAmountRecomputeOptions> = {}) =>
+    recomputeHomeAmounts(t.engine as never, noopLogger, { object: 'fx_bill', ...options });
+  const bill = (id: string, over: Record<string, unknown> = {}) =>
+    t.engine.insert('fx_bill', { id, title: id, currency_code: 'EUR', bill_date: '2026-03-15', amount: 133.33, ...over });
+  const reversal = (id: string, of: string, over: Record<string, unknown> = {}) =>
+    bill(id, { bill_date: '2026-03-20', amount: -133.33, reverses: of, ...over });
+
+  beforeEach(async () => {
+    t = await boot(FX_BILL as any, 'USD');
+    t.engine.registry.registerObject(FX_CREDIT as any);
+    t.engine.registry.registerObject(AUDIT_OBJECT as any);
+    t.rate('EUR', '2026-01-01', 0.8);
+    await bill('b1');
+    t.rate('EUR', '2026-01-01', 0.9); // the correction, after the bill was stored
+  });
+
+  it('the reversal stores the bill\'s rate and the opposite home amount, though the rate was corrected in between', async () => {
+    expect(money('b1')).toEqual([166.66, 0.8]);
+    await reversal('r1', 'b1');
+    expect(money('r1')).toEqual([-166.66, 0.8]);
+  });
+
+  it('a record that names none converts at the rate of its own date, as before', async () => {
+    await bill('b2', { amount: -133.33 });
+    expect(money('b2')).toEqual([-148.14, 0.9]);
+  });
+
+  it('a part of the amount converts at the taken rate; the date is not read, and no rate has to exist', async () => {
+    t.storeFor('sys_exchange_rate').clear();
+    await reversal('r1', 'b1', { amount: -33.33, bill_date: null });
+    expect(money('r1')).toEqual([-41.66, 0.8]);
+  });
+
+  it('an amount of the same size takes the stored home amount, where the rounding of the rate would miss it', async () => {
+    Object.assign(stored('b1'), { amount_home: 166.67 }); // a home amount its stored rate does not reproduce
+    await reversal('r1', 'b1');
+    await reversal('r2', 'b1', { amount: 133.33 });
+    expect([money('r1')[0], money('r2')[0]]).toEqual([-166.67, 166.67]);
+  });
+
+  it('in the home currency the taken rate is 1', async () => {
+    await bill('h1', { currency_code: 'USD', bill_date: null, amount: 12.345 });
+    await reversal('h2', 'h1', { currency_code: 'USD', amount: -12.345 });
+    expect(money('h2')).toEqual([-12.35, 1]);
+  });
+
+  it('an update that fills, clears or re-points the lookup converts again', async () => {
+    await bill('b2', { amount: 50 });
+    await reversal('r1', '', { reverses: null });
+    expect(money('r1')).toEqual([-148.14, 0.9]);
+    await t.engine.update('fx_bill', { id: 'r1', reverses: 'b1' });
+    expect(money('r1')).toEqual([-166.66, 0.8]);
+    await t.engine.update('fx_bill', { id: 'r1', reverses: 'b2' });
+    expect(money('r1')).toEqual([-148.14, 0.9]);
+    await t.engine.update('fx_bill', { id: 'r1', reverses: 'b1' });
+    await t.engine.update('fx_bill', { id: 'r1', title: 'renamed' });
+    expect(money('r1')).toEqual([-166.66, 0.8]);
+    await t.engine.update('fx_bill', { id: 'r1', reverses: null });
+    expect(money('r1')).toEqual([-148.14, 0.9]);
+  });
+
+  it('a batch reads the records it follows once', async () => {
+    const reads: unknown[] = [];
+    const find = t.driver.find.bind(t.driver);
+    t.driver.find = async (object: string, ast: any, ...rest: unknown[]) => {
+      if (object === 'fx_bill' && Array.isArray(ast?.fields) && ast.fields.includes('amount_rate')) reads.push(ast.where);
+      return find(object, ast, ...rest);
+    };
+    await bill('b2');
+    await t.engine.insert('fx_bill', ['b1', 'b2', 'b1'].map((of, i) => (
+      { id: `r${i}`, title: 'r', currency_code: 'EUR', bill_date: '2026-03-20', amount: -10, reverses: of })));
+    expect(reads).toHaveLength(1);
+    expect(['r0', 'r1', 'r2'].map((id) => money(id)[1])).toEqual([0.8, 0.9, 0.8]);
+  });
+
+  describe('a named record that gives no rate refuses the write on the lookup, and nothing is written', () => {
+    const refused = async (write: Promise<unknown>, code: string, message: RegExp) => {
+      const err = await refusalOf(write);
+      expect(err?.code).toBe('VALIDATION_FAILED');
+      expect(err?.fields).toEqual([expect.objectContaining({ field: 'reverses', code, message: expect.stringMatching(message) })]);
+      return err!;
+    };
+
+    it('it does not exist, for a person and for a system write alike', async () => {
+      await refused(reversal('r1', 'gone'), 'reference_not_found', /Reverses/);
+      await refused(
+        t.engine.insert('fx_bill', { id: 'r1', currency_code: 'EUR', bill_date: '2026-03-20', amount: -1, reverses: 'gone' }, SYS as any),
+        'reference_not_found', /Reverses/,
+      );
+      expect(t.storeFor('fx_bill').has('r1')).toBe(false);
+    });
+
+    it('it is in another currency, and the answer does not name that currency', async () => {
+      const err = await refused(reversal('r1', 'b1', { currency_code: 'GBP' }), 'invalid_value', /in another currency/);
+      expect(JSON.stringify(err.fields)).not.toContain('EUR');
+      await refused(reversal('r1', 'b1', { currency_code: 'USD' }), 'invalid_value', /in another currency/);
+    });
+
+    it('it stores no rate', async () => {
+      await bill('empty', { amount: null });
+      await refused(reversal('r1', 'empty'), 'invalid_value', /stores none/);
+    });
+
+    it('it is the record itself', async () => {
+      await refused(t.engine.update('fx_bill', { id: 'b1', reverses: 'b1' }), 'invalid_value', /it names itself/);
+      expect(money('b1')).toEqual([166.66, 0.8]);
+    });
+
+    it('it belongs to another organization', async () => {
+      const own = { ...FX_BILL, name: 'fx_org_bill', fields: { ...FX_BILL.fields, organization_id: { type: 'text' }, reverses: { ...FX_BILL.fields.reverses, reference: 'fx_org_bill' } } };
+      t.engine.registry.registerObject(own as any);
+      const row = { currency_code: 'EUR', bill_date: '2026-03-15', amount: 1 };
+      await t.engine.insert('fx_org_bill', { id: 'a1', ...row, organization_id: 'org_a' }, SYS as any);
+      await refused(t.engine.insert('fx_org_bill', { id: 'b1', ...row, organization_id: 'org_b', reverses: 'a1' }, SYS as any), 'invalid_value', /another organization/);
+      await t.engine.insert('fx_org_bill', { id: 'a2', ...row, organization_id: 'org_a', reverses: 'a1' }, SYS as any);
+    });
+
+    it('validate() answers the same', async () => {
+      const preview = await t.engine.validate('fx_bill', { title: 'r', currency_code: 'GBP', bill_date: '2026-03-20', amount: -1, reverses: 'b1' });
+      expect(preview.results?.[0]?.errors).toEqual([expect.objectContaining({ field: 'reverses', code: 'invalid_value' })]);
+    });
+  });
+
+  describe('while a record names it, a record keeps what decides its rate', () => {
+    beforeEach(async () => { await reversal('r1', 'b1'); });
+
+    it.each([
+      ['its document date', { bill_date: '2026-03-16' }, 'bill_date'],
+      ['its currency', { currency_code: 'GBP' }, 'currency_code'],
+      ['the record it takes its own rate from', { reverses: 'r1' }, 'reverses'],
+      ['its amount, where that would convert it at another rate', { amount: 200 }, 'amount'],
+    ])('refuses a change of %s', async (_what, patch, field) => {
+      t.rate('GBP', '2026-01-01', 0.7);
+      const before = { ...stored('b1') };
+      const err = await refusalOf(t.engine.update('fx_bill', { id: 'b1', ...patch }));
+      expect(err?.fields).toEqual([expect.objectContaining({ field, code: 'invalid_value', message: expect.stringContaining('took over the exchange rate') })]);
+      expect(stored('b1')).toEqual(before);
+    });
+
+    it('on the predicate path too', async () => {
+      const err = await refusalOf(t.engine.update('fx_bill', { bill_date: '2026-03-16' }, { where: { title: 'b1' }, multi: true }));
+      expect(err?.fields?.map((f) => f.field)).toEqual(['bill_date']);
+    });
+
+    it('takes the same values again, another field, and every change once no record names it', async () => {
+      await t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-15', currency_code: 'EUR', reverses: null, title: 'x' });
+      expect(money('r1')).toEqual([-166.66, 0.8]);
+      await t.engine.update('fx_bill', { id: 'r1', reverses: null });
+      await t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-16' });
+      expect(money('b1')).toEqual([148.14, 0.9]);
+    });
+
+    it('an amount changed at the same rate is no change of the rate', async () => {
+      t.rate('EUR', '2026-01-01', 0.8);
+      await t.engine.update('fx_bill', { id: 'b1', amount: 200 });
+      expect(money('b1')).toEqual([250, 0.8]);
+    });
+  });
+
+  describe('recompute', () => {
+    it('brings a record and the one that reverses it along together, whichever is stored first', async () => {
+      await reversal('a_first', 'b1');
+      const dry = await run();
+      const to = Object.fromEntries(dry.changes.map((c) => [c.recordId, [c.to.home, c.to.rate]]));
+      expect(to).toEqual({ b1: [148.14, 0.9], a_first: [-148.14, 0.9] });
+      expect(money('a_first')).toEqual([-166.66, 0.8]);
+      const applied = await run({ apply: true });
+      expect(applied).toMatchObject({ changed: 2, written: 2, skippedTotal: 0, failures: [] });
+      expect(applied.followers).toEqual([{ object: 'fx_credit', fields: ['amount'], from: 'amount', behind: 0 }]);
+      expect([money('b1'), money('a_first')]).toEqual([[148.14, 0.9], [-148.14, 0.9]]);
+      expect(homeAmountRecomputeComplete(await run({ apply: true }))).toBe(true);
+    });
+
+    it('follows a chain to its end, in order, in a dry run as in an apply', async () => {
+      await reversal('a2', 'b1');
+      await reversal('a1', 'a2', { amount: 133.33 });
+      const dry = await run();
+      expect(dry.changes.map((c) => [c.recordId, c.to.rate])).toEqual([['b1', 0.9], ['a2', 0.9], ['a1', 0.9]]);
+      await run({ apply: true });
+      expect(['b1', 'a2', 'a1'].map((id) => money(id))).toEqual([[148.14, 0.9], [-148.14, 0.9], [148.14, 0.9]]);
+    });
+
+    it('under `since` the two are in the window of the date that picked the rate', async () => {
+      await reversal('r1', 'b1');
+      expect(await run({ since: '2026-03-18' })).toMatchObject({ amounts: 0, outsideSince: 2, changed: 0 });
+      expect(await run({ since: '2026-03-15' })).toMatchObject({ amounts: 2, outsideSince: 0, changed: 2 });
+    });
+
+    it('lists a loop and a record with no rate to take over, each with its reason, and writes neither', async () => {
+      await reversal('l1', 'b1');
+      await reversal('l2', 'l1');
+      Object.assign(stored('l1'), { reverses: 'l2' });
+      await reversal('n1', 'b1');
+      Object.assign(stored('n1'), { reverses: 'gone' });
+      const report = await run({ apply: true });
+      expect(report.skipped.map((s) => [s.recordId, s.reason]).sort()).toEqual([
+        ['l1', 'rate_source_loop'], ['l2', 'rate_source_loop'], ['n1', 'rate_source_unusable'],
+      ]);
+      expect(money('l1')).toEqual([-166.66, 0.8]);
+      expect(homeAmountRecomputeComplete(report)).toBe(false);
+      const lines = formatHomeAmountRecomputeReport(report).join('\n');
+      expect(lines).toContain('rate_source_loop: ');
+      expect(lines).toContain('rate_source_unusable: ');
+    });
+
+    it('stays open while an amount of another object still stores the older rate, and says which', async () => {
+      await t.engine.insert('fx_credit', { id: 'c1', currency_code: 'EUR', bill_date: '2026-03-20', amount: -133.33, reverses: 'b1' });
+      expect(money('c1', 'fx_credit')).toEqual([-166.66, 0.8]);
+      const behind = [{ object: 'fx_credit', fields: ['amount'], from: 'amount', behind: 1 }];
+      expect((await run()).followers).toEqual(behind);
+      const report = await run({ apply: true });
+      expect(report).toMatchObject({ written: 1, followers: behind });
+      expect(homeAmountRecomputeComplete(report)).toBe(false);
+      expect(auditRows(t)[0]!.metadata.followers).toEqual(behind);
+      expect(formatHomeAmountRecomputeReport(report).join('\n')).toContain('os migrate recompute-home-amounts --object fx_credit');
+      await run({ object: 'fx_credit', apply: true });
+      expect(money('c1', 'fx_credit')).toEqual([-148.14, 0.9]);
+      const again = await run({ apply: true });
+      expect(again.followers[0]!.behind).toBe(0);
+      expect(homeAmountRecomputeComplete(again)).toBe(true);
+    });
+
+    it('a dry run under `since` counts no follower of a record it leaves out', async () => {
+      await t.engine.insert('fx_credit', { id: 'c1', currency_code: 'EUR', bill_date: '2026-03-20', amount: -133.33, reverses: 'b1' });
+      expect((await run({ since: '2026-03-18' })).followers[0]!.behind).toBe(0);
+    });
+  });
+});

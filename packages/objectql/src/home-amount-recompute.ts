@@ -38,7 +38,7 @@
  * Parameter 1 reports and skips a row whose historical rate is missing, and
  * applies the rest. A skipped row is never written: its home amount and rate
  * stay as stored, and no fallback (a rate of 1, a later rate, a zero) is put in
- * their place. Five reasons, each its own class with its own remedy:
+ * their place. Seven reasons, each its own class with its own remedy:
  *
  * - `rate_missing` — no rate row for the currency is in force on the document
  *   date. Remedy: add the rate, re-run.
@@ -59,6 +59,30 @@
  * - `home_currency_unset` — the organization has no `localization.currency`.
  * - `unconvertible` — the code is not ISO 4217, or the amount or document
  *   date does not parse; the write's own validator refuses such a row.
+ * - `rate_source_unusable` — the record the amount takes its rate from
+ *   (`homeAmount.rateFrom`) is missing, stores no rate, or is in another
+ *   currency or organization. Remedy: fix that record, or clear the lookup.
+ * - `rate_source_loop` — the records take their rates from each other in a
+ *   circle, so none of them has a rate of its own. A write sees only the
+ *   record it names, so a circle of two or more is found here. Remedy: clear
+ *   the lookup on the one that is the original.
+ *
+ * ## Records that take over another's rate (`homeAmount.rateFrom`)
+ *
+ * An amount whose lookup is filled takes the rate the named record holds AFTER
+ * this run. So the walk converts every other amount first and then these, in
+ * the order of their chains: a correction of a correction last. A dry run
+ * writes nothing, and reads each named record as the run would leave it.
+ *
+ * Under `since` such an amount belongs to the window of the record its chain
+ * ends at, the one whose document date picked the rate: the two are recomputed
+ * together or not at all. One whose chain has no such end is in every window.
+ *
+ * Rows of ANOTHER object that take their rate from this one are not written.
+ * The report names those objects and counts the amounts whose stored value no
+ * longer matches ({@link HomeAmountRecomputeFollower}); while there is one, the
+ * run is not complete, exactly as for a skipped row. A run over that object
+ * brings them along.
  *
  * ## Open item 8: how a skipped row's gap stays visible
  *
@@ -121,13 +145,17 @@ import { objectNotFoundError, withTransientRetry, type RetryOptions } from '@obj
 import {
   documentDateOf,
   isHomeAmountRefusal,
+  namedAmountOf,
   planHomeAmounts,
   projectHomeAmounts,
+  readRateSources,
+  takesOverRate,
   toScaledDecimal,
   EXCHANGE_RATE_MISSING_CODE,
   type HomeAmountPlanEntry,
   type HomeAmountReads,
   type HomeAmountServing,
+  type HomeAmountWrite,
 } from './home-amount-projection.js';
 import {
   followParentCurrencyCodes,
@@ -137,6 +165,7 @@ import {
   recordCurrencyPathOf,
 } from './validation/record-currency-code.js';
 import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
+import { rateFollowersIn } from './record-currency-parent-lock.js';
 import { VALIDATION_FAILED_CODE } from './validation/record-validator.js';
 
 /** Why a stored amount was listed and not written. */
@@ -145,7 +174,9 @@ export type HomeAmountSkipReason =
   | 'code_blank'
   | 'document_date_blank'
   | 'home_currency_unset'
-  | 'unconvertible';
+  | 'unconvertible'
+  | 'rate_source_unusable'
+  | 'rate_source_loop';
 
 /** Every skip reason, in report order. */
 export const HOME_AMOUNT_SKIP_REASONS: readonly HomeAmountSkipReason[] = [
@@ -154,6 +185,8 @@ export const HOME_AMOUNT_SKIP_REASONS: readonly HomeAmountSkipReason[] = [
   'document_date_blank',
   'home_currency_unset',
   'unconvertible',
+  'rate_source_unusable',
+  'rate_source_loop',
 ];
 
 /** One stored amount the run listed and did not write. */
@@ -201,6 +234,17 @@ export interface HomeAmountRecomputeFailure {
   error: string;
 }
 
+/** Amounts outside this run that take their rate from the amounts it recomputed (`homeAmount.rateFrom`). */
+export interface HomeAmountRecomputeFollower {
+  object: string;
+  /** Its amounts, in declaration order. */
+  fields: string[];
+  /** The recomputed amount whose rate they take over. */
+  from: string;
+  /** How many of them store another home amount or rate than a write would now: recompute that object too. */
+  behind: number;
+}
+
 /** Where the applied run's audit entry went. */
 export type HomeAmountRecomputeAudit =
   | { written: true }
@@ -211,7 +255,7 @@ export interface HomeAmountRecomputeReport {
   /** The organization the run was limited to, or null for every organization. */
   organizationId: string | null;
   /** The declarations recomputed: the amount, its code, the home and rate fields and the document date. */
-  fields: Array<{ field: string; codeField: string; homeField: string; rateField: string; rateDateField: string }>;
+  fields: Array<{ field: string; codeField: string; homeField: string; rateField: string; rateDateField: string; rateFrom?: string }>;
   /** The document-date floor, `YYYY-MM-DD`, or null for every row. */
   since: string | null;
   applied: boolean;
@@ -233,7 +277,9 @@ export interface HomeAmountRecomputeReport {
   skippedTruncated: boolean;
   /** Rows whose write failed after retries; the run continues past them. */
   failures: HomeAmountRecomputeFailure[];
-  /** The `maxRecords` cap cut the walk short. */
+  /** Amounts of other objects (or left out by `field`) that take their rate from these; empty when none does. */
+  followers: HomeAmountRecomputeFollower[];
+  /** The `maxRecords` cap cut the walk, or the count of {@link followers}, short. */
   truncated: boolean;
   audit: HomeAmountRecomputeAudit;
 }
@@ -249,6 +295,8 @@ export interface HomeAmountRecomputeEngine {
   update(object: string, data: Record<string, unknown>, options?: any): Promise<any>;
   insert(object: string, data: Record<string, unknown>, options?: any): Promise<any>;
   homeAmountReadsFor(context?: any): HomeAmountReads;
+  /** Every served object by name, to find the amounts that take their rate from this one. Without it none is reported. */
+  getConfigs?(): Record<string, unknown>;
 }
 
 export interface HomeAmountRecomputeLogger {
@@ -306,6 +354,8 @@ const zeroReasons = (): Record<HomeAmountSkipReason, number> => ({
   document_date_blank: 0,
   home_currency_unset: 0,
   unconvertible: 0,
+  rate_source_unusable: 0,
+  rate_source_loop: 0,
 });
 
 /** Is `text` a real calendar date spelled `YYYY-MM-DD`? */
@@ -433,6 +483,7 @@ export async function recomputeHomeAmounts(
       homeField: e.homeField,
       rateField: e.rateField,
       rateDateField: e.rateDateField,
+      ...(e.rateFrom ? { rateFrom: `${e.rateFrom.via}.${e.rateFrom.amount}` } : {}),
     })),
     since,
     applied: apply,
@@ -450,6 +501,7 @@ export async function recomputeHomeAmounts(
     skipped: [],
     skippedTruncated: false,
     failures: [],
+    followers: [],
     truncated: false,
     audit: { written: false, reason: 'dry_run' },
   };
@@ -469,6 +521,7 @@ export async function recomputeHomeAmounts(
   // on each row of a page below, from one parent read per page, as a write lays it.
   for (const e of plan) {
     for (const name of [e.amountField, recordCurrencyInputOf(e), e.rateDateField, e.homeField, e.rateField]) columns.add(name);
+    if (e.rateFrom) columns.add(e.rateFrom.via);
   }
   // A limited run needs the column it is limited by: an object that stores none has rows of no organization.
   if (organizationScope !== undefined && !columns.has('organization_id')) {
@@ -493,10 +546,243 @@ export async function recomputeHomeAmounts(
     },
   );
 
+  /** The rows written: one written twice (two amounts, at two steps of the chains) counts once. */
+  const rewritten = new Set<string>();
+  // Convert `entries` of one stored row and write what differs.
+  const convert = async (
+    row: Record<string, unknown>,
+    entries: readonly HomeAmountPlanEntry[],
+    serving: HomeAmountServing,
+    organizationId: string | null,
+    looped = false,
+  ): Promise<void> => {
+    const { id } = row;
+    const recordId = String(id);
+    const org = await organizationEntry(organizations, serving, organizationId);
+    const patch: Record<string, unknown> = {};
+    for (const entry of entries) {
+      report.amounts++;
+      org.amounts++;
+      const skip = (reason: HomeAmountSkipReason, extra: { currency?: string; date?: string } = {}) => {
+        report.skippedTotal++;
+        report.skippedByReason[reason]++;
+        org.skipped[reason]++;
+        const item: HomeAmountRecomputeSkip = { recordId, organizationId, field: entry.amountField, reason, ...extra };
+        if (report.skipped.length < maxListed) report.skipped.push(item);
+        else report.skippedTruncated = true;
+        if (auditSkips.length < AUDIT_MAX_LISTED) auditSkips.push(item);
+      };
+
+      // A blank code beside an amount is its own class: there is no currency to convert from
+      // (the projection leaves such an entry out, so the code-blank refusal can answer instead).
+      // A row whose parent the run cannot read has no code to convert from either.
+      if (!isRecordCurrencyBlank(row[entry.amountField])
+        && (isRecordCurrencyBlank(row[entry.codeField]) || row[entry.codeField] === PARENT_CODE_UNREAD)) {
+        skip('code_blank');
+        continue;
+      }
+
+      if (looped && !isRecordCurrencyBlank(row[entry.amountField])) {
+        skip('rate_source_loop');
+        continue;
+      }
+
+      let projected: Record<string, unknown>;
+      try {
+        projected = await projectHomeAmounts([entry], row, serving, {
+          object,
+          operation: 'update',
+          organizationId: organizationId ?? undefined,
+          recordId,
+        });
+      } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        const currency = typeof row[entry.codeField] === 'string' ? (row[entry.codeField] as string).trim() : undefined;
+        if (isHomeAmountRefusal(err)) {
+          if (code === EXCHANGE_RATE_MISSING_CODE) {
+            skip('rate_missing', { currency, date: (err as { date: string }).date });
+          } else {
+            skip('home_currency_unset', { currency });
+          }
+          continue;
+        }
+        if (code === VALIDATION_FAILED_CODE) {
+          skip(takesOverRate(entry, row) ? 'rate_source_unusable' : 'document_date_blank', { currency });
+          continue;
+        }
+        throw err;
+      }
+      // The projection leaves out an entry whose inputs the write's validator refuses.
+      if (!(entry.homeField in projected)) {
+        skip('unconvertible', typeof row[entry.codeField] === 'string' ? { currency: String(row[entry.codeField]) } : {});
+        continue;
+      }
+
+      const to = { home: projected[entry.homeField], rate: projected[entry.rateField] };
+      const from = { home: row[entry.homeField] ?? null, rate: row[entry.rateField] ?? null };
+      if (sameStoredNumber(from.home, to.home) && sameStoredNumber(from.rate, to.rate)) {
+        report.unchanged++;
+        org.unchanged++;
+        continue;
+      }
+      report.changed++;
+      org.changed++;
+      if (report.changes.length < maxListed) report.changes.push({ recordId, organizationId, field: entry.amountField, from, to });
+      else report.changesTruncated = true;
+      // The write recomputes over whatever the payload holds for the home field: the
+      // projection the write runs is the value stored, never this preview's.
+      patch[entry.homeField] = to.home;
+    }
+
+    if (!apply || Object.keys(patch).length === 0) return;
+    try {
+      await withTransientRetry(
+        () => engine.update(
+          object,
+          {
+            id,
+            ...patch,
+            ...(row.updated_at !== undefined && row.updated_at !== null ? { updated_at: row.updated_at } : {}),
+          },
+          { context: { ...scopedPreservingCtx } },
+        ),
+        options.retry ?? {},
+      );
+      // Bumped AFTER the retry settles, never inside the retried closure.
+      if (!rewritten.has(recordId)) {
+        report.written++;
+        org.written++;
+      }
+      rewritten.add(recordId);
+    } catch (err) {
+      // One row's failure must not abort the rest; a re-run revisits it, because it still differs.
+      const message = (err as Error)?.message ?? String(err);
+      logger.warn(`[home-amount-recompute] ${object} record ${recordId}: ${message}`);
+      report.failures.push({ recordId, error: message });
+    }
+  };
+
+  const outside = async (serving: HomeAmountServing, organizationId: string | null): Promise<void> => {
+    report.outsideSince++;
+    (await organizationEntry(organizations, serving, organizationId)).outsideSince++;
+  };
+  const inWindow = async (
+    { entry, row }: { entry: HomeAmountPlanEntry; row: Record<string, unknown> },
+    serving: HomeAmountServing,
+    organizationId: string | null,
+  ): Promise<boolean> => {
+    if (since === null) return true;
+    const day = isRecordCurrencyBlank(row[entry.rateDateField])
+      ? undefined
+      : documentDateOf(row[entry.rateDateField], entry.rateDateIsInstant ? await serving.timezone(organizationId ?? undefined) : undefined);
+    return day !== undefined && day >= since;
+  };
+
+  // `serving`, reading each record this run converts as a dry run would leave it. An apply has written it already.
+  const afterRun = ({ serving, organizationOf }: HomeAmountReads): HomeAmountServing => {
+    const read = serving.parentRows;
+    if (apply || !read) return serving;
+    const view: HomeAmountServing = {
+      ...serving,
+      parentRows: async (target, ids, fields) => {
+        const rows = await read(target, ids, fields);
+        const entries = target === object ? plan.filter((e) => fields.includes(e.homeField) && fields.includes(e.rateField)) : [];
+        if (entries.length === 0) return rows;
+        const out = new Map(rows);
+        for (const [id, stored] of rows) {
+          if (stored === PARENT_CODE_UNREAD) continue;
+          const organizationId = organizationOf(stored);
+          let row = stored;
+          for (const entry of entries) {
+            const chain = await rateChainOf({ object, entry, row: stored }, serving);
+            if (chain.looped || (chain.end && !(await inWindow(chain.end, serving, organizationId ?? null)))) continue;
+            const projected = await projectedOrRefused(entry, stored, view, { object, operation: 'update', organizationId, recordId: id });
+            // A row the run skips keeps what it stores.
+            if (projected) row = { ...row, ...projected };
+          }
+          out.set(id, row);
+        }
+        return out;
+      },
+    };
+    return view;
+  };
+
+  // The amounts whose rate is another record's, the shortest chain first: each finds the record it names converted.
+  const convertFollowers = async (followers: ReadonlyArray<{ row: Record<string, unknown>; entry: HomeAmountPlanEntry }>): Promise<void> => {
+    const { serving, organizationOf } = engine.homeAmountReadsFor({ ...scopedCtx });
+    await readRateSources(plan, followers.map((f) => f.row), serving);
+    const steps = new Map<number, Map<string, { row: Record<string, unknown>; entries: HomeAmountPlanEntry[]; looped: boolean }>>();
+    for (const { row, entry } of followers) {
+      const chain = await rateChainOf({ object, entry, row }, serving);
+      if (chain.end && !(await inWindow(chain.end, serving, organizationOf(row) ?? null))) {
+        await outside(serving, organizationOf(row) ?? null);
+        continue;
+      }
+      const step = steps.get(chain.length) ?? new Map();
+      steps.set(chain.length, step);
+      const key = `${String(row.id)}\u0000${String(chain.looped)}`;
+      const item = step.get(key) ?? { row, entries: [], looped: chain.looped };
+      step.set(key, item);
+      item.entries.push(entry);
+    }
+    for (const [, step] of [...steps].sort(([a], [b]) => a - b)) {
+      // Read afresh at each step: an apply has just written the records this one names.
+      const reads = engine.homeAmountReadsFor({ ...scopedCtx });
+      const view = afterRun(reads);
+      await readRateSources(plan, [...step.values()].map((item) => item.row), reads.serving);
+      for (const { row, entries, looped } of step.values()) await convert(row, entries, view, organizationOf(row) ?? null, looped);
+    }
+  };
+
+  // Name the amounts outside this run that take their rate from it, and count those it leaves behind.
+  const countFollowersBehind = async (): Promise<void> => {
+    for (const follower of rateFollowersIn(Object.values(engine.getConfigs?.() ?? {}), object)) {
+      if (!plan.some((e) => e.amountField === follower.sourceAmount)) continue;
+      const schema = engine.getObject(follower.childObject);
+      const entries = planHomeAmounts(schema).filter((e) => e.fault === undefined && follower.amountFields.includes(e.amountField)
+        && !(follower.childObject === object && plan.some((mine) => mine.amountField === e.amountField)));
+      if (entries.length === 0) continue;
+      const counted: HomeAmountRecomputeFollower = {
+        object: follower.childObject, fields: entries.map((e) => e.amountField), from: follower.sourceAmount, behind: 0,
+      };
+      report.followers.push(counted);
+      const read = new Set(['id', ...entries.flatMap((e) => namedAmountOf(schema, e.amountField)?.columns ?? [])]);
+      const followerWalk = keysetWalk<Record<string, unknown>>(
+        (q: KeysetPageQuery) => engine.find(follower.childObject, { ...q, fields: [...read], context: { ...scopedCtx } }),
+        {
+          pageSize: SCAN_PAGE_SIZE,
+          max: options.maxRecords ?? 100_000,
+          where: {
+            [follower.via]: { $ne: null },
+            ...(organizationScope !== undefined && read.has('organization_id') ? { organization_id: organizationScope } : {}),
+          },
+        },
+      );
+      for await (const page of followerWalk.pages()) {
+        const reads = engine.homeAmountReadsFor({ ...scopedCtx });
+        await readRateSources(entries, page, reads.serving);
+        const view = afterRun(reads);
+        for (const row of page) {
+          for (const entry of entries) {
+            if (!takesOverRate(entry, row)) continue;
+            // One with no rate to take over is listed, with the reason, by a run over its own object.
+            const to = await projectedOrRefused(entry, row, view, {
+              object: follower.childObject, operation: 'update', organizationId: reads.organizationOf(row), recordId: row.id,
+            });
+            if (to && !(sameStoredNumber(row[entry.homeField], to[entry.homeField]) && sameStoredNumber(row[entry.rateField], to[entry.rateField]))) counted.behind++;
+          }
+        }
+      }
+      if (followerWalk.truncated) report.truncated = true;
+    }
+  };
+
   // An error no class above names (a page read or a rate read that fails) ends the walk. Rows an
   // apply already wrote stay written, so the run is still recorded — as aborted, with the
   // counts it reached — before the error goes on to the caller.
   try {
+    const followers: Array<{ row: Record<string, unknown>; entry: HomeAmountPlanEntry }> = [];
     for await (const page of walk.pages()) {
       // The write's own reads, memoized across this page as one write memoizes across its batch.
       const reads = engine.homeAmountReadsFor({ ...scopedCtx });
@@ -505,118 +791,22 @@ export async function recomputeHomeAmounts(
       for (const storedRow of page) {
         const row = followCodes(storedRow);
         report.scannedRecords++;
-        const id = row.id;
-        if (id == null || id === '') continue;
-        const recordId = String(id);
+        if (row.id == null || row.id === '') continue;
         // The organization the write converts this row under: the write's own reading.
         const organizationId = reads.organizationOf(row) ?? null;
-        const org = await organizationEntry(organizations, serving, organizationId);
-        const patch: Record<string, unknown> = {};
-
+        await organizationEntry(organizations, serving, organizationId);
+        const entries: HomeAmountPlanEntry[] = [];
         for (const entry of plan) {
-          if (since !== null) {
-            const day = isRecordCurrencyBlank(row[entry.rateDateField])
-              ? undefined
-              : documentDateOf(row[entry.rateDateField], entry.rateDateIsInstant ? await serving.timezone(organizationId ?? undefined) : undefined);
-            if (day === undefined || day < since) {
-              report.outsideSince++;
-              org.outsideSince++;
-              continue;
-            }
-          }
-          report.amounts++;
-          org.amounts++;
-          const skip = (reason: HomeAmountSkipReason, extra: { currency?: string; date?: string } = {}) => {
-            report.skippedTotal++;
-            report.skippedByReason[reason]++;
-            org.skipped[reason]++;
-            const item: HomeAmountRecomputeSkip = { recordId, organizationId, field: entry.amountField, reason, ...extra };
-            if (report.skipped.length < maxListed) report.skipped.push(item);
-            else report.skippedTruncated = true;
-            if (auditSkips.length < AUDIT_MAX_LISTED) auditSkips.push(item);
-          };
-
-          // A blank code beside an amount is its own class: there is no currency to convert from
-          // (the projection leaves such an entry out, so the code-blank refusal can answer instead).
-          // A row whose parent the run cannot read has no code to convert from either.
-          if (!isRecordCurrencyBlank(row[entry.amountField])
-            && (isRecordCurrencyBlank(row[entry.codeField]) || row[entry.codeField] === PARENT_CODE_UNREAD)) {
-            skip('code_blank');
-            continue;
-          }
-
-          let projected: Record<string, unknown>;
-          try {
-            projected = await projectHomeAmounts([entry], row, serving, {
-              object,
-              operation: 'update',
-              organizationId: organizationId ?? undefined,
-              recordId,
-            });
-          } catch (err) {
-            const code = (err as { code?: unknown })?.code;
-            const currency = typeof row[entry.codeField] === 'string' ? (row[entry.codeField] as string).trim() : undefined;
-            if (isHomeAmountRefusal(err)) {
-              if (code === EXCHANGE_RATE_MISSING_CODE) {
-                skip('rate_missing', { currency, date: (err as { date: string }).date });
-              } else {
-                skip('home_currency_unset', { currency });
-              }
-              continue;
-            }
-            if (code === VALIDATION_FAILED_CODE) {
-              skip('document_date_blank', { currency });
-              continue;
-            }
-            throw err;
-          }
-          // The projection leaves out an entry whose inputs the write's validator refuses.
-          if (!(entry.homeField in projected)) {
-            skip('unconvertible', typeof row[entry.codeField] === 'string' ? { currency: String(row[entry.codeField]) } : {});
-            continue;
-          }
-
-          const to = { home: projected[entry.homeField], rate: projected[entry.rateField] };
-          const from = { home: row[entry.homeField] ?? null, rate: row[entry.rateField] ?? null };
-          if (sameStoredNumber(from.home, to.home) && sameStoredNumber(from.rate, to.rate)) {
-            report.unchanged++;
-            org.unchanged++;
-            continue;
-          }
-          report.changed++;
-          org.changed++;
-          if (report.changes.length < maxListed) report.changes.push({ recordId, organizationId, field: entry.amountField, from, to });
-          else report.changesTruncated = true;
-          // The write recomputes over whatever the payload holds for the home field: the
-          // projection the write runs is the value stored, never this preview's.
-          patch[entry.homeField] = to.home;
+          if (takesOverRate(entry, row)) followers.push({ row, entry });
+          else if (await inWindow({ entry, row }, serving, organizationId)) entries.push(entry);
+          else await outside(serving, organizationId);
         }
-
-        if (!apply || Object.keys(patch).length === 0) continue;
-        try {
-          await withTransientRetry(
-            () => engine.update(
-              object,
-              {
-                id,
-                ...patch,
-                ...(row.updated_at !== undefined && row.updated_at !== null ? { updated_at: row.updated_at } : {}),
-              },
-              { context: { ...scopedPreservingCtx } },
-            ),
-            options.retry ?? {},
-          );
-          // Bumped AFTER the retry settles, never inside the retried closure.
-          report.written++;
-          org.written++;
-        } catch (err) {
-          // One row's failure must not abort the rest; a re-run revisits it, because it still differs.
-          const message = (err as Error)?.message ?? String(err);
-          logger.warn(`[home-amount-recompute] ${object} record ${recordId}: ${message}`);
-          report.failures.push({ recordId, error: message });
-        }
+        await convert(row, entries, serving, organizationId);
       }
     }
+    if (followers.length > 0) await convertFollowers(followers);
+    if (walk.truncated) report.truncated = true;
+    await countFollowersBehind();
   } catch (err) {
     if (apply) {
       finishOrganizations(report, organizations);
@@ -628,11 +818,58 @@ export async function recomputeHomeAmounts(
     }
     throw err;
   }
-  if (walk.truncated) report.truncated = true;
   finishOrganizations(report, organizations);
 
   if (apply) report.audit = await writeAuditEntry(engine, logger, report, auditSkips, options.source);
   return report;
+}
+
+/** The projection of one amount, or `undefined` where the write would refuse it. */
+async function projectedOrRefused(
+  entry: HomeAmountPlanEntry,
+  row: Record<string, unknown>,
+  serving: HomeAmountServing,
+  write: HomeAmountWrite,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const projected = await projectHomeAmounts([entry], row, serving, write);
+    return entry.homeField in projected ? projected : undefined;
+  } catch (err) {
+    if (isHomeAmountRefusal(err) || (err as { code?: unknown })?.code === VALIDATION_FAILED_CODE) return undefined;
+    throw err;
+  }
+}
+
+/** Where a chain of `rateFrom` lookups leads from one stored amount. */
+interface RateChain {
+  /** How many lookups were followed. */
+  readonly length: number;
+  /** The amount at its end, which takes no other's rate; `undefined` when a record on the way cannot be read, or on a loop. */
+  readonly end?: { readonly entry: HomeAmountPlanEntry; readonly row: Record<string, unknown> };
+  readonly looped: boolean;
+}
+
+/** Follow the `rateFrom` lookups from one stored amount, across objects, to the record whose own date picked the rate. */
+async function rateChainOf(
+  from: { readonly object: string; readonly entry: HomeAmountPlanEntry; readonly row: Record<string, unknown> },
+  serving: HomeAmountServing,
+): Promise<RateChain> {
+  let { object, entry, row } = from;
+  const seen = new Set<string>();
+  for (;;) {
+    const key = `${object}\u0000${String(row.id)}\u0000${entry.amountField}`;
+    if (seen.has(key)) return { length: seen.size, looped: true };
+    if (!takesOverRate(entry, row)) return { length: seen.size, end: { entry, row }, looped: false };
+    seen.add(key);
+    const { via, target, amount } = entry.rateFrom!;
+    const named = target === undefined ? undefined : serving.amountOf?.(target, amount);
+    const id = String(row[via]);
+    const next = named && (await serving.parentRows?.(target!, [id], named.columns))?.get(id);
+    if (!named || next === undefined || next === PARENT_CODE_UNREAD) return { length: seen.size, looped: false };
+    object = target!;
+    entry = named.entry;
+    row = next;
+  }
 }
 
 function finishOrganizations(
@@ -704,6 +941,7 @@ async function writeAuditEntry(
     skipped: skips,
     skippedListed: skips.length < report.skippedTotal ? `${skips.length} of ${report.skippedTotal}` : undefined,
     failures: report.failures.slice(0, AUDIT_MAX_LISTED),
+    ...(report.followers.length > 0 ? { followers: report.followers } : {}),
     truncated: report.truncated,
     // Set only when an error ended the walk: the counts above are as far as it got.
     ...(aborted !== undefined ? { aborted } : {}),
@@ -782,8 +1020,22 @@ export function formatHomeAmountRecomputeReport(report: HomeAmountRecomputeRepor
     }
     if (report.skippedByReason.document_date_blank > 0) remedies.push('document_date_blank: fill the document date, then re-run');
     if (report.skippedByReason.home_currency_unset > 0) remedies.push('home_currency_unset: set Setup → Company Settings → Language & Region → Default currency for the organization, then re-run');
+    if (report.skippedByReason.rate_source_unusable > 0) {
+      remedies.push('rate_source_unusable: the record it takes its rate from is missing, stores no rate, or is in another currency or organization; '
+        + 'correct that record, or clear the field that names it, then re-run');
+    }
+    if (report.skippedByReason.rate_source_loop > 0) {
+      remedies.push('rate_source_loop: these records take their rates from each other in a circle; clear the field on the one that is the original, then re-run');
+    }
     if (report.skippedByReason.unconvertible > 0) remedies.push('unconvertible: correct the code, amount or document date the write refuses, then re-run');
     for (const r of remedies) lines.push(`  → ${r}`);
+  }
+  for (const f of report.followers) {
+    const names = f.fields.map((name) => `${f.object}.${name}`).join(', ');
+    lines.push(f.behind === 0
+      ? `  ${names} takes its rate from ${report.object}.${f.from}: all current.`
+      : `✗ ${f.behind} amount(s) of ${names} take their rate from ${report.object}.${f.from} and ${report.applied ? 'still store' : 'would still store'} an older one. `
+        + `Next: \`os migrate recompute-home-amounts --object ${f.object}\``);
   }
   if (report.failures.length > 0) {
     lines.push(`✗ ${report.failures.length} row(s) could not be written:`);
@@ -805,11 +1057,13 @@ export function formatHomeAmountRecomputeReport(report: HomeAmountRecomputeRepor
 /**
  * Did this run leave every stored home amount equal to what a write would store
  * now? False while any amount is skipped (Open item 8: the gap keeps the run
- * open), any write failed, the walk was cut short, or a dry run found changes.
+ * open), an amount outside the run stores an older rate of these, any write
+ * failed, the walk was cut short, or a dry run found changes.
  */
 export function homeAmountRecomputeComplete(report: HomeAmountRecomputeReport): boolean {
   return report.skippedTotal === 0
     && report.failures.length === 0
+    && report.followers.every((f) => f.behind === 0)
     && !report.truncated
     && (report.applied || report.changed === 0);
 }

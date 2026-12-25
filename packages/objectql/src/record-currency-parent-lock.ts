@@ -46,13 +46,32 @@
  * organization-kept authority: a writer who cannot read the children is still
  * refused, and never by another organization's rows. Free for an object no
  * child follows, and for a payload that touches no followed code field.
+ *
+ * ## The same lock for a record whose exchange rate another took over
+ *
+ * An amount declaring `homeAmount.rateFrom: 'LOOKUP.AMOUNT'` stores the rate of
+ * the record its lookup names, so the two cancel. That record's rate must then
+ * not move under it: a rate that did would leave the two apart with no sign of
+ * it. While a row names the record in such a lookup (one in the recycle bin
+ * included, as above), an update of the record is refused when it changes
+ *
+ * - the document date of the named amount;
+ * - its currency: the code field, or the `master_detail` whose code it follows;
+ * - the record it takes its own rate from, filling that lookup included;
+ * - its rate by writing the amount: an update that carries the amount converts
+ *   it again, at the rate the table holds now.
+ *
+ * The explicit recompute is not held: it writes the home field alone, and
+ * brings the following rows along. A `validate()` preview hands no converted
+ * rate, so it does not name the last case; the write does.
  */
 
-import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
+import { RECYCLE_BIN_OBJECT, homeAmountRateFromOf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { isRecordCurrencyBlank, recordCurrencyFieldOf, recordCurrencyPathOf } from './validation/record-currency-code.js';
+import { isRecordCurrencyBlank, recordCurrencyFieldOf, recordCurrencyInputOf, recordCurrencyPathOf } from './validation/record-currency-code.js';
 import { ValidationError } from './validation/record-validator.js';
 import { parseSnapshot } from './recycle-bin/restore.js';
+import { documentDateOf, planHomeAmounts, toScaledDecimal, type HomeAmountPlanEntry } from './home-amount-projection.js';
 
 /** A child object whose record-mode amounts follow a parent's code field through a `master_detail`. */
 export interface CurrencyFollower {
@@ -72,9 +91,22 @@ interface RegistryLike {
   readonly objectRevision?: number;
 }
 
+/** Amounts of one object that take over the rate an amount of another record stored (`homeAmount.rateFrom`). */
+export interface RateFollower {
+  /** The object whose rows name the record. */
+  readonly childObject: string;
+  /** Its lookup naming the record. */
+  readonly via: string;
+  /** The amount of the named record whose stored rate is taken over. */
+  readonly sourceAmount: string;
+  /** The amounts that take it over, in declaration order. */
+  readonly amountFields: readonly string[];
+}
+
 interface FollowerIndex {
   readonly revision: number | undefined;
   readonly byParent: ReadonlyMap<string, readonly CurrencyFollower[]>;
+  readonly byRateSource: ReadonlyMap<string, readonly RateFollower[]>;
 }
 
 const INDEXES = new WeakMap<object, FollowerIndex>();
@@ -118,13 +150,47 @@ function buildFollowerIndex(registry: RegistryLike): Map<string, CurrencyFollowe
  * metadata mutation moves); a registry that keeps none is read afresh.
  */
 export function currencyFollowersOf(registry: RegistryLike, parent: string): readonly CurrencyFollower[] {
+  return followerIndexOf(registry).byParent.get(parent) ?? [];
+}
+
+/** Every amount that takes over the rate of an amount of `source`, indexed beside {@link currencyFollowersOf}. */
+export function rateFollowersOf(registry: RegistryLike, source: string): readonly RateFollower[] {
+  return followerIndexOf(registry).byRateSource.get(source) ?? [];
+}
+
+/** {@link rateFollowersOf} over any list of served objects. */
+export function rateFollowersIn(objects: readonly unknown[], source: string): readonly RateFollower[] {
+  return buildRateFollowerIndex(objects).get(source) ?? [];
+}
+
+function buildRateFollowerIndex(objects: readonly unknown[]): Map<string, RateFollower[]> {
+  const bySource = new Map<string, RateFollower[]>();
+  for (const child of objects) {
+    const childObject = (child as { name?: unknown } | null)?.name;
+    const fields = fieldsOf(child);
+    if (typeof childObject !== 'string' || !fields) continue;
+    for (const [amountField, def] of Object.entries(fields)) {
+      const pointer = homeAmountRateFromOf(def);
+      const { type, reference } = (pointer ? fields[pointer.via] ?? {} : {}) as { type?: unknown; reference?: unknown };
+      if (!pointer || type !== 'lookup' || typeof reference !== 'string') continue;
+      const list = bySource.get(reference) ?? [];
+      bySource.set(reference, list);
+      const same = list.find((f) => f.childObject === childObject && f.via === pointer.via && f.sourceAmount === pointer.amount);
+      if (same) (same.amountFields as string[]).push(amountField);
+      else list.push({ childObject, via: pointer.via, sourceAmount: pointer.amount, amountFields: [amountField] });
+    }
+  }
+  return bySource;
+}
+
+function followerIndexOf(registry: RegistryLike): FollowerIndex {
   const revision = typeof registry.objectRevision === 'number' ? registry.objectRevision : undefined;
   let index = revision === undefined ? undefined : INDEXES.get(registry);
   if (!index || index.revision !== revision) {
-    index = { revision, byParent: buildFollowerIndex(registry) };
+    index = { revision, byParent: buildFollowerIndex(registry), byRateSource: buildRateFollowerIndex(registry.getAllObjects()) };
     if (revision !== undefined) INDEXES.set(registry, index);
   }
-  return index.byParent.get(parent) ?? [];
+  return index;
 }
 
 /**
@@ -196,14 +262,106 @@ function codeOf(value: unknown): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
 
-/** Does any of `fields` of a parent object have a child that follows it? The update path asks it before reading any row. */
+/**
+ * Does the payload carry a code field of `object` a child follows, or an input
+ * of a rate another record takes over? The update path asks it before reading
+ * any row.
+ */
 export function touchesFollowedCurrencyCode(
   registry: RegistryLike,
   object: string,
   payload: Record<string, unknown> | null | undefined,
 ): boolean {
   if (!payload) return false;
-  return currencyFollowersOf(registry, object).some((f) => Object.prototype.hasOwnProperty.call(payload, f.codeField));
+  const carries = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
+  return currencyFollowersOf(registry, object).some((f) => carries(f.codeField))
+    || followedAmountsOf(registry, object).some(({ entry }) => rateInputsOf(entry).some(carries));
+}
+
+/** The amounts of `object` whose stored rate other rows take over, each with those that do. */
+function followedAmountsOf(registry: RegistryLike, object: string): Array<{ entry: HomeAmountPlanEntry; followers: RateFollower[] }> {
+  const followers = rateFollowersOf(registry, object);
+  if (followers.length === 0) return [];
+  return planHomeAmounts(registry.getObject(object)).flatMap((entry) => {
+    const of = followers.filter((f) => f.sourceAmount === entry.amountField);
+    return of.length > 0 && entry.fault === undefined ? [{ entry, followers: of }] : [];
+  });
+}
+
+/** The payload keys that can move the rate `entry` stores. */
+function rateInputsOf(entry: HomeAmountPlanEntry): string[] {
+  return [entry.rateDateField, recordCurrencyInputOf(entry), ...(entry.rateFrom ? [entry.rateFrom.via] : []), entry.amountField];
+}
+
+/** Which rate input of `entry` the payload changes on `row`, or `undefined`. */
+function movedRateInput(entry: HomeAmountPlanEntry, payload: Record<string, unknown>, row: Record<string, unknown>): string | undefined {
+  const carries = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
+  const moved = (key: string, read: (value: unknown) => unknown = codeOf) => carries(key) && !Object.is(read(row[key]), read(payload[key]));
+  const dateOf = (value: unknown) => (isRecordCurrencyBlank(value) ? undefined
+    : entry.rateDateIsInstant ? new Date(value as string).getTime() : documentDateOf(value, undefined) ?? value);
+  if (dateOf(row[entry.rateDateField]) !== undefined && moved(entry.rateDateField, dateOf)) return entry.rateDateField;
+  const code = recordCurrencyInputOf(entry);
+  if (codeOf(row[code]) !== undefined && moved(code)) return code;
+  if (entry.rateFrom && moved(entry.rateFrom.via)) return entry.rateFrom.via;
+  const rateOf = (value: unknown) => {
+    const rate = toScaledDecimal(value);
+    return rate && Number(rate.digits) / 10 ** rate.scale;
+  };
+  if (carries(entry.amountField) && rateOf(row[entry.rateField]) !== undefined && moved(entry.rateField, rateOf)) return entry.amountField;
+  return undefined;
+}
+
+/** {@link assertFollowedCurrencyCodesUnchanged}, for a record whose exchange rate other rows took over. */
+async function assertTakenRatesUnchanged(
+  registry: RegistryLike,
+  reads: ParentCurrencyLockReads,
+  object: string,
+  payload: Record<string, unknown>,
+  priorRows: ReadonlyArray<Record<string, unknown> | null | undefined>,
+): Promise<void> {
+  for (const { entry, followers } of followedAmountsOf(registry, object)) {
+    const moved = new Map<string, string>();
+    for (const row of priorRows) {
+      const input = row && !isRecordCurrencyBlank(row.id) ? movedRateInput(entry, payload, row) : undefined;
+      if (input !== undefined) moved.set(String(row!.id), input);
+    }
+    for (const follower of followers) {
+      const hit = await followingRowOf(registry, reads, follower, moved);
+      if (!hit) continue;
+      const field = moved.get(hit.parentId)!;
+      throw new ValidationError([{
+        field,
+        code: 'invalid_value',
+        message: `'${field}' on '${object}' (record ${hit.parentId}) cannot change: a '${follower.childObject}' record names this one in `
+          + `'${follower.via}'${hit.binned ? ' (it is in the recycle bin)' : ''} and took over the exchange rate of '${entry.amountField}', `
+          + (field === entry.amountField
+            ? `and this update converts '${field}' at the rate in force now, which is another one. The update was not written. `
+              + `Recompute the home amounts of '${object}' first (os migrate recompute-home-amounts), which moves both, then write again`
+            : 'so the two would no longer cancel. The update was not written. Reverse this record with a new one instead, or clear '
+              + `'${follower.via}' there first`),
+      }]);
+    }
+  }
+}
+
+/** The first row of `follower` naming one of `ids`, a live one or one in the recycle bin. */
+async function followingRowOf(
+  registry: RegistryLike,
+  reads: ParentCurrencyLockReads,
+  { childObject, via }: { readonly childObject: string; readonly via: string },
+  ids: { readonly size: number; has(id: string): boolean; keys(): Iterable<string> } | undefined,
+): Promise<{ parentId: string; binned: boolean } | undefined> {
+  if (!ids || ids.size === 0) return undefined;
+  const live = await reads.findRows(childObject, { [via]: { $in: [...ids.keys()] } }, ['id', via], 1);
+  const hit = live.find((row) => row?.[via] != null && ids.has(String(row[via])));
+  if (hit) return { parentId: String(hit[via]), binned: false };
+  for (const entry of await reads.binEntries(binRootsOf(registry, childObject))) {
+    const binned = parseSnapshot(entry?.snapshot)?.rows.find(
+      (r) => r.object === childObject && r.values[via] != null && ids.has(String(r.values[via])),
+    );
+    if (binned) return { parentId: String(binned.values[via]), binned: true };
+  }
+  return undefined;
 }
 
 interface Following {
@@ -229,6 +387,7 @@ export async function assertFollowedCurrencyCodesUnchanged(
   priorRows: ReadonlyArray<Record<string, unknown> | null | undefined>,
 ): Promise<void> {
   if (!payload) return;
+  await assertTakenRatesUnchanged(registry, reads, object, payload, priorRows);
   const followers = currencyFollowersOf(registry, object).filter((f) => Object.prototype.hasOwnProperty.call(payload, f.codeField));
   if (followers.length === 0) return;
 
@@ -252,23 +411,8 @@ export async function assertFollowedCurrencyCodesUnchanged(
 
   const following: Following[] = [];
   for (const follower of followers) {
-    const ids = changed.get(follower.codeField);
-    if (!ids || ids.size === 0) continue;
-    const live = await reads.findRows(follower.childObject, { [follower.via]: { $in: [...ids.keys()] } }, ['id', follower.via], 1);
-    const hit = live.find((row) => row?.[follower.via] != null && ids.has(String(row[follower.via])));
-    if (hit) {
-      following.push({ follower, parentId: String(hit[follower.via]), binned: false });
-      continue;
-    }
-    for (const entry of await reads.binEntries(binRootsOf(registry, follower.childObject))) {
-      const binnedRow = parseSnapshot(entry?.snapshot)?.rows.find(
-        (r) => r.object === follower.childObject && r.values[follower.via] != null && ids.has(String(r.values[follower.via])),
-      );
-      if (binnedRow) {
-        following.push({ follower, parentId: String(binnedRow.values[follower.via]), binned: true });
-        break;
-      }
-    }
+    const hit = await followingRowOf(registry, reads, follower, changed.get(follower.codeField));
+    if (hit) following.push({ follower, ...hit });
   }
   if (following.length === 0) return;
 

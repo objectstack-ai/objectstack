@@ -43,6 +43,27 @@
  *   column (every numeric column is the same exact decimal) keeps every digit,
  *   and the declared scale reaches only the display.
  *
+ * ## A record that takes over another's rate (`homeAmount.rateFrom`)
+ *
+ * A reversal or a correction cancels the record it names only at that
+ * record's rate, which its own document date no longer finds once the rate
+ * was corrected. Such an amount declares `rateFrom: 'LOOKUP.AMOUNT'`. While
+ * the lookup is filled:
+ *
+ * - the rate is the one the named record's amount stored, unrounded. The
+ *   document date is not read, and no rate row has to exist;
+ * - an amount of the same size as the named one, either sign, stores the named
+ *   home amount with that sign, so the two cancel to the last digit;
+ * - a named record that cannot give a rate refuses the write on the lookup:
+ *   it is not found, is the record itself, belongs to another organization,
+ *   is in another currency, or stores no rate. There is no fallback to the
+ *   document date, which would store a home amount that does not cancel.
+ *
+ * With the lookup empty the amount converts as every other does. The writer
+ * learns nothing of a record its read door does not return: that one answers
+ * as a missing record does, before any other refusal, and none of them names a
+ * value of the named record.
+ *
  * ## Who writes the two fields
  *
  * Only this projection. The spec makes the home and rate fields declare
@@ -53,14 +74,17 @@
  * projection overwrites it. A writer the strips do not judge (a system write,
  * an update under `preserveAudit`) that sends the home or rate field triggers
  * the projection, which recomputes over it: the stored home amount is always
- * the declared conversion of the stored amount, never a copied-in number. A
+ * the declared conversion of the stored amount, never a copied-in number (the
+ * one exception is the engine's own: the same-size rule of `rateFrom`). A
  * corrected rate row reaches stored amounts only through an explicit
  * recompute, because an update that touches none of the amount, its code, its
- * document date or the two projected fields does not project at all (D5).
+ * document date, the lookup of its `rateFrom` or the two projected fields does
+ * not project at all (D5). An update that fills, clears or re-points that
+ * lookup does: a cleared one converts at the rate the table holds then.
  */
 
 import { isValueDomainMember } from '@objectstack/spec/shared';
-import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/data';
+import { CURRENCY_FRACTION_DIGITS, homeAmountRateFromOf } from '@objectstack/spec/data';
 import {
   PARENT_CODE_UNREAD,
   followParentCurrencyCodes,
@@ -71,8 +95,9 @@ import {
   type ParentRowsReader,
   type RecordCurrencyPath,
 } from './validation/record-currency-code.js';
-import { ValidationError } from './validation/record-validator.js';
+import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import { extensionResultFaultOf } from './extension-results.js';
+import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
 
 // The conversion arithmetic and the document date live in `@objectstack/formula`
 // (`home-amount-arithmetic.ts`), the one copy this projection and the form's
@@ -90,6 +115,18 @@ export const EXCHANGE_RATE_MISSING_CODE = 'ERR_EXCHANGE_RATE_MISSING' as const;
 
 /** The ADR-0112 `code` {@link HomeCurrencyUnsetError} carries. */
 export const HOME_CURRENCY_UNSET_CODE = 'ERR_HOME_CURRENCY_UNSET' as const;
+
+/** A `homeAmount.rateFrom`: the lookup that names a record, and the amount there whose stored rate is taken over. */
+export interface HomeAmountRateSource {
+  /** The lookup field of the amount's own object. */
+  readonly via: string;
+  /** Its label, for the reference finding. */
+  readonly label?: string;
+  /** The object it references; `undefined` when the field, as served, is no lookup naming one. */
+  readonly target: string | undefined;
+  /** The amount on that object. */
+  readonly amount: string;
+}
 
 /** One `homeAmount` declaration, with the code field its amount is in. */
 export interface HomeAmountPlanEntry {
@@ -119,6 +156,8 @@ export interface HomeAmountPlanEntry {
   readonly rateDateIsInstant: boolean;
   /** `homeAmount.rateField`: where the rate used is stored. */
   readonly rateField: string;
+  /** `homeAmount.rateFrom`: the record whose stored rate the amount takes over while its lookup is filled. */
+  readonly rateFrom?: HomeAmountRateSource;
   /**
    * What is wrong with the declaration, on an object an extension gave it
    * (`extension-results.ts`). Such an entry refuses the write of its amount and
@@ -156,12 +195,25 @@ export function planHomeAmounts(schema: unknown): HomeAmountPlanEntry[] {
     if (typeof field !== 'string' || typeof rateDate !== 'string' || typeof rateField !== 'string') continue;
     const rateDateType = ((fields as Record<string, unknown>)[rateDate] as { type?: unknown } | undefined)?.type;
     const path = recordCurrencyPathOf(codeField, fields);
+    const rateFrom = homeAmountRateFromOf(def);
     plan.push({
       amountField, codeField, homeField: field, rateDateField: rateDate, rateDateIsInstant: rateDateType === 'datetime', rateField,
       ...(path ? { path } : {}),
+      ...(rateFrom ? { rateFrom: rateSourceOf(rateFrom, fields as Record<string, unknown>) } : {}),
     });
   }
   return plan;
+}
+
+function rateSourceOf({ via, amount }: { via: string; amount: string }, fields: Record<string, unknown>): HomeAmountRateSource {
+  const { type, reference, label } = (Object.prototype.hasOwnProperty.call(fields, via) ? fields[via] ?? {} : {}) as
+    { type?: unknown; reference?: unknown; label?: unknown };
+  return {
+    via,
+    amount,
+    target: type === 'lookup' && typeof reference === 'string' && reference !== '' ? reference : undefined,
+    ...(typeof label === 'string' ? { label } : {}),
+  };
 }
 
 /** The fields the engine alone writes for `plan`: the home amounts and the rates used. */
@@ -173,17 +225,21 @@ export function homeAmountOutputs(plan: readonly HomeAmountPlanEntry[]): string[
  * The keys whose presence in an update payload makes the projection run for
  * `entry`. For an amount that follows its parent's code the code's key is the
  * `master_detail` field: a child moved to another parent is converted from
- * that parent's code, as a written sibling code converts.
+ * that parent's code, as a written sibling code converts. The lookup of a
+ * `rateFrom` is one too: filled, cleared or re-pointed, it changes the rate.
  */
 function projectionInputs(entry: HomeAmountPlanEntry): readonly string[] {
   if (entry.fault !== undefined) return [entry.amountField];
-  return [entry.amountField, recordCurrencyInputOf(entry), entry.rateDateField, entry.homeField, entry.rateField];
+  return [
+    entry.amountField, recordCurrencyInputOf(entry), entry.rateDateField, entry.homeField, entry.rateField,
+    ...(entry.rateFrom ? [entry.rateFrom.via] : []),
+  ];
 }
 
 /**
  * The entries an update payload moves: it carries the amount, its code (for a
  * child following its parent, the `master_detail` field), its document date,
- * or one of the two projected fields. Only these are projected on an update,
+ * the lookup of its `rateFrom`, or one of the two projected fields. Only these are projected on an update,
  * so an edit of any other field never re-reads a rate (a corrected rate
  * reaches stored rows only through an explicit recompute), and an edit of the
  * parent's code never reaches here: the parent's code locks once a child
@@ -238,9 +294,32 @@ export interface HomeAmountServing {
    * found has no entry (see `ParentRowsReader`). Optional only so a serving
    * built by hand for a sibling-code amount needs none: without it every
    * following amount reads as having no code, so it is never converted and
-   * its write is refused `ERR_CURRENCY_CODE_REQUIRED`.
+   * its write is refused `ERR_CURRENCY_CODE_REQUIRED`. The record a
+   * `rateFrom` lookup names is read through it too.
    */
   parentRows?: ParentRowsReader;
+  /**
+   * The amount `field` of `object` as that object is served, when it stores a
+   * rate a `rateFrom` can take over. Optional as {@link parentRows} is: without
+   * it a filled `rateFrom` lookup refuses the write.
+   */
+  amountOf?(object: string, field: string): NamedAmount | undefined;
+}
+
+/** An amount that stores its rate, as {@link HomeAmountServing.amountOf} answers it. */
+export interface NamedAmount {
+  readonly entry: HomeAmountPlanEntry;
+  /** The columns of its record a conversion or a recompute reads: one list, so a record is read once. */
+  readonly columns: readonly string[];
+}
+
+/** {@link HomeAmountServing.amountOf} over the object's served schema. */
+export function namedAmountOf(schema: unknown, field: string): NamedAmount | undefined {
+  const entry = planHomeAmounts(schema).find((e) => e.amountField === field && e.fault === undefined);
+  if (!entry) return undefined;
+  const declared = (schema as { fields?: Record<string, unknown> }).fields ?? {};
+  const organization = 'organization_id' in declared && !isFederatedUnprovisionedInjectedColumn(schema as never, 'organization_id');
+  return { entry, columns: [...new Set([...(organization ? ['organization_id'] : []), ...projectionInputs(entry)])] };
 }
 
 /** An organization's two localization settings the projection reads; each `undefined` when unset. */
@@ -272,7 +351,17 @@ export function memoizeHomeAmountServing(serving: HomeAmountServing): HomeAmount
   const rates = new Map<string, Promise<ExchangeRateRow | undefined>>();
   const parents = new Map<string, Promise<Record<string, unknown> | typeof PARENT_CODE_UNREAD | undefined>>();
   const readParents = serving.parentRows;
+  const amounts = new Map<string, NamedAmount | undefined>();
   return {
+    ...(serving.amountOf
+      ? {
+        amountOf(object: string, field: string) {
+          const key = `${object}\u0000${field}`;
+          if (!amounts.has(key)) amounts.set(key, serving.amountOf!(object, field));
+          return amounts.get(key);
+        },
+      }
+      : {}),
     homeCurrency(organizationId) {
       const key = organizationId ?? '';
       let hit = homes.get(key);
@@ -412,6 +501,95 @@ export function isHomeAmountRefusal(e: unknown): e is ExchangeRateMissingError |
   return e instanceof ExchangeRateMissingError || e instanceof HomeCurrencyUnsetError;
 }
 
+// ── The rate another record stored (`rateFrom`) ───────────────────────────
+
+const rowIdOf = (value: unknown): string | undefined =>
+  !isRecordCurrencyBlank(value) && (typeof value === 'string' || typeof value === 'number') ? String(value) : undefined;
+
+/** Does `image` name a record whose rate `entry` takes over? */
+export function takesOverRate(entry: HomeAmountPlanEntry, image: Record<string, unknown>): boolean {
+  return entry.rateFrom !== undefined && !isRecordCurrencyBlank(image[entry.rateFrom.via]);
+}
+
+/**
+ * Read the records a batch of images takes a rate from through `serving`, one
+ * read per lookup, so projecting the images one by one reads none of them
+ * again. Only a saving: {@link projectHomeAmounts} reads what is not read yet.
+ */
+export async function readRateSources(
+  plan: readonly HomeAmountPlanEntry[],
+  images: ReadonlyArray<Record<string, unknown> | null | undefined>,
+  serving: HomeAmountServing,
+): Promise<void> {
+  for (const { rateFrom } of plan) {
+    if (!rateFrom || rateFrom.target === undefined || !serving.parentRows) continue;
+    const named = serving.amountOf?.(rateFrom.target, rateFrom.amount);
+    const ids = new Set(images.flatMap((image) => rowIdOf(image?.[rateFrom.via]) ?? []));
+    if (!named || ids.size === 0) continue;
+    const rows = await serving.parentRows(rateFrom.target, [...ids], named.columns);
+    await followParentCurrencyCodes([named.entry], [...rows.values()].flatMap((row) => (row === PARENT_CODE_UNREAD ? [] : [row])), serving.parentRows);
+  }
+}
+
+/** What a named record gives: its stored rate, and its amount and home amount for the same-size rule. */
+interface TakenRate {
+  readonly rate: ScaledDecimal;
+  readonly amount: ScaledDecimal | undefined;
+  readonly home: ScaledDecimal | undefined;
+}
+
+/**
+ * The rate `entry` takes over from the record its lookup names.
+ *
+ * @throws ValidationError on the lookup, when that record gives none
+ */
+async function takeOverRate(
+  entry: HomeAmountPlanEntry,
+  image: Record<string, unknown>,
+  code: string,
+  serving: HomeAmountServing,
+  write: HomeAmountWrite,
+): Promise<TakenRate> {
+  const { via, label, target, amount } = entry.rateFrom!;
+  const id = rowIdOf(image[via]);
+  const refuse = (why: string): never => {
+    throw new ValidationError([{
+      field: via,
+      code: 'invalid_value',
+      message: `'${entry.amountField}' takes over the exchange rate of the record '${via}' names, and ${why}. The record was not written`,
+    }]);
+  };
+  const named = target === undefined ? undefined : serving.amountOf?.(target, amount);
+  if (target === undefined || !named) return refuse(`'${target ?? via}.${amount}' stores no rate on this server`);
+  const row = id === undefined ? undefined : (await serving.parentRows?.(target, [id], named.columns))?.get(id);
+  // One answer for a record that does not exist and one the writer cannot read.
+  if (row === undefined || row === PARENT_CODE_UNREAD) {
+    throw new ValidationError([buildFieldError({
+      field: via, code: 'reference_not_found', def: { label }, value: id ?? String(image[via]), constraint: { target },
+    })]);
+  }
+  if (target === write.object && id === String(write.recordId ?? image.id ?? '')) return refuse('it names itself. Name the record it reverses or corrects');
+  if (!isRecordCurrencyBlank(row.organization_id) && String(row.organization_id) !== write.organizationId) {
+    return refuse('that record belongs to another organization, which has its own rates');
+  }
+  const rate = toScaledDecimal(row[named.entry.rateField]);
+  if (rate === undefined || rate.digits <= 0n) {
+    return refuse('that record stores none: its amount is empty, or was never converted. Give it an amount, or have its home amounts recomputed');
+  }
+  const held = (await followParentCurrencyCodes([named.entry], [row], serving.parentRows))(row)[named.entry.codeField];
+  if (typeof held !== 'string' || held.trim() !== code) {
+    return refuse('that record is in another currency. Write the amount in the same currency, or clear the field to convert it at the rate of its own date');
+  }
+  return { rate, amount: toScaledDecimal(row[named.entry.amountField]), home: toScaledDecimal(row[named.entry.homeField]) };
+}
+
+/** `1` or `-1` when `a` is `b` or its exact opposite, else `undefined`. */
+function sameSizeSign(a: ScaledDecimal, b: ScaledDecimal): bigint | undefined {
+  const scale = Math.max(a.scale, b.scale);
+  const [x, y] = [a.digits * 10n ** BigInt(scale - a.scale), b.digits * 10n ** BigInt(scale - b.scale)];
+  return x === y ? 1n : x === -y ? -1n : undefined;
+}
+
 // ── The projection ────────────────────────────────────────────────────────
 
 const isIsoCurrency = (code: string): boolean => isValueDomainMember('iso_4217_currency', code);
@@ -460,7 +638,8 @@ export interface HomeAmountWrite {
  *
  * @throws HomeCurrencyUnsetError   no usable `localization.currency`
  * @throws ExchangeRateMissingError no rate row in force on the document date
- * @throws ValidationError          a foreign amount with a blank document date, or a declaration with a fault
+ * @throws ValidationError          a foreign amount with a blank document date, a declaration with a fault, or a
+ *                                  `rateFrom` lookup naming a record that gives no rate
  */
 export async function projectHomeAmounts(
   plan: readonly HomeAmountPlanEntry[],
@@ -503,6 +682,16 @@ export async function projectHomeAmounts(
       throw new HomeCurrencyUnsetError(write.object, write.operation, entry, home, write.recordId);
     }
     const places = CURRENCY_FRACTION_DIGITS[home]!;
+
+    if (takesOverRate(entry, image)) {
+      const taken = await takeOverRate(entry, image, code, serving, write);
+      const sign = taken.amount && taken.home ? sameSizeSign(amount, taken.amount) : undefined;
+      out[entry.homeField] = toStoredNumber(sign === undefined
+        ? divideToPlaces(amount, taken.rate, places)
+        : { ...taken.home!, digits: taken.home!.digits * sign });
+      out[entry.rateField] = Number(formatScaledDecimal(taken.rate));
+      continue;
+    }
 
     if (code === home) {
       // Open item 6: the same currency as home converts at 1, with no lookup.

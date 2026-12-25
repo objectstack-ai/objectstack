@@ -740,6 +740,33 @@ describe('a record a child row follows keeps its code field (ADR-0144 D2, amende
   });
 });
 
+describe('a record whose exchange rate another took over keeps it while that one is in the recycle bin (`homeAmount.rateFrom`)', () => {
+  it('the lock holds until the reversal is purged, then lifts', async () => {
+    const { engine, storeFor } = await bootEngine();
+    engine.registry.registerObject(BIN as any);
+    engine.setHomeLocalizationResolver(async () => ({ currency: 'USD' }));
+    engine.registry.registerObject({
+      name: 'rl_bill',
+      fields: {
+        currency_code: CODE_FIELD, doc_date: { type: 'date' },
+        reverses: { type: 'lookup', reference: 'rl_bill', deleteBehavior: 'restrict' },
+        amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'amount_home', rateDate: 'doc_date', rateField: 'amount_rate', rateFrom: 'reverses.amount' } } },
+        amount_home: { type: 'currency', readonly: true }, amount_rate: { type: 'number', readonly: true },
+      },
+    } as any);
+    const bill = { currency_code: 'USD', doc_date: '2026-03-15', amount: 10 };
+    await engine.insert('rl_bill', { id: 'b1', ...bill });
+    await engine.insert('rl_bill', { id: 'r1', ...bill, amount: -10, reverses: 'b1' });
+    await engine.delete('rl_bill', { where: { id: 'r1' } } as any);
+    const err = await refusalOf(engine.update('rl_bill', { id: 'b1', doc_date: '2026-03-16' }));
+    expect((err as any)?.fields).toEqual([expect.objectContaining({ field: 'doc_date', code: 'invalid_value', message: expect.stringContaining('it is in the recycle bin') })]);
+    const [entry] = [...storeFor(RECYCLE_BIN_OBJECT).values()];
+    await engine.purge(entry.id, { context: { isSystem: true } } as any);
+    await engine.update('rl_bill', { id: 'b1', doc_date: '2026-03-16' });
+    expect(storeFor('rl_bill').get('b1')?.doc_date).toBe('2026-03-16');
+  });
+});
+
 // ── [ADR-0144 D2, amended] The parent a child amount follows is read through the writer's read door ──
 //
 // Review record 6773022506 on PR #32216, F1 and F2. A non-system writer that
@@ -897,6 +924,53 @@ describe('a followed parent the writer cannot read answers reference_not_found b
   });
 });
 
+describe('a record whose rate is taken over answers reference_not_found where the writer cannot read it', () => {
+  const RATED = { currencyMode: 'record', currencyField: 'currency_code' } as const;
+  const home = (rateFrom?: string) => ({ field: 'amount_home', rateDate: 'doc_date', rateField: 'amount_rate', ...(rateFrom ? { rateFrom } : {}) });
+  const NOTE = {
+    name: 'gp_note',
+    fields: {
+      title: { type: 'text' }, doc_date: { type: 'date' }, currency_code: CODE_FIELD,
+      reverses: { type: 'lookup', reference: 'gp_invoice', deleteBehavior: 'restrict' },
+      amount: { type: 'currency', currencyConfig: { ...RATED, homeAmount: home('reverses.amount') } },
+      amount_home: { type: 'currency', readonly: true }, amount_rate: { type: 'number', readonly: true },
+    },
+  };
+
+  async function bootNotes() {
+    const booted = await bootGated();
+    const { engine, storeFor } = booted;
+    engine.registry.registerObject({
+      ...GP_INVOICE,
+      fields: {
+        ...GP_INVOICE.fields, doc_date: { type: 'date' }, amount: { type: 'currency', currencyConfig: { ...RATED, homeAmount: home() } },
+        amount_home: { type: 'currency', readonly: true }, amount_rate: { type: 'number', readonly: true },
+      },
+    } as any);
+    engine.registry.registerObject(NOTE as any);
+    for (const row of storeFor('gp_invoice').values()) Object.assign(row, { currency_code: 'EUR', amount: 8, amount_home: 10, amount_rate: 0.8 });
+    return booted;
+  }
+  const note = (reverses: string, over: Record<string, unknown> = {}) => ({ title: 'n', currency_code: 'EUR', doc_date: '2026-03-20', amount: -8, reverses, ...over });
+
+  it('the control: a record the writer reads gives its rate, with no rate table at all', async () => {
+    const { engine, storeFor } = await bootNotes();
+    const row = await engine.insert('gp_note', note('inv_mine'), ALICE as any);
+    expect(storeFor('gp_note').get(row.id)).toMatchObject({ amount_home: -10, amount_rate: 0.8 });
+  });
+
+  it.each(['inv_hidden', 'inv_other_org'])('%s answers as a record that exists nowhere, whatever else is wrong with the write', async (id) => {
+    const { engine, storeFor } = await bootNotes();
+    const nowhere = withoutId(await refusalOf(engine.insert('gp_note', note('inv_nowhere'), ALICE as any)), 'inv_nowhere');
+    expect(nowhere.fields).toEqual([['reverses', 'reference_not_found']]);
+    for (const over of [{}, { currency_code: 'JPY' }]) {
+      const answer = withoutId(await refusalOf(engine.insert('gp_note', note(id, over), ALICE as any)), id);
+      expect(answer).toEqual(nowhere);
+    }
+    expect(storeFor('gp_note').size).toBe(0);
+  });
+});
+
 describe('no following amount is stored without a currency, whoever writes it (F2)', () => {
   let engine: ObjectQL;
   let storeFor: ReturnType<typeof makeDriver>['storeFor'];
@@ -1050,6 +1124,61 @@ describe('a single-object save is refused when the currency it follows is not th
     expect(envelopeOf(err)).toEqual(INVALID_METADATA);
     expect(err?.message).toContain("a 'text' field that does not hold an ISO 4217 code");
     expect((engine.registry.getObject('pp_invoice')?.fields as any)?.currency_code?.valueDomain).toBe('iso_4217_currency');
+  });
+
+  describe('an amount that takes over another record\'s rate (`homeAmount.rateFrom`)', () => {
+    const amount = (rateFrom?: string) => ({
+      type: 'currency',
+      currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'amount_home', rateDate: 'doc_date', rateField: 'amount_rate', ...(rateFrom ? { rateFrom } : {}) } },
+    });
+    const FIELDS = {
+      currency_code: CODE_FIELD, doc_date: { type: 'date' },
+      amount_home: { type: 'currency', readonly: true }, amount_rate: { type: 'number', readonly: true },
+    };
+    const BILL = { name: 'rf_bill', fields: { ...FIELDS, amount: amount() } };
+    const REVERSES = { type: 'lookup', reference: 'rf_bill', deleteBehavior: 'restrict' };
+    const credit = (rateFrom: string, reverses: Record<string, unknown> = REVERSES) =>
+      ({ name: 'rf_credit', fields: { ...FIELDS, reverses, amount: amount(rateFrom) } });
+
+    it('is refused 422 when the named amount stores no rate, whichever end registers second, in defineStack\'s words', async () => {
+      const bad = credit('reverses.amount_home');
+      const first = await bootSealed();
+      first.engine.registry.registerObject(BILL as any);
+      const err = await refusalOf(() => save(first.engine, bad));
+      expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+      expect([err?.name, err?.objectName, err?.fieldName]).toEqual([FOLLOW_REFUSED, 'rf_credit', 'amount']);
+      expect(err?.message).toBe(stackFinding([BILL, bad]));
+
+      const second = await bootSealed();
+      second.engine.registry.registerObject(bad as any);
+      const late = await refusalOf(() => save(second.engine, BILL));
+      expect(late?.message).toContain("'rf_bill' does not store the rate a registered amount takes over");
+      expect(late?.objectName).toBe('rf_credit');
+    });
+
+    it('is refused when the lookup an extension names is no lookup that restricts deletion, naming the package', async () => {
+      const { engine } = await bootSealed();
+      engine.registry.registerObject(BILL as any, 'com.owner');
+      const own = { name: 'rf_note', fields: { doc_date: { type: 'date' }, currency_code: CODE_FIELD, reverses: { type: 'lookup', reference: 'rf_bill' } } };
+      engine.registry.registerObject(own as any, 'com.owner');
+      const added = { name: 'rf_note', fields: { amount: amount('reverses.amount'), amount_home: FIELDS.amount_home, amount_rate: FIELDS.amount_rate } };
+      const err = await refusalOf(() => save(engine, added, 'com.extra', 'extend'));
+      expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+      expect(err?.message).toContain("Add `deleteBehavior: 'restrict'` to 'reverses'");
+      save(engine, { ...own, fields: { ...own.fields, reverses: REVERSES } }, 'com.owner');
+      save(engine, added, 'com.extra', 'extend');
+      // The owner taking `restrict` away again breaks the package's field, and is told whose it is.
+      const taken = await refusalOf(() => save(engine, own, 'com.owner'));
+      expect(taken?.message).toContain("'rf_note.amount' is added to 'rf_note' by package 'com.extra'");
+    });
+
+    it('CONTROL: the honest pair registers in either order, and an unregistered object is no verdict', async () => {
+      for (const pair of [[BILL, credit('reverses.amount')], [credit('reverses.amount'), BILL]]) {
+        const { engine } = await bootSealed();
+        for (const object of pair) save(engine, object);
+        expect(engine.registry.getObject('rf_credit')).toBeDefined();
+      }
+    });
   });
 
   it('a `record` roll-up over a child amount that follows nothing is refused, whichever end registers second', async () => {
