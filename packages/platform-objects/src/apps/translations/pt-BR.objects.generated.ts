@@ -4077,7 +4077,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Documentos e linhas",
-        help: "Preenchido quando termina uma importação de documentos com suas linhas: quantos documentos e quantas linhas. As contagens acima são linhas do arquivo"
+        help: "Preenchido quando termina uma importação de documentos com suas linhas: quantos documentos e quantas linhas. Uma importação interrompida pode deixá-lo vazio. As contagens acima são linhas do arquivo"
       },
       write_mode: {
         label: "Modo de gravação",
@@ -5353,6 +5353,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fonte",
         help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+      },
+      source_label: {
+        label: "Nome da fonte",
+        help: "O rótulo da própria fonte, como o autor o escreveu. Gravado de novo sempre que a fonte é registrada com outro."
       },
       package_id: {
         label: "Pacote",

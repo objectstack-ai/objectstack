@@ -4077,7 +4077,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "单据与明细",
-        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。上面的各项计数是文件的行数"
+        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。中途中断的导入可能不填。上面的各项计数是文件的行数"
       },
       write_mode: {
         label: "写入模式",
@@ -5353,6 +5353,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "知识源",
         help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
+      },
+      source_label: {
+        label: "知识源名称",
+        help: "知识源自身的标签,按作者所写保存。知识源以新标签注册时会重新写入。"
       },
       package_id: {
         label: "包",

@@ -49,7 +49,7 @@ const DE: typeof EN = {
   details: 'Keine ausreichenden Berechtigungen zum Anzeigen der Details.',
   highlights: 'Keine ausreichenden Berechtigungen zum Anzeigen der wichtigsten Felder.',
   quick: 'Keine ausreichenden Berechtigungen zum Anzeigen der Schnellaktionen.',
-  related: 'Keine ausreichenden Berechtigungen zum Anzeigen der zugehörigen Liste.',
+  related: 'Keine ausreichenden Berechtigungen zum Anzeigen der verknüpften Datensätze.',
   empty: 'Noch kein Verlauf', one: '1 Feld ausgefüllt', two: '2 Felder ausgefüllt',
 };
 

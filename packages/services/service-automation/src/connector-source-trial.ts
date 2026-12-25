@@ -6,7 +6,9 @@
  * `connectorSource` is saved. A block written by hand goes wrong in silence: a
  * paged list with no `paging` copies its first page and says `completed`, and a
  * change parameter the source does not know reads everything every time. So the
- * first page is read, and the way to the second is not guessed but tried.
+ * first page is read, and the way to the second is not guessed but tried. So is
+ * the start: a pull asks for page 1, or offset 0, first, and a source that
+ * counts its pages from 0 would leave out its first page without a word.
  *
  * It resolves the connector (`readableConnectorAction`) and reads its pages
  * (`readConnectorPages`) with the pull's own code, so what a test finds is what
@@ -43,8 +45,8 @@ import { declaredOutputSchema, readableConnectorAction, type ConnectorPullDeps }
 import type { ConnectorPullRefusalReason } from './pull-refusal.js';
 import { declaredRecordFields } from './source-drift.js';
 
-/** The most calls one test makes: the first page, and the second or the change parameter. */
-export const MAX_CALLS = 2;
+/** The most calls one test makes: the first page, the second, and the start a pull reads from. */
+export const MAX_CALLS = 3;
 /** How long one test waits for the source, over all its calls. */
 export const TRIAL_WAIT_MS = 30_000;
 /** The most records an answer carries. */
@@ -516,6 +518,8 @@ async function readTrial(read: TrialRead): Promise<Report> {
     const { deps, request, paging, began } = read;
     const until = began + (deps.waitMs ?? TRIAL_WAIT_MS);
     let calls = 0;
+    // The last call is kept for the start: the reader goes on past a page with no records.
+    let mayCall = MAX_CALLS - 1;
     let lists: Report['lists'] = [];
     let recordsPath = request.recordsPath;
     let first: Rec | undefined;
@@ -523,8 +527,7 @@ async function readTrial(read: TrialRead): Promise<Report> {
 
     /** Send one request, or end the test when the time is up. */
     const send = async (sent: Rec): Promise<Rec> => {
-        // The reader goes on past a page with no records, so the limit is kept here.
-        if (calls >= MAX_CALLS) throw new CallsSpent();
+        if (calls >= mayCall) throw new CallsSpent();
         calls += 1;
         const going = read.call(sent);
         read.out.push(going);
@@ -627,7 +630,24 @@ async function readTrial(read: TrialRead): Promise<Report> {
     const state = second.state === 'complete' && saysMore(first!, records.length)
         ? latest === first ? 'marker_missing' : 'second_page_empty'
         : second.state;
-    return answer('records', { ...page, paging: { ...by, ...second, state } });
+    // A pull asks for page 1, or offset 0, first. What is compared with that page is an answer to the request without the
+    // parameter: a guess began with one, and a request that declares its pages did not. A declared offset was sent as 0,
+    // and a cursor is not sent first.
+    if (by.style === 'cursor' || (by.style === 'offset' && paging) || (state !== 'proven' && state !== 'complete')) {
+        return answer('records', { ...page, paging: { ...by, ...second, state } });
+    }
+    mayCall = MAX_CALLS;
+    let asked: Rec[];
+    try {
+        asked = (await pagesOf(paging ? undefined : { style: by.style, param: by.param }).next()).value?.records ?? [];
+    } catch (err) {
+        if (!(err instanceof TrialEnd || err instanceof PageRefused)) throw err;
+        // A source may need the parameter, so with nothing to compare the declared way stands. A pull needs page 1.
+        const failed = paging ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
+        return answer('records', { ...page, paging: { ...by, ...failed } });
+    }
+    const starts = paging ? asked.length === 0 || startsWith(records, asked, page.keys[0]) : startsWith(asked, records, page.keys[0]);
+    return answer('records', { ...page, paging: { ...by, state: starts ? state : by.style === 'page' ? 'zero_based' : 'unknown' } });
 }
 
 /** A page the pull's reader would refuse the pull for. */
@@ -640,17 +660,35 @@ class PageRefused extends Error {
 const statusOf = (result: Rec | undefined): { sourceStatus?: number } => (typeof result?.status === 'number' ? { sourceStatus: result.status } : {});
 
 /**
- * Ask for the second page, and say what it proves. A record is new when the
- * field a sync would key on says so, as the pull compares its pages: a source
- * that answers the same records again may still write a new link into each.
+ * What tells one record from another: the field a sync would key on, as the
+ * pull compares its pages, because a source that answers the same records
+ * again may still write a new link into each.
  */
+const namedBy = (key: string | undefined) => (record: Rec): string =>
+    JSON.stringify(key === undefined || isBlankValue(record[key]) ? record : record[key]);
+
+/**
+ * Whether `start`, the page a pull asks for first, is where the source starts:
+ * most of the records that lead `plain`, its answer to a request that names no
+ * page, are on it. Most, because a record added between the two calls moves the
+ * others along; those that lead, because a source may answer everything when no
+ * page is named.
+ */
+function startsWith(start: readonly Rec[], plain: readonly Rec[], key: string | undefined): boolean {
+    const named = namedBy(key);
+    const onIt = new Set(start.map(named));
+    const leading = plain.slice(0, start.length);
+    return leading.filter((r) => onIt.has(named(r))).length * 2 > leading.length;
+}
+
+/** Ask for the second page, and say what it proves. A record is new by {@link namedBy}. */
 async function secondPage(
     pages: ReturnType<typeof readConnectorPages>,
     first: readonly Rec[],
     key: string | undefined,
     onIt: () => number,
 ): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
-    const named = (record: Rec): string => JSON.stringify(key === undefined || isBlankValue(record[key]) ? record : record[key]);
+    const named = namedBy(key);
     let proven = false;
     try {
         const second = await pages.next();

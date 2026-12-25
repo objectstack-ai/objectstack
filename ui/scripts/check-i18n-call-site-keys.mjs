@@ -1466,6 +1466,14 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
+  // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
+  // read by one package behind its own frame (`chatWords.tsx`,
+  // `appPageWords.tsx`, `embeddableFormWords.ts`).
+  'packages/i18n/src/namespaces/block-words/': Object.freeze([
+    'packages/plugin-chatbot/src/',
+    'packages/plugin-designer/src/',
+    'packages/plugin-form/src/',
+  ]),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

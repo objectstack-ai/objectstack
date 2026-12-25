@@ -94,10 +94,10 @@ async function formIn(mode: string): Promise<HTMLElement> {
   return form;
 }
 
-// The drawer is the right-hand Sheet on a desktop and vaul's bottom sheet on a
+// The drawer is the Sheet at the end of the page on a desktop and vaul's bottom sheet on a
 // phone (objectui#11775); the modal is a centred dialog, neither of the two.
 const inDrawer = (el: HTMLElement) =>
-  el.closest('[role="dialog"].inset-y-0.right-0') !== null || el.closest('[data-vaul-drawer]') !== null;
+  el.closest('[role="dialog"].inset-y-0.end-0') !== null || el.closest('[data-vaul-drawer]') !== null;
 const inDialog = (el: HTMLElement) => el.closest('[role="dialog"]') !== null;
 
 describe('objectstack#26677 — a stale `split` / `popover` opens on the fallback surface, never beside the list', () => {

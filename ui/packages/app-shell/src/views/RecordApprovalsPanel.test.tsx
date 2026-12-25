@@ -285,8 +285,15 @@ describe('approverChips', () => {
       pending_approver_groups: { u_a: ['finance'] },
     });
     expect(chips).toEqual([
-      { label: 'Ann', group: 'finance', count: 3, title: 'u_a', person: { id: 'u_a', name: 'Ann' } },
+      { label: 'Ann', group: 'finance', count: 3, person: { id: 'u_a', name: 'Ann' } },
     ]);
+  });
+
+  it('keeps the raw slot for the hover only where nothing named it', () => {
+    const chips = approverChips(
+      { ...REQ_L2, pending_approvers: ['position:sales_manager', 'position:cfo'], pending_approver_names: { 'position:cfo': 'CFO' }, pending_approver_groups: null },
+    );
+    expect(chips.map((c) => [c.label, c.title])).toEqual([['Sales Manager', 'position:sales_manager'], ['CFO', undefined]]);
   });
 
   it('degrades to plain name chips when no group data exists', () => {

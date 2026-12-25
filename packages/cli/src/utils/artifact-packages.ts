@@ -227,20 +227,22 @@ const TOP_LEVEL_CONTEXT_COLLECTIONS: readonly string[] = ['objects', 'views', 'f
  *
  * The top level's own `objectExtensions` ride BESIDE `manifest`, always: the
  * engine registers them, so a rule that asks what a top-level object's fields
- * are folds them in (`topLevelObjectsAsServed`, `@objectstack/lint`). ⛔ Never
+ * are folds them in (`topLevelObjectsAsServed`, `@objectstack/lint`), and one
+ * that asks it of a package's object adds the fields they bring
+ * (`withFieldsExtensionsAdd`; #45531). So they alone make the entry. ⛔ Never
  * inside `manifest`, where the rules that judge every package's extension would
  * judge a top-level one in each package's run.
  */
 function artifactResolutionContext(parsed: Record<string, unknown>): unknown {
   // An option-B artifact carries none of them at its top level: nothing to ask.
-  if (!TOP_LEVEL_CONTEXT_COLLECTIONS.some((field) => Array.isArray(parsed[field]))) return parsed.packages;
+  if (![...TOP_LEVEL_CONTEXT_COLLECTIONS, 'objectExtensions'].some((field) => Array.isArray(parsed[field]))) return parsed.packages;
   const body: Record<string, unknown[]> = {};
   const objectExtensions: unknown[] = [];
   for (const { field, item } of unclaimedTopLevel(parsed)?.items ?? []) {
     if (TOP_LEVEL_CONTEXT_COLLECTIONS.includes(field)) (body[field] ??= []).push(item);
     else if (field === 'objectExtensions') objectExtensions.push(item);
   }
-  if (Object.keys(body).length === 0) return parsed.packages;
+  if (Object.keys(body).length === 0 && objectExtensions.length === 0) return parsed.packages;
   return [...(parsed.packages as unknown[]), { manifest: body, objectExtensions }];
 }
 
