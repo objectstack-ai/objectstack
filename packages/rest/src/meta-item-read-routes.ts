@@ -814,7 +814,9 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     const isDashboardType = metaType === 'dashboard';
                     // ADR-0046 §6.7 — the two audience-gated types, excluded
                     // from the cache so {@link metaItemReadGate} judges them.
-                    const isAudienceGatedType = metaType === 'book' || metaType === 'doc';
+                    // A `package` too: what it holds is served per caller, and
+                    // the shared validator hashes the stored document.
+                    const isAudienceGatedType = metaType === 'book' || metaType === 'doc' || metaType === 'package';
                     // [#22877] A member-addressed read bypasses the cache
                     // too: the cached read takes no member and keys its
                     // validator on type and name, so it can only answer the

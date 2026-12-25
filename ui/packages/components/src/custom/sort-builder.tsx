@@ -325,7 +325,7 @@ export function SortBuilder({
         className="h-8 max-sm:h-11"
         disabled={!firstChoosable}
       >
-        <Plus className="h-3 w-3 mr-2" />
+        <Plus className="h-3 w-3 me-2" />
         {t('sortBuilder.addSort')}
       </Button>
     </div>

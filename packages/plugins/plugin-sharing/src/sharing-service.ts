@@ -8,6 +8,7 @@ import type {
   IHierarchyScopeResolver,
   RecordShare,
   RecordShareRecipientType,
+  RecordDepth,
   GrantShareInput,
   ShareAccessLevel,
   SharingWriteVerdict,
@@ -41,13 +42,14 @@ import {
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
-import { owdForAudience } from '@objectstack/core';
+import { externalNeedsRowRule, owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
 import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
+import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
 import {
   deleteRowsForDeletedRecords,
@@ -83,6 +85,15 @@ export interface SharingEngine extends PrimaryRecordArmEngine {
   update(object: string, idOrData: any, dataOrOptions?: any, options?: any): Promise<any>;
   delete(object: string, options?: any): Promise<any>;
   getSchema?(object: string): any | undefined;
+  /**
+   * Run `body` once the unit of work open now commits, outside every unit, and
+   * have the unit's owner await it; in place, awaited here, when none is open;
+   * never after a rollback (ObjectQL `runAwaitedAfterOpenUnitsCommit`). A
+   * sharing-rule pass confirms the grants it wrote through it, and a change that
+   * ends access withdraws again through it. Optional: an engine without it opens
+   * no unit the rule passes could wait for, so they run in place.
+   */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
   /**
    * [#21197] The engine's privileged batch accessor for a field declared
    * `internal: true` (ObjectQL `resolveInternalField`, #8118) — the only door
@@ -271,8 +282,10 @@ function assertDirectGrantIsManual(input: GrantShareInput): void {
  * Owner field convention. Hard-coded to `owner_id` for MVP — the
  * sharing model in Salesforce / ServiceNow / Dynamics all assume a
  * single owner field, and customising it is a follow-up. Objects
- * without `owner_id` are treated as "unowned" and read filters are
- * suppressed (they fall back to OWD-public behaviour).
+ * without `owner_id` are treated as "unowned": for an ordinary member the
+ * filters are suppressed (they fall back to OWD-public behaviour), and an
+ * external member reaches a row only by a row rule (`externalNeedsRowRule`,
+ * `@objectstack/core`).
  */
 const OWNER_FIELD = 'owner_id';
 
@@ -624,6 +637,12 @@ export interface SharingSecurityProbe {
     context: unknown,
   ): Promise<'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org'>;
   /**
+   * [ADR-0111 D1 DEPTH] The whole depth that scope names, with the units it
+   * applies in (`ISecurityService.resolveWriteDepth`). Asked instead of
+   * {@link resolveWriteScope} where the service has it. Fails closed to `own`.
+   */
+  resolveWriteDepth?(object: string, context: unknown): Promise<RecordDepth>;
+  /**
    * [ADR-0111 D8 rule 1 — the capability hard stop] `ISecurityService.explain`,
    * a declared (not optional) contract method, read here for ONE layer of its
    * declared report: `required_permissions`, the ADR-0066 D3 capability
@@ -822,6 +841,8 @@ export class SharingService implements ISharingService {
    * call, so the returned ids never depend on it.
    */
   private hierarchyResolverAbsenceNoted = false;
+  /** [ADR-0090 Addendum] Has {@link HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE} been logged? One line per boot. */
+  private hierarchyResolverDepthLegsNoted = false;
 
   constructor(options: SharingServiceOptions) {
     this.engine = options.engine;
@@ -895,6 +916,9 @@ export class SharingService implements ISharingService {
     // scopes, the answer is deny-all, whatever its bound sets admit at the
     // object level.
     if (isGuestPrincipal(context)) return { id: '__deny_all__' };
+    // An external member reads a record without an owner only by a row rule. A
+    // pending approval step still shows its approver the record it waits on.
+    if (externalNeedsRowRule(schema, context, object, 'read')) return this.pendingApprovalRowsOnly(object, context);
     // [Ruling of record 6355206139, letter B] The EXTERNAL rung's OWD floor:
     // for an external principal the object's org-wide default is owner_only
     // unless a held grant's RLS speaks for the object ({@link owdForPrincipal})
@@ -919,11 +943,12 @@ export class SharingService implements ISharingService {
     // `ExecutionContext` at all: they are private keys plugin-security's
     // middleware stamps onto the context it forwards
     // (`security-plugin.ts` — `sc.__readScope = …`). So the cast is not
-    // residue of the narrow contract and is NOT deletable here. ⛔ Nor is the
-    // fix to declare them on the envelope — that would publish a middleware
+    // residue of the narrow contract and is NOT deletable; it lives in the one
+    // accessor every reader of a stamp uses (`record-depth-stamp.ts`). ⛔ Nor is
+    // the fix to declare them on the envelope — that would publish a middleware
     // seam as authorable, client-supplied vocabulary.
-    const readScope = (context as any).__readScope as ('own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined);
-    if (readScope === 'org') return null;
+    const readDepth = stampedReadDepth(context);
+    if (readDepth.scope === 'org') return null;
     // [#27425] …and an `owner_id` the REGISTRY injected into a FEDERATED object
     // proves nothing about the remote row: the platform provisions no storage
     // for it, so whether any column answers to `owner_id` is up to the driver
@@ -938,11 +963,8 @@ export class SharingService implements ISharingService {
     // never reads the owner column, so it is unchanged. A federated object that
     // DECLARES its owner column keeps ordinary scoping, and every local object
     // is untouched; see `federated-phantom-anchors.ts`.
-    if (hasPhantomOwnerAnchor(schema)) {
-      const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
-      return approvalIds.length > 0 ? { id: { $in: approvalIds } } : { id: '__deny_all__' };
-    }
-    const ownerIds = await this.resolveOwnerScopeIds(context, readScope);
+    if (hasPhantomOwnerAnchor(schema)) return this.pendingApprovalRowsOnly(object, context);
+    const ownerIds = await this.resolveOwnerScopeIds(context, readDepth);
     const ownerMatch: Record<string, unknown> = ownerIds.length === 1
       ? { [OWNER_FIELD]: ownerIds[0] }
       : { [OWNER_FIELD]: { $in: ownerIds } };
@@ -979,6 +1001,12 @@ export class SharingService implements ISharingService {
     // without its arms.
     disjuncts.push(...(await primaryRecordReadArms(this.engine, object, context)));
     return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
+  }
+
+  /** The records a pending approval step waits on the caller for, and nothing else. */
+  private async pendingApprovalRowsOnly(object: string, context: ExecutionContext): Promise<unknown> {
+    const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
+    return approvalIds.length > 0 ? { id: { $in: approvalIds } } : { id: '__deny_all__' };
   }
 
   /**
@@ -1029,7 +1057,8 @@ export class SharingService implements ISharingService {
    * Single-id writes are gated by {@link canEdit}; a `update({multi:true})` /
    * `deleteMany` has no single id, so without this filter it would touch every
    * matching row regardless of ownership (#2982). Returns `null` when no
-   * restriction applies (system/bypass, public objects, no owner field).
+   * restriction applies (system/bypass, public objects, no owner field; an
+   * external member with no row rule edits no row of an object without one).
    *
    * Editable-set = owner-match (widened by write DEPTH) OR records shared to
    * the caller at a {@link WRITE_ACCESS_LEVELS} level. Unlike reads, this
@@ -1047,6 +1076,8 @@ export class SharingService implements ISharingService {
 
     const schema = this.engine.getSchema?.(object);
     if (!schema) return null;
+    // The write half of the read filter's row-rule condition.
+    if (externalNeedsRowRule(schema, context, object, 'write')) return { id: '__deny_all__' };
     // [Ruling of record 6355206139] The write half of the EXTERNAL OWD floor
     // (see buildReadFilter): a `public_read_write` object is not write-open to
     // an external unless a held grant's RLS speaks for it.
@@ -1061,14 +1092,14 @@ export class SharingService implements ISharingService {
     }
 
     // Middleware-stamped, not a field of the envelope — see buildReadFilter().
-    const writeScope = (context as any).__writeScope as ('own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined);
-    if (writeScope === 'org') return null;
+    const writeDepth = stampedWriteDepth(context);
+    if (writeDepth.scope === 'org') return null;
     // [#27425] The write half of the read filter's phantom-anchor narrowing.
     // `null` here (#7858) let a bulk `update`/`delete` touch every row while the
     // single-record gates refuse each one (`matchesOwnerScope` reads no owner);
     // the bulk scope admits nothing either, and no share row is consulted.
     if (hasPhantomOwnerAnchor(schema)) return { id: '__deny_all__' };
-    const ownerIds = await this.resolveOwnerScopeIds(context, writeScope);
+    const ownerIds = await this.resolveOwnerScopeIds(context, writeDepth);
     const ownerMatch: Record<string, unknown> = ownerIds.length === 1
       ? { [OWNER_FIELD]: ownerIds[0] }
       : { [OWNER_FIELD]: { $in: ownerIds } };
@@ -1191,8 +1222,7 @@ export class SharingService implements ISharingService {
       return false;
     }
     // Middleware-stamped, not a field of the envelope — see buildReadFilter().
-    const writeScope = (context as any).__writeScope as ('own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined);
-    if (writeScope === 'org') return true;
+    if (stampedWriteDepth(context).scope === 'org') return true;
     return (await owners()).has(String(owner));
   }
 
@@ -1352,7 +1382,8 @@ export class SharingService implements ISharingService {
    * `created_by` ownership floor: an ordinary member's cross-creator UPDATE
    * succeeded on owner-less objects, where the floor alone had been refusing it.
    *
-   * `deny` for everything else, including a lookup that throws.
+   * `deny` for everything else, including a lookup that throws, and an external
+   * member on an object without an owner who holds no row rule there.
    */
   async checkEdit(
     object: string,
@@ -1384,7 +1415,8 @@ export class SharingService implements ISharingService {
    * Return `true` if the caller may UPDATE `(object, recordId)`: ownership
    * (widened by write DEPTH), an explicit write-level share, or — [#4647] —
    * the `modifyAllRecords` super-user bypass. Always `true` for system context,
-   * public objects, and objects without an owner field.
+   * public objects, and objects without an owner field, except to an external
+   * member, who writes a record without an owner only by a row rule.
    *
    * [#6428] The two-state PROJECTION of {@link checkEdit}: `true` for every
    * verdict that is not `deny`. The truth table is byte-for-byte the historical
@@ -1460,7 +1492,9 @@ export class SharingService implements ISharingService {
    *    belongs to `allow`, tested before the public-OWD abstain, so on an open
    *    OWD too the answer is `allow` (which lifts the platform's `created_by`
    *    floor for a member); the basis never reaches delete;
-   * 4. [Ruling of record 6355206139] the EXTERNAL OWD floor: a write-open
+   * 4. an external member on an object without an owner, with no row rule,
+   *    `deny` (`externalNeedsRowRule`, `@objectstack/core`); then
+   *    [Ruling of record 6355206139] the EXTERNAL OWD floor: a write-open
    *    object `abstain` (for DELETE an owned `public_read_write` object is not
    *    write-open, {@link ownershipDecidesDeleteOnOpenWrites}); an object with
    *    no owner field `abstain`; a principal-less context `deny`;
@@ -1514,7 +1548,8 @@ export class SharingService implements ISharingService {
         queues = this.ownershipQueues?.() ?? undefined;
       }
       try {
-        if (writeOwdForVerb(schema, context, object, verb) === 'public') objectLevel = 'abstain';
+        if (externalNeedsRowRule(schema, context, object, 'write')) objectLevel = 'deny';
+        else if (writeOwdForVerb(schema, context, object, verb) === 'public') objectLevel = 'abstain';
         else if (!hasOwnerField(schema)) objectLevel = 'abstain';
         else if (!context.userId) objectLevel = 'deny';
       } catch (error) {
@@ -1536,10 +1571,10 @@ export class SharingService implements ISharingService {
     }
 
     // Step 5's owner set and step 3's memberships, each resolved at most once.
-    const writeScope = (context as any).__writeScope as ('own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined);
+    const writeDepth = stampedWriteDepth(context);
     let ownerSet: Promise<ReadonlySet<string>> | undefined;
     const owners = (): Promise<ReadonlySet<string>> =>
-      (ownerSet ??= this.resolveOwnerScopeIds(context, writeScope).then((ids) => new Set(ids.map(String))));
+      (ownerSet ??= this.resolveOwnerScopeIds(context, writeDepth).then((ids) => new Set(ids.map(String))));
     const memberships = new Map<string, Promise<boolean>>();
     const isMember = (queue: string, organizationId: string | null): Promise<boolean> => {
       const key = JSON.stringify([queue, organizationId]);
@@ -1690,7 +1725,8 @@ export class SharingService implements ISharingService {
    * objects without an owner field, as {@link canEdit} is, except on an object
    * that declares `public_read_write` and carries an owner column, where delete
    * follows the record's owner ({@link ownershipDecidesDeleteOnOpenWrites},
-   * ruling of record 7288570890) while {@link canEdit} stays open.
+   * ruling of record 7288570890) while {@link canEdit} stays open. The external
+   * member's exception is {@link canEdit}'s.
    *
    * [#6428] The two-state PROJECTION of {@link checkDelete}, on the same rule
    * as {@link canEdit}: `true` for everything that is not a `deny`.
@@ -1912,15 +1948,21 @@ export class SharingService implements ISharingService {
     // record whose owner falls within that scope's owner set (the same set the
     // write filter/canEdit use). Only the three hierarchy scopes widen here —
     // `own` adds nothing beyond the ownership check above, and `org` is
-    // DELIBERATELY ignored: `resolveWriteScope` returns `org` both for a genuine
+    // DELIBERATELY ignored: the security service answers `org` both for a genuine
     // Modify-All holder (already handled) AND for the fail-OPEN
     // "no permission set mentions this object" case, so honouring `org` here
     // would reopen exactly the hole `hasWriteBypass` was chosen to avoid.
-    if (owner != null && probe && typeof probe.resolveWriteScope === 'function') {
+    // The whole depth where the service answers it (`resolveWriteDepth`, the
+    // units included, as the write path carries it), else the scope alone.
+    if (owner != null && probe) {
       try {
-        const scope = await probe.resolveWriteScope(object, context);
-        if (scope === 'unit' || scope === 'unit_and_below' || scope === 'own_and_reports') {
-          const ownerIds = await this.resolveOwnerScopeIds(context, scope);
+        const depth: RecordDepth | undefined = typeof probe.resolveWriteDepth === 'function'
+          ? await probe.resolveWriteDepth(object, context)
+          : typeof probe.resolveWriteScope === 'function'
+            ? { scope: await probe.resolveWriteScope(object, context) }
+            : undefined;
+        if (depth && (depth.scope === 'unit' || depth.scope === 'unit_and_below' || depth.scope === 'own_and_reports')) {
+          const ownerIds = await this.resolveOwnerScopeIds(context, depth);
           if (ownerIds.includes(String(owner))) return true;
         }
       } catch {
@@ -3117,6 +3159,15 @@ export class SharingService implements ISharingService {
   // ── helpers ──────────────────────────────────────────────────────
 
   /**
+   * [ADR-0090 Addendum] How {@link resolveOwnerScopeIds} applies a hierarchy
+   * depth with the resolver registered now. The access explanation asks it, so
+   * it names units only where they are applied.
+   */
+  hierarchyDepthSupport(): HierarchyDepthSupport {
+    return depthSupportOf(this.hierarchyResolver?.());
+  }
+
+  /**
    * [ADR-0057] Resolve the owner-id set for a DEPTH scope. `own`/unset/`org`
    * resolve locally to the caller. HIERARCHY scopes (`unit` / `unit_and_below`
    * / `own_and_reports`) are an ENTERPRISE capability resolved by a pluggable
@@ -3148,10 +3199,10 @@ export class SharingService implements ISharingService {
    */
   private async resolveOwnerScopeIds(
     context: ExecutionContext,
-    scope: 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined,
+    { scope, legs }: RecordDepth,
   ): Promise<string[]> {
     const me = String(context.userId);
-    if (!scope || scope === 'own' || scope === 'org') return [me];
+    if (scope === 'own' || scope === 'org') return [me];
     const resolver = this.hierarchyResolver?.();
     if (!resolver) {
       if (!this.hierarchyResolverAbsenceNoted) {
@@ -3184,6 +3235,19 @@ export class SharingService implements ISharingService {
       return [me];
     }
 
+    if (legs && depthSupportOf(resolver) !== 'legs' && !this.hierarchyResolverDepthLegsNoted) {
+      // Latched before the log, as the absence notice above is.
+      this.hierarchyResolverDepthLegsNoted = true;
+      try {
+        this.logger?.warn?.(HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, {
+          capability: 'hierarchy-security',
+          provider: HIERARCHY_SECURITY_PROVIDER,
+        });
+      } catch {
+        /* a diagnostic must never fail, or change, an access verdict */
+      }
+    }
+
     try {
       const ids = await resolver.resolveOwnerIds(
         {
@@ -3204,6 +3268,9 @@ export class SharingService implements ISharingService {
           // resolvers that still read it. It is NOT the authority — a resolver
           // reading it alone is the shape #5858 ruled out.
           tenantId: context.tenantId ?? null,
+          // [ADR-0090 Addendum] The units each depth applies in: one call
+          // answers them all, with the widest as `scope`.
+          ...(legs ? { depthLegs: legs } : {}),
         },
         scope,
       );
@@ -3246,7 +3313,7 @@ export class SharingService implements ISharingService {
    * NOT evidence of `single`, and reading it as such would restore the widening
    * on precisely the deployments whose configuration is already suspect.
    */
-  private organizationScopeRequired(): boolean {
+  organizationScopeRequired(): boolean {
     return postureEnforcesWall(this.effectiveTenancyPosture());
   }
 

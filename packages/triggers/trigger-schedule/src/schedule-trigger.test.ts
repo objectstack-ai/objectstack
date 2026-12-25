@@ -11,7 +11,7 @@ import {
     type TriggerLogger,
 } from './schedule-trigger.js';
 import { ScheduleTriggerPlugin } from './plugin.js';
-import { withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
+import { PER_RECORD_POLICY, withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 
 // ─── Test doubles ───────────────────────────────────────────────────
@@ -573,6 +573,70 @@ describe('ScheduleTrigger — the deployment switch is OFF (#17396)', () => {
         expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
         expect(job.jobs.size, 'the prior job must be gone, not left ticking').toBe(0);
     });
+
+    // A refused flow is judged again on every metadata reload, and each cancel
+    // reads and writes its `sys_job` row.
+    it('asks a job service once to disarm what an earlier start left armed, and again when that failed', async () => {
+        const cancelled: string[] = [];
+        let failing = true;
+        const persisted: JobServiceSurface = {
+            async schedule() {},
+            async cancel(name) {
+                cancelled.push(name);
+                if (failing) throw new Error('database is locked');
+            },
+        };
+        const trigger = new ScheduleTrigger(() => persisted, silentLogger());
+        const refusedStart = async () => {
+            expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+            await flush();
+        };
+
+        await refusedStart();
+        failing = false;
+        await refusedStart();
+        expect(cancelled, 'a failed cancel is tried again').toHaveLength(2);
+        await refusedStart();
+        expect(cancelled, 'one that landed is not').toHaveLength(2);
+    });
+
+    it('disarms again after an arming in between, even one the job service failed', async () => {
+        const cancelled: string[] = [];
+        const jobs: JobServiceSurface = {
+            async schedule() { throw new Error('armed its timer, then failed'); },
+            async cancel(name) { cancelled.push(name); },
+        };
+        const trigger = new ScheduleTrigger(() => jobs, silentLogger());
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        expect(cancelled).toHaveLength(1);
+
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        trigger.start(binding(), async () => {});
+        await flush();
+        expect(trigger.isArmed('nightly_health_sweep'), 'the job service failed it').toBe(false);
+
+        delete process.env[SCHEDULED_WORK_ENV];
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        expect(cancelled).toHaveLength(2);
+    });
+
+    it('disarms on the persisted job service too, when the boot swaps it in after the first refusal', async () => {
+        const cancelledBy = (into: string[]): JobServiceSurface => ({
+            async schedule() {},
+            async cancel(name) { into.push(name); },
+        });
+        const placeholder: string[] = [];
+        const persisted: string[] = [];
+        let service = cancelledBy(placeholder);
+        const trigger = new ScheduleTrigger(() => service, silentLogger());
+
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        service = cancelledBy(persisted);
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        await flush();
+        expect(placeholder).toEqual(['flow-schedule:nightly_health_sweep']);
+        expect(persisted, 'the row lives here').toEqual(['flow-schedule:nightly_health_sweep']);
+    });
 });
 
 describe('ScheduleTrigger — switched ON under `single` (#17396)', () => {
@@ -666,12 +730,12 @@ describe('ScheduleTrigger — switched ON under `isolated` (#17396)', () => {
  * The `isolated` half above is that pin, kept whole: nothing about `isolated`
  * was reopened, and the refusal it asserts is byte-identical.
  */
-describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
-    withScheduledWorkOn('group');
+describe('ScheduleTrigger — a host policy with per-record ownership (#18378)', () => {
+    const OPTIONS = { scheduledWorkPolicy: PER_RECORD_POLICY };
 
     it('an undeclared flow BINDS — it is not refused, and the job is armed', async () => {
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         expect(() =>
             trigger.start(binding({ organization: undefined, config: {} }), async () => {}),
         ).not.toThrow();
@@ -687,7 +751,7 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         // needs one is refused downstream by the tenancy guard, which is the
         // loud failure A′ chose over a bootstrap-organization fallback.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding({ organization: undefined, config: {} }), async (ctx) => void seen.push(ctx));
@@ -705,7 +769,7 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         // The rejected arm of the card, pinned NEGATIVELY so a later edit that
         // "helpfully" adds a fallback fails here by name.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
         const orgLessBinding = binding({ organization: undefined, config: {} });
 
@@ -717,12 +781,12 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         expect(seen[0]?.tenantId).toBeUndefined();
     });
 
-    it('a DECLARED flow under `group` still acts as its declaration', async () => {
+    it('a DECLARED flow still acts as its declaration', async () => {
         // `group` removes the REQUIREMENT, not the capability — the same
         // sentence the `single` block records, and the reason the declaration
         // outranks per-record ownership everywhere below.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding(), async (ctx) => void seen.push(ctx));

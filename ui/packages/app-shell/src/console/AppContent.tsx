@@ -12,6 +12,7 @@ import { Routes, Route, Navigate, matchRoutes, useNavigate, useLocation, usePara
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, useMemo, createElement, type ComponentType, type ReactNode } from 'react';
 import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
@@ -597,7 +598,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     readObjectScope,
     activeApp,
     shellReadsOnly ? '' : appSubPath,
-    location.search,
+    // objectstack#44390 — the route's scope is the same with a record form
+    // open over it as without one.
+    withoutRecordFormParams(location.search),
     hostRoutePaths,
     (pageName) => {
       // objectstack#28645 — the bundle's page when it holds this package's;
@@ -664,11 +667,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#33112 — and so does a drawer open over a record page, whose
   // levels live in its component state rather than the URL: they report here.
   const [recordPageDrawersOpen, setRecordPageDrawersOpen] = useState<RecordPageDrawersOpen>(NO_RECORD_PAGE_DRAWERS_OPEN);
-  const drawerReadsRegistry =
-    !!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0);
-  const drawerRegistrySettled = useLazyMetadataSettled(drawerReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
+  // objectstack#44390 — and so does the record form (`?form=`), on every
+  // route. It waits for its own object's definition alone (`formObjectDef`,
+  // below): a form of an object the scope holds opens at once, one of an
+  // object outside it once the registry has brought that object.
+  const overlayReadsRegistry =
+    searchParamsHasRecordForm(location.search) ||
+    (!!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0));
+  const overlayRegistrySettled = useLazyMetadataSettled(overlayReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
   const scopeObjects: any[] | undefined = objectScope?.objects;
-  const registryObjects: any[] | undefined = drawerReadsRegistry && drawerRegistrySettled ? metadata.objects : undefined;
+  const registryObjects: any[] | undefined = overlayReadsRegistry && overlayRegistrySettled ? metadata.objects : undefined;
   const scopeWithRegistry = useMemo(
     () => (scopeObjects && registryObjects ? joinRegistryToScope(scopeObjects, registryObjects) : undefined),
     [scopeObjects, registryObjects],
@@ -688,15 +696,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page list), and waits for that read rather than for the `page` bucket.
   const recordRoute = recordPageRouteRecord(appSubPath, hostRoutePaths);
   const recordPagesSettled = recordRoute && readRecordPages ? readRecordPages(recordRoute.objectName).settled : undefined;
-  const routeReadsKey = [
-    ...routeReads.filter(
+  const routeReadsKey = routeReads
+    .filter(
       (type) =>
         (type !== 'object' || readsWholeRegistry) &&
         !(type === 'page' && (pageRouteReadsBundle || recordPagesSettled !== undefined)) &&
         !(type === 'dashboard' && dashboardRouteReadsBundle),
-    ),
-    ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
-  ].join(',');
+    )
+    .join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
   // objectstack#39926 — the reads above decide WHETHER the slot waits; what
   // it draws while it waits comes from the URL alone. objectstack#39928 — the
@@ -1206,6 +1213,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // every object page. Closed, it drew nothing, yet its lazy chunk (the whole of
   // `@object-ui/plugin-form`) was fetched before a list's first screen.
   const recordFormMounted = useOpenedOnce(recordFormShown);
+  // objectstack#44504 — the form is on its way: asked for, and not drawn yet,
+  // because the registry still has to bring its object or its code still loads.
+  // An object the settled registry does not hold is not coming.
+  const [recordFormCodeDrawn, setRecordFormCodeDrawn] = useState(false);
+  const recordFormOnItsWay =
+    isDialogOpen && !genericCreateClosed && routeReadsSettled && routeSlotShown && recordDrawersOpening.size === 0 &&
+    (!!formObjectDef || !overlayRegistrySettled) &&
+    !(recordFormShown && recordFormCodeDrawn);
 
   // objectstack#27138 — the record the overlay edits may be held by a pending
   // approval that locks it. The record's field projection leaves that lock out
@@ -1422,14 +1437,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     // (`RECORD_FORM_CREATE_VALUES_STATE`). Page mode carries them in its URL,
     // above (`resolveRecordFormTarget`).
     const createValues = recordFormCreateValues(record);
-    setSearchParams(
-      sp,
-      createValues
+    setSearchParams(sp, {
+      // objectstack#44390 — pressed again before the form covers the button
+      // (a double click): the same address, so one entry, and one Back closes.
+      replace: sp.toString() === new URLSearchParams(window.location.search).toString(),
+      ...(createValues
         ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } }
         : options?.focusField
           ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
-          : undefined,
-    );
+          : {}),
+    });
   };
 
   // objectstack#43804 — a record page's Duplicate opens the create form of its
@@ -1981,6 +1998,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
               </RouteFader>
             </Suspense>
           </ErrorBoundary>
+          {recordFormOnItsWay && (
+            <RecordFormOpening objectDef={formObjectDef} flow={editingRecord ? 'edit' : 'create'} onClose={closeRecordForm} />
+          )}
           {formObjectDef && recordFormMounted && (
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
@@ -2072,7 +2092,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 ...(formLockedFields ? { customFields: formLockedFields } : {}),
               }}
               dataSource={formDataSource ?? undefined}
-            />
+            >
+              <RouteSlotShown onShownChange={setRecordFormCodeDrawn} />
+            </LazyModalForm>
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
@@ -2533,9 +2555,18 @@ function searchParamsHasRecordForm(search: string): boolean {
   return sp.has(RECORD_FORM_PARAM) || sp.has(RECORD_FORM_OBJECT_PARAM);
 }
 
+/** The query without the record-form overlay's params: what the route under the form reads. */
+function withoutRecordFormParams(search: string): string {
+  const sp = new URLSearchParams(search);
+  for (const param of [RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM]) sp.delete(param);
+  return sp.toString();
+}
+
 /**
  * objectstack#32685 — reports whether the route slot's element is shown: from
  * the commit that shows it until it is hidden (unmounted, or suspended).
+ * objectstack#44504 — and, inside the record form's boundary, whether the
+ * form's code is in.
  */
 function RouteSlotShown({ onShownChange }: { onShownChange: (shown: boolean) => void }) {
   useLayoutEffect(() => {

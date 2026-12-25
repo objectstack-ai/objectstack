@@ -101,7 +101,7 @@ const zhHant = {
       legacyFallbackNotice: '已通過相容模式匯入：當前連線不支援服務端匯入介面，因此所有值均以文本寫入，未做服務端型別轉換。請升級後端/客戶端以獲得完整的匯入支援（型別轉換與關聯查詢）。',
       required: '必填',
       invalidType: '{{type}} 格式無效',
-      legacyReferenceBlocked: '匯入已阻止：{{fields}} 是關聯欄位，需要服務端匯入介面把名稱解析為記錄 ID，而當前連線不支援。按純文本匯入會寫壞資料。請升級後端/客戶端，或取消這些列的對映後再匯入。',
+      legacyReferenceBlocked: '匯入已阻止：{{fields}}是關聯欄位，需要服務端匯入介面把名稱解析為記錄 ID，而當前連線不支援。按純文本匯入會寫壞資料。請升級後端/客戶端，或取消這些列的對映後再匯入。',
       // 自動匹配（Airtable 風格）
       autoMatched: '自動匹配',
       autoMatchedSummary: '已自動匹配 {{count}} 列 — 請在下方檢查並調整。',
@@ -124,6 +124,7 @@ const zhHant = {
       validating: '校驗中…',
       validatePassed: '全部 {{ok}} 行均有效。',
       validateFailed: '{{ok}} 條有效，{{errors}} 條有錯誤。',
+      validateAppMayFill: '這些空白欄位可能由應用在儲存時補上：{{fields}}。儲存時仍為空的行不會匯入。',
       errorCount: '{{count}} 個錯誤',
       errorCount_one: '{{count}} 個錯誤',
       errorCount_other: '{{count}} 個錯誤',
@@ -131,7 +132,7 @@ const zhHant = {
       // 服務端結構化匯入錯誤的友好文案
       referenceNotFound: '找不到匹配 "{{value}}" 的記錄',
       referenceAmbiguous: '"{{value}}" 匹配到多條記錄，請使用唯一值或記錄 ID',
-      referenceOutOfScope: '找到了 "{{value}}"，但它不在 {{scope}} 下',
+      referenceOutOfScope: '找到了 "{{value}}"，但它不在{{scope}} 下',
       scopeEntry: '{{label}} "{{value}}"',
       scopeSeparator: '、',
       invalidBoolean: '"{{value}}" 不是有效的是/否值',
@@ -210,6 +211,7 @@ const zhHant = {
       undoPartial: '{{count}} 行未能撤銷。再次撤銷只會重試這些行。',
       undoPartial_one: '{{count}} 行未能撤銷。再次撤銷只會重試這一行。',
       undoPartial_other: '{{count}} 行未能撤銷。再次撤銷只會重試這些行。',
+      undoUnrecorded: '已儘可能撤銷。匯入在寫入檔案第 {{from}} 到 {{to}} 行時中斷，這些行對應的記錄可能仍是匯入後的值，請核對。',
       undoConfirm: '撤銷此次匯入？它新建的記錄將被刪除，它更新的記錄將恢復為之前的值。',
     },
   },

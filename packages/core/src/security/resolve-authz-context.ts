@@ -461,8 +461,8 @@ async function tryFind(
   fields?: readonly string[],
   /**
    * [#29281] The order to read in. Omitted asks for none — every read but the
-   * membership completion read ({@link readOrganizationMembersToCompletion}),
-   * which pages by id and so must say so rather than trust a driver's default.
+   * completion reads ({@link readRowsByIdToCompletion}),
+   * which page by id and so must say so rather than trust a driver's default.
    */
   orderBy?: ReadonlyArray<{ readonly field: string; readonly order: 'asc' | 'desc' }>,
 ): Promise<any[]> {
@@ -949,6 +949,10 @@ export interface UserAuthzGrants {
    * `permissions` carries without an address (a caller's seed, the
    * configured-administrator derivation, `ai_seat`) has none, and the
    * evaluator resolves it by D3 with no caller.
+   *
+   * [ADR-0090 Addendum] Every entry this resolver writes carries `posts`: the
+   * (position, unit) pairs the set is held through
+   * ({@link PermissionSetAddressSchema}).
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
   systemPermissions: string[];
@@ -1124,15 +1128,16 @@ const MEMBER_HOLDER_ROW_COLUMNS = ['user_id', ...MEMBER_ROW_COLUMNS] as const;
 /**
  * [#43392] The columns of a `sys_user_position` row this resolver decides on,
  * and the only ones its read of a principal's own assignments asks for: the
- * position ({@link heldPositionNames}), the organization
- * ({@link grantOrganizationOf}) and the ADR-0091 validity window
- * (`isGrantActive`, `nextGrantValidityBoundary`). The read runs in every
+ * position ({@link heldPositionUnits}), the organization
+ * ({@link grantOrganizationOf}), the ADR-0091 validity window
+ * (`isGrantActive`, `nextGrantValidityBoundary`) and the business unit the
+ * assignment is anchored to ({@link anchorUnitOf}). The read runs in every
  * request's prelude, and a read naming no columns also computes the
  * assignment's record title, which reads the person through `user_id`: a
  * `sys_user` read and a round trip for a value nothing here reads. A helper
  * below that learns to read another column of the row adds it here.
  */
-const POSITION_ROW_COLUMNS = ['position', 'organization_id', 'valid_from', 'valid_until'] as const;
+const POSITION_ROW_COLUMNS = ['position', 'organization_id', 'valid_from', 'valid_until', 'business_unit_id'] as const;
 
 /**
  * [#42697] {@link POSITION_ROW_COLUMNS} plus the person (`user_id`), for the
@@ -1236,39 +1241,89 @@ function warnOrganizationMembersOutgrewFirstRead(ql: unknown, organizationId: st
  * the membership's tail, and nothing is read after it.
  */
 async function readOrganizationMembersToCompletion(ql: any, organizationId: string): Promise<any[]> {
-  const members: any[] = [];
-  const seen = new Set<unknown>();
-  let after: unknown;
-  let reads = 0;
-  for (;;) {
-    const where = after === undefined
-      ? { organization_id: organizationId }
-      : { organization_id: organizationId, id: { $gt: after } };
-    const page = await tryFind(ql, 'sys_member', where, ORG_MEMBERS_PAGE_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS, ORG_MEMBER_PAGE_ORDER);
-    reads += 1;
-    const full = page.length >= ORG_MEMBERS_PAGE_ROWS;
-    for (const row of page) {
-      const id = row?.id;
-      const hasId = id !== undefined && id !== null && id !== '';
-      if ((hasId && seen.has(id)) || (!hasId && full)) {
-        throw new AuthzStoreUnavailableError('sys_member', new Error(
-          `The organization ${organizationId} membership read by id cannot continue past page ${reads}: `
-          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
-          + 'The membership cannot be read to completion.',
-        ));
-      }
-      if (hasId) seen.add(id);
-      members.push(row);
-    }
-    if (!full) break;
-    after = page[page.length - 1].id;
-  }
+  const { rows: members, reads } = await readRowsByIdToCompletion(
+    ql, 'sys_member', { organization_id: organizationId }, ORG_MEMBERS_PAGE_ROWS, ORG_MEMBER_PAGE_COLUMNS,
+    `organization ${organizationId} membership`,
+  );
   // A membership of exactly the bound filled the first read without outgrowing
   // it: its list was already complete, and there is nothing to say.
   if (members.length > ORG_MEMBERS_FIRST_READ_ROWS) {
     warnOrganizationMembersOutgrewFirstRead(ql, organizationId, members.length, reads);
   }
   return members;
+}
+
+/**
+ * The keyset walk {@link readOrganizationMembersToCompletion} and
+ * {@link completePrincipalRows} share: every row of `object` matching `where`, in
+ * pages of `pageRows` ordered by `id`, or a thrown
+ * {@link AuthzStoreUnavailableError} — never a list cut short. `subject` names
+ * what was being read, for the error.
+ */
+async function readRowsByIdToCompletion(
+  ql: any,
+  object: string,
+  where: Record<string, unknown>,
+  pageRows: number,
+  columns: readonly string[] | undefined,
+  subject: string,
+): Promise<{ rows: any[]; reads: number }> {
+  const rows: any[] = [];
+  const seen = new Set<unknown>();
+  let after: unknown;
+  let reads = 0;
+  for (;;) {
+    const page = await tryFind(
+      ql, object, after === undefined ? where : { ...where, id: { $gt: after } }, pageRows, undefined, columns, ORG_MEMBER_PAGE_ORDER,
+    );
+    reads += 1;
+    const full = page.length >= pageRows;
+    for (const row of page) {
+      const id = row?.id;
+      const hasId = id !== undefined && id !== null && id !== '';
+      if ((hasId && seen.has(id)) || (!hasId && full)) {
+        throw new AuthzStoreUnavailableError(object, new Error(
+          `The ${subject} read by id cannot continue past page ${reads}: `
+          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
+          + 'It cannot be read to completion.',
+        ));
+      }
+      if (hasId) seen.add(id);
+      rows.push(row);
+    }
+    if (!full) break;
+    after = page[page.length - 1].id;
+  }
+  return { rows, reads };
+}
+
+/** One page of {@link completePrincipalRows}'s read. */
+const PRINCIPAL_ROWS_PAGE_ROWS = 1000;
+
+/** The first wave's bounds on a principal's own rows; see {@link completePrincipalRows}. */
+const PRINCIPAL_FIRST_READ_ROWS = { sys_member: 200, sys_user_position: 200, sys_user_permission_set: 100 } as const;
+
+/**
+ * Every row of `object` held by `userId` — the memberships, position
+ * assignments or permission-set grants §3 to §6 resolve from — given the
+ * `first` read of them, bounded by {@link PRINCIPAL_FIRST_READ_ROWS}.
+ *
+ * Every row a principal holds counts, and a list that cannot be read to its end
+ * is refused. A principal under the bound issues that one read. A read that came
+ * back AT it is a first page, and is read again to completion.
+ */
+async function completePrincipalRows(
+  ql: any,
+  object: keyof typeof PRINCIPAL_FIRST_READ_ROWS,
+  userId: string,
+  first: any[],
+  columns: readonly string[],
+): Promise<any[]> {
+  if (first.length < PRINCIPAL_FIRST_READ_ROWS[object]) return first;
+  const { rows } = await readRowsByIdToCompletion(
+    ql, object, { user_id: userId }, PRINCIPAL_ROWS_PAGE_ROWS, ['id', ...columns], `principal's ${object} rows`,
+  );
+  return rows;
 }
 
 /**
@@ -1455,21 +1510,21 @@ async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefine
   // they are in flight moves the generation past it, so that entry is dead on
   // arrival — the safe direction.
   const gen = writes.gen;
-  const hit = defaultOrganizationMemo.get(ql);
+  const transaction = openTransactionOf(ql);
+  const holder = memoHolderOf(ql, transaction, writes);
+  const hit = defaultOrganizationMemo.get(holder);
   if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
   // [#42463] A miss while the same read is on the wire under the same stamps
   // joins it: a burst of requests after the memo lapsed pays one read, not one
   // per request. An outage rejects every joiner and memoises nothing.
   const inFlight = defaultOrganizationFlights.get(ql);
-  if (inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
-  const flight: DefaultOrganizationFlight = {
-    promise: readDefaultOrganizationId(ql).then((value) => {
-      defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
-      return value;
-    }),
-    writes,
-    gen,
-  };
+  if (transaction === undefined && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
+  const promise = readDefaultOrganizationId(ql).then((value) => {
+    defaultOrganizationMemo.set(holder, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
+    return value;
+  });
+  if (transaction !== undefined) return promise;
+  const flight: DefaultOrganizationFlight = { promise, writes, gen };
   defaultOrganizationFlights.set(ql, flight);
   try {
     return await flight.promise;
@@ -1983,44 +2038,86 @@ async function positionBoundSetNames(
 }
 
 /**
- * [ADR-0095 D3, ADR-0057 D4] The position names ONE principal's own rows give
- * it in organization `tenantId`, in the order §3 and §4 of
- * {@link resolveUserAuthzGrants} project them:
+ * [ADR-0090 Addendum] The business unit a `sys_user_position` row is anchored
+ * to, or `null` for an assignment that names none.
+ */
+function anchorUnitOf(row: any): string | null {
+  const unit = row?.business_unit_id ?? row?.businessUnitId;
+  return unit === undefined || unit === null || String(unit) === '' ? null : String(unit);
+}
+
+/** [ADR-0090 Addendum] One post a set is held through ({@link PermissionSetAddressSchema}). */
+type HeldPost = NonNullable<PermissionSetAddressParsed['posts']>[number];
+
+/** The post of a set granted directly, and of one no assignment brings. */
+const DIRECT_POST: HeldPost = Object.freeze({ position: null, unit: null });
+
+/**
+ * The canonical list of the posts a set is held through: each once, by position
+ * and then by unit, `null` after the names and ids. One order, so two
+ * resolutions of the same facts carry equal addresses.
+ */
+function canonicalPosts(posts: Iterable<HeldPost>): HeldPost[] {
+  const each = new Map([...posts].map(({ position, unit }) => [JSON.stringify([position, unit]), { position, unit }]));
+  const order = (a: string | null, b: string | null): number =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
+  return [...each.values()].sort((a, b) => order(a.position, b.position) || order(a.unit, b.unit));
+}
+
+/**
+ * [ADR-0095 D3, ADR-0057 D4, ADR-0090 Addendum] The positions ONE principal's
+ * own rows give it in organization `tenantId`, each with the units it is held
+ * at, in the order §3 and §4 of {@link resolveUserAuthzGrants} project them:
  *
  *  - each membership role of an active `sys_member` row (with no active
  *    organization, every membership's), mapped to its canonical built-in name
- *    (`owner` → `org_owner`, …);
+ *    (`owner` → `org_owner`, …), held without a unit;
  *  - each active `sys_user_position` row that applies in `tenantId`
- *    ({@link grantAppliesInTenant}: with no active organization, none does).
+ *    ({@link grantAppliesInTenant}: with no active organization, none does),
+ *    held at the unit the assignment is anchored to ({@link anchorUnitOf}).
  *
  * `members` and `userPositionRows` are that principal's rows. A row outside its
- * ADR-0091 validity window gives nothing. The built-ins the resolver adds on top
- * (`everyone`, the derived `platform_admin`) are not here: neither is held
- * through a row.
+ * ADR-0091 validity window gives nothing: neither the position nor its unit.
+ * The built-ins the resolver adds on top (`everyone`, the derived
+ * `platform_admin`) are not here: neither is held through a row.
  */
-function heldPositionNames(
+function heldPositionUnits(
   members: readonly any[],
   userPositionRows: readonly any[],
   tenantId: string | undefined,
   nowMs: number,
-): string[] {
-  const held: string[] = [];
+): Map<string, Set<string | null>> {
+  const held = new Map<string, Set<string | null>>();
+  const holdAt = (position: string, unit: string | null): void => {
+    const units = held.get(position);
+    if (units) units.add(unit);
+    else held.set(position, new Set([unit]));
+  };
   for (const m of members) {
     if (!isGrantActive(m, nowMs)) continue;
     if (tenantId && (m?.organization_id ?? m?.organizationId) !== tenantId) continue;
     if (!m.role || typeof m.role !== 'string') continue;
     for (const raw of m.role.split(',').map((s: string) => s.trim()).filter(Boolean)) {
-      const r = mapMembershipRole(raw);
-      if (!held.includes(r)) held.push(r);
+      holdAt(mapMembershipRole(raw), null);
     }
   }
   for (const ur of userPositionRows) {
     if (!grantAppliesInTenant(grantOrganizationOf(ur), tenantId)) continue;
     if (!isGrantActive(ur, nowMs)) continue;
     const r = ur?.position;
-    if (typeof r === 'string' && r && !held.includes(r)) held.push(r);
+    if (typeof r === 'string' && r) holdAt(r, anchorUnitOf(ur));
   }
   return held;
+}
+
+/** The position names of {@link heldPositionUnits}, in its order. */
+function heldPositionNames(
+  members: readonly any[],
+  userPositionRows: readonly any[],
+  tenantId: string | undefined,
+  nowMs: number,
+): string[] {
+  return [...heldPositionUnits(members, userPositionRows, tenantId, nowMs).keys()];
 }
 
 /**
@@ -2448,7 +2545,7 @@ type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
  * permissions merged by highest rank — the derivation every held set
  * takes, the user's (§6b) and the guest's ({@link resolveGuestAnchorGrants})
  * alike — and [ADR-0150 D3] each set's `(packageId, name)` onto
- * `permissionSetAddresses`. Bodies arrive already filtered: a switched-off set
+ * `permissionSetAddresses`, with the posts it is held through. Bodies arrive already filtered: a switched-off set
  * is never handed in.
  *
  * The tab rank is `hidden` < `default_off` < `visible` < `default_on`
@@ -2465,7 +2562,8 @@ function foldCatalogSetBodies(
     systemPermissions: string[];
     tabPermissions?: Record<string, TabVisibility>;
   },
-  bodies: readonly CatalogSetBody[],
+  /** `posts`: what the principal holds the set through, onto its address ({@link canonicalPosts}). */
+  bodies: ReadonlyArray<CatalogSetBody & { posts: Iterable<HeldPost> }>,
 ): void {
   const tabRank: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
   const mergedTabs: Record<string, TabVisibility> = {};
@@ -2475,7 +2573,7 @@ function foldCatalogSetBodies(
     // [ADR-0150 D3] Every held holder keeps its own address: two packages'
     // sets of one name are two entries here and one name above.
     if (ps.name && !addresses.some((a) => a.packageId === ps.packageId && a.name === ps.name)) {
-      addresses.push({ packageId: ps.packageId, name: ps.name });
+      addresses.push({ packageId: ps.packageId, name: ps.name, posts: canonicalPosts(ps.posts) });
     }
     const sysPerms = ps.systemPermissions;
     if (Array.isArray(sysPerms)) {
@@ -2631,12 +2729,12 @@ async function resolveGuestAnchorGrants(
   };
   const disabled = await readDisabledCatalogNames(ql, [GUEST_POSITION], bound);
   if (disabled.positions.has(GUEST_POSITION)) return grants;
-  const bodies: CatalogSetBody[] = [];
+  const bodies: Array<CatalogSetBody & { posts: readonly HeldPost[] }> = [];
   for (const name of bound) {
     for (const body of await positionSetBodies(ql, catalog, name, GUEST_POSITION, positionSetScope(guestBindings, GUEST_POSITION, name))) {
       // [ADR-0150 D4] Switched off per holder: the one this name resolved to.
       if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
-      if (!bodies.some((b) => b.name === body.name && b.packageId === body.packageId)) bodies.push(body);
+      if (!bodies.some((b) => b.name === body.name && b.packageId === body.packageId)) bodies.push({ ...body, posts: [{ position: GUEST_POSITION, unit: null }] });
     }
   }
   foldCatalogSetBodies(grants, bodies);
@@ -2780,16 +2878,21 @@ export async function resolveUserAuthzGrants(
   // here and raised in §6a: a switched-off permission set grants nothing,
   // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
-  const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
+  const [, firstMembers, firstUserPositionRows, orgMembersLeg, firstUpsRows, ledgerLeg] = await Promise.all([
     getUserRow(),
-    tryFind(ql, 'sys_member', { user_id: userId }, 200, undefined, MEMBER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { user_id: userId }, 200, undefined, POSITION_ROW_COLUMNS),
+    tryFind(ql, 'sys_member', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_member, undefined, MEMBER_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_position', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_position, undefined, POSITION_ROW_COLUMNS),
     tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
-    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, 100, undefined, GRANT_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_permission_set, undefined, GRANT_ROW_COLUMNS),
     readCatalogLedgerRows(ql).then(
       (rows): { ok: true; rows: any[] } => ({ ok: true, rows }),
       (error: unknown): { ok: false; error: unknown } => ({ ok: false, error }),
     ),
+  ]);
+  const [members, userPositionRows, upsRowsAll] = await Promise.all([
+    completePrincipalRows(ql, 'sys_member', userId, firstMembers, MEMBER_ROW_COLUMNS),
+    completePrincipalRows(ql, 'sys_user_position', userId, firstUserPositionRows, POSITION_ROW_COLUMNS),
+    completePrincipalRows(ql, 'sys_user_permission_set', userId, firstUpsRows, GRANT_ROW_COLUMNS),
   ]);
 
   // [ADR-0151 D3] An AI service account is the agent principal of its own
@@ -2858,9 +2961,12 @@ export async function resolveUserAuthzGrants(
   //    source of truth for custom roles, decoupled from sys_member.role. A row
   //    applies only in its own organization, so with no active org none does
   //    ({@link grantAppliesInTenant}).
-  // (both read in Leg 1 above; the rule is {@link heldPositionNames}, which the
-  // position catalog's holder count asks too)
-  for (const r of heldPositionNames(members, userPositionRows, tenantId, nowMs)) {
+  // (both read in Leg 1 above; the rule is {@link heldPositionUnits}, whose
+  // names the position catalog's holder count asks too). Each
+  // position goes with its units, as posts, onto the addresses of the sets it
+  // brings (§6b).
+  const unitsByPosition = heldPositionUnits(members, userPositionRows, tenantId, nowMs);
+  for (const r of unitsByPosition.keys()) {
     if (!grants.positions.includes(r)) grants.positions.push(r);
   }
 
@@ -2948,8 +3054,12 @@ export async function resolveUserAuthzGrants(
   //     [ADR-0151 D3] …and an AI service account: its grants are the explicit
   //     ones an administrator assigned it, so a newly registered account can do
   //     nothing until it is granted something.
-  if (!agentAccount && !holdsExternalIdentity(grants.positions) && !grants.positions.includes('everyone')) {
-    grants.positions.push('everyone');
+  //
+  //     The baseline is held without a unit, whether or not the user also holds
+  //     an `everyone` assignment row that names one.
+  if (!agentAccount && !holdsExternalIdentity(grants.positions)) {
+    if (!grants.positions.includes('everyone')) grants.positions.push('everyone');
+    unitsByPosition.set('everyone', new Set([...(unitsByPosition.get('everyone') ?? []), null]));
   }
 
   // [#10757 leg 4] The Default Organization read (§6) and the activation-ledger
@@ -3064,15 +3174,22 @@ export async function resolveUserAuthzGrants(
   //     position-bound sets (§6a) follow, in the order the positions name them.
   //     Each body is its catalog definition; whether it is switched off is the
   //     activation ledger's answer (§6a).
-  const psRowsAll: Array<CatalogSetBody & { active: boolean }> = [];
+  const psRowsAll: Array<CatalogSetBody & { active: boolean; posts: HeldPost[] }> = [];
   // [ADR-0150 D3] One body per HOLDER, keyed by `(packageId, name)`: two
   // packages' sets of one name are two grants, and neither displaces the other.
-  const takenHolders = new Set<string>();
-  const take = (body: CatalogSetBody, active: boolean): void => {
+  // [ADR-0090 Addendum] Reached twice, a holder is one grant held through both
+  // posts: its record depth is read in each.
+  const takenHolders = new Map<string, (typeof psRowsAll)[number]>();
+  const take = (body: CatalogSetBody, active: boolean, posts: readonly HeldPost[]): void => {
     const key = permissionSetAddressKey(body.packageId, body.name);
-    if (takenHolders.has(key)) return;
-    takenHolders.add(key);
-    psRowsAll.push({ ...body, active });
+    const taken = takenHolders.get(key);
+    if (taken) {
+      taken.posts.push(...posts);
+      return;
+    }
+    const row = { ...body, active, posts: [...posts] };
+    takenHolders.set(key, row);
+    psRowsAll.push(row);
   };
   // [ADR-0150 D8] The holders the user's stored grants are bound to — every
   // row, its validity window open or not (`staleGrantBesideBoundGrant`).
@@ -3102,7 +3219,7 @@ export async function resolveUserAuthzGrants(
     if (!anchors && !grantAppliesInTenant(grantOrganizationOf(grant), tenantId)) continue;
     // [ADR-0150 D4] Switched off per holder: the one this grant resolved to.
     const active = !permissionSetSwitchedOff(disabled, body.packageId, body.name);
-    take(body, active);
+    take(body, active, [DIRECT_POST]);
     // [#25799] The direct channel, as the explainer reads it: a name this
     // resolution confers through the user's own grant row.
     if (active && !grants.directPermissions.includes(name)) grants.directPermissions.push(name);
@@ -3134,8 +3251,9 @@ export async function resolveUserAuthzGrants(
     // set another position names in a scope that resolves it — and a name a
     // grant row already took may name another holder here, which is granted
     // too (`take` keys by holder).
+    const posts = [...(unitsByPosition.get(positionName) ?? [null])].map((unit) => ({ position: positionName, unit }));
     for (const body of await positionSetBodies(ql, catalog, name, positionName, positionSetScope(positionBindings, positionName, name))) {
-      take(body, !permissionSetSwitchedOff(disabled, body.packageId, body.name));
+      take(body, !permissionSetSwitchedOff(disabled, body.packageId, body.name), posts);
     }
   }
   if (psRowsAll.length > 0) {
@@ -3192,7 +3310,7 @@ export async function resolveUserAuthzGrants(
     // the catalog lists beside another package's set of the name.
     const addresses = (grants.permissionSetAddresses ??= []);
     if (!addresses.some((a) => a.name === ADMIN_FULL_ACCESS && permissionSetHolderIsPlatform(ql, a.packageId))) {
-      addresses.push({ packageId: await platformAdminSetPackage(ql), name: ADMIN_FULL_ACCESS });
+      addresses.push({ packageId: await platformAdminSetPackage(ql), name: ADMIN_FULL_ACCESS, posts: [DIRECT_POST] });
     }
     recordOrigin(ADMIN_FULL_ACCESS, { kind: 'derived', source: 'platform_admin_config' });
     for (const p of ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []) {
@@ -3611,7 +3729,9 @@ function localizationSuccessCacheTtlMs(
  *
  *  - `sys_setting` — the tenant and user rungs `SettingsService.getMany`
  *    loads (`loadRows`), and the direct `$in` fallback below;
- *  - `sys_platform_setting` — the global rung `getMany` loads ([ADR-0131] D7).
+ *  - `sys_platform_setting` — the global rung `getMany` loads ([ADR-0131] D7);
+ *  - `sys_organization` — the Default Organization, which decides whose rows
+ *    both of them read for a caller that names no organization (#44419).
  *
  * The rest of the answer is not a row: the manifest defaults and the
  * `OS_LOCALIZATION_*` env overrides are process state, and the tenancy posture
@@ -3619,7 +3739,7 @@ function localizationSuccessCacheTtlMs(
  * settings write through the service is seen first by its own change seam;
  * this set is the backstop for a write that reaches these tables without it.
  */
-const LOCALIZATION_CACHE_WATCHED_OBJECTS: ReadonlySet<string> = new Set(['sys_setting', 'sys_platform_setting']);
+const LOCALIZATION_CACHE_WATCHED_OBJECTS: ReadonlySet<string> = new Set(['sys_setting', 'sys_platform_setting', SystemObjectName.ORGANIZATION]);
 
 /** The engine operations that read; every other operation on a watched object retires the bucket. */
 const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
@@ -3632,6 +3752,13 @@ const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 
 interface WatchedWriteState {
   /** Advanced after each watched write settles, and on every non-`write` epoch bump. Compared, never interpreted. */
   gen: number;
+  /**
+   * The open transactions with a watched write, from its start: what such a one
+   * reads may roll back ({@link memoHolderOf}). A unit the write opens for
+   * itself is not open yet then; it ends before `gen` moves, which retires what
+   * it stored.
+   */
+  readonly writers: WeakSet<object>;
 }
 
 /**
@@ -3682,7 +3809,17 @@ function watchedWriteState(
     // Not memoized: probing is cheap and a double's shape is static anyway.
     return undefined;
   }
-  const state: WatchedWriteState = { gen: 0 };
+  const state: WatchedWriteState = { gen: 0, writers: new WeakSet() };
+  const wrote = (): void => {
+    const transaction = openTransactionOf(ql);
+    if (isWeakKey(transaction)) state.writers.add(transaction);
+  };
+  const moved = (): void => {
+    state.gen += 1;
+    wrote();
+  };
+  // What the transaction open now wrote before this was wired is not known.
+  moved();
   try {
     (register as (
       fn: (ctx: { object?: unknown; operation?: unknown }, next: () => Promise<void>) => Promise<void>,
@@ -3695,10 +3832,12 @@ function watchedWriteState(
       ) {
         return next();
       }
+      // Before the write too: what it triggers inside the transaction reads its row.
+      wrote();
       try {
         await next();
       } finally {
-        state.gen += 1;
+        moved();
       }
     });
     // A local `write` bump is the middleware's to judge, with object precision;
@@ -3708,7 +3847,7 @@ function watchedWriteState(
     (epoch.subscribe as (listener: (epoch: number, reason: string) => void) => unknown).call(
       epoch,
       (_epoch, reason) => {
-        if (reason !== 'write') state.gen += 1;
+        if (reason !== 'write') moved();
       },
     );
   } catch {
@@ -3862,7 +4001,8 @@ function putLocalizationEntry(ql: object, key: string, entry: LocalizationCacheE
  *
  * The DIRECT `sys_setting` read failing outright (backend fault — table
  * missing, connection refused, etc.) is memoized for
- * {@link LOCALIZATION_FAILURE_CACHE_TTL_MS} per `(ql, organizationId, userId)` so
+ * {@link LOCALIZATION_FAILURE_CACHE_TTL_MS} per `(ql, organizationId, userId)`, or
+ * for the transaction it failed in, so
  * the failing query — and the driver's log line for it — does not repeat
  * every request (#10221). A settings-service refusal is not a backend fault
  * and never populates that memo (#11877). Such an answer carries
@@ -3898,11 +4038,15 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   const writes = cacheable && ttlMs > 0 ? localizationWriteState(ql) : undefined;
   const writesGen = writes?.gen;
   const settingsState = localizationSettingsState(settings);
+  const transaction = openTransactionOf(ql);
+  const holder = memoHolderOf(ql, transaction, writes);
 
   if (cacheable) {
-    const hit = localizationCache.get(ql)?.get(cacheKey);
-    if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
-      return hit.value;
+    for (const memo of new Set([holder, failureHolderOf(ql, transaction)])) {
+      const hit = localizationCache.get(memo)?.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
+        return hit.value;
+      }
     }
   }
 
@@ -3910,9 +4054,10 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   // stamps joins it, so a burst of requests after the success entry lapsed
   // pays one settings read between them. Only where a success could be
   // cached: with the TTL at `0`, or on a `ql` without the write seams, every
-  // call still resolves on its own (the byte-identical uncached path).
-  if (!cacheable || writes === undefined || ttlMs <= 0) {
-    return resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState);
+  // call still resolves on its own (the byte-identical uncached path). A caller
+  // inside a transaction does too ({@link openTransactionOf}).
+  if (!cacheable || writes === undefined || ttlMs <= 0 || transaction !== undefined) {
+    return resolveAndStoreLocalization(input, holder, transaction, cacheKey, ttlMs, writes, writesGen, settingsState);
   }
   const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
   localizationFlights.set(ql, flights);
@@ -3928,7 +4073,7 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
     return inFlight.promise;
   }
   const flight: LocalizationFlight = {
-    promise: resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState),
+    promise: resolveAndStoreLocalization(input, ql, undefined, cacheKey, ttlMs, writes, writesGen, settingsState),
     writes,
     writesGen,
     settings: settingsState,
@@ -3961,18 +4106,23 @@ interface LocalizationFlight {
 
 const localizationFlights = new WeakMap<object, Map<string, LocalizationFlight>>();
 
-/** The miss path of {@link resolveLocalizationContext}: resolve, then record the answer in the cache. */
+/**
+ * The miss path of {@link resolveLocalizationContext}: resolve, then record the
+ * answer under `holder` ({@link memoHolderOf}). `transaction` is the one open
+ * when the caller asked.
+ */
 async function resolveAndStoreLocalization(
   input: ResolveLocalizationInput,
-  ql: any,
+  holder: any,
+  transaction: unknown,
   cacheKey: string,
   ttlMs: number,
   writes: WatchedWriteState | undefined,
   writesGen: number | undefined,
   settingsState: LocalizationSettingsState,
 ): Promise<LocalizationResult> {
-  const cacheable = Boolean(ql) && typeof ql === 'object';
-  const { value: read, backendFailed, probeFailed } = await resolveLocalizationContextUncached(input);
+  const cacheable = input.ql !== null && typeof input.ql === 'object';
+  const { value: read, backendFailed, probeFailed, settingsFailed } = await resolveLocalizationContextUncached(input);
   // [#27257] The kind travels ON the answer, and the memo stores that same
   // answer, so a hit inside the failure TTL still says the read failed.
   const value: LocalizationResult = backendFailed || probeFailed ? { ...read, readFailed: true } : read;
@@ -3982,12 +4132,12 @@ async function resolveAndStoreLocalization(
     // [#27733] No read ran, so there is no value to memoise: the next request
     // asks again. Only the entry this answer superseded is dropped (no LIVE
     // one was found above), so no earlier answer outlives it either.
-    localizationCache.get(ql)?.delete(cacheKey);
+    localizationCache.get(holder)?.delete(cacheKey);
     return value;
   }
 
   if (backendFailed) {
-    putLocalizationEntry(ql, cacheKey, {
+    putLocalizationEntry(failureHolderOf(input.ql, transaction), cacheKey, {
       value,
       expiresAt: Date.now() + LOCALIZATION_FAILURE_CACHE_TTL_MS,
       kind: 'failure',
@@ -3996,7 +4146,9 @@ async function resolveAndStoreLocalization(
   }
 
   if (writes !== undefined && ttlMs > 0) {
-    putLocalizationEntry(ql, cacheKey, {
+    // A settings read that failed left the built-in answer, or the fallback's.
+    // Inside a transaction the fault may be the transaction's own.
+    putLocalizationEntry(settingsFailed ? failureHolderOf(input.ql, transaction) : holder, cacheKey, {
       value,
       expiresAt: Date.now() + ttlMs,
       kind: 'success',
@@ -4009,9 +4161,54 @@ async function resolveAndStoreLocalization(
     // Nothing to store — but the entry this read just superseded must not be
     // left behind either. (Reaching here means no LIVE entry was found above,
     // so this only ever drops a dead one.)
-    localizationCache.get(ql)?.delete(cacheKey);
+    localizationCache.get(holder)?.delete(cacheKey);
   }
   return value;
+}
+
+/**
+ * [#44419] The transaction open on `ql` that the caller runs inside (the
+ * engine's ambient unit, `ObjectQL`'s `txStore`), `undefined` outside one or
+ * for a `ql` without the store.
+ *
+ * Such a caller joins no read in flight and shares none of its own: a read
+ * started outside may be waiting for the connection the transaction holds, a
+ * pool of one in SQLite, and joining it would leave each waiting for the other.
+ */
+function openTransactionOf(ql: any): unknown {
+  return typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
+}
+
+const isWeakKey = (value: unknown): value is object =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/**
+ * [#44419] What an answer is remembered under. A transaction that wrote a row
+ * the answer comes from reads its own copy, which a rollback takes back with no
+ * event, so its answers are kept under its handle and end with it; it takes
+ * none of `ql`'s either, which another caller read without that write. Every
+ * other transaction shares the memo with a caller outside: a system write runs
+ * in a transaction of its own, and would otherwise read the settings once each.
+ * Where the database gives a transaction a snapshot (MySQL's default, SQLite),
+ * one opened before a write committed can still put the older answer there, for
+ * the memo's lifetime, as it could before. A handle that cannot be a key
+ * remembers nothing.
+ *
+ * A read that FAILED inside a transaction, the settings service's or the direct
+ * one, is kept under the transaction whether it wrote or not
+ * ({@link failureHolderOf}): the database may refuse every read of that
+ * transaction, and answers the next caller.
+ */
+function memoHolderOf(ql: object, transaction: unknown, writes: WatchedWriteState | undefined): object {
+  if (transaction === undefined) return ql;
+  if (!isWeakKey(transaction)) return {};
+  return writes === undefined || writes.writers.has(transaction) ? transaction : ql;
+}
+
+/** What a failed read is remembered under: the open transaction, else `ql`. See {@link memoHolderOf}. */
+function failureHolderOf(ql: object, transaction: unknown): object {
+  if (transaction === undefined) return ql;
+  return isWeakKey(transaction) ? transaction : {};
 }
 
 /**
@@ -4064,11 +4261,18 @@ async function localizationFallbackReach(
 
 async function resolveLocalizationContextUncached(
   input: ResolveLocalizationInput,
-): Promise<{ value: LocalizationResult; backendFailed: boolean; probeFailed: boolean }> {
+): Promise<{ value: LocalizationResult; backendFailed: boolean; probeFailed: boolean; settingsFailed: boolean }> {
   const { ql, settings, organizationId, userId } = input;
   // ONLY the direct `sys_setting` read below sets this. The settings-service
   // legs deliberately do not — see the cache doc above (#11877).
   let backendFailed = false;
+  // A settings read threw. It decides only what the answer is remembered under
+  // inside a transaction ({@link failureHolderOf}).
+  let settingsFailed = false;
+  const refused = (): undefined => {
+    settingsFailed = true;
+    return undefined;
+  };
   try {
     if (settings && typeof settings.get === 'function') {
       // The settings service's own scope still spells the organization
@@ -4107,26 +4311,28 @@ async function resolveLocalizationContextUncached(
         } catch {
           // Settings refusal → fall through to the direct `$in` read below.
           // Not a backend fault, so it does not populate the memo (#11877).
+          refused();
         }
       } else {
         // Same rule as the batched arm above: a refused key falls through to
         // the direct `$in` read and does not populate the memo (#11877).
         [tzRes, localeRes, currencyRes] = await Promise.all([
-          settings.get('localization', 'timezone', sctx).catch(() => undefined),
-          settings.get('localization', 'locale', sctx).catch(() => undefined),
-          settings.get('localization', 'currency', sctx).catch(() => undefined),
+          settings.get('localization', 'timezone', sctx).catch(refused),
+          settings.get('localization', 'locale', sctx).catch(refused),
+          settings.get('localization', 'currency', sctx).catch(refused),
         ]);
       }
       const tz = coerceTimeZone(tzRes?.value);
       const locale = coerceLocale(localeRes?.value);
       const currency = coerceCurrency(currencyRes?.value);
       if (tz || locale || currency) {
-        return { value: { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency }, backendFailed: false, probeFailed: false };
+        return { value: { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency }, backendFailed: false, probeFailed: false, settingsFailed };
       }
     }
   } catch {
     // Settings service unavailable → direct read. Still not a backend fault,
     // so it does not populate the memo either (#11877).
+    refused();
   }
   // [ADR-0131 D8] The organization this read may draw on — the reach the
   // settings service itself reads with (#25226): never another organization's
@@ -4172,5 +4378,6 @@ async function resolveLocalizationContextUncached(
     },
     backendFailed,
     probeFailed,
+    settingsFailed,
   };
 }

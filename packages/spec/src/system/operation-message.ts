@@ -14,7 +14,9 @@
  * the sharing middleware's by-id write denial (`record_write_denied`; emitter
  * conversion is #12260's half) and plugin-approvals' non-submitter recall
  * refusal (`approval_recall_not_submitter`; emitter conversion is #11993's
- * half) — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
+ * half) — and plugin-approvals' refusal to change another person's
+ * out-of-office delegation (`403 FORBIDDEN`, `approval_delegation_not_delegator`)
+ * — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
  * wire, the engine's `DuplicateRecordError`) — and the `userMessage` of the
  * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3) — and the engine's
  * closed-state lock (`409 RECORD_LOCKED`, ADR-0162 D8). The catalog is the seat for the rest of the family as they are
@@ -34,6 +36,7 @@
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
+ * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
  * | `record_owner_assign_denied` | they tried to create a record owned by someone else | leave the owner blank or set it to themselves, or ask an administrator |
  * | `record_owner_remove_denied` | they tried to leave this record with no owner | ask an administrator |
@@ -42,8 +45,8 @@
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
- * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing: the document is final; a closed state is where it ends up |
- * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: deleting it would change a final document |
+ * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
+ * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
@@ -61,6 +64,12 @@
  * submitter (a privileged administrator may also recall to release a stuck
  * record — the #3424 override), so the sentence sends the user to the
  * submitter or an administrator instead of dead-ending them.
+ *
+ * `approval_delegation_not_delegator` is the `userMessage` of
+ * plugin-approvals' delegation write guard (`403 FORBIDDEN`). An out-of-office
+ * delegation is managed by the person it belongs to; anyone else who can reach
+ * it may only stop it, by ending it earlier or deleting it. The sentence names
+ * both ways, because those are the next steps the user has.
  *
  * `master_record_edit_denied` / `master_record_read_denied` are the
  * master-detail write gate's refusals (ADR-0055 §3, plugin-security): the
@@ -225,6 +234,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     only as an opaque user id; "the person who submitted this request" is
  *     the resolvable spelling, and the user's own screen shows who that is.
  *
+ * `approval_delegation_not_delegator` takes none for the same reason: the guard
+ * knows the delegator only as an opaque user id, and the delegation the user
+ * just tried to change names that person on their own screen.
+ *
  * The ownership, queue and field-edit keys are the `userMessage` of
  * plugin-security's owner-anchor, queue and field-write refusals. Those
  * refusals keep their developer sentence as `message`; these keys are the
@@ -338,16 +351,19 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     object has no label.
  *
  * None of the seven carries a record id, an API name or the state's value: a
- * reader who may see the state reads it off the record.
+ * reader who may see the state reads it off the record. And none calls the
+ * record closed (#44310): an app locks a document in states of its own naming,
+ * a confirmed order for one, and there "closed" may be another status. They say
+ * that the record's current status locks it.
  *
  * `record_closed_unjudged` is the same lock's sentence for a write it could
  * not judge (ADR-0162 D4: a line that names its master by something other
  * than one id, a read of the state that fails, a many-row write past the
  * engine's per-row ceiling on a store with no line probe). It is set as that
  * refusal's `userMessage`, its `message` stays the developer sentence, and it
- * takes no placeholder. It does not say the record is closed, because the
- * lock does not know that, and like the seven it names no record id, API name
- * or state value. It names no verb either ("this action", not "changed" or
+ * takes no placeholder. It does not say that the record's status locks it,
+ * because the lock does not know that, and like the seven it names no record
+ * id, API name or state value. It names no verb either ("this action", not "changed" or
  * "saved"): the refused write may be an edit, a create, a delete or a
  * restore. And it does not tell the reader to try again: two of the three
  * cases (a master named by something other than one id, the per-row ceiling)
@@ -371,6 +387,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     aggregate whose measure or group names a field the caller may not read
  *     (the aggregate input gate, "Field read denied: not permitted to
  *     aggregate"). It names no field, for the same reason.
+ *   - `increment_field_not_readable` — the same code and status for an update
+ *     that adds an amount to a field the caller may not read (`increment`).
+ *     They may be allowed to edit it: what is missing is the read access, so
+ *     this is not `field_edit_denied`. It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
@@ -503,6 +523,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have access to change or delete this record. Contact the person who owns it, or your administrator, if you need to make changes.',
     approval_recall_not_submitter:
       'Only the person who submitted this approval request can recall it. Contact the submitter, or your administrator, if it needs to be recalled.',
+    approval_delegation_not_delegator:
+      'Only the person this out-of-office delegation belongs to can change it. To stop it, set an earlier end time and change nothing else, or delete it.',
     record_owner_change_denied:
       'You do not have permission to change the owner of this record. Contact your administrator if it needs to be reassigned.',
     record_owner_assign_denied:
@@ -547,19 +569,19 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_opaque:
       'This record is locked while an approval is in progress, and cannot be edited until that approval is complete',
     record_closed:
-      "{{object}} '{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+      "{{object}} '{{title}}' cannot be changed or deleted in its current status, and neither can its lines",
     record_closed_unlabeled:
-      "'{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+      "'{{title}}' cannot be changed or deleted in its current status, and neither can its lines",
     record_closed_untitled:
-      'This {{object}} is closed, so it and its lines can no longer be changed or deleted',
+      'This {{object}} cannot be changed or deleted in its current status, and neither can its lines',
     record_closed_opaque:
-      'This record is closed, so it and its lines can no longer be changed or deleted',
+      'This record cannot be changed or deleted in its current status, and neither can its lines',
     record_closed_delete_blocked:
-      "{{object}} '{{title}}' cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines",
+      "{{object}} '{{title}}' cannot be deleted: deleting it would also remove a related {{blockingObject}} that is locked by its current status, or one of its lines",
     record_closed_delete_blocked_untitled:
-      'This {{object}} cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines',
+      'This {{object}} cannot be deleted: deleting it would also remove a related {{blockingObject}} that is locked by its current status, or one of its lines',
     record_closed_delete_blocked_opaque:
-      'This record cannot be deleted: deleting it would also remove a closed record or one of its lines',
+      'This record cannot be deleted: deleting it would also remove a related record that is locked by its current status, or one of its lines',
     record_closed_unjudged:
       'It could not be confirmed that this action is still allowed on this record, so nothing was done. If this keeps happening, contact your administrator.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
@@ -567,6 +589,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
     aggregate_field_not_readable:
       'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
+    increment_field_not_readable:
+      'This request adds to or takes from a field you do not have access to. Contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unconfigured:
@@ -643,6 +667,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'Screen lookup not supported',
     automation_runs_list_unsupported:
       'Listing the runs of a flow is not supported by the automation service this deployment mounts — it does not implement `listRunsPage`, an optional member of `IAutomationService`. No runs were listed.',
+    automation_run_reads_within_unsupported:
+      'The runs of a flow cannot be served to a member of an organization by the automation service this deployment mounts — it does not implement `runReadsWithin`, an optional member of `IAutomationService`. No runs were read.',
     action_activation_ledger_unsupported:
       "This deployment's data engine does not implement the packaged-metadata activation ledger (ADR-0126 §8), so a packaged action cannot be switched off here.",
     catalog_activation_ledger_missing_on:
@@ -682,6 +708,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
+    approval_delegation_not_delegator: '只有这条外出委派的本人可以修改它。如需停止，请只把失效时间改为更早的时间，或删除这条委派。',
     record_owner_change_denied: '您无权更改这条记录的负责人，如需改派请联系管理员。',
     record_owner_assign_denied: '您无权创建负责人为他人的记录，请将负责人留空或设为自己，或联系管理员。',
     record_owner_remove_denied: '您无权清除这条记录的负责人，如需更换负责人请联系管理员。',
@@ -710,17 +737,18 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_untitled: '该{{object}}正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_opaque: '该记录正在审批中，已被锁定，审批完成前无法编辑',
-    record_closed: '{{object}}「{{title}}」已关闭，它及其明细行都不能再修改或删除',
-    record_closed_unlabeled: '「{{title}}」已关闭，它及其明细行都不能再修改或删除',
-    record_closed_untitled: '该{{object}}已关闭，它及其明细行都不能再修改或删除',
-    record_closed_opaque: '该记录已关闭，它及其明细行都不能再修改或删除',
-    record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
-    record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
-    record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条已关闭的记录或其明细行',
+    record_closed: '{{object}}「{{title}}」在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_unlabeled: '「{{title}}」在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_untitled: '该{{object}}在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_opaque: '该记录在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条因当前状态而锁定的记录或其明细行',
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
+    increment_field_not_readable: '当前请求对您无权查看的字段进行增减，如需访问请联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unconfigured: '无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
@@ -784,6 +812,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '此部署挂载的自动化服务不支持恢复已消费的挂起：它未实现 `IAutomationService` 的可选成员 `restoreConsumedSuspension`。没有恢复任何挂起。',
     automation_screen_lookup_unsupported: '不支持查询屏幕。',
     automation_runs_list_unsupported: '此部署挂载的自动化服务不支持列出流程的运行：它未实现 `IAutomationService` 的可选成员 `listRunsPage`。没有列出任何运行。',
+    automation_run_reads_within_unsupported:
+      '此部署挂载的自动化服务无法向组织成员提供流程的运行：它未实现 `IAutomationService` 的可选成员 `runReadsWithin`。没有读取任何运行。',
     action_activation_ledger_unsupported: '此部署的数据引擎未实现软件包元数据的启用台账（ADR-0126 §8），因此无法在这里停用软件包中的动作。',
     catalog_activation_ledger_missing_on: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里启用{{noun}} '{{name}}'。",
     catalog_activation_ledger_missing_off: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里停用{{noun}} '{{name}}'。",
@@ -820,6 +850,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードを変更または削除する権限がありません。変更が必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     approval_recall_not_submitter:
       'この承認申請を取り下げられるのは申請者本人のみです。取り下げが必要な場合は、申請者または管理者にお問い合わせください。',
+    approval_delegation_not_delegator:
+      'この不在時の委任を変更できるのは、委任した本人のみです。停止するには、終了日時だけを早い日時に変更するか、この委任を削除してください。',
     record_owner_change_denied:
       'このレコードの所有者を変更する権限がありません。再割り当てが必要な場合は管理者にお問い合わせください。',
     record_owner_assign_denied:
@@ -859,13 +891,13 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_untitled: 'この{{object}}は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_opaque: 'このレコードは承認処理中のためロックされています。承認が完了するまで編集できません',
-    record_closed: '{{object}}「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_unlabeled: '「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_untitled: 'この{{object}}はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_opaque: 'このレコードはクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
-    record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
-    record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、クローズ済みのレコードまたはその明細も削除されます',
+    record_closed: '{{object}}「{{title}}」は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_unlabeled: '「{{title}}」は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_untitled: 'この{{object}}は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_opaque: 'このレコードは現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、現在のステータスによりロックされている{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、現在のステータスによりロックされている{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、現在のステータスによりロックされているレコードまたはその明細も削除されます',
     record_closed_unjudged:
       'このレコードに対してこの操作がまだ許可されているか確認できなかったため、何も実行されませんでした。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
@@ -873,6 +905,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     aggregate_field_not_readable:
       'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    increment_field_not_readable:
+      'この要求は、閲覧権限のない項目の数値を増減しています。アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unconfigured:
@@ -949,6 +983,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: '画面の参照はサポートされていません。',
     automation_runs_list_unsupported:
       'このデプロイメントに組み込まれた自動化サービスはフローの実行一覧をサポートしていません。`IAutomationService` の任意メンバー `listRunsPage` を実装していません。実行は一覧表示されていません。',
+    automation_run_reads_within_unsupported:
+      'このデプロイメントに組み込まれた自動化サービスは組織のメンバーにフローの実行を提供できません。`IAutomationService` の任意メンバー `runReadsWithin` を実装していません。実行は読み取られていません。',
     action_activation_ledger_unsupported:
       'このデプロイメントのデータエンジンはパッケージ化されたメタデータの有効化台帳（ADR-0126 §8）を実装していないため、ここではパッケージ化されたアクションを無効にできません。',
     catalog_activation_ledger_missing_on:
@@ -992,6 +1028,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene acceso para modificar o eliminar este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita hacer cambios.',
     approval_recall_not_submitter:
       'Solo la persona que envió esta solicitud de aprobación puede retirarla. Póngase en contacto con el remitente o con su administrador si es necesario retirarla.',
+    approval_delegation_not_delegator:
+      'Solo la persona a la que pertenece esta delegación por ausencia puede modificarla. Para detenerla, establezca una fecha de fin anterior sin cambiar nada más, o elimínela.',
     record_owner_change_denied:
       'No tiene permiso para cambiar el propietario de este registro. Póngase en contacto con su administrador si es necesario reasignarlo.',
     record_owner_assign_denied:
@@ -1036,19 +1074,19 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_opaque:
       'Este registro está bloqueado mientras hay una aprobación en curso y no se puede editar hasta que esa aprobación finalice',
     record_closed:
-      'El registro de {{object}} «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'El registro de {{object}} «{{title}}» no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_unlabeled:
-      'El registro «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'El registro «{{title}}» no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_untitled:
-      'Este registro de {{object}} está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'Este registro de {{object}} no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_opaque:
-      'Este registro está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'Este registro no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_delete_blocked:
-      'No se puede eliminar el registro de {{object}} «{{title}}»: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+      'No se puede eliminar el registro de {{object}} «{{title}}»: al eliminarlo también se eliminaría un registro de {{blockingObject}} bloqueado por su estado actual, o una de sus líneas',
     record_closed_delete_blocked_untitled:
-      'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+      'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro de {{blockingObject}} bloqueado por su estado actual, o una de sus líneas',
     record_closed_delete_blocked_opaque:
-      'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro cerrado o una de sus líneas',
+      'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro bloqueado por su estado actual, o una de sus líneas',
     record_closed_unjudged:
       'No se pudo confirmar que esta acción siga estando permitida en este registro, así que no se realizó nada. Si sigue ocurriendo, contacte con su administrador.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
@@ -1056,6 +1094,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     aggregate_field_not_readable:
       'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    increment_field_not_readable:
+      'Esta solicitud suma o resta en un campo al que no tiene acceso. Póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unconfigured:
@@ -1134,6 +1174,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'No se admite consultar la pantalla.',
     automation_runs_list_unsupported:
       'El servicio de automatización que monta esta implementación no admite listar las ejecuciones de un flujo: no implementa `listRunsPage`, un miembro opcional de `IAutomationService`. No se listó ninguna ejecución.',
+    automation_run_reads_within_unsupported:
+      'El servicio de automatización que monta esta implementación no puede servir las ejecuciones de un flujo a un miembro de una organización: no implementa `runReadsWithin`, un miembro opcional de `IAutomationService`. No se leyó ninguna ejecución.',
     action_activation_ledger_unsupported:
       'El motor de datos de esta implementación no implementa el registro de activación de metadatos empaquetados (ADR-0126 §8), por lo que aquí no se puede desactivar una acción empaquetada.',
     catalog_activation_ledger_missing_on:

@@ -51,8 +51,8 @@ function useFileUploads(opts: {
   /**
    * Holds the enclosing uploading scope for the upload's own lifetime, which
    * can outlast this widget (objectui#10180) — see `useUploadingScopeHold`.
-   * Passed by `FileField` only: `FileCell` reports into no scope today, and
-   * whether a line-item cell should is not this pipeline's call to make.
+   * Passed by `FileField` and `FileCell` alike: a line is written by the same
+   * Save as its record, so that Save waits for the line's file too.
    */
   holdScope?: () => () => void;
 }) {
@@ -294,7 +294,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-camera-button"
         >
-          <Camera className="size-4 mr-2" />
+          <Camera className="size-4 me-2" />
           {cameraEnabled === 'user'
             ? t('fields.file.takeSelfie', { defaultValue: 'Take selfie' })
             : t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
@@ -313,7 +313,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-library-button"
         >
-          <Images className="size-4 mr-2" />
+          <Images className="size-4 me-2" />
           {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
         </Button>
       )}
@@ -562,9 +562,11 @@ export function FileCell({
   const { t } = useObjectTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const files = value ? (Array.isArray(value) ? value : [value]) : [];
+  const holdScope = useUploadingScopeHold();
   const { processFiles, errors, uploading, recent } = useFileUploads({
-    files, multiple: !!multiple, accept, maxSize, onChange,
+    files, multiple: !!multiple, accept, maxSize, onChange, holdScope,
   });
+  useUploadingSignal(uploading);
   const fallbackName = t('fields.file.fileFallback', { defaultValue: 'File' });
   const views = withRecentUploads(readFileValues(value, fallbackName), recent);
   const restricted = useRestrictedFileText();

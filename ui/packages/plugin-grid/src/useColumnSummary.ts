@@ -235,7 +235,7 @@ export const SUPPORTED_SUMMARY_TYPES: ReadonlySet<string> = new Set<string>(
  * null/undefined/empty-string, plus empty arrays so an unset multi-select or
  * lookup column counts as empty instead of as a filled `[]`.
  */
-const isEmptyValue = (v: unknown): boolean =>
+export const isEmptyValue = (v: unknown): boolean =>
   v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /**
@@ -523,6 +523,10 @@ function formatSummaryLabel(
   // Required for the reason the two above are: a dropped argument must not
   // type-check into a label that reads as the whole set's total.
   pageOnly: boolean,
+  // What the figure's rows all share, for a `record`-mode amount's code: the
+  // key a group is bucketed by. The footer spans every row and has none.
+  // Required for the reason the three above are.
+  record: Readonly<Record<string, unknown>> | undefined,
 ): { label: string; name: string; text: string } {
   if (value === null) return { label: '', name: '', text: '' };
   const join = (formatted: string) => summaryLabelParts(type, formatted, t, pageOnly);
@@ -558,7 +562,7 @@ function formatSummaryLabel(
     // (`$1,234.00`; objectui#11444 retired the whole-amount trimming), and with
     // no code resolved it is a plain number at two decimals, as the cell
     // renders it.
-    const currency = resolveFieldCurrency(column, tenantDefault);
+    const currency = resolveFieldCurrency(column, tenantDefault, record);
     formatted =
       currency && !WELL_FORMED_CURRENCY_CODE.test(currency)
         ? // A malformed code: keep objectui#9294's fallback on the tenant tag.
@@ -566,7 +570,12 @@ function formatSummaryLabel(
           // defect on precisely the rows that already went wrong once.
           value.toLocaleString(displayLocale)
         : formatCurrency(value, currency, displayLocale);
-  } else if (colType === 'percent') {
+  } else if (colType === 'percent' || colType === 'progress') {
+    // A `progress` column's cells are this same percent renderer
+    // (`PercentCellRenderer`), at whole percentage points (`percentCellScale`),
+    // so its figures take the same arm: the type handed to both readers below
+    // is the one the cell hands them.
+    //
     // objectui#9269 — the percent decision is NOT made here any more.
     //
     // This arm held a hand-inlined copy of `percentDisplayValue`'s body plus a
@@ -623,11 +632,11 @@ function formatSummaryLabel(
     // (`FormulaCellRenderer`): `resolveFieldScale` keys its absent-`scale` row
     // on the type, and a formula's own type has none, so an undeclared width
     // takes the platform's percent width rather than `formatPercent`'s own
-    // parameter default. Every column that reaches this arm is a percent, so
-    // the type below changes for the formula alone. Its storage is read off
+    // parameter default. `colType` is that type: `percent` for such a formula,
+    // the column's own for the rest. Its storage is read off
     // the column as is: `percentCellScale` reads the declared `max`, and the
     // formula declares it as a percent field does.
-    const decimals = resolveFieldScale({ ...column, type: 'percent' });
+    const decimals = resolveFieldScale({ ...column, type: colType });
     formatted = formatPercent(value, percentCellScale(column), decimals, displayLocale);
   } else if (colType === 'number') {
     // objectstack#19628, ruled A′ and carried to this footer by objectui#9843:
@@ -659,6 +668,102 @@ function formatSummaryLabel(
 
 /** The `objectSchema.fields` slice the footer formats with. */
 type SummaryFieldMetadata = Record<string, { type?: string; returnType?: string; format?: string | null; widget?: string | null; currency?: string; defaultCurrency?: string; currencyConfig?: CurrencyConfig; unitConfig?: UnitConfig; precision?: number | null; scale?: number | null; max?: number }>;
+
+/**
+ * What a figure over a column is formatted by. The column contributes its
+ * declared `type` (a `ListColumn` member, which outranks the field's); every
+ * other hint is read off the FIELD (`fieldMetadata`) only, as the list cell
+ * above reads it.
+ * objectui#10354, objectui#11475, objectui#11588 — `ListColumnSchema`
+ * declares none of `currency`, `defaultCurrency`, `currencyConfig`,
+ * `precision`, `scale` or `max`, and a column-level read would be a
+ * second, undeclared spelling. `col` stays typed as `ListColumn`, so
+ * such a read does not compile here.
+ */
+function summaryHintsOf(col: Pick<ListColumn, 'type'> | undefined, meta: SummaryFieldMetadata[string] | undefined) {
+  return {
+    type: col?.type ?? meta?.type,
+    currency: meta?.currency,
+    defaultCurrency: meta?.defaultCurrency,
+    // objectui#10354 — the spec's one fixed-currency spelling, handed to
+    // `resolveFieldCurrency` verbatim, as the cell's bag carries it, so the
+    // footer and the cell above it resolve the same code.
+    currencyConfig: meta?.currencyConfig,
+    precision: meta?.precision,
+    scale: meta?.scale,
+    // objectui#11475 — a percent field's declared `max`, its STORAGE
+    // statement (`percentScaleOf`: a fraction unless `max` is above 1).
+    max: meta?.max,
+    // A `formula`'s declared value type: a `percent` or `currency` one is
+    // totalled in that type's arm (`formulaValueType`).
+    returnType: meta?.returnType,
+  };
+}
+
+/** One figure of a group's header, as {@link groupFigureLabel} reads it. */
+export interface GroupFigure {
+  /** The calculation; a name with no word of its own is written as it is. */
+  type: string;
+  /** `null`: the group holds no value the calculation could read. */
+  value: number | null;
+  /** The extreme as the cell draws it, for a `min` / `max` over a date. */
+  display?: string;
+  /** The aggregated field's name, its authored column if it has one, and its definition. */
+  field: string;
+  column: Pick<ListColumn, 'type'> | undefined;
+  meta: SummaryFieldMetadata[string] | undefined;
+  /** Does the field's cell paint a date-family face? */
+  temporal: boolean;
+  /** The group's rows, or `undefined` when the server answered the figure. */
+  rows: SummaryRow[] | undefined;
+  /** The raw key of every level the group stands in, by field name. */
+  keyValues: Readonly<Record<string, unknown>>;
+}
+
+/** Who reads the figure: the same three the footer's hook resolves. */
+export interface SummaryReader {
+  t: SummaryTranslate;
+  tenantCurrency: string | undefined;
+  displayLocale: string;
+}
+
+/**
+ * The decimals a group's figure over a `number` with no fixed width is rounded
+ * to. Over rows it is the footer's own rule: the widest of the values read. A
+ * figure the server answered comes without them: a `sum`, `min` or `max` then
+ * keeps the decimals it has (fifteen significant digits drop what binary
+ * addition left behind it), and an `avg`, whose own decimals may never end,
+ * stops at the footer's two.
+ */
+function groupFigureFractionDigits({ type, value, field, rows }: GroupFigure): number {
+  if (rows) return widestFractionDigits(numericValues(rows, field));
+  if (type === 'avg' || value === null) return 2;
+  return widestFractionDigits([Number(value.toPrecision(15))]);
+}
+
+/**
+ * A group header's figure with its word, exactly as the footer writes the same
+ * calculation over the same column (#42846): one formatter, one set of words.
+ * A calculation with nothing to read is a dash.
+ *
+ * A `record`-mode amount is drawn in the group's own currency: such a figure
+ * stands only in a group bucketed by the code field
+ * (`honestGroupAggregationsByDepth`), so the group's key names it.
+ */
+export function groupFigureLabel(figure: GroupFigure, { t, tenantCurrency, displayLocale }: SummaryReader): string {
+  const { type, value, display, column, meta, temporal, keyValues } = figure;
+  const text = display ?? (value === null ? '\u2014' : undefined);
+  if (text !== undefined) return summaryLabelParts(type, text, t, false, temporal).label;
+  return formatSummaryLabel(
+    type, value, t, summaryHintsOf(column, meta), tenantCurrency, displayLocale,
+    groupFigureFractionDigits(figure), false, keyValues,
+  ).label;
+}
+
+/** A calculation's word and figure, joined as the footer joins them, for a figure with no column in hand. */
+export function plainFigureLabel(type: string, text: string, t: SummaryTranslate): string {
+  return summaryLabelParts(type, text, t, false).label;
+}
 
 /**
  * Which rows the footer's figures describe (objectui#12081 item 3).
@@ -830,32 +935,7 @@ export function useScopedColumnSummary(
         if (scope === 'whole') pageOnly = true;
       }
 
-      // The column contributes its declared `type` (a `ListColumn` member,
-      // which outranks the field's); every other hint is read off the FIELD
-      // (`fieldMetadata`) only, as the list cell above reads it.
-      // objectui#10354, objectui#11475, objectui#11588 — `ListColumnSchema`
-      // declares none of `currency`, `defaultCurrency`, `currencyConfig`,
-      // `precision`, `scale` or `max`, and a column-level read would be a
-      // second, undeclared spelling. `col` stays typed as `ListColumn`, so
-      // such a read does not compile here.
-      const meta = fieldMetadata?.[targetField];
-      const columnHints = {
-        type: col.type ?? meta?.type,
-        currency: meta?.currency,
-        defaultCurrency: meta?.defaultCurrency,
-        // objectui#10354 — the spec's one fixed-currency spelling, handed to
-        // `resolveFieldCurrency` verbatim, as the cell's bag carries it, so the
-        // footer and the cell above it resolve the same code.
-        currencyConfig: meta?.currencyConfig,
-        precision: meta?.precision,
-        scale: meta?.scale,
-        // objectui#11475 — a percent field's declared `max`, its STORAGE
-        // statement (`percentScaleOf`: a fraction unless `max` is above 1).
-        max: meta?.max,
-        // A `formula`'s declared value type: a `percent` or `currency` one is
-        // totalled in that type's arm (`formulaValueType`).
-        returnType: meta?.returnType,
-      };
+      const columnHints = summaryHintsOf(col, fieldMetadata?.[targetField]);
 
       // The widest decimal count among the numeric values this aggregation
       // read — what a no-fixed-width `number` column rounds its result to.
@@ -882,6 +962,7 @@ export function useScopedColumnSummary(
           displayLocale,
           inputFractionDigits,
           pageOnly,
+          undefined,
         ),
       });
     }

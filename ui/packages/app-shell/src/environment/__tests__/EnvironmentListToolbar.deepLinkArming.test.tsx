@@ -192,7 +192,7 @@ describe('EnvironmentListToolbar — deep-link arming keys on the create action 
     expect(await screen.findByText('Refresh')).toBeTruthy();
     // The gate really did drop it: neither the metadata label nor the
     // state-aware override reaches the DOM.
-    expect(screen.queryByText('Set up your production environment')).toBeNull();
+    expect(screen.queryByText('Set up your system')).toBeNull();
     expect(screen.queryByText('Create Environment')).toBeNull();
     await waitFor(() => expect(events).toEqual([]));
     expect(execute).not.toHaveBeenCalled();

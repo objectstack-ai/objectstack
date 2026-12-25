@@ -21,7 +21,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { isObjectLessActionKey, ObjectQL, standaloneActionOwnerKey } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import {
@@ -36,7 +36,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 import { interpolate, NotificationTextRenderer } from '@objectstack/service-messaging';
 import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SecurityTranslations } from './translations/index.js';
-import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
+import { UPGRADE_IMPACT_TOPIC, collectUpgradeImpactFindings } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
 
@@ -117,11 +117,42 @@ interface AppSetup {
   /** Code packages registered after the add-on. */
   morePackages?: Array<Record<string, unknown>>;
   disabled?: string[];
+  /** [#44069] An action or flow stored in the environment and switched off. */
+  switchedOffOwn?: { type: 'action' | 'flow'; body: Record<string, unknown>; kept: OwnItemKept };
+}
+
+/**
+ * [#44069] Where the environment keeps an item it wrote: in no package, or in
+ * its customization package, which is enabled, disabled, uninstalled through
+ * the protocol's own verb, or not registered here while its rows are stored.
+ */
+type OwnItemKept = 'no package' | 'enabled package' | 'disabled package' | 'uninstalled package' | 'unregistered package';
+const OWN_ITEM = 'u3own_item';
+const OWN_PACKAGE = { id: CUSTOMER, name: 'u3_customer', namespace: 'u3own', version: '1.0.0', type: 'app' };
+
+/** Store the item (and an object beside it) and load it as a boot does, through the protocol's hydration. */
+async function loadSwitchedOffOwn(engine: ObjectQL, protocol: ObjectStackProtocolImplementation, own: NonNullable<AppSetup['switchedOffOwn']>) {
+  const registry = (engine as any).registry;
+  const packageId = own.kept === 'no package' ? null : CUSTOMER;
+  if (packageId !== null && own.kept !== 'unregistered package') registry.installPackage(OWN_PACKAGE, 'authored');
+  for (const [type, name, body] of [
+    ['object', 'u3own_note', { label: 'Note', fields: { title: text('Title') } }], [own.type, OWN_ITEM, own.body],
+  ] as const) {
+    await engine.insert('sys_metadata', {
+      id: `md_${name}`, type, name, package_id: packageId, state: 'active', scope: 'platform', metadata: JSON.stringify({ name, ...body }),
+    }, { context: SYS } as any);
+  }
+  expect(await protocol.loadMetaFromDb()).toMatchObject({ loaded: 2, errors: 0 });
+  if (own.kept === 'disabled package') registry.disablePackage(CUSTOMER);
+  if (own.kept === 'uninstalled package') await protocol.deletePackage({ packageId: CUSTOMER } as any);
+  await engine.insert('sys_metadata_activation', {
+    id: 'act_u3_own', metadata_type: own.type, name: OWN_ITEM, package_id: packageId, active: false,
+  }, { context: SYS } as any);
 }
 
 /** Store the own app and load it as a boot does, through the protocol's hydration. */
 async function loadOwnApp(engine: ObjectQL, protocol: ObjectStackProtocolImplementation, navigation: unknown[]) {
-  (engine as any).registry.installPackage({ id: CUSTOMER, name: 'u3_customer', namespace: 'u3own', version: '1.0.0', type: 'app' }, 'authored');
+  (engine as any).registry.installPackage(OWN_PACKAGE, 'authored');
   await engine.insert('sys_metadata', {
     id: 'md_u3_app', type: 'app', name: APP, package_id: CUSTOMER, state: 'active', scope: 'platform',
     metadata: JSON.stringify({ name: APP, label: 'Own CRM', navigation }),
@@ -160,6 +191,7 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean, setup: Ap
   for (const manifest of setup.morePackages ?? []) engine.registerApp(manifest as any);
   await engine.syncSchemas();
   if (setup.own?.loaded === 'after the vendor') await loadOwnApp(engine, protocol, setup.own.navigation);
+  if (setup.switchedOffOwn) await loadSwitchedOffOwn(engine, protocol, setup.switchedOffOwn);
   for (const id of setup.disabled ?? []) (engine as any).registry.disablePackage(id);
 
   const metadata = { get: async () => null, list: async () => [] };
@@ -410,4 +442,109 @@ describe('[#43361] a relocated navigation entry is reported once, for the app it
     expect(listedApps(r.engine)).toEqual([CUSTOMER]);
     expect(relocated(r)).toEqual({ rows: [], count: 0 });
   });
+});
+
+// [#43760] The one ledger row of a name stops every action of the name, one
+// that belongs to no object included. Read through the engine's own registry,
+// which lists a standalone action that names an object inside that object.
+describe('[#43760] a switched-off name that an action on no object uses too', () => {
+  const EXTRA = 'com.acme.u3extra';
+  const extra = (...actions: Array<Record<string, unknown>>) => ({
+    id: EXTRA, name: 'u3_extra', namespace: 'u3extra', version: '1.0.0', type: 'app', scope: 'system', actions,
+  });
+  /** Before its upgrade the vendor has the name on `u3_lead` alone. */
+  const found = async (upgraded: boolean, setup: AppSetup) => {
+    const { upgradeInput, engine } = await boot('single', upgraded, setup);
+    return { rows: upgradeInput?.payload.findings.sharedActionSwitches ?? [], upgradeInput, engine };
+  };
+  const ROW = { name: 'u3_convert', packageId: VENDOR, objects: ['u3_lead'], onNoObject: true };
+
+  it('one object and no object: the administrator is told, in each language, with no internal word', async () => {
+    const { rows, upgradeInput } = await found(false, { morePackages: [extra(action('u3_convert'))] });
+    expect(rows).toEqual([ROW]);
+    const i18n = new FileI18nAdapter({ defaultLocale: 'en' });
+    for (const [locale, data] of Object.entries(SecurityTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+    const renderer = new NotificationTextRenderer({ getData: () => undefined, getI18n: () => i18n as never });
+    const literal = { title: upgradeInput.payload.title, body: upgradeInput.payload.body };
+    const read = (locale: string) => renderer.render(upgradeInput.keyedText, literal, locale).body.split('\n').find((l: string) => l.includes('u3_convert'))!;
+    expect(read('en')).toBe("• Action 'u3_convert': you switched it off, and the name is now used on u3_lead and also by an action that belongs to no "
+      + 'object, so the one switch turns all of them off. If only one was meant, switch it back on and ask the package publishers for '
+      + 'distinct action names. Until the names differ, one of them cannot be switched off alone.');
+    for (const locale of Object.keys(SecurityTranslations)) {
+      expect(read(locale), locale).toContain('u3_lead');
+      expect(read(locale), locale).not.toMatch(/\{\{|global|standalone/i);
+      if (locale !== 'en') expect(read(locale), locale).not.toBe(read('en'));
+    }
+  });
+
+  it('two objects and no object: all are named', async () => {
+    expect((await found(true, { morePackages: [extra(action('u3_convert'))] })).rows).toEqual([{ ...ROW, objects: ['u3_contact', 'u3_lead'] }]);
+  });
+
+  it('a standalone action that names an object is counted as that object, once', async () => {
+    expect((await found(false, { morePackages: [extra({ ...action('u3_convert'), objectName: 'u3_contact' })] })).rows)
+      .toEqual([{ name: 'u3_convert', packageId: VENDOR, objects: ['u3_contact', 'u3_lead'] }]);
+    expect((await found(false, { morePackages: [extra({ ...action('u3_convert'), objectName: 'u3_lead' })] })).rows).toEqual([]);
+  });
+
+  it('CONTROL: one object alone, and a disabled package\'s action on no object, or on its own object, raise nothing', async () => {
+    expect((await found(false, {})).rows).toEqual([]);
+    expect((await found(false, { morePackages: [extra(action('u3_convert'))], disabled: [EXTRA] })).rows).toEqual([]);
+    const own = { ...extra(), objects: [{ name: 'u3extra_x', label: 'X', fields: { title: text('Title') }, actions: [action('u3_convert')] }] };
+    expect((await found(false, { morePackages: [own] })).rows).toEqual([{ name: 'u3_convert', packageId: VENDOR, objects: ['u3_lead', 'u3extra_x'] }]);
+    expect((await found(false, { morePackages: [own], disabled: [EXTRA] })).rows).toEqual([]);
+  });
+
+  it('an action on no object that launches into a disabled package is not served, so it does not count', async () => {
+    const GONE = 'com.acme.u3gone';
+    const gone = { ...extra(), id: GONE, name: 'u3_gone', namespace: 'u3gone', objects: [{ name: 'u3gone_x', label: 'X', fields: { title: text('Title') } }] };
+    const launching = extra({ ...action('u3_convert'), params: [{ name: 'p', label: 'P', objectOverride: 'u3gone_x', field: 'title' }] });
+    expect((await found(false, { morePackages: [gone, launching] })).rows).toEqual([ROW]);
+    expect((await found(false, { morePackages: [gone, launching], disabled: [GONE] })).rows).toEqual([]);
+  });
+
+  it('"no object" is the engine\'s own reading of an action\'s object', async () => {
+    const cases = [{}, { objectName: '' }, { objectName: 'global' }, { objectName: '*' }, { object: 'global' }, { objectName: '', object: 'u3_note' },
+      { objectName: 'u3_note' }, { object: 'u3_note' }, { objectName: 'global', object: 'u3_note' }];
+    for (const bound of cases) {
+      const { engine } = await boot('single', false, {});
+      const item = { ...action('u3_convert'), ...bound };
+      (engine as any).registry.registerItem('action', item, 'name');
+      const report = await collectUpgradeImpactFindings(engine as never);
+      expect(report.sharedActionSwitches, JSON.stringify(bound)).toEqual(isObjectLessActionKey(standaloneActionOwnerKey(item)) ? [ROW] : []);
+    }
+  });
+});
+
+// [#44069] A switch is a leftover only when nothing this server has bears its
+// name. An action on no object is in no object's `actions`, and a flow in none
+// either, so the registry is asked for the name itself.
+describe('[#44069] a switched-off action or flow the environment wrote is no leftover', () => {
+  const script = { label: 'Own', type: 'script', target: 'noop' };
+  const BODIES = {
+    'an action on no object': { type: 'action', body: script },
+    'an action on a shipped object': { type: 'action', body: { ...script, objectName: 'u3_lead' } },
+    'an action on an own object': { type: 'action', body: { ...script, objectName: 'u3own_note' } },
+    'a flow': { type: 'flow', body: { label: 'Own', type: 'autolaunched', nodes: [], edges: [] } },
+  } as const;
+  const HAS_THE_ITEM: Record<OwnItemKept, boolean> = {
+    'no package': true, 'enabled package': true, 'disabled package': true, 'unregistered package': true, 'uninstalled package': false,
+  };
+
+  for (const [what, item] of Object.entries(BODIES)) {
+    for (const kept of Object.keys(HAS_THE_ITEM) as OwnItemKept[]) {
+      it(`${what}, ${kept}: ${HAS_THE_ITEM[kept] ? 'nobody is told' : 'the switch is a leftover'}`, async () => {
+        const { upgradeInput, engine, logger } = await boot('single', false, { switchedOffOwn: { ...item, kept } });
+        const held = (engine as any).registry.listItems(item.type, undefined, { includeDisabledPackages: true }) as any[];
+        expect(held.some((i) => i.name === OWN_ITEM)).toBe(HAS_THE_ITEM[kept]);
+        if (HAS_THE_ITEM[kept]) {
+          expect(upgradeInput).toBeUndefined();
+          expect(logger.info.mock.calls.some(([m]: any[]) => String(m).includes('[security] upgrade impact report: every flow'))).toBe(true);
+          return;
+        }
+        expect(upgradeInput.payload.findings.orphans).toEqual([{ type: item.type, name: OWN_ITEM, packageId: CUSTOMER, switchedOff: true }]);
+        expect(upgradeInput.payload.body).toContain(`'${OWN_ITEM}': you switched it off, and no installed package ships it any more`);
+      });
+    }
+  }
 });

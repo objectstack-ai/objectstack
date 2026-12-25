@@ -76,7 +76,12 @@ export function filterNamesCurrentUser(filter: unknown, currentUserId: string | 
 type AuthoredEmptyState = NonNullable<ListViewSchema['emptyState']>;
 
 export interface ListEmptyStateProps {
-  /** The authored `emptyState.title` (`I18nLabel`), resolved here against `displayLocale`. */
+  /**
+   * The authored `emptyState.title` (`I18nLabel`), resolved here against
+   * `displayLocale`. This and the three authored members below describe a list
+   * that is empty without the reader's query: while {@link hasUserQuery} is
+   * true none of the four is drawn (objectstack#44879).
+   */
   title?: AuthoredEmptyState['title'];
   /** The authored `emptyState.message` (`I18nLabel`), resolved here against `displayLocale`. */
   message?: AuthoredEmptyState['message'];
@@ -95,11 +100,17 @@ export interface ListEmptyStateProps {
    */
   link?: AuthoredEmptyState['link'];
   /**
-   * The USER applied a query: the search box, the user-filter chips, the
-   * filter panel. Only then is the user told to adjust or clear their filters.
+   * The USER applied a query: the search box, or user-filter chips and
+   * filter-panel rows that differ from the ones the view opens with. Only then
+   * is the user told to adjust or clear their filters, and then always: the
+   * authored empty state steps aside.
    */
   hasUserQuery: boolean;
-  /** The declared filter narrows the query (see {@link hasDeclaredFilter}). */
+  /**
+   * What the view itself brings narrows the query: its declared filter (see
+   * {@link hasDeclaredFilter}), the chips or the tab it turns on, a saved
+   * view's own filter-panel rows.
+   */
   hasBaseFilter: boolean;
   /**
    * The declared filter names the signed-in user (see
@@ -142,10 +153,10 @@ export interface ListEmptyStateProps {
 }
 
 export function ListEmptyState({
-  title: authoredTitle,
-  message: authoredMessage,
-  icon,
-  link,
+  title: declaredTitle,
+  message: declaredMessage,
+  icon: declaredIcon,
+  link: declaredLink,
   hasUserQuery,
   hasBaseFilter,
   baseFilterNamesCurrentUser = false,
@@ -156,6 +167,18 @@ export function ListEmptyState({
   t,
   displayLocale,
 }: ListEmptyStateProps) {
+  // objectstack#44879 — the authored empty state says what an empty list means
+  // ("nothing waits for your approval"). A list the READER's own search or
+  // filter emptied is not that list: the records are there, and the claim would
+  // be false. So the whole authored face (title, message, icon, link) is left
+  // out while a reader's query is applied, and the list draws exactly what one
+  // that declares no `emptyState` draws. The view's own filter, default chips
+  // and default tab are not the reader's query and leave the authored face in
+  // place.
+  const authoredTitle = hasUserQuery ? undefined : declaredTitle;
+  const authoredMessage = hasUserQuery ? undefined : declaredMessage;
+  const icon = hasUserQuery ? undefined : declaredIcon;
+  const link = hasUserQuery ? undefined : declaredLink;
   // ⛔ The `Inbox` fallback stays here, at the surface — an empty state always
   // shows a glyph, and that is this surface's decision, not the icon seam's
   // (objectui#5935, maintainer ruling 2026-09-03, option C).
@@ -216,7 +239,7 @@ export function ListEmptyState({
       data-testid="empty-state-add-record"
       onClick={() => onAddRecord()}
     >
-      <Plus className="h-4 w-4 mr-1.5" />
+      <Plus className="h-4 w-4 me-1.5" />
       {t('list.addRecord')}
     </Button>
   ) : undefined;
@@ -229,7 +252,7 @@ export function ListEmptyState({
       data-testid="empty-state-clear-filters"
       onClick={() => onClearFilters()}
     >
-      <X className="h-4 w-4 mr-1.5" />
+      <X className="h-4 w-4 me-1.5" />
       {t('list.clearFilters')}
     </Button>
   ) : onClearSearch ? (
@@ -239,7 +262,7 @@ export function ListEmptyState({
       data-testid="empty-state-clear-search"
       onClick={() => onClearSearch()}
     >
-      <X className="h-4 w-4 mr-1.5" />
+      <X className="h-4 w-4 me-1.5" />
       {t('list.clearSearch')}
     </Button>
   ) : undefined;

@@ -29,6 +29,12 @@ export interface RemoteTable {
   columnCount: number;
   /** Approximate row count, when the driver can supply it cheaply. */
   rowCountEstimate?: number;
+  /**
+   * The remote column an import saves as the object's `organization_id` field
+   * by its own name, when the table has one. Imported with no
+   * {@link ImportObjectOpts.organizationScope}, such a table is walled by it.
+   */
+  organizationColumn?: string;
 }
 
 /**
@@ -61,6 +67,30 @@ export interface ObjectDraft {
   definition: Record<string, unknown>;
   /** Rendered TypeScript source for an `*.object.ts` file. */
   source: string;
+  /**
+   * The drafted fields over the remote table's primary key, in column order;
+   * empty when the introspection reported none. For a composite key a driver
+   * may report only the first column, so treat the list as a lower bound.
+   * Where the caller named the key ({@link GenerateDraftOpts.primaryKey}), the
+   * fields over the caller's columns instead. Absent from a producer that does
+   * not read keys.
+   */
+  primaryKey?: string[];
+  /**
+   * By field name, the digits a numeric column declares: 12 and 2 for a
+   * `decimal(12,2)`, a `scale` of 0 for a whole number. Said beside
+   * `definition` and not in it: a field that declares digits refuses a write
+   * that needs more of them, and that is the author's to choose. A field is
+   * absent where its column declares none, or ones a field cannot declare.
+   */
+  digits?: Record<string, { precision?: number; scale: number }>;
+  /**
+   * By field name, a number no value of the column is below, for a 16- or
+   * 32-bit integer column. PostgreSQL refuses a comparison with a number the
+   * column cannot hold, so a caller that filters from the bottom starts here.
+   * For a field that is absent nothing is claimed.
+   */
+  lowest?: Record<string, number>;
   /** Columns whose mapping is lossy or unknown, surfaced for human review. */
   review: Array<{ column: string; remoteType: string; note: string }>;
 }
@@ -79,6 +109,27 @@ export interface ImportObjectOpts extends GenerateDraftOpts {
    * the datasource must also set `external.allowWrites`, ADR-0015 Gate 3).
    */
   writable?: boolean;
+  /**
+   * Whose rows the remote table holds, saved as the object's organization
+   * scope (ADR-0015 §10). A deployment under the `isolated` or `group` tenancy
+   * posture needs one on every external object:
+   *
+   *  - `'shared'`: every organization reads the same rows. The object is saved
+   *    with `tenancy: { enabled: false }`, and the review names the table's own
+   *    organization column when it has one.
+   *  - `{ column }`: the remote column that holds each row's organization id.
+   *    It is imported as the object's `organization_id` field, so a member
+   *    reads only the rows of the organization they act in or, under `group`,
+   *    of the organizations they belong to.
+   *
+   * Refused, and nothing is saved: a value that is neither form, a column that
+   * is not among the imported ones, and a `rename` that gives the column
+   * another field name.
+   *
+   * Omitted, the object states only what its columns state: a remote
+   * `organization_id` column is imported as that field.
+   */
+  organizationScope?: 'shared' | { column: string };
 }
 
 /** Outcome of importing a remote table as a live federated object. */

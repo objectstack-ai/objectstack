@@ -887,6 +887,9 @@ function describedMapValue(value: unknown): string {
   return Array.isArray(value) ? 'an array' : `a ${typeof value}`;
 }
 
+/** The specifier types whose value is a number. */
+const NUMERIC_TYPES: ReadonlySet<string> = new Set(['number', 'slider']);
+
 /** The declared `type` of one specifier key, or `''` when the manifest declares no such key. */
 function declaredTypeOf(manifest: SettingsManifest, key: string): string {
   const spec = (manifest.specifiers ?? []).find((s) => s.key === key);
@@ -1687,8 +1690,13 @@ export class SettingsService {
     const envRaw = this.env[envName];
     if (typeof envRaw !== 'string') return null;
 
-    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`).
-    const value = coerceEnvValue(envRaw, this.defaultOf(reg, key));
+    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`). A
+    // number row that declares no default is still a number: without the type
+    // it declares, its variable would be served as text.
+    const value = coerceEnvValue(
+      envRaw,
+      this.defaultOf(reg, key) ?? (NUMERIC_TYPES.has(declaredTypeOf(reg.manifest, key)) ? 0 : undefined),
+    );
 
     // Families are judged in the SAME order `validatePatch` judges them —
     // options (when no domain is declared) → pattern → valueDomain → bounds —
@@ -4007,7 +4015,14 @@ export class SettingsService {
       // so a script, a migration or AI-authored bootstrap code could write
       // `provider: 'sendgrid'` into a namespace that has no such provider and
       // the write would succeed silently, leaving each consumer to improvise.
-      if (!empty && OPTION_BEARING_TYPES.has(type) && !domain) {
+      //
+      // A blank STRING is judged here as it is under a value domain below: it
+      // is a value the table does not offer (unless the table offers it), and
+      // left unjudged it was stored as the effective override, so
+      // `audience_posture: ''` answered 200 while any other unknown value was
+      // refused. The clear is `null`, which is what the console sends.
+      const blankChoice = typeof value === 'string' && empty;
+      if ((!empty || blankChoice) && OPTION_BEARING_TYPES.has(type) && !domain) {
         // The table a registered option source serves, else the declared one
         // (see `optionTableOf`).
         const { allowed, sourced, judge } = this.optionTableOf(namespace, key, declaredOptionValues(spec.options));
@@ -4029,7 +4044,9 @@ export class SettingsService {
             // any specifier — so never echo the rejected value for a key whose
             // contents are held encrypted, in a message that lands in logs.
             const secret = reg.encryptedKeys.has(key);
-            const got = secret ? '' : ` Received '${String(offending)}'.`;
+            const got = blankChoice
+              ? ' Received a blank value; send null to clear the setting.'
+              : secret ? '' : ` Received '${String(offending)}'.`;
             errors.push({
               field: key,
               code: 'invalid_option',

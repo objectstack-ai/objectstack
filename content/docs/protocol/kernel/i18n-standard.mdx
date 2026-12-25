@@ -234,12 +234,14 @@ Fallback to: en (system default) ✓
 
 The "system default" step is the stack's **declared** fallback
 (`i18n.fallbackLocale`, else `defaultLocale`), never a literal `en`. For
-metadata labels one more rule applies (#15711, #33634): the inline `label:`
+metadata labels one more rule applies: the inline `label:`
 authored on the metadata **is** the source locale's text (`sourceLocale`, else
 `defaultLocale`), so a request for that locale stops at the authored label
 without consulting any other locale's bundle — a `zh-CN` workspace with a courtesy `en` bundle serves
-Chinese to `zh-CN` and English to `en`. And the step is taken only for metadata
-whose own package declares `i18n` (#43800): the labels of a package without it
+Chinese to `zh-CN` and English to `en`. A request for the same language in
+another script or region (`zh-TW` there) reads its own bundle, then that Chinese
+text, before `en`. And the step is taken only for metadata
+whose own package declares `i18n`: the labels of a package without it
 read the requested locale, then the authored label. The packages of one
 artifact share its block unless one carries its own, and metadata that belongs to
 no package reads like a package without a block. See
@@ -292,7 +294,7 @@ For the props that have no bundle key at all, the map is the **only**
 localisation route — a document localised that way is fully localised.
 
 **A report's `label` and `description` and a dashboard widget's `title` keep
-their map entry over the bundle at the `/meta` boundary** (objectstack#36373).
+their map entry over the bundle at the `/meta` boundary**.
 These props have a bundle key too, so `translateReport` and
 `translateDashboard` decide between the two. The map's entry for the requested
 locale is the one the panel writes for that locale — the exact tag, then an
@@ -308,13 +310,13 @@ therefore still takes a package's translation updates, and a map an admin
 edited in one language serves that edit while every other language reads its
 bundle text. This is how the report and widget panels store an edit made in a
 non-default language: `{ default: SOURCE, 'zh-CN': EDIT }`, the source text
-untouched. Dataset members are not covered: `translateDataset` keeps ADR-0149's
+untouched. Dataset members are not covered: `translateDataset` keeps its
 bundle-first order.
 
 **A map is never extracted, and no bundle key is synthesised for one.**
 `os i18n extract` scaffolds no row for a map and no key family exists for one;
 in particular **no key is derived from a node's position in the component
-tree** (maintainer ruling 2026-09-03, #14749), because an array index promoted
+tree**, because an array index promoted
 to a bundle key would turn reordering two sibling components into a silent,
 all-green swap of their translations. The cost falls on the author: a
 translator working from the bundles will not find a map's strings, so every
@@ -410,8 +412,8 @@ the bundle it already carries.
   `o.` (with `app`, `nav`, `dashboard`, `_globalOptions`, `_meta`) was once
   documented here for runtime-authored translations. No resolver ever read it,
   so translations authored in that shape saved successfully and rendered
-  nothing. It was removed in #3778, which rejected those ten keys at the
-  metadata door; #4001 closed both shapes entirely, so **any** undeclared key
+  nothing. It was removed, and those ten keys are rejected at the
+  metadata door; both shapes are now closed entirely, so **any** undeclared key
   is now rejected in a runtime item and in a file-authored bundle alike, with
   the retired ones still naming the group to use instead. Author everything —
   files and runtime items alike — under `objects.`.
@@ -525,7 +527,7 @@ One locale of a bundle, as JSON — the same groups a `TranslationData` declares
 }
 ```
 
-Three rules the shape enforces, all of them closed since #4001:
+Three rules the shape enforces:
 
 - **The top level is the declared group set and nothing else** — `objects`,
   `picklists`, `apps`, `messages`, `globalActions`, `dashboards`, `datasets`,
@@ -886,8 +888,7 @@ context.i18n.formatNumber(smallNumber, {
 ## Plugin Integration
 
 Translations are **metadata**, declared on the stack — not manifest entries.
-(The former `contributes.translations` manifest key was removed in v17 (#10724,
-ADR-0049): no loader ever read its `{ locale, path }` entries, so a manifest
+(The former `contributes.translations` manifest key was removed in v17: no loader ever read its `{ locale, path }` entries, so a manifest
 that still carries it now fails the parse with the upgrade prescription.)
 
 A package declares a translation bundle and registers it in its stack's
@@ -1032,7 +1033,7 @@ with nothing dotted stored on the metadata at all.
   paired it with a per-namespace bundle file (`i18n/en/account.json`) holding
   `{ "fields": { "name": "Account Name" } }`. Neither half is read by anything:
   `TranslationDataSchema` rejects `label` / `fields` / `list` / `industries` as
-  top-level groups at both authoring doors (#4001), and the file adapter loads
+  top-level groups at both authoring doors, and the file adapter loads
   only `<locale>.json` from `localesDir`, so a per-namespace subdirectory
   registers no locale at all. A label authored that way rendered its own raw
   dotted key on screen, in every locale — the same failure the retired
@@ -1222,7 +1223,7 @@ beneath an action entry are judged the same way under either.
 An unresolvable key is an **error**, not a warning: `os validate`, `os lint` and
 `os compile` each report it as `translation-target-unknown` and exit non-zero, so
 a bundle key naming a surface the metadata no longer declares fails the run (it
-was a warning until #16310). Nothing *crashes* — the string simply renders in its
+was a warning in earlier releases). Nothing *crashes* — the string simply renders in its
 source locale while every neighbouring label resolves, so the app looks translated
 and one field does not — but that is what earns the error rather than excusing it:
 the orphan key stays a confident-looking grep hit, in every locale, for a surface
@@ -1266,8 +1267,8 @@ before any lint runs.)
 **Design intent — not yet implemented.** `i18n.translationService` is **not** a
 recognized key on `TranslationConfigSchema`
 (`packages/spec/src/system/translation.zod.ts`), and no auto-translate provider
-integration ships today. The snippet below describes planned behaviour — since
-#4001 the config shape is closed, so copying it into a real `defineStack` is a
+integration ships today. The snippet below describes planned behaviour — the
+config shape is closed, so copying it into a real `defineStack` is a
 build-time rejection rather than a key silently dropped on the floor.
 </Callout>
 

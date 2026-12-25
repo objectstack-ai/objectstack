@@ -97,8 +97,9 @@ function bootRest() {
     };
     const server = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn() };
     const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
-    // `isSystem` clears the capability gates that run before the query is read.
-    (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1' });
+    // `isSystem` clears the capability gates that run before the query is read,
+    // and `studio.access` the `package` type's, which reads the held set alone.
+    (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1', systemPermissions: ['studio.access'] });
     rest.registerRoutes();
     const route = (path: string) => (rest as any).getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
     return { protocol, route };
@@ -122,6 +123,12 @@ async function drive(door: MetaQueryArityDoor, query: Record<string, unknown>) {
     return { protocol, status: res.statusCode, body: res.json.mock.calls.at(-1)?.[0] };
 }
 
+/** The list reads that named a package, as `[type, packageId]`, in call order. */
+const packagesRead = (protocol: any): Array<[string, unknown]> =>
+    protocol.getMetaItems.mock.calls
+        .filter(([input]: any) => input.packageId !== undefined)
+        .map(([input]: any) => [input.type, input.packageId]);
+
 describe('RestServer refuses exactly the names the shared list declares, door by door', () => {
     it.each(DOORS.flatMap((door) => META_QUERY_ARITY_DOORS[door].map((name) => [door, name] as const)))(
         '%s door: a repeated `%s` answers the nested 400 before any protocol read',
@@ -137,8 +144,8 @@ describe('RestServer refuses exactly the names the shared list declares, door by
     it('preserves one value on each door: it reaches the protocol as the string', async () => {
         expect((await drive('list', { package: ['com.acme'] })).protocol.getMetaItems.mock.calls[0][0])
             .toMatchObject({ packageId: 'com.acme' });
-        expect((await drive('book-tree', { package: 'com.acme' })).protocol.getMetaItems.mock.calls[0][0])
-            .toMatchObject({ packageId: 'com.acme' });
+        // The tree picks its book by the package; its other reads are env-wide.
+        expect(packagesRead((await drive('book-tree', { package: 'com.acme' })).protocol)).toEqual([['book', 'com.acme']]);
         expect((await drive('drafts', { package: 'com.acme', type: ['view'] })).protocol.listDrafts)
             .toHaveBeenCalledWith({ packageId: 'com.acme', type: 'view' });
         // The state read reaches its engine seam with one `from`; this RestServer
@@ -205,10 +212,11 @@ describe('a BRACKETED `package` key on the two arity doors that read `package`',
     );
 
     it('RestServer: the plain spelling still scopes, and an absent one reads every package (controls)', async () => {
-        for (const door of ['list', 'book-tree'] as const) {
-            expect((await drive(door, { package: 'com.acme' })).protocol.getMetaItems.mock.calls[0][0])
-                .toMatchObject({ packageId: 'com.acme' });
-            expect((await drive(door, {})).protocol.getMetaItems.mock.calls[0][0].packageId).toBeUndefined();
+        for (const [door, type] of [['list', 'view'], ['book-tree', 'book']] as const) {
+            expect(packagesRead((await drive(door, { package: 'com.acme' })).protocol)).toEqual([[type, 'com.acme']]);
+            const { protocol } = await drive(door, {});
+            expect(protocol.getMetaItems).toHaveBeenCalled();
+            expect(packagesRead(protocol)).toEqual([]);
         }
     });
 });

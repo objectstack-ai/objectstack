@@ -39,17 +39,16 @@
  *     panel has unsaved edits, pinned in `LineItemsPanel.dirtyReloadHold-10712`),
  *     so that row's trigger is a save whose reload fails.
  *
- * The owner is written wherever the rows are written. A grid offered with no
- * adapter (the load declines before any fetch) holds rows nobody loaded; a line
- * typed into it takes the parent on screen as its owner at the edit, so the
- * first parent whose load later fails cannot adopt it as its own (the
- * adapter-less row below).
+ * The owner is written with a load's commit alone. Until one has landed for the
+ * parent on screen the panel takes no line at all (objectstack#45161), so no
+ * line exists that a later parent could adopt (the first-failure and the
+ * adapter-less rows below).
  *
  * Rendered through the real `SchemaRenderer` and this package's own
  * registration of `record:line_items`. Every `find` and every `batchTransaction`
  * returns a promise the test settles by hand, so each assertion is made in the
- * state it names. The banner is read through the message the adapter threw; the
- * placeholder through its test id, never its wording.
+ * state it names. A failure is read through the message the server answered; what
+ * stands in the grid's place through its test id, never its wording.
  *
  * The panel's `save` carries the same refusal as the Save button, on the
  * function itself. No row here reaches it: the button and the function read the
@@ -145,32 +144,27 @@ async function settle(fn: () => void) {
 
 const answerLines = (read: LinesRead, ...lines: Array<{ id: string; label: string }>) =>
   settle(() => read.resolve({ data: lines }));
-const fail = (read: Deferred<any>, message: string) => settle(() => read.reject(new Error(message)));
+/** The server answered: its words are shown (a request without an answer has none to show). */
+const fail = (read: Deferred<any>, message: string) =>
+  settle(() => read.reject(Object.assign(new Error(message), { httpStatus: 503 })));
 
 /** The grid's line inputs (it draws no trailing entry row, objectstack#35507). */
 const lineInputs = () =>
   Array.from(document.body.querySelectorAll('input[aria-label="Line"]')) as HTMLInputElement[];
 /** The lines the grid draws (a blank one is not counted). */
 const shownLines = () => lineInputs().map((input) => input.value).filter((value) => value !== '');
-/** Press the grid's Add once it is drawn, and wait for the new line. */
-const addLine = async () => {
-  const add = await waitFor(() => {
-    const el = document.body.querySelector('[data-testid="line-items-add"]') as HTMLButtonElement | null;
-    if (!el) throw new Error('grid not drawn yet');
-    return el;
-  });
-  const before = lineInputs().length;
-  await settle(() => { fireEvent.click(add); });
-  await waitFor(() => expect(lineInputs().length).toBeGreaterThan(before));
-};
+/** The grid's Add, or null when it offers none. */
+const addButton = () => document.body.querySelector('[data-testid="line-items-add"]');
 const saveButton = () =>
   Array.from(document.body.querySelectorAll('button')).find((b) => /^(Save|Saving…)$/.test(b.textContent ?? '')) as
     | HTMLButtonElement
     | undefined;
 /** Whether the panel's banner reports `message` (the text the adapter threw). */
 const bannerShows = (message: string) =>
-  Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === message);
-const placeholder = () => document.body.querySelector('[data-testid="line-items-held-for-another-parent"]');
+  Array.from(document.body.querySelectorAll('p, [data-testid="md-lines-load-failed"] span')).some((el) => el.textContent === message);
+/** What stands in the grid's place: the failed read's notice, or the placeholder when no read was sent. */
+const placeholder = () =>
+  document.body.querySelector('[data-testid="md-lines-load-failed"], [data-testid="line-items-held-for-another-parent"]');
 
 async function editFirstLine(to: string) {
   await act(async () => {
@@ -253,23 +247,21 @@ describe('LineItemsPanel refuses the lines it holds for another parent (objectui
     expect(dataSource.batchTransaction).not.toHaveBeenCalled();
   });
 
-  it('a line added under a FIRST load that failed, then a swap to p2 whose load fails: the added line is not drawn under p2 and Save is off', async () => {
+  it('a FIRST load that failed takes no line, and neither does p2 after a swap whose load fails: nothing to adopt, Save off', async () => {
     const { dataSource, lineReads } = makeLinesDataSource();
     const view = mount(dataSource, linesBlock());
     await fail(await nth(lineReads, 1), 'p1 load failed');
     await waitFor(() => expect(bannerShows('p1 load failed')).toBe(true));
-    // The first failure leaves the empty grid on screen, as before this card.
-    // A line added and typed into it is p1's.
-    await addLine();
-    await editFirstLine('new p1 line');
-    await waitFor(() => expect(shownLines()).toEqual(['new p1 line']));
-    expect(saveButton()?.disabled).toBe(false);
+    // Until objectstack#45161 an empty grid stood here, and a line added to it
+    // had to be kept from p2.
+    expect(addButton(), 'a line could be added over lines that were not read').toBeNull();
+    expect(saveButton()?.disabled).toBe(true);
 
     view.rerender(linesBlock({ parentId: 'p2' }));
     await fail(await nth(lineReads, 2), 'p2 load failed');
     await waitFor(() => expect(bannerShows('p2 load failed')).toBe(true));
 
-    expect(shownLines(), 'a line added under p1 was drawn under p2').toEqual([]);
+    expect(addButton()).toBeNull();
     expect(placeholder()).toBeTruthy();
     expect(saveButton()?.disabled).toBe(true);
     await clickSave();
@@ -277,25 +269,24 @@ describe('LineItemsPanel refuses the lines it holds for another parent (objectui
     expect(dataSource.batchTransaction).not.toHaveBeenCalled();
   });
 
-  it('a line typed under an adapter-less mount on p1, a swap to p2 with no adapter, then the adapter arrives and p2’s load fails: no line drawn under p2, Save off, no batch', async () => {
+  it('an adapter-less mount on p1 takes no line, nor does p2; the adapter arrives and p2’s load fails: no line drawn under p2, Save off, no batch', async () => {
     const { dataSource, lineReads } = makeLinesDataSource();
     const tree = (b: Record<string, unknown>, ds: unknown) => (
       <SchemaRendererProvider dataSource={ds as any}>
         <SchemaRenderer schema={b as any} />
       </SchemaRendererProvider>
     );
-    // No adapter: the load declines before any fetch and the panel offers its
-    // empty grid for p1. A line added there is p1's.
+    // No adapter: the load declines before any fetch and the panel draws its
+    // empty grid for p1. p1's lines were not read, so it takes none.
     const view = render(tree(linesBlock(), null));
-    await addLine();
-    await editFirstLine('typed under p1');
-    await waitFor(() => expect(shownLines()).toEqual(['typed under p1']));
+    await waitFor(() => expect(document.body.querySelector('table')).toBeTruthy());
+    expect(addButton(), 'a line could be added with nothing to read p1’s lines with').toBeNull();
     expect(dataSource.find).not.toHaveBeenCalled();
 
     // The host moves to p2, still with no adapter.
     view.rerender(tree(linesBlock({ parentId: 'p2' }), null));
     await settle(() => {});
-    expect(shownLines(), 'a line typed under p1 was drawn under p2 before any load').toEqual([]);
+    expect(addButton()).toBeNull();
     expect(saveButton()?.disabled).toBe(true);
 
     // The adapter arrives, and p2's load fails.
@@ -305,7 +296,8 @@ describe('LineItemsPanel refuses the lines it holds for another parent (objectui
     await fail(first, 'p2 load failed');
     await waitFor(() => expect(bannerShows('p2 load failed')).toBe(true));
 
-    expect(shownLines(), 'a line typed under p1 was adopted by p2').toEqual([]);
+    expect(shownLines()).toEqual([]);
+    expect(addButton()).toBeNull();
     expect(placeholder()).toBeTruthy();
     expect(saveButton()?.disabled).toBe(true);
     await clickSave();
@@ -396,15 +388,15 @@ describe('what the rule leaves alone (objectui#10740 controls)', () => {
     expect(saveButton()?.disabled).toBe(false);
   });
 
-  it('a FIRST load that fails draws the banner and the empty grid, as before', async () => {
+  it('a FIRST load that fails draws the failure in the grid’s place, and no grid (objectstack#45161)', async () => {
     const { dataSource, lineReads } = makeLinesDataSource();
     mount(dataSource, linesBlock());
     await fail(await nth(lineReads, 1), 'p1 load failed');
     await waitFor(() => expect(bannerShows('p1 load failed')).toBe(true));
 
-    expect(placeholder()).toBeNull();
-    // The grid is on screen (its Add button), and no line is.
-    await waitFor(() => expect(document.body.querySelector('[data-testid="line-items-add"]')).not.toBeNull());
+    expect(placeholder()).toBeTruthy();
+    expect(document.body.querySelector('table')).toBeNull();
+    expect(addButton()).toBeNull();
     expect(lineInputs()).toHaveLength(0);
     expect(shownLines()).toEqual([]);
     expect(saveButton()?.disabled, 'a clean panel offered Save').toBe(true);

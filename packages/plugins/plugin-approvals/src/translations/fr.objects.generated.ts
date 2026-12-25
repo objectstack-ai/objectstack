@@ -432,6 +432,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Mettre fin à la délégation",
+        successMessage: "La délégation se termine désormais au moment que vous avez défini.",
+        params: {
+          valid_until: {
+            helpText: "La nouvelle fin doit être antérieure à la fin actuelle. Pour retirer une délégation qui n’a pas encore commencé, supprimez-la."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

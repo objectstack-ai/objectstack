@@ -287,7 +287,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上级邮箱",
-            helpText: "可选。此人上级的邮箱地址，须是本环境中的用户。"
+            helpText: "可选。此人上级的邮箱地址，须是本系统中的用户。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其环境和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。你在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "你已退出该组织"
       }
     },
@@ -982,7 +982,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成员",
-        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。",
+        confirmText: "要将该成员移出组织吗？移除后其将失去对该组织所有资源的访问权限。其在该组织的 API 密钥、日历链接和已连接的应用将永久失效，重新加入后需要重新设置。",
         successMessage: "成员已移除"
       },
       transfer_ownership: {
@@ -1347,7 +1347,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。在该单元任职的人仍保留其岗位带来的权限；如需收回，请在该岗位分配上设置“失效时间”，或移除该分配。"
       },
       effective_from: {
         label: "生效时间",
@@ -1422,13 +1422,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
+        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
-        label: "生效时间"
+        label: "生效时间",
+        help: "该成员关系从何时起生效。在此之前它不给予任何权限：没有按单元的记录访问，看不到共享给该单元的记录，也不参与该单元的队列和审批步骤。已经生效的请留空。"
       },
       effective_to: {
-        label: "失效时间"
+        label: "失效时间",
+        help: "该成员关系从何时起失效。此后它不再给予任何权限：没有按单元的记录访问，看不到共享给该单元的记录，也不再参与该单元的队列和新的审批请求。由规则共享的记录会在几分钟内随之收回，已经发起的审批请求仍留在原审批人处。请先移交该人员的记录：这些记录将不再算该单元的。"
       },
       created_at: {
         label: "创建时间"
@@ -1808,7 +1810,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名称",
-        help: "创建链接时日历视图的名称；日历应用把它显示为日历名称。"
+        help: "日历视图的名称，按链接所有人的语言显示；日历应用把它显示为日历名称。"
       },
       object_name: {
         label: "对象",
@@ -3641,6 +3643,92 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "账号邮件",
+    pluralLabel: "账号邮件",
+    description: "外发账号邮件日志：与个人而非组织有关的验证、密码重置和登录邮件",
+    fields: {
+      id: {
+        label: "邮件 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "传输层分配的 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "发件人"
+      },
+      to_addresses: {
+        label: "收件人",
+        help: "以逗号分隔的收件人地址"
+      },
+      cc_addresses: {
+        label: "抄送"
+      },
+      bcc_addresses: {
+        label: "密送"
+      },
+      reply_to: {
+        label: "回复地址"
+      },
+      subject: {
+        label: "主题"
+      },
+      body_text: {
+        label: "正文（文本）"
+      },
+      body_html: {
+        label: "正文（HTML）"
+      },
+      headers_json: {
+        label: "邮件头（JSON）",
+        help: "发送邮件时随附的自定义邮件头，以 name → value 的 JSON 对象存储。两种投递模式下都会写入（它既是投递输入，也是审计证据）。在该列出现之前写入的行没有此值，读回时按「无自定义邮件头」处理。"
+      },
+      attachments_json: {
+        label: "附件（JSON）",
+        help: "附件的 JSON 数组，元素形状为 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 预算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合计原始大小 256 KiB —— 最坏约 350 KB 的 base64）以内的内容以 base64 存放在 `inline`；超出的内容存入 file-storage 能力，元素改为携带 `storageKey`，因此两种情况下行体积都有界。filename/contentType/size/hash 是**永久**审计证据；行外内容属于投递工件，在行到达终态并经过宽限窗后被删除，届时 `storageKey` 由 `contentReclaimedAt` 取代。"
+      },
+      status: {
+        label: "状态",
+        help: "生命周期状态——邮件提交发送时即进入排队，早于首次投递尝试",
+        options: {
+          queued: "排队中",
+          sent: "已发送",
+          logged: "仅记录（未投递）",
+          failed: "失败"
+        }
+      },
+      error: {
+        label: "错误",
+        help: "status=failed 时的传输错误信息"
+      },
+      attempt_count: {
+        label: "尝试次数",
+        help: "服务执行的投递尝试次数"
+      },
+      sent_at: {
+        label: "发送时间",
+        help: "当状态切换为 `sent` 时设置"
+      },
+      related_object: {
+        label: "关联对象",
+        help: "关联记录的对象名称（例如 lead、opportunity）"
+      },
+      related_id: {
+        label: "关联记录",
+        help: "related_object 中的记录 ID"
+      },
+      sent_by: {
+        label: "发送人"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      }
+    }
+  },
   sys_email_template: {
     label: "邮件模板",
     pluralLabel: "邮件模板",
@@ -3985,6 +4073,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失败原因"
+      },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "行结果（样本）",
@@ -4680,6 +4772,274 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "更新时间"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "迁移日志条目",
+    pluralLabel: "迁移日志",
+    description: "迁移执行的只追加记录：哪些分块已提交，哪些已补偿，以及被中止的执行停在哪里。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "执行 ID",
+        help: "标识某个计划的一次执行。每行由（run_id, seq）唯一确定。"
+      },
+      seq: {
+        label: "序号",
+        help: "单次执行内从 0 开始递增的序号。先后顺序以它为准：created_at 在时钟精度较低时可能相同，也可能有偏差，因此恢复时从不按它排序。"
+      },
+      kind: {
+        label: "类型",
+        help: "事件类型。参见 @objectstack/spec/system 中的 MIGRATION_JOURNAL_KINDS。",
+        options: {
+          run_started: "执行已开始",
+          chunk_started: "分块已开始",
+          chunk_done: "分块已完成",
+          compensated: "已补偿",
+          run_done: "执行已完成",
+          run_failed: "执行失败"
+        }
+      },
+      migration_id: {
+        label: "迁移 ID",
+        help: "本次执行所属的具名迁移（如有），对应 sys_migration.id。"
+      },
+      plan_hash: {
+        label: "计划哈希",
+        help: "仅「执行已开始」事件：计划结构的哈希。恢复执行时若计划哈希不同，会被拒绝，因为按旧日志恢复已改动的计划，会套用日志从未记录过的分块边界。"
+      },
+      chunk_index: {
+        label: "分块序号",
+        help: "「分块已开始」「分块已完成」「已补偿」事件：该分块在本次执行中的序号。"
+      },
+      attempt: {
+        label: "尝试",
+        help: "产生此事件的是第几次尝试。大于 1 表示上一次的结果未知，回调被要求先按自然键复查，再重新写入。"
+      },
+      detail: {
+        label: "详情（JSON）",
+        help: "JSON 内容：「执行已开始」时为分块计划，「执行失败」或补偿失败时为错误信息。"
+      },
+      created_at: {
+        label: "创建时间",
+        help: "系统时钟时间，供人查看记录时参考。先后顺序不以它为准，以 seq 为准。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "元数据启用状态",
+    pluralLabel: "元数据启用状态",
+    description: "元数据工件的启用台账：启用状态被改为非默认值的工件各占一行。没有对应行表示默认状态，即启用。软件包自带的工件，以及在本系统中创建的岗位和权限集，都记录在这里。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "元数据类型",
+        help: "工件的注册类型（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名称",
+        help: "工件的机器名称。"
+      },
+      package_id: {
+        label: "软件包",
+        help: "提供该工件的软件包。留空表示没有软件包提供它，即在本系统中创建的条目。"
+      },
+      active: {
+        label: "启用",
+        help: "该工件在此范围内是否启用。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "受信任的密钥",
+    pluralLabel: "受信任的密钥",
+    description: "本环境认可其插件工件签名的发布者公钥。仅存公钥，由 `os plugin trust` 写入。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "密钥 ID",
+        help: "签名中指明的密钥 ID（`ed25519:KEYID:SIG`，由 `os plugin sign --key-id` 设置）。在本环境中唯一且永不重复使用，已撤销的行也算在内。"
+      },
+      public_key: {
+        label: "公钥",
+        help: "Ed25519 公钥，SPKI PEM 格式。绝不是私钥。"
+      },
+      fingerprint: {
+        label: "指纹",
+        help: "密钥 SPKI DER 字节的 sha256：`sha256:` 加 64 位小写十六进制数字。"
+      },
+      source: {
+        label: "来源",
+        help: "密钥的来源。`local`：在本主机上通过 `os plugin trust add` 添加。`platform` 和 `cloud` 预留给从市场签名链缓存的密钥，目前没有任何功能写入。",
+        options: {
+          local: "本地",
+          platform: "平台",
+          cloud: "云端"
+        }
+      },
+      status: {
+        label: "状态",
+        help: "启用（`active`）的密钥用于验证插件签名；已撤销（`revoked`）的密钥会被按名拒绝，且不会重新启用。",
+        options: {
+          active: "启用",
+          revoked: "已撤销"
+        }
+      },
+      added_by: {
+        label: "添加者",
+        help: "谁添加了该密钥：对于 `local` 密钥，是执行 `os plugin trust add` 的操作系统账号。"
+      },
+      added_at: {
+        label: "添加时间",
+        help: "密钥添加到本环境的时间。"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      }
+    },
+    _views: {
+      all: {
+        label: "全部受信任的密钥"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "生命周期状态",
+    pluralLabel: "生命周期状态",
+    description: "定期任务的时钟状态：每个任务在此数据存储上已处理到的时间。每个时钟一行。",
+    fields: {
+      id: {
+        label: "时钟 ID",
+        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理，`sharing_passed_dates` 是在业务单元成员关系和岗位分配的日期到点时使其生效的任务。每个时钟一行。"
+      },
+      last_swept_at: {
+        label: "上次清理时间",
+        help: "`lifecycle`：上一次清理在此数据存储上无策略错误完成的时间；如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。`sharing_passed_dates`：在此时间之前到点的日期均已处理。"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "回收站条目",
+    pluralLabel: "回收站",
+    description: "每次删除操作一个条目：保存被删除的行，直到清除期限为止，以便按原 ID 恢复。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "条目 ID。每次删除操作一个条目。"
+      },
+      object_name: {
+        label: "对象",
+        help: "删除操作所针对的对象，即级联集合的主记录所属对象。"
+      },
+      record_id: {
+        label: "记录 ID",
+        help: "删除操作所针对记录的 ID，恢复后保持不变。"
+      },
+      record_count: {
+        label: "行数",
+        help: "快照包含的行数：主记录及其级联删除的明细。"
+      },
+      snapshot: {
+        label: "快照",
+        help: "删除时的级联集合：先是主记录，然后按级联顺序是其明细，再加上删除时被置空的 set_null 引用。不包含密钥通道的引用。"
+      },
+      deleted_by: {
+        label: "删除者",
+        help: "删除这些行的主体。每个人可以恢复自己删除的条目。"
+      },
+      deleted_at: {
+        label: "删除时间",
+        help: "删除操作在级联遍历之前开始的时间：即开始采集的时刻，而不是条目写入的时刻。"
+      },
+      retention_days: {
+        label: "保留期（天）",
+        help: "删除时由保留期解析器给出的天数，没有时取配置的默认值：正整数。"
+      },
+      purge_after: {
+        label: "清除期限",
+        help: "清除期限，删除时按 deleted_at 加 retention_days 写入。在此之前不会清除任何条目。"
+      },
+      organization_id: {
+        label: "组织",
+        help: "条目所保存记录的所属组织。删除该组织会同时删除其条目。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "已写入的种子键",
+    pluralLabel: "已写入的种子键",
+    description: "哪些已声明的种子行已写入本组织，每个种子键一行：某行被删除后，重放种子数据时不会再次插入已记录的键。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "对象",
+        help: "该键所属的种子数据对象。"
+      },
+      seed_key: {
+        label: "种子键",
+        help: "种子行的自然键：其数据集的 externalId 字段名，以及匹配该行时所用的值，以 JSON 编码（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "组织",
+        help: "种子行写入的组织。删除该组织会同时删除其行。"
+      },
+      created_at: {
+        label: "写入时间",
+        help: "种子加载器首次在本组织中记录该键的时间。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "保存回执",
+    pluralLabel: "保存回执",
+    description: "一次保存是否已存入，每次保存一行：用同一个键再次发送的保存由它作答，不会重复存入。键中的用户是写入授权所依据的用户：API 密钥的所有者，或智能体所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "组织、用户与保存键的哈希值。"
+      },
+      state: {
+        label: "状态",
+        help: "该次保存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "内容指纹",
+        help: "所发送内容的哈希值。同一个键配上不同内容会被拒绝。"
+      },
+      result: {
+        label: "结果",
+        help: "该次保存写入的记录，按对象、ID 和操作以 JSON 列出，不含字段值。"
+      },
+      created_at: {
+        label: "创建时间",
+        help: "该次保存开始的时间。"
       }
     }
   },

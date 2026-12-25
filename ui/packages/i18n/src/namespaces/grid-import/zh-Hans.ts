@@ -105,7 +105,7 @@ const zh = {
       legacyFallbackNotice: '已通过兼容模式导入：当前连接不支持服务端导入接口，因此所有值均以文本写入，未做服务端类型转换。请升级后端/客户端以获得完整的导入支持（类型转换与关联查找）。',
       required: '必填',
       invalidType: '{{type}} 格式无效',
-      legacyReferenceBlocked: '导入已阻止：{{fields}} 是关联字段，需要服务端导入接口把名称解析为记录 ID，而当前连接不支持。按纯文本导入会写坏数据。请升级后端/客户端，或取消这些列的映射后再导入。',
+      legacyReferenceBlocked: '导入已阻止：{{fields}}是关联字段，需要服务端导入接口把名称解析为记录 ID，而当前连接不支持。按纯文本导入会写坏数据。请升级后端/客户端，或取消这些列的映射后再导入。',
       // 自动匹配（Airtable 风格）
       autoMatched: '自动匹配',
       autoMatchedSummary: '已自动匹配 {{count}} 列 — 请在下方检查并调整。',
@@ -128,6 +128,7 @@ const zh = {
       validating: '校验中…',
       validatePassed: '全部 {{ok}} 行均有效。',
       validateFailed: '{{ok}} 条有效，{{errors}} 条有错误。',
+      validateAppMayFill: '这些空白字段可能由应用在保存时补上：{{fields}}。保存时仍为空的行不会导入。',
       errorCount: '{{count}} 个错误',
       errorCount_one: '{{count}} 个错误',
       errorCount_other: '{{count}} 个错误',
@@ -135,7 +136,7 @@ const zh = {
       // 服务端结构化导入错误的友好文案
       referenceNotFound: '找不到匹配 "{{value}}" 的记录',
       referenceAmbiguous: '"{{value}}" 匹配到多条记录，请使用唯一值或记录 ID',
-      referenceOutOfScope: '找到了 "{{value}}"，但它不在 {{scope}} 下',
+      referenceOutOfScope: '找到了 "{{value}}"，但它不在{{scope}} 下',
       scopeEntry: '{{label}} "{{value}}"',
       scopeSeparator: '、',
       invalidBoolean: '"{{value}}" 不是有效的是/否值',
@@ -214,6 +215,7 @@ const zh = {
       undoPartial: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
       undoPartial_one: '{{count}} 行未能撤销。再次撤销只会重试这一行。',
       undoPartial_other: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
+      undoUnrecorded: '已尽可能撤销。导入在写入文件第 {{from}} 到 {{to}} 行时中断，这些行对应的记录可能仍是导入后的值，请核对。',
       undoConfirm: '撤销此次导入？它新建的记录将被删除，它更新的记录将恢复为之前的值。',
     },
   },

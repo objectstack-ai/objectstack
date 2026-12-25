@@ -50,7 +50,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { declaredHttpStatus } from '@objectstack/types';
 import { ORGANIZATION_OBJECT, resolveTenantFieldName } from './tenancy/system-write-organization.js';
-import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
+import { isFederatedObject, isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
 import {
   CascadeBatchNarrowed, REFERENTIAL_CLEAR_OPTION, cascadeMemberKey, cascadeSetAdd, cascadeSetHas, declaredMultiValued,
   deleteWalkTargetOf, statesDeleteSemantics,
@@ -1137,21 +1137,13 @@ export class CascadePlanningFacet {
               cascaded.push(depId);
             } else {
               // [#3023] Clear the FK as an engine-internal referential-integrity
-              // write, tagged so plugin-security's ownership-anchor guard (#3004)
-              // treats an `owner_id = null` cascade as integrity maintenance, not
-              // a user-initiated disown — otherwise deleting the referenced record
-              // trips the transfer guard and aborts the cascade mid-way. Marker
-              // rides a server-DERIVED context (set here, never from client input
-              // — same trust model as `__expandRead`), so it cannot be forged from
-              // a request to bypass the guard on an ordinary write.
-              //
-              // [commit 34ce8e7db] This same marker is what `update()`'s hook-context
-              // assembly projects onto the DECLARED `HookContext.
-              // referentialFieldClear` (see buildReferentialFieldClear), so an
-              // app guard can recognise the cleanup without reading an
-              // operation-private key — on the real request path the inherited
-              // caller envelope makes the cleanup otherwise indistinguishable
-              // from a hand-clear of the same lookup.
+              // write. What says so to plugin-security (an `owner_id = null`
+              // clear is integrity maintenance, not a user's disown) and to the
+              // holder's hooks (the DECLARED `HookContext.referentialFieldClear`,
+              // commit 34ce8e7db) is `REFERENTIAL_CLEAR_OPTION` below, on this
+              // one write. The context marker says only that the context was
+              // made for a cleanup, for `resolvePredicateRelated`: a write a
+              // hook issues during the clear inherits it, so it allows nothing.
               //
               // [#20006] `__referentialFieldClearCause` rides beside it: the
               // delete this cleanup serves and the reference it clears, which a
@@ -1175,7 +1167,7 @@ export class CascadePlanningFacet {
               // forged caller write and every holder kept the deleted row's id.
               // `update()` exempts exactly this key at exactly the value written
               // below; every other key is judged as before.
-              const referentialClear: ReferentialClearOption = { object: childName, id: String(depId), field: fieldName };
+              const referentialClear: ReferentialClearOption = { kind: 'clear', object: childName, id: String(depId), field: fieldName };
               const clearOptions = { context: referentialCtx, [REFERENTIAL_CLEAR_OPTION]: referentialClear };
               // [ruling 6893104201 c1] The walk's first write: its hooks may
               // write a row a later probe must see.
@@ -1391,8 +1383,9 @@ export class CascadePlanningFacet {
    * table is named without one. The wire code is the standard catalog's `DELETE_RESTRICTED`,
    * because that is the condition: a delete refused while dependents exist.
    */
-  static async refuseOrganizationDeleteWhileOwned(this: Pick<CascadePlanningHost, 'cascadeRelationBehavior' | 'countReferencingRowsOutside' | 'fileReferenceCheckElevation' | 'isTenantColumnSetNull' | 'organizationCountIsDisclosable'>, id: string | number, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
+  static async refuseOrganizationDeleteWhileOwned(this: Pick<CascadePlanningHost, 'cascadeRelationBehavior' | 'count' | 'countReferencingRowsOutside' | 'fileReferenceCheckElevation' | 'isTenantColumnSetNull' | 'organizationCountIsDisclosable'>, id: string | number, context: ExecutionContext | undefined, objects: ServiceObject[], cascadeSet: CascadeDeleteSet): Promise<void> {
     const owned: Array<{ object: string; count?: number }> = [];
+    const synced: Array<{ object: string; synced: SyncedRowKind[] }> = [];
     for (const child of objects) {
       const childName = (child as any)?.name as string | undefined;
       const fields = (child as any)?.fields as Record<string, any> | undefined;
@@ -1409,6 +1402,8 @@ export class CascadePlanningFacet {
         if (count === 0) continue;
         const disclose = await this.organizationCountIsDisclosable(childName, where, count, context);
         owned.push(disclose ? { object: childName, count } : { object: childName });
+        const kinds = await syncedRowKinds(child, where, (query) => this.count(childName, { ...query, context: ObjectQL.organizationCountContext(context) }));
+        if (kinds) synced.push({ object: childName, synced: kinds });
       }
     }
     if (owned.length === 0) return;
@@ -1417,12 +1412,21 @@ export class CascadePlanningFacet {
       .join(', ');
     const err: any = new Error(
       `Cannot delete this organization: it still owns records in ${named}. ` +
-        'Delete or move those records first, then delete the organization.',
+        'Delete or move those records first, then delete the organization.' +
+        // [ADR-0153 D4] No delete by hand reaches a synced row; the purge does.
+        SYNCED_ROW_REMEDIES.map(({ kind, rows, purge }) => {
+          const objects = synced.filter((s) => s.synced.includes(kind)).map((s) => s.object);
+          return objects.length === 0 ? '' : ` ${rows} (${objects.join(', ')}) cannot be deleted by hand: ${purge} removes them.`;
+        }).join(''),
     );
     err.developerMessage =
       `Cannot delete ${ORGANIZATION_OBJECT} (${id}): rows still reference it through their tenant column ` +
       `in ${named}. The engine never clears a tenant column (ADR-0131 D1), so the delete is refused ` +
-      'until those rows are deleted or moved to another organization.';
+      'until those rows are deleted or moved to another organization.' +
+      SYNCED_ROW_REMEDIES.map(({ kind, body }) => {
+        const objects = synced.filter((s) => s.synced.includes(kind)).map((s) => s.object);
+        return objects.length === 0 ? '' : ` ${objects.join(', ')}: POST /api/v1/automation/_sync-purge ${body}.`;
+      }).join('');
     err.code = 'DELETE_RESTRICTED';
     err.status = 409;
     err.httpStatus = 409;
@@ -1436,9 +1440,9 @@ export class CascadePlanningFacet {
   }
 
   /** The body of `ObjectQL#organizationOwnedRowCounts`; the method's docblock there is its contract. */
-  static async organizationOwnedRowCounts(this: Pick<CascadePlanningHost, '_registry' | 'cascadeRelationBehavior' | 'count' | 'referenceProbeFilter'>, organizationId: string, options?: { exclude?: Iterable<string>; context?: ExecutionContext }): Promise<Array<{ object: string; count: number }>> {
+  static async organizationOwnedRowCounts(this: Pick<CascadePlanningHost, '_registry' | 'cascadeRelationBehavior' | 'count' | 'referenceProbeFilter'>, organizationId: string, options?: { exclude?: Iterable<string>; context?: ExecutionContext }): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     const exclude = new Set(options?.exclude ?? []);
-    const counts: Array<{ object: string; count: number }> = [];
+    const counts: Array<{ object: string; count: number; synced?: SyncedRowKind[] }> = [];
     for (const child of this._registry.getAllObjects()) {
       const childName = (child as any)?.name as string | undefined;
       const fields = (child as any)?.fields as Record<string, any> | undefined;
@@ -1450,19 +1454,64 @@ export class CascadePlanningFacet {
       const fdef = fields[tenantField];
       if (this.cascadeRelationBehavior(ORGANIZATION_OBJECT, child, tenantField, fdef) === undefined) continue;
       let count: number;
+      const where = this.referenceProbeFilter(tenantField, fdef, organizationId);
+      const countContext = ObjectQL.organizationCountContext(options?.context);
       try {
-        count = await this.count(childName, {
-          where: this.referenceProbeFilter(tenantField, fdef, organizationId),
-          context: ObjectQL.organizationCountContext(options?.context),
-        });
+        count = await this.count(childName, { where, context: countContext });
       } catch (error) {
         if (isMissingTableError(error, childName)) continue;
         throw error;
       }
-      if (count > 0) counts.push({ object: childName, count });
+      if (count === 0) continue;
+      const synced = await syncedRowKinds(child, where, (query) => this.count(childName, { ...query, context: countContext }));
+      counts.push({ object: childName, count, ...(synced ? { synced } : {}) });
     }
     return counts;
   }
+}
+
+/**
+ * [ADR-0153 D4] What a `synced` row says about who pulled it, one kind per
+ * form of the purge that removes it: its mapping and the package holding it,
+ * the mapping alone (last written before the package was recorded), or
+ * neither (pulled before rows were stamped, or not written by a pull).
+ */
+export type SyncedRowKind = 'mapping' | 'withoutPackage' | 'withoutSource';
+
+const SYNCED_ROW_REMEDIES: ReadonlyArray<{ kind: SyncedRowKind; where: Record<string, unknown>; rows: string; purge: string; body: string }> = [
+  {
+    kind: 'mapping', where: { _sync_source: { $null: false }, _sync_source_package: { $null: false } },
+    rows: 'Rows synced from an external source', purge: 'a purge of that sync',
+    body: '{ object, mapping, package }, once per `_sync_source` and `_sync_source_package`',
+  },
+  {
+    kind: 'withoutPackage', where: { _sync_source: { $null: false }, _sync_source_package: { $null: true } },
+    rows: 'Synced rows that name a mapping but no package', purge: 'a purge of that mapping\'s rows with no package',
+    body: '{ object, mapping, withoutPackage: true }, once per `_sync_source` of the rows whose `_sync_source_package` is empty',
+  },
+  {
+    kind: 'withoutSource', where: { _sync_source: { $null: true } },
+    rows: 'Synced rows that name no mapping', purge: 'a purge of the rows with no source',
+    body: '{ object, withoutSource: true }, for the rows whose `_sync_source` is empty',
+  },
+];
+
+/**
+ * The kinds among the rows of `child` that `where` finds; `undefined` for an
+ * object no pull writes, or that carries no provenance columns. For a federated
+ * object too: a purge refuses it, and its injected provenance columns are in no
+ * remote table to count by.
+ */
+async function syncedRowKinds(
+  child: ServiceObject, where: unknown, count: (query: { where: any }) => Promise<number>,
+): Promise<SyncedRowKind[] | undefined> {
+  const { managedBy, fields } = child as { managedBy?: string; fields?: Record<string, unknown> };
+  if (managedBy !== 'synced' || !fields?._sync_source || !fields._sync_source_package || isFederatedObject(child)) return undefined;
+  const kinds: SyncedRowKind[] = [];
+  for (const remedy of SYNCED_ROW_REMEDIES) {
+    if (await count({ where: { $and: [where, remedy.where] } }) > 0) kinds.push(remedy.kind);
+  }
+  return kinds;
 }
 
 /**

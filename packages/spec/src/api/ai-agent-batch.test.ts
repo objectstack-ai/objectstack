@@ -18,6 +18,7 @@ import {
   AiAgentBatchesResponseSchema,
   AiAgentBatchPreviewSchema,
   AiAgentBatchProblemReasonSchema,
+  AiAgentBatchQuerySchema,
   AiAgentBatchRefusalReasonSchema,
   AiAgentBatchRequestSchema,
   AiAgentBatchSchema,
@@ -89,6 +90,17 @@ const expired = {
   running: 0,
 };
 
+describe('AiAgentBatchQuerySchema', () => {
+  it('takes the run routes\' package, and refuses an empty one and a name outside the set (#43769)', () => {
+    expect(AiAgentBatchQuerySchema.parse({ package: 'com.acme.support' })).toEqual({ package: 'com.acme.support' });
+    expect(AiAgentBatchQuerySchema.parse({})).toEqual({});
+    expect(AiAgentBatchQuerySchema.safeParse({ package: '' }).success).toBe(false);
+    const r = AiAgentBatchQuerySchema.safeParse({ package: 'com.acme.support', packageId: 'x' });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({ code: 'unrecognized_keys', keys: ['packageId'] });
+  });
+});
+
 describe('AiAgentBatchRequestSchema', () => {
   it('takes 1 to 500 ids, and refuses none and 501', () => {
     const request = (n: number) => AiAgentBatchRequestSchema.safeParse({ object: 'ticket', recordIds: ids(n) }).success;
@@ -131,6 +143,13 @@ describe('AiAgentBatchSchema', () => {
     expect(AiAgentBatchSchema.parse(expired)).toEqual(expired);
     expect(AiAgentBatchSchema.parse(running)).toEqual(running);
     expect(AiAgentBatchSchema.parse(stopped)).toEqual(stopped);
+  });
+
+  it('names the package of its agent when there is one, on the list too (#43769)', () => {
+    const held = { ...running, packageId: 'com.acme.support' };
+    expect(AiAgentBatchSchema.parse(held)).toEqual(held);
+    expect(AiAgentBatchSchema.parse(running)).not.toHaveProperty('packageId');
+    expect(AiAgentBatchesResponseSchema.parse({ batches: [held, running] }).batches).toEqual([held, running]);
   });
 
   it('requires what the contract does not mark optional', () => {

@@ -131,6 +131,23 @@ describe('inbox channel', () => {
         expect(calls).toBe(2); // inbox insert + attempted receipt insert
     });
 
+    // [#45146] The receipt goes first only where its transaction can take it
+    // back; `inbox-exactly-once.integration.test.ts` holds that order on a store.
+    it('writes the message first when the engine opens no transaction of its own', async () => {
+        const data = fakeData((obj) => {
+            if (obj === INBOX_OBJECT) throw new Error('db down');
+            return { id: 'r_1' };
+        });
+        data.engine.transaction = (work: any, context: any) => work(context, { owned: false });
+        const ch = createInboxChannel({ getData: () => data.engine });
+
+        const result = await ch.send(silentCtx(), delivery({ notificationId: 'evt_9' }, 'user_42'));
+
+        expect(result.ok).toBe(false);
+        // No receipt without its message: the next attempt still delivers.
+        expect(data.inserts.map((i) => i.object)).toEqual([INBOX_OBJECT]);
+    });
+
     it('defaults severity to info when the notification omits it', async () => {
         const data = fakeData();
         const ch = createInboxChannel({ getData: () => data.engine });

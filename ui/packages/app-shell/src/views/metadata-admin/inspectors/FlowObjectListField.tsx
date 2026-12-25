@@ -46,6 +46,7 @@ import { VariableTextInput } from './VariableTextInput.js';
 import type { ScopeGroup } from './useFlowScope.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
 import { FlowFieldHelp } from './FlowFieldHelp.js';
+import { FlowVariableNameInput, FlowVariableNameNote, isScreenFieldNameColumn } from './FlowVariableNameInput.js';
 import { isScreenVisibleWhenColumn } from '../previews/flow-expr-problems.js';
 import { screenPredicateRoots, type ScreenPreviewNode } from '../previews/screen-spec.js';
 
@@ -311,6 +312,7 @@ export function FlowObjectListField({
   // designer's locale itself, as the sibling `ConditionBuilder` does
   // (objectui#9652).
   const locale = useMetadataLocale();
+  const nameNoteId = React.useId();
   const host = useInspectorShellHost();
   const external = React.useMemo(
     () =>
@@ -416,6 +418,11 @@ export function FlowObjectListField({
   const removeRow = (id: string) => {
     setRows((rs) => rs.filter((r) => r.id !== id));
     setCommitToken((t) => t + 1);
+  };
+
+  const textCell = (row: Row, col: FlowConfigColumn): string => {
+    const cell = row.values[col.key];
+    return typeof cell === 'string' ? cell : '';
   };
 
   // One column's control for one row. The default layout labels it on its
@@ -590,6 +597,22 @@ export function FlowObjectListField({
         aria-required={cellRequired ? true : undefined}
         className="h-8 flex-1 text-xs"
       />
+    ) : isScreenFieldNameColumn(context?.node?.type, fieldId, col.key) ? (
+      // objectstack#43647 — a screen field's value binds to a variable of its name.
+      <FlowVariableNameInput
+        dotted
+        value={textCell(row, col)}
+        onValueChange={(v) => setCell(row.id, col.key, v)}
+        onBlur={() => flush(rows)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        placeholder={col.placeholder}
+        disabled={disabled}
+        aria-required={cellRequired ? true : undefined}
+        aria-describedby={`${nameNoteId}-${row.id}`}
+        className="h-8 flex-1 text-xs"
+      />
     ) : (
       <Input
         value={typeof row.values[col.key] === 'string' ? (row.values[col.key] as string) : ''}
@@ -728,7 +751,7 @@ export function FlowObjectListField({
           onClick={addRow}
           disabled={disabled}
         >
-          <Plus className="mr-1 h-3.5 w-3.5" />
+          <Plus className="me-1 h-3.5 w-3.5" />
           {addLabel}
         </Button>
       </div>
@@ -826,6 +849,15 @@ export function FlowObjectListField({
                   </Label>
                   {cellControl(row, col, cellRequired)}
                   </div>
+                  {isScreenFieldNameColumn(context?.node?.type, fieldId, col.key) && (
+                    <FlowVariableNameNote
+                      dotted
+                      id={`${nameNoteId}-${row.id}`}
+                      name={textCell(row, col)}
+                      locale={locale}
+                      className="mt-0.5 pl-[6.5rem]"
+                    />
+                  )}
                   {col.help && <FlowFieldHelp text={col.help} className="mt-0.5 pl-[6.5rem]" />}
                   </div>
                 );
@@ -842,7 +874,7 @@ export function FlowObjectListField({
         onClick={addRow}
         disabled={disabled}
       >
-        <Plus className="mr-1 h-3.5 w-3.5" />
+        <Plus className="me-1 h-3.5 w-3.5" />
         {addLabel}
       </Button>
     </div>

@@ -166,8 +166,10 @@ describe('the console page header places the group (objectstack#36111)', () => {
       </ShellPageActionsScope>,
     );
     const cluster = screen.getByTestId('page-header-actions');
-    const ids = Array.from(cluster.children).map((c) => c.getAttribute('data-testid'));
-    expect(ids).toEqual(['own-action', 'page-header-shell-divider', 'shell-page-actions']);
+    const [own, ...rest] = Array.from(cluster.children);
+    // The page's own actions are one group, the first (objectstack#43766).
+    expect(Array.from(own.children)).toEqual([screen.getByTestId('own-action')]);
+    expect(rest.map((c) => c.getAttribute('data-testid'))).toEqual(['page-header-shell-divider', 'shell-page-actions']);
   });
 
   it('a header with no actions of its own draws the group alone, no hairline', async () => {

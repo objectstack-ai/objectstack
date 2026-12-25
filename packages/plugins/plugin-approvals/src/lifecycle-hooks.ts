@@ -148,8 +148,8 @@
  * unbound on plugin stop.
  */
 
-import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from '@objectstack/core';
-import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
+import { collectInternalWriteResponseFields, isGrantActive, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
@@ -691,6 +691,9 @@ export async function recordsHeldByLockingApproval(
 //  - a write that carries a run of the approval: its root run is the one the
 //    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
 //    one of the runs the request names;
+//  - a write that carries a run of an approval that opened after the marked
+//    request and is not over: the older outcome waits for that approval, not
+//    the other way round;
 //  - the revise window: the hold stands only while the marked request is the
 //    approval's latest on the record, so a later returned request (its revise
 //    window), a later pending one (the pending lock's own rules) or an
@@ -704,15 +707,18 @@ export async function recordsHeldByLockingApproval(
 
 /** The key the approval's judgement leaves on a request's snapshot when it abandons the approval. */
 export const ABANDONED_SNAPSHOT_KEY = '__abandoned';
+/** The key it leaves on the latest request of an approval whose outcome is on the record and whose flow a newer approval stopped. */
+export const FLOW_STOPPED_SNAPSHOT_KEY = '__flowStopped';
 
 /** Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
 function carriesMark(row: any): boolean {
   return row?.unjudged_since != null && row.unjudged_since !== '';
 }
 
-/** Whether `row`'s snapshot says its approval was abandoned. */
+/** Whether `row`'s snapshot says its approval was abandoned, or is over and only its flow was stopped: a mark of it holds nothing. */
 function snapshotAbandoned(row: any): boolean {
-  return parseJson<Record<string, unknown>>(row?.node_config_json, {})[ABANDONED_SNAPSHOT_KEY] !== undefined;
+  const snapshot = parseJson<Record<string, unknown>>(row?.node_config_json, {});
+  return snapshot[ABANDONED_SNAPSHOT_KEY] !== undefined || snapshot[FLOW_STOPPED_SNAPSHOT_KEY] !== undefined;
 }
 
 /**
@@ -824,10 +830,38 @@ export async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, mar
 }
 
 /**
+ * Whether the write is made by a run of an approval that opened on the record
+ * after `marked` did and is not over: a request of it is open, or its newest
+ * one was decided and is not judged yet. One that was recalled, cancelled,
+ * abandoned or judged is over. A read that fails answers no.
+ */
+async function writesAsNewerApproval(engine: Pick<MinimalEngine, 'find'>, marked: any, writer: WriterRuns): Promise<boolean> {
+  if (!writer.run) return false;
+  let rows: any[];
+  try {
+    const found = await engine.find('sys_approval_request', {
+      where: { object_name: marked.object_name, record_id: marked.record_id },
+      fields: ['id', 'status', 'created_at', 'unjudged_since', 'node_config_json', 'flow_run_id', 'root_run_id', 'record_run_id'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: { ...SYSTEM_CTX },
+    });
+    rows = Array.isArray(found) ? found : [];
+  } catch {
+    return false;
+  }
+  const since = new Date(marked?.created_at ?? '').getTime();
+  const newer = rows.filter((r) => writesAsApprovalRun(r, writer) && new Date(r?.created_at ?? '').getTime() > since);
+  if (newer.length === 0 || newer.some(snapshotAbandoned)) return false;
+  const [newest] = newer;
+  return newest.status === 'returned' || newer.some((r) => r.status === 'pending')
+    || ((newest.status === 'approved' || newest.status === 'rejected') && carriesMark(newest));
+}
+
+/**
  * The hold's judgement of one marked request against one write: `true` where
  * the write is refused. `changedFields` is the update's changed fields for the
- * record itself, where a write that carries only the mirror field passes; a
- * line write passes no field.
+ * record itself, where a write that carries only the mirror field passes, and
+ * so does a run of a newer approval; a line write passes no field, and is held
+ * against that run too.
  */
 async function passageHoldsAgainst(
   engine: Pick<MinimalEngine, 'find'>,
@@ -840,7 +874,8 @@ async function passageHoldsAgainst(
     const mirror = parseJson<any>(marked?.node_config_json, {})?.approvalStatusField;
     if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
   }
-  return approvalInPassage(engine, marked);
+  if (!(await approvalInPassage(engine, marked))) return false;
+  return !changedFields || !(await writesAsNewerApproval(engine, marked, writer));
 }
 
 /**
@@ -1492,12 +1527,13 @@ export function bindRecordDeleteCancelHook(
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object) return;
 
-    // The deleted row's own id. `previous` first: on the per-row dispatch it IS
-    // the deleted row, and on the by-id path it is the pre-image the engine
-    // proved present before deleting. `input.id` is the fallback for a
+    // The deleted row's own id. The pre-image first: on the per-row dispatch it
+    // IS the deleted row, and on the by-id path it is the one the engine proved
+    // present before deleting. Read as the engine kept it (`storedHookRow`),
+    // whatever an app's hook did to `ctx.previous`. `input.id` is the fallback for a
     // hand-built context (a direct handler call, a test) that carries no
     // pre-image.
-    const raw = (ctx?.previous as any)?.id ?? ctx?.input?.id;
+    const raw = (storedHookRow(ctx).previous as any)?.id ?? ctx?.input?.id;
     const recordId = raw == null ? '' : String(raw);
     if (!recordId) {
       // "We do not know which row this was" — never read as "no row changed".
@@ -1537,19 +1573,63 @@ export function bindRecordDeleteCancelHook(
 export const DELEGATION_OBJECT = 'sys_approval_delegation';
 
 /**
+ * The engine's own update stamp, written on the payload by an earlier hook: not
+ * the caller's change (a stamp the caller supplies is `readonly` and never
+ * arrives here).
+ */
+const DELEGATION_STAMP_KEYS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
+const DELEGATION_WINDOW_KEYS: ReadonlySet<string> = new Set(['valid_from', 'valid_until']);
+
+/** Whether a patch value is the stored one, a window bound compared as an instant. */
+function isStoredDelegationValue(key: string, next: unknown, stored: unknown): boolean {
+  if (next === stored) return true;
+  if (!DELEGATION_WINDOW_KEYS.has(key)) return false;
+  const instant = utcInstantMs(next);
+  return instant !== null && instant === utcInstantMs(stored);
+}
+
+/**
+ * Whether an update patch does nothing to the stored delegation except end it
+ * earlier: every key that differs from the stored row is `valid_until`, and it
+ * names an instant at which the stored row had not ended yet. That is the
+ * resolver's own `isGrantActive`, so an empty stored end takes any instant and
+ * a stored end nobody can read takes none. The new end is read as the store
+ * will read it (`utcInstantMs`: no zone means UTC).
+ */
+function onlyEndsDelegationEarlier(patch: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  return Object.keys(patch).every((key) => {
+    if (DELEGATION_STAMP_KEYS.has(key) || isStoredDelegationValue(key, patch[key], stored[key])) return true;
+    if (key !== 'valid_until') return false;
+    const end = utcInstantMs(patch.valid_until);
+    return end !== null && isGrantActive({ valid_until: stored.valid_until }, end);
+  });
+}
+
+/**
  * Self-service write guard for `sys_approval_delegation` (#1322 follow-up).
  *
  * The object is `apiEnabled` CRUD so a user can declare their own out-of-office
- * delegation. But it is a system object: it gets no auto `owner_id` anchor and
- * (with no `sharingModel`) defaults to a `public` sharing model, so an
- * unguarded member could **forge a delegation for someone else**
- * (`delegator_id = victim`) and reroute the victim's individually-routed
- * approvals to themselves. This guard forces a normal user's writes to name
- * themselves as the delegator:
+ * delegation, and a delegation reroutes its delegator's individually-routed
+ * approvals. So it is written by its delegator:
  *
- *   - **system** context (service / seed / import) → bypass;
- *   - otherwise `delegator_id` must equal the acting user — an absent delegator
- *     on insert is stamped to the caller, a foreign delegator is rejected.
+ *   - **system** context (service / seed) → bypass. A user-run data import is
+ *     not one: it writes each row as that user, and each row is judged here;
+ *   - **insert**: `delegator_id` must equal the acting user — an absent
+ *     delegator is stamped to the caller, a foreign delegator is rejected;
+ *   - **update of the caller's own delegation**: any change, except to another
+ *     delegator;
+ *   - **update of someone else's delegation**: it may only END it, moving
+ *     `valid_until` earlier and changing nothing else
+ *     ({@link onlyEndsDelegationEarlier}). Anything else is refused whole;
+ *   - **delete** is not judged here: who may delete a delegation is the
+ *     permission set's grant and the row policy.
+ *
+ * Whose delegation it is, is read off the STORED row, never off the patch. The
+ * engine binds that row as `previous` on a by-id update and, per matched row
+ * and before any row is written, on a predicate update, so one refused row
+ * refuses the whole write. An update dispatched without it is refused. A row
+ * that does not exist, or that the caller may not see, never reaches this hook:
+ * the engine answers not-found first.
  *
  * ## Delegation is SELF-MANAGED — there is no admin exemption (#4839)
  *
@@ -1576,17 +1656,25 @@ export const DELEGATION_OBJECT = 'sys_approval_delegation';
  * one privilege vocabulary this codebase has (ADR-0090 D3 / ADR-0095 D3) — never
  * by comparing a session field against the string `'admin'`.
  *
- * Row-level ownership on update/delete (you can only touch a delegation you
- * created) is already enforced by `member_default`'s wildcard
- * `created_by == current_user.id` RLS; this guard adds the delegator-identity
- * check that RLS alone can't express. Mirrors the ADR-0092 identity write-guard
- * shape and the security plugin's `owner_id` anchor guard, scoped to this one
- * object.
+ * WHICH rows a caller reaches is `member_default`'s row policies on this
+ * object: their own (`sys_approval_delegation_self`), or every row for an
+ * organization owner or administrator (`sys_approval_delegation_org_admin`).
+ * This guard adds what a caller may do to a row they reach, which a row policy
+ * cannot express. Mirrors the ADR-0092 identity write-guard shape and the
+ * security plugin's `owner_id` anchor guard, scoped to this one object.
+ *
+ * `i18nService` words the refusal's `userMessage` in the writer's locale, as the
+ * record lock's is ({@link refusalLocalization}); `message` stays the
+ * developer sentence.
  */
-export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: MinimalLogger): void {
+export function bindDelegationWriteGuard(
+  engine: MinimalEngine,
+  logger?: MinimalLogger,
+  i18nService?: () => ReaderLabelI18n | undefined,
+): void {
   const makeGuard = (isInsert: boolean) => async (ctx: any) => {
     const session = (ctx?.session ?? {}) as any;
-    if (session.isSystem) return;                                    // service / seed / import
+    if (session.isSystem) return;                                    // service / seed
     // NOTE (#4839): no admin exemption — a delegation names its own author as
     // delegator. Acting on another user's in-flight approvals is the approval
     // service's audited override (reassign / recall / reject), not a forged
@@ -1603,6 +1691,20 @@ export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: Minimal
       err.statusCode = 403;
       throw err;
     };
+    const previous = ctx?.previous as Record<string, unknown> | undefined;
+    const isOwnRow = userId !== '' && String(previous?.delegator_id ?? '') === userId;
+    if (!isInsert && !isOwnRow) {
+      if (previous && rows.every((patch) => onlyEndsDelegationEarlier(patch, previous))) return;
+      const { locale, translate } = refusalLocalization(ctx, i18nService);
+      const err: any = new Error(
+        'FORBIDDEN: an out-of-office delegation is managed by its delegator — anyone else may only end it '
+        + "(move 'valid_until' earlier, changing nothing else) or delete it",
+      );
+      err.code = 'FORBIDDEN';
+      err.statusCode = 403;
+      err.userMessage = renderOperationMessage({ messageKey: 'approval_delegation_not_delegator' }, { locale, translate });
+      throw err;
+    }
     for (const row of rows) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const has = Object.prototype.hasOwnProperty.call(row, 'delegator_id');

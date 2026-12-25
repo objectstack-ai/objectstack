@@ -7,6 +7,10 @@
  * Notifications, Approvals, Activity — in the current app's shell, at an
  * address that can be bookmarked and that the browser's Back leaves.
  *
+ * A phone comes here from the bottom bar's Notifications and shows one of the
+ * two at a time (objectstack#42846): the list, then the item a tap opens over
+ * it, which Back closes.
+ *
  * The data and its rules are the bell's, unchanged: the same shared feeds,
  * the same coalescing (`groupNotifications`), the same badge counts, the same
  * mark-read writes, the requests' own declared decision actions. What the
@@ -22,7 +26,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, cn, useIsMobile } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
@@ -43,7 +47,7 @@ import { groupNotifications, type InboxNotification } from '../../layout/inboxGr
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
 import { ChangedFieldLine } from '../approval-decision/ChangedFields.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
-import { ActivityLineText } from '../../layout/activityLineText.js';
+import { ActivityChangeText, ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
 import {
@@ -78,9 +82,13 @@ const EARLIER_PAGE = 50;
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
+/** History state of an item a phone opened from the list, which is one entry back. */
+const OPENED_FROM_LIST = { inboxItemOpenedFromList: true } as const;
+
 export function InboxPage({ dataSource }: InboxPageProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const isMobile = useIsMobile();
   const { appName, inboxTab } = useParams<{ appName?: string; inboxTab?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,9 +129,16 @@ export function InboxPage({ dataSource }: InboxPageProps) {
     [bell.notifications],
   );
   const groups = useMemo(() => {
-    const shown = unreadOnly ? allNotifications.filter((n) => !n.is_read || readHere.has(n.id)) : allNotifications;
-    return groupNotifications(shown);
-  }, [allNotifications, unreadOnly, readHere]);
+    if (!unreadOnly) return groupNotifications(allNotifications);
+    const kept = (n: InboxNotification) => !n.is_read || readHere.has(n.id);
+    // An address that names a message already read still shows it, with the
+    // rest of its topic: after a reload, or on the way back from its record.
+    const named = allNotifications.find((n) => n.id === selectedId);
+    const topic = named && !kept(named)
+      ? groupNotifications(allNotifications).find((g) => g.items.includes(named))?.items
+      : undefined;
+    return groupNotifications(allNotifications.filter((n) => kept(n) || !!topic?.includes(n)));
+  }, [allNotifications, unreadOnly, readHere, selectedId]);
   const canLoadEarlier = !earlier.done && bell.notifications.length >= SHARED_INBOX_WINDOW;
   const loadEarlier = useCallback(() => {
     const userId = user?.id;
@@ -194,8 +209,9 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   // left the list). Showing it is not reading it: only a row the user opens —
   // a click, J / K, or an address naming it — is marked read.
   const autoPicked = useRef<string | null>(null);
+  const openedFromList = (location.state as Partial<typeof OPENED_FROM_LIST> | null)?.inboxItemOpenedFromList === true;
   const select = useCallback(
-    (id: string | null) => {
+    (id: string | null, overList = false) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -203,10 +219,12 @@ export function InboxPage({ dataSource }: InboxPageProps) {
           else next.delete(INBOX_ITEM_PARAM);
           return next;
         },
-        { replace: true },
+        overList
+          ? { state: OPENED_FROM_LIST }
+          : { replace: true, state: openedFromList ? OPENED_FROM_LIST : null },
       );
     },
-    [setSearchParams],
+    [setSearchParams, openedFromList],
   );
 
   // A row the user opens: read it, even when it is the one already shown.
@@ -217,9 +235,10 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         const group = groups.find((g) => g.items.some((n) => n.id === id));
         if (group) markNotificationsRead(group.items);
       }
-      select(id);
+      // On a phone the item covers the list, so Back returns to it.
+      select(id, isMobile);
     },
-    [selectedId, tab, groups, markNotificationsRead, select],
+    [selectedId, tab, groups, markNotificationsRead, select, isMobile],
   );
 
   // Keep a row selected on the desktop: the first one on arrival, and the
@@ -448,7 +467,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   };
 
   // ── The right pane ───────────────────────────────────────────────────────
-  const back = isMobile ? () => select(null) : undefined;
+  const back = isMobile ? () => (openedFromList ? navigate(-1) : select(null)) : undefined;
   const renderDetail = () => {
     if (tab === 'approvals') {
       const r = approvalRows.find((x) => x.id === selectedId);
@@ -475,7 +494,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         <>
           <InboxDetailHeader
             meta={<><ActivityObjectLabel objectName={a.objectName} /> · {a.user}</>}
-            title={<ActivityLineText item={a} />}
+            title={<ActivityChangeText item={a} />}
             onOpenFull={a.recordId ? () => leaveTo(`/apps/${host}/${a.objectName}/record/${encodeURIComponent(a.recordId!)}`) : undefined}
             onBack={back}
           />
@@ -542,8 +561,11 @@ export function InboxPage({ dataSource }: InboxPageProps) {
     );
   };
 
-  const detailShown = !isMobile || !!selectedId;
-  const listShown = !isMobile || !selectedId;
+  // A phone shows the item, else the list: an address naming an item that is no
+  // longer here (a request decided since) opens on the list, not on a blank pane.
+  const selectedGone = listAnswered && !selectedGroup && !ids.includes(selectedId ?? '');
+  const listShown = !isMobile || !selectedId || selectedGone;
+  const detailShown = !isMobile || !listShown;
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-testid="inbox-page" data-inbox-tab={tab}>
       <header className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b px-4 pt-3 md:px-6">

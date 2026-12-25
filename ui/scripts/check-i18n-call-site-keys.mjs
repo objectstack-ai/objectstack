@@ -15,8 +15,9 @@
  * Exit: 0 = every in-scope call-site key resolves (or is baselined), no inline
  *           default contradicts its `en` value, no `createSafeTranslation`
  *           defaults row contradicts it either, no call site's option names
- *           disagree with its `en` value's holes, and no call site carries a
- *           literal sibling fallback, 1 = otherwise
+ *           disagree with its `en` value's holes, no call site carries a
+ *           literal sibling fallback, and no component gained a hard-coded
+ *           text, 1 = otherwise
  *
  * ## The gap this closes (objectui#3530)
  *
@@ -120,7 +121,7 @@
  * it, and the rule is the class rather than the instance: the first full run
  * found 24 such sites in four files, every one of them on a key `en` defines.
  *
- * ## Nine failure classes
+ * ## Ten failure classes
  *
  * (The heading said "Five" while the list below held seven — a stale count
  * corrected here rather than left to grow by one more.)
@@ -499,6 +500,12 @@
  *    namespace, how many call-site keys its frame reads, and a namespace whose
  *    frame reads none fails the run as a collapsed scan.
  *
+ * 10. `hard-coded-text` (objectstack#44834): the only class that starts from a
+ *    TEXT. A string written straight into a component has no key, so nothing
+ *    above can see it. The rule, its scope and its own shrinking baseline are in
+ *    `scripts/i18n-hard-coded-text.mjs`. Removing a text never fails this run;
+ *    `--update` drops the rows that are gone and carries the ones that moved.
+ *
  * ## Dynamic keys: the explicit policy
  *
  * A key that is not a string literal cannot be resolved statically. Those call
@@ -584,11 +591,18 @@
  */
 
 import ts from 'typescript';
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { isEntrypoint } from './invoked-as.mjs';
+import {
+  HARD_CODED_BASELINE,
+  analyzeHardCodedText,
+  applyHardCodedBaseline,
+  readHardCodedBaseline,
+  renderHardCodedBaseline,
+} from './i18n-hard-coded-text.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 
@@ -1434,6 +1448,17 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
   // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
   'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
+  // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
+  // `views/setup/` those are `ConnectorConnectionsPage.tsx` and
+  // `PublicFormsSetupPage.tsx`; the other pages there are not framed.
+  'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
+    'packages/app-shell/src/console/linked-accounts/',
+    'packages/app-shell/src/views/setup/',
+  ]),
+  // objectstack#44832: `setupAccess.*`, read by Setup's access pages through
+  // the reader and the frame in `positions/setupAccessWords.tsx`.
+  'packages/i18n/src/namespaces/setup-access/': Object.freeze(['packages/app-shell/src/views/setup/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */
@@ -2870,6 +2895,12 @@ export function applyBaseline(findings, baseline) {
 // ── CLI ──────────────────────────────────────────────────────────────────────
 
 const HINTS = {
+  'hard-coded-text':
+    'Put the text in `packages/i18n/src/locales/en.ts` and the other packs, and read it with' +
+    ' `t(key)` through the package\'s translation hook. A name that is the same in every language' +
+    ' goes in NAMES in `scripts/i18n-hard-coded-text.mjs`, with its reason. If you only moved the text to' +
+    ' another file, run `pnpm check:i18n-keys --update` and commit the baseline. If you reworded it, this is' +
+    ' the moment to give it a key. Never add a baseline row by hand.',
   'missing-key':
     'The key exists in no locale pack. Add it to `packages/i18n/src/locales/en.ts`' +
     ' — that is the source of truth, and adding it there makes' +
@@ -3107,6 +3138,25 @@ if (invokedDirectly) {
     }
   }
 
+  // Class 10 has its own population (texts, not keys) and its own baseline.
+  const hardCodedFindings = analyzeHardCodedText(root, collectSourceFiles(root));
+  if (hardCodedFindings.length === 0) {
+    console.error(
+      'The hard-coded text scan collapsed: 0 texts found, where the baseline holds hundreds. Class 10 would pass on' +
+        ' an empty set. If the last one really is gone, delete this floor and the baseline with it.',
+    );
+    process.exit(1);
+  }
+  const update = process.argv.includes('--update');
+  const hardCoded = applyHardCodedBaseline(
+    hardCodedFindings,
+    readHardCodedBaseline(root),
+    (file) => update || !existsSync(join(root, file)),
+  );
+  if (update) {
+    writeFileSync(join(root, HARD_CODED_BASELINE), renderHardCodedBaseline(hardCoded.next));
+  }
+
   const { unexpected, stale } = applyBaseline(findings, readBaseline(root));
 
   console.log(
@@ -3168,6 +3218,13 @@ if (invokedDirectly) {
       `${counters.unjudgedSiblingFallbacks} with no single comparable en value.`,
   );
 
+  console.log(
+    `Hard-coded text: ${hardCodedFindings.length} text(s) written straight into a component, ` +
+      `${hardCoded.unexpected.length} of them new, ${hardCoded.carried} moved from another file, ` +
+      `${hardCoded.gone} gone since the baseline was written` +
+      (hardCoded.gone + hardCoded.carried > 0 && !update ? ' (`--update` rewrites those rows).' : '.'),
+  );
+
   // Split by class before printing: the two key classes say "en does not define
   // this", the drift class says "en defines it differently", the parity class
   // says "en defines it with different holes", and one paragraph cannot honestly
@@ -3206,7 +3263,7 @@ if (invokedDirectly) {
       finding.reason !== 'namespace-key-outside-frame',
   );
 
-  if (unexpected.length === 0 && stale.length === 0) {
+  if (unexpected.length === 0 && stale.length === 0 && hardCoded.unexpected.length === 0) {
     console.log(
       `Every in-scope call-site key resolves against the en pack (${enKeyCount} keys), every` +
         ' literal inline defaultValue matches the value the pack serves, every readable' +
@@ -3215,7 +3272,7 @@ if (invokedDirectly) {
         ' placeholders the one way the provider-less fallback resolves, no call site carries a' +
         ' literal fallback beside itself, every dynamic key family either checks its members' +
         ' against a declared vocabulary or says in writing why it has none, and no key only a lazy' +
-        ' namespace defines is read outside that namespace\'s frame.',
+        ' namespace defines is read outside that namespace\'s frame, and no component gained a hard-coded text.',
     );
     process.exit(0);
   }
@@ -3348,8 +3405,19 @@ if (invokedDirectly) {
     }
   }
 
+  if (hardCoded.unexpected.length > 0) {
+    console.error(
+      `\n${hardCoded.unexpected.length} new text(s) written straight into a component — no locale pack holds them, ` +
+        'so every language reads English:',
+    );
+    for (const finding of hardCoded.unexpected) {
+      const copies = finding.recorded > 0 ? `  (${finding.copies} in this file, ${finding.recorded} recorded)` : '';
+      console.error(`  ${finding.file}:${finding.line}:${finding.column}  [${finding.reason}]  ${finding.place}  ${quote(finding.detail)}${copies}`);
+    }
+  }
+
   for (const reason of Object.keys(HINTS)) {
-    if (unexpected.some((finding) => finding.reason === reason)) console.error(`\n${reason}: ${HINTS[reason]}`);
+    if ([...unexpected, ...hardCoded.unexpected].some((finding) => finding.reason === reason)) console.error(`\n${reason}: ${HINTS[reason]}`);
   }
 
   if (stale.length > 0) {

@@ -82,7 +82,7 @@ disagree about shape:
 | Field type | Canonical comparand | Semantics |
 |:---|:---|:---|
 | `date` | `YYYY-MM-DD` | Timezone-naive calendar day. A `Date` collapses to its UTC day; a longer ISO string is truncated to its leading date. |
-| `datetime` | `YYYY-MM-DDTHH:MM:SS.sssZ` | A UTC instant. A `Date`, an epoch-millisecond number, a bare `YYYY-MM-DD` (→ midnight UTC, but see the whole-day rule below) and a zone-naive `YYYY-MM-DD HH:MM:SS` (→ read as UTC) all fold to this one form. |
+| `datetime` | `YYYY-MM-DDTHH:MM:SS.sssZ` | A UTC instant. A `Date`, an epoch-millisecond number, a bare `YYYY-MM-DD` (→ midnight UTC under equality; as a bound it is a day of the organization, see below) and a zone-naive `YYYY-MM-DD HH:MM:SS` (→ read as UTC) all fold to this one form. |
 | `time` | `HH:MM:SS`, with `.fff` **only** when the milliseconds are non-zero | Timezone-naive wall clock. `'14:30'` and `'14:30:00'` canonicalise identically, so they are the same filter. |
 
 ```typescript
@@ -96,21 +96,29 @@ disagree about shape:
 }
 ```
 
-### A bare calendar day as an UPPER bound means the whole day
+### A bare calendar day as a bound is a day of the organization
 
 Canonicalisation settles a comparand's *shape*; which **instant** a bare
-`YYYY-MM-DD` denotes additionally depends on the side of the comparison it sits on:
+`YYYY-MM-DD` denotes on a `datetime` field additionally depends on the operator:
 
 | Operator | A bare `YYYY-MM-DD` means |
 |:---|:---|
-| `$gte` / `$gt` / `$lt` | that day's `00:00:00.000` |
-| `$lte`, and the max of a `$between` | the **whole** day — compiled half-open, as `< next day` |
+| `$gte` / `$gt` / `$lt`, and the min of a `$between` | the day's first instant in the organization's time zone |
+| `$lte`, and the max of a `$between` | the **whole** day — compiled half-open, as `<` the next day's first instant there |
+| `$eq` / `$ne` / `$in` / `$nin` | that day's midnight **UTC**, one exact instant |
+
+The time zone is the organization's `localization` setting, else the
+deployment's default. In `Asia/Shanghai`, `{ created_at: { $gte: '2026-01-01' } }`
+starts at `2025-12-31T16:00:00.000Z`. A date macro such as `{today}` names a day
+in the same zone, so it follows the same rule. Reports, row-level security, sharing
+rules, flows and calendar feeds read the day the same way. Where the zone is UTC, and
+for an anonymous request, the day is the UTC day.
 
 So `{ created_at: { $gte: '2026-01-01', $lte: '2026-03-31' } }` includes
 everything recorded *on* March 31st, not just the instant it began. Without
 that rule a dashboard window ending "today" silently dropped every row created
-after midnight (#3777). Pass a full ISO timestamp when you want an exact
-instant — only the day-granular *string* carries whole-day intent:
+after midnight. Pass a full ISO timestamp when you want an exact
+instant, or the UTC day — only the day-granular *string* carries whole-day intent:
 
 ```typescript
 { created_at: { $lte: '2026-03-31' } }              // through all of March 31st
@@ -118,9 +126,10 @@ instant — only the day-granular *string* carries whole-day intent:
 ```
 
 On a `date` field the two forms are equivalent (`< next day` and `<= day` order
-identically over `YYYY-MM-DD` text), so the rule needs no special handling
-there. It applies uniformly across the SQL drivers, the in-memory and MongoDB
-drivers, analytics windows, and the RLS write-side `check` evaluator.
+identically over `YYYY-MM-DD` text) and no time zone is applied, so the rule needs no
+special handling there. The engine applies it before a driver sees the filter, so it is
+the same on every SQL dialect, the in-memory and MongoDB drivers, analytics windows, and
+the RLS write-side `check` evaluator.
 
 <Callout type="info">
 Canonicalisation runs on **every SQL dialect**, not just SQLite — a zone-naive string bound
@@ -225,6 +234,27 @@ is `400 INVALID_SORT` there rather than a dropped sort. Internal callers
 reaching `engine.find()` directly are unaffected.
 </Callout>
 
+### Sorting by an option field
+
+A `select` or `radio` field sorts in the order its options are declared, the order of
+the dropdown, whether it lists its own `options` or uses a shared picklist:
+
+```typescript
+// priority: Low, Normal, High
+{ orderBy: [{ field: 'priority', order: 'asc' }] }  // Low, Normal, High
+{ orderBy: [{ field: 'priority', order: 'desc' }] } // High, Normal, Low
+```
+
+In both directions a value the options no longer list comes after every listed one,
+and an empty value comes last. To change the order of the list, reorder the options.
+The built-in drivers all sort this way. A datasource served by a plugin driver does with
+`schemaMode: 'external'`.
+
+This is the order of a sort only. `$gt` and `$lt` still compare the stored code, so
+page such a sort by `limit` and `offset`, not by a keyset. A field that holds several
+choices sorts by what it stores. An index on the field does not serve the sort, so on a
+large object combine it with a filter.
+
 ---
 
 ## Pagination
@@ -245,8 +275,7 @@ unique column of their own, on top of whatever `orderBy` you gave, because a
 sort key like `status` does not identify a row and no backend promises equal
 keys keep the same arrangement between two queries. Without that, page 2 repeats
 a row page 1 already showed and skips one nobody ever sees — every page full,
-every row real, the two halves of the symptom several screens apart
-(objectui#3106, #4363).
+every row real, the two halves of the symptom several screens apart.
 
 The guarantee attaches to `limit`/`offset`, so it costs nothing on the reads
 that do not paginate: a query with neither is returned in whatever order the
@@ -255,7 +284,7 @@ backend chooses, exactly as before.
 
 ### Keyset Pagination — a `where` predicate on the sort key
 
-`query.cursor` was **removed in `@objectstack/spec` 17** (#4286): nothing on the server
+`query.cursor` was **removed in `@objectstack/spec` 17**: nothing on the server
 ever read it, so a cursor query silently returned the same first page every time. The
 key is tombstoned and `QueryBuilder.cursor()` was removed with it. Express the keyset
 directly — seek past the last row instead of offsetting:
@@ -268,6 +297,9 @@ directly — seek past the last row instead of offsetting:
   limit: 20
 }
 ```
+
+The sort key must be a field whose stored values sort as the list does. A `select` or
+`radio` field [does not](#sorting-by-an-option-field): page it by offset.
 
 (A first-class cursor, if ever designed, will be a response-minted opaque token — the
 pattern the metadata-revision / flow-run / notification list endpoints already use.)
@@ -304,43 +336,34 @@ query schema itself (`QuerySchema`), so a `POST /data/:object/query` body with `
 hook). A flow `get_record` node with `fields: []` is refused when the flow is saved. Leave
 `fields` out to read every column.
 
-### Nested / Related Fields
+### Related Fields
 
-{/* os:check */}
+`fields` names only the queried object's own columns. A dotted path to a related record's
+column (`'customer_id.name'`) is refused with `400 INVALID_FIELD`, by the data API and by
+`engine.find()` / `findOne()` alike. Read the related column with `expand`, which has its own
+`fields`, and keep the relationship field itself in the outer `fields`:
+
 ```typescript
 {
-  fields: [
-    'id',
-    'title',
-    { field: 'assigned_to', alias: 'assignee' }
-  ]
+  object: 'order',
+  fields: ['id', 'total', 'customer_id'],
+  expand: {
+    customer_id: { object: 'customer', fields: ['name'] }
+  }
 }
+
+// Each record carries the related one under the relationship field:
+// { id: '…', total: 120, customer_id: { name: 'Acme Corp' } }
 ```
 
 <Callout type="warn">
-This object form of a field node isn't wired up for top-level `fields` projection. When the
-object's schema is registered, the engine's unknown-field filter compares each entry against
-the schema's field names via `String(f)`, so an object entry never matches and is silently
-dropped from the projection — the aliased field is simply missing from results, no error.
-That holds only while some other entry is known: when **every** top-level `fields` entry is
-unknown (object-form entries included), `engine.find()` / `findOne()` refuse the read with
-`400 VALIDATION_ERROR` naming the requested columns, instead of reading every column. A mix of
-known and unknown entries still drops the unknown ones and projects the rest.
+The object form of a field entry (`{ field, fields, alias }`) was removed in
+`@objectstack/spec` 17: a query body that carries it is refused with `400 VALIDATION_FAILED`.
+A `fields` entry is a field name.
 
-Dotted relationship paths (`'owner.name'`) fare no better: the unknown-field filter validates
-only the **head** segment and keeps the path, but there is no populate step anywhere in the
-engine, so the SQL driver selects `owner.name` verbatim and the database rejects it. What you
-get back depends on whether the driver recognises that dialect's error text (`no such column`,
-or `column … does not exist`): if it does, its recovery retry re-runs the query as `SELECT *`
-and you get every column; if it doesn't, the error is rethrown. Either way there is never an
-`owner.name` key.
-
-Use `expand` to pull in a relationship's fields instead.
-
-Both of these are `engine.find()` behaviours, reached by internal callers. Over
-the REST/protocol ingress a projection column that names no field at all is
-`400 INVALID_FIELD` — including the case where *no* requested column is known,
-which used to fall back to `SELECT *` and answer a one-column request with every
+An unknown plain name is judged by the door. The data API refuses it with `400 INVALID_FIELD`.
+For an in-process caller, `engine.find()` / `findOne()` leave it out and read the rest, and
+refuse the read with `400 VALIDATION_ERROR` when no entry is known, instead of reading every
 column.
 </Callout>
 
@@ -357,7 +380,7 @@ configurable).
 ```typescript
 {
   object: 'task',
-  fields: ['title', 'assignee'],
+  fields: ['title', 'assignee', 'project'],
   expand: {
     assignee: { object: 'user', fields: ['name', 'email'] },
     project: {
@@ -368,6 +391,10 @@ configurable).
   }
 }
 ```
+
+Name each expanded relationship field in `fields` too, when you give `fields`. The field holds
+the id the related record is found by: left out, the read still succeeds, and no related record
+comes back.
 
 The engine resolves `expand` via batch `$in` queries (driver-agnostic), so it
 works on every driver. A nested `limit` / `offset` is **not forwarded at all** —
@@ -412,7 +439,7 @@ Store the part you count in a field of its own, or count the rows with `count`. 
 <Callout type="warn">
 **Removed in 17.** `array_agg` and `string_agg` were declared here and compiled by no SQL
 backend, which left "what can this backend actually compute" unpredictable to the author.
-Both were retired (#6188, ADR-0049 enforce-or-remove): a query carrying either is now
+Both were retired: a query carrying either is now
 refused at parse with a prescription. There is no replacement in the query vocabulary —
 read the rows with an ordinary `fields` query and shape them in the caller, or materialise
 the roll-up as a stored field. Run `os migrate meta --from 16` to list the mechanical
@@ -448,7 +475,7 @@ legitimate field-less form and passes. Internal callers reaching
 ```
 
 <Callout type="info">
-`having` is **enforced since #4286** (ADR-0049 enforce-or-remove, resolved to enforce): the
+`having` is **enforced**: the
 engine applies it itself AFTER aggregation, identically on the native-driver path and the
 in-memory fallback, and the REST `findData()` aggregate branch forwards it. Its namespace is
 the **aggregated row's own columns** — aggregation aliases (`order_count`) and groupBy
@@ -462,21 +489,22 @@ come later behind a driver capability flag without changing these semantics.
 ## Joins — removed
 
 <Callout type="warn">
-`query.joins` was **removed in `@objectstack/spec` 17** (#4286, ADR-0049
-enforce-or-remove): no driver's `find()` ever executed a join — the SQL, in-memory, and
+`query.joins` was **removed in `@objectstack/spec` 17**:
+no driver's `find()` ever executed a join — the SQL, in-memory, and
 MongoDB drivers all ignored the array, so it only ever declared a capability that did
 not run. The key is tombstoned: authoring it is a `tsc` error, and a query carrying it
 (even `joins: []`) fails to parse with the upgrade prescription. The
 `JoinNode`/`JoinType`/`JoinStrategy` exports left with it.
 </Callout>
 
-Use `expand` for relationship traversal — the live spelling for related records — or a
-dotted `fields` path (`'customer.name'`) for a single related column:
+Use `expand` for related records, one related column included. A dotted `fields` path
+(`'customer_id.name'`) is not an alternative: it is refused with `400 INVALID_FIELD`
+(see [Related Fields](#related-fields)).
 
 ```typescript
 {
   object: 'order',
-  fields: ['id', 'total'],
+  fields: ['id', 'total', 'customer_id'],
   expand: {
     customer_id: { object: 'customer', fields: ['name', 'email'] }
   }
@@ -488,7 +516,7 @@ dotted `fields` path (`'customer.name'`) for a single related column:
 ## Full-Text Search
 
 `search` takes the query text; the server resolves which fields to search from object
-metadata (ADR-0061). Pass `searchFields` to narrow that set — it is intersected with what
+metadata. Pass `searchFields` to narrow that set — it is intersected with what
 the object allows, so it can only narrow, never widen. When the object allows nothing —
 no `searchableFields` entry names a stored field, and the default search scans none
 (`internal: true` fields never count) — a non-blank `search` is refused with
@@ -528,9 +556,9 @@ The structured form is equivalent and carries the experimental knobs below — `
 
 <Callout type="warn">
 Only `query` and `fields` are implemented. The engine expands `search` into a driver-agnostic
-`$and`-of-`$or`-of-`$icontains` filter (ADR-0061) — `fuzzy`, `operator`, `boost`, `minScore`,
+`$and`-of-`$or`-of-`$icontains` filter — `fuzzy`, `operator`, `boost`, `minScore`,
 `language`, and `highlight` are accepted by `QuerySchema` but read nowhere in
-`expandSearchToFilter()` / `normalizeSearch()`, so they have no effect; since #4286 their
+`expandSearchToFilter()` / `normalizeSearch()`, so they have no effect; their
 `.describe()` markers say so. Multiple search terms are always AND-ed regardless of
 `operator`.
 </Callout>
@@ -554,9 +582,10 @@ an override naming at least one searchable field there still has its other names
 ### Searching by a related record's title — mirror the value
 
 `search` scans **the queried object's own columns**. A dotted path
-(`project_id.name`) is not a search target — unlike `fields` / `sort` / `filters`,
-the search axis does not resolve traversal, and a dotted entry is refused, not
-silently dropped:
+(`project_id.name`) is not a search target, nor an entry of `fields` or `orderBy`:
+the data API refuses it in all three, and never drops it silently. Only a filter reaches
+a related record, in its nested form (`where: { project_id: { name: 'Apollo' } }`).
+The refusal of a search target reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which
@@ -584,8 +613,8 @@ with CJK names are also found by typing their **full pinyin** or **initials**: s
 `zhangwei` or `zw` matches a record named `张伟`, alongside the normal CJK and latin
 matching. This is transparent to queries and clients — the platform maintains a hidden
 `__search` companion column derived from each object's display/name field and ORs it into
-the expanded filter; `fields` semantics, `searchableFields`, and drivers are unchanged
-(ADR-0098). Relevance ranking and typo tolerance remain Tier-2 (native FTS) and are not
+the expanded filter; `fields` semantics, `searchableFields`, and drivers are unchanged.
+Relevance ranking and typo tolerance remain Tier-2 (native FTS) and are not
 part of this.
 
 **Coverage** — every object with a resolvable display/name field gets the companion,
@@ -604,7 +633,7 @@ by `@objectstack/plugin-pinyin-search`) recomputes the column on demand.
 ## Window Functions — removed from the request surface
 
 <Callout type="warn">
-`query.windowFunctions` was **removed in `@objectstack/spec` 17** (#4286):
+`query.windowFunctions` was **removed in `@objectstack/spec` 17**:
 `ObjectQL.find()` / `.aggregate()` and the `POST /api/v1/data/:object/query` route never
 routed it anywhere, so sending it had no effect. The key is tombstoned — a query carrying
 it fails to parse with the upgrade prescription — and the
@@ -634,7 +663,7 @@ tenant-scoped only when the caller supplies it — the example above omits it, s
 across every tenant. That is the driver layer's documented contract (seed scripts and
 cross-org tooling depend on the unscoped path), but it is a decision to make deliberately.
 
-Until #6792 the door ignored `options.tenantId` even when you *did* pass it and returned
+Earlier releases ignored `options.tenantId` even when you *did* pass it and returned
 every tenant's rows regardless. It now routes through the driver's `applyTenantScope`
 chokepoint like every other read.
 </Callout>
@@ -648,7 +677,7 @@ report/dashboard metadata.
 
 ### Distinct Records — removed flag, three live spellings
 
-The top-level `query.distinct` flag was **removed in `@objectstack/spec` 17** (#4286):
+The top-level `query.distinct` flag was **removed in `@objectstack/spec` 17**:
 no driver's `find()` ever applied it, and its only observable effect was mis-wired —
 it silently suppressed the REST list count while still returning duplicate rows (the
 count is truthful again). The key is tombstoned and `QueryBuilder.distinct()` was

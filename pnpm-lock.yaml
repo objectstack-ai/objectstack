@@ -983,6 +983,9 @@ importers:
       '@objectstack/observability':
         specifier: workspace:*
         version: link:../observability
+      '@objectstack/platform-objects':
+        specifier: workspace:*
+        version: link:../platform-objects
       '@objectstack/rest':
         specifier: workspace:*
         version: link:../rest
@@ -1002,9 +1005,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../drivers/driver-sql
-      '@objectstack/platform-objects':
-        specifier: workspace:*
-        version: link:../platform-objects
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../plugins/plugin-security
@@ -2666,6 +2666,9 @@ importers:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
+      esbuild:
+        specifier: '>=0.28.1'
+        version: 0.28.2
       playwright-core:
         specifier: 1.63.0
         version: 1.63.0
@@ -3118,6 +3121,9 @@ importers:
       '@objectstack/plugin-auth':
         specifier: workspace:*
         version: link:../../plugins/plugin-auth
+      '@objectstack/service-cluster':
+        specifier: workspace:*
+        version: link:../service-cluster
       '@objectstack/spec':
         specifier: workspace:*
         version: link:../../spec
@@ -3140,12 +3146,12 @@ importers:
       '@objectstack/refd-timer-testkit':
         specifier: workspace:*
         version: link:../../qa/refd-timer-testkit
+      '@objectstack/rest':
+        specifier: workspace:*
+        version: link:../../rest
       '@objectstack/service-cache':
         specifier: workspace:*
         version: link:../service-cache
-      '@objectstack/service-cluster':
-        specifier: workspace:*
-        version: link:../service-cluster
       '@objectstack/service-cluster-redis':
         specifier: workspace:*
         version: link:../service-cluster-redis
@@ -3463,6 +3469,9 @@ importers:
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../../metadata-core
+      '@objectstack/objectql':
+        specifier: workspace:*
+        version: link:../../objectql
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../../platform-objects
@@ -3479,9 +3488,6 @@ importers:
       '@objectstack/metadata-protocol':
         specifier: workspace:*
         version: link:../../metadata-protocol
-      '@objectstack/objectql':
-        specifier: workspace:*
-        version: link:../../objectql
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -4795,6 +4801,9 @@ importers:
       '@radix-ui/react-dialog':
         specifier: ^1.1.23
         version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-direction':
+        specifier: ^1.1.4
+        version: 1.1.4(@types/react@19.3.0)(react@19.3.0)
       '@radix-ui/react-dropdown-menu':
         specifier: ^2.1.24
         version: 2.1.24(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -5093,6 +5102,9 @@ importers:
       prosemirror-markdown:
         specifier: ^1.14.1
         version: 1.14.1
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -5118,6 +5130,9 @@ importers:
       '@types/markdown-it':
         specifier: ^14.2.0
         version: 14.2.0
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0

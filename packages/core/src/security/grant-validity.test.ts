@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { isGrantActive, isGrantExpired } from './grant-validity.js';
+import { isGrantActive, isGrantExpired, isUnitMembershipActive } from './grant-validity.js';
 
 /**
  * ADR-0091 D1/D2 — the single validity predicate every resolver shares.
@@ -62,5 +62,37 @@ describe('isGrantExpired', () => {
     expect(isGrantExpired({ valid_until: '2026-08-01T00:00:00Z' }, NOW)).toBe(false);
     expect(isGrantExpired({ valid_from: '2026-08-01T00:00:00Z' }, NOW)).toBe(false); // pending ≠ expired
     expect(isGrantExpired({}, NOW)).toBe(false);
+  });
+});
+
+describe('isUnitMembershipActive', () => {
+  const NOW = Date.parse('2026-07-10T12:00:00Z');
+  const at = (delta: number) => new Date(NOW + delta).toISOString();
+
+  it('counts a membership with no dates, or with cleared ones', () => {
+    expect(isUnitMembershipActive({}, NOW)).toBe(true);
+    expect(isUnitMembershipActive({ effective_from: null, effective_to: null }, NOW)).toBe(true);
+    expect(isUnitMembershipActive({ effective_from: '', effective_to: '' }, NOW)).toBe(true);
+  });
+
+  it('is half-open: the first instant counts, the last does not', () => {
+    expect(isUnitMembershipActive({ effective_from: at(0) }, NOW)).toBe(true);
+    expect(isUnitMembershipActive({ effective_from: at(1) }, NOW)).toBe(false);
+    expect(isUnitMembershipActive({ effective_to: at(0) }, NOW)).toBe(false);
+    expect(isUnitMembershipActive({ effective_to: at(1) }, NOW)).toBe(true);
+  });
+
+  it('counts a membership between its two dates only', () => {
+    expect(isUnitMembershipActive({ effective_from: at(-10), effective_to: at(10) }, NOW)).toBe(true);
+    expect(isUnitMembershipActive({ effective_from: at(-10), effective_to: at(-5) }, NOW)).toBe(false);
+    expect(isUnitMembershipActive({ effective_from: at(5), effective_to: at(10) }, NOW)).toBe(false);
+    expect(isUnitMembershipActive({ effective_from: at(-10), effective_to: '' }, NOW)).toBe(true);
+  });
+
+  it('fails closed on a date it cannot read, and on no row', () => {
+    expect(isUnitMembershipActive({ effective_from: 'garbage' }, NOW)).toBe(false);
+    expect(isUnitMembershipActive({ effective_to: 'garbage' }, NOW)).toBe(false);
+    expect(isUnitMembershipActive(null, NOW)).toBe(false);
+    expect(isUnitMembershipActive(undefined, NOW)).toBe(false);
   });
 });

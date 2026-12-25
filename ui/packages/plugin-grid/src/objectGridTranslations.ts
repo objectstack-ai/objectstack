@@ -16,6 +16,14 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // The export doors' refusal sentence, shared with `ListView` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
+  'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
+  'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
+  'view.exportNoFile': 'No file was exported. {{reasons}}',
+  // Between the column names of the sentences above.
+  'validation.formInvalidJoiner': ', ',
   'grid.loading': 'Loading grid…',
   'grid.errorLoading': 'Error loading grid',
   // objectui#9050 — the malformed-filter state, shared with `RelatedList`
@@ -30,6 +38,9 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.yes': 'Yes',
   'grid.no': 'No',
   'grid.systemFields': 'System',
+  // A column showing a field of the related record (`relatedColumns`).
+  'grid.relatedColumn.noAccess': 'No access',
+  'grid.relatedColumn.sortUnsupported': 'Sorting by a related field isn\'t supported yet',
   // The grouped grid's refusal over a data source that cannot answer the
   // group header query (objectui#10881, ruling F). It must exist HERE as well
   // as in the locale packs: a provider-less host (a standalone grid, this
@@ -119,7 +130,7 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.readOnlyReason.viewOff': 'Editing in the list is turned off for this view.',
   'grid.readOnlyReason.objectReadOnly': 'These records can\'t be edited here.',
   'grid.readOnlyReason.noPermission': 'You don\'t have permission to edit these records.',
-  'grid.readOnlyReason.closedLocked': 'This record is closed, so it can\'t be changed.',
+  'grid.readOnlyReason.closedLocked': 'This record can\'t be changed or deleted in its current status.',
   'grid.readOnlyReason.approvalLocked': 'This record is locked while it\'s in approval.',
   'grid.readOnlyReason.checking': 'Checking whether this record can be edited…',
   'grid.readOnlyReason.noRecordPermission': 'You don\'t have permission to edit this record.',

@@ -88,6 +88,16 @@ export interface IntrospectedColumn {
   defaultValue?: unknown;
   /** Whether this column is a primary key */
   primaryKey: boolean;
+  /**
+   * A DECIMAL column's digits, where the producer reads them apart from `type`
+   * (`numeric(12,2)` reports 12 and 2). Absent on every other column and where
+   * `type` itself carries the parentheses. A decimal declared without digits
+   * reports the ones its database gives it (MySQL 10 and 0, SQL Server 18 and
+   * 0), and none where the database sets no limit (PostgreSQL).
+   */
+  numericPrecision?: number;
+  /** The decimal places of that declaration. */
+  numericScale?: number;
 }
 
 /**

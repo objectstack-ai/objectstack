@@ -33,6 +33,9 @@
  *   beside an active row of the same view serves the active body at the
  *   target. (The retired adopt-orphans door's objectql pin of the same rule
  *   left with the door.)
+ * - A loose position moves, alone and beside a permission set, and the next
+ *   request answers: the move held SQLite's one connection while it waited for
+ *   an announcement that needed one, and the whole server stopped answering.
  *
  * The loose rows are a FIXTURE: inserted with the system context and read by
  * a second boot on the same database file, as
@@ -126,6 +129,9 @@ const FIXTURE: ReadonlyArray<readonly [string, string, string | null, Record<str
     // A set only the save door refuses: `permissionSetGroup` is no key of the
     // spec, and phase 0 never parses a body, so a dry run passes it.
     ['permission', SAVE_REFUSED_SET, null, { name: SAVE_REFUSED_SET, label: 'Probe refused', objects: {}, permissionSetGroup: 'sales' }],
+    ['position', 'probe_pos_alone', null, { name: 'probe_pos_alone', label: 'Probe position' }],
+    ['position', 'probe_pos_beside', null, { name: 'probe_pos_beside', label: 'Probe position beside a set' }],
+    ['permission', 'probe_perm_beside', null, { name: 'probe_perm_beside', label: 'Probe perm beside', objects: {} }],
     // A `.custom` pair item (ADR-0146 D2): bound to the code package's pair, not loose.
     ['flow', 'probe_pair_flow', `${CRM}.custom`, flowBody('probe_pair_flow')],
     // A served overlay: a package-less row over a flow the CRM ships.
@@ -316,6 +322,32 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
         expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual([`${SAVE_REFUSED_SET}:INVALID_METADATA`]);
         expect(await stored(AUTHOR_SET)).toEqual([`permission/${AUTHOR_SET}@loose:active`]);
         expect(await authorPermissions(), 'the loose set still grants after the refusal').toContain('manage_metadata');
+    });
+
+    it('a loose position moves on SQLite, alone and beside a permission set, and the next request answers', async () => {
+        /** The answer, or a failure naming the hang: before the fix neither the move nor any later request came back. */
+        const answered = async <T,>(what: string, work: Promise<T>): Promise<T> => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                return await Promise.race([
+                    work,
+                    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} never answered`)), 20_000); }),
+                ]);
+            } finally {
+                clearTimeout(timer);
+            }
+        };
+        for (const items of [
+            [{ type: 'position', name: 'probe_pos_alone' }],
+            [{ type: 'position', name: 'probe_pos_beside' }, { type: 'permission', name: 'probe_perm_beside' }],
+        ]) {
+            const what = items.map((i) => i.name).join(' + ');
+            const r = await answered(`the move of ${what}`, move(TARGET, { items }));
+            expect(r.status, JSON.stringify(r.json)).toBe(200);
+            expect(MoveIntoPackageResponseSchema.parse(r.json.data).outcome).toBe('moved');
+            expect(await answered(`the request after ${what}`, get('/data/sys_user?limit=1'))).toBe(200);
+            expect(await stored(...items.map((i) => i.name))).toEqual(items.map((i) => `${i.type}/${i.name}@${TARGET}:active`).sort());
+        }
     });
 
     it('a caller without manage_metadata is refused 403 PERMISSION_DENIED, nothing stored', async () => {

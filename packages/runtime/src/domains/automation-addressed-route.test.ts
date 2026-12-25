@@ -44,7 +44,7 @@ function registryWith(h: Holdings) {
     const namespaces = h.namespaces ?? { [CRM]: 'crm', [HR]: 'hr' };
     const holdersOf = (type: string, name: string) => packages[`${type}:${name}`] ?? [];
     return {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: (type: string, name: string) => holdersOf(type, name),
         getPackageScopedItem: (type: string, name: string, packageId: string) =>
             (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),
@@ -68,7 +68,11 @@ function dispatcherWith(h: Holdings, flowNames: string[] = ['send_digest', 'ping
         getFlowRuntimeStates: vi.fn(() => []),
         getRun: vi.fn(async (runId: string) => ({ id: runId, flowName: 'trigger' })),
     };
-    const ql = { registry: registryWith(h) };
+    // The caller `auth` signs in is a member of an organization, as who starts a flow by name is.
+    const find = async (object: string, query: any) => (object === 'sys_member' && query?.where?.user_id
+        ? [{ id: 'm_1', user_id: query.where.user_id, organization_id: 'org_1', role: 'member' }]
+        : []);
+    const ql = { registry: registryWith(h), find };
     // `auth` signs in the caller `dispatch()` resolves for itself (the catch-all
     // seam below); `handleAutomation` is handed its execution context directly.
     const auth = { api: { getSession: async () => ({ user: { id: 'u1' } }) } };

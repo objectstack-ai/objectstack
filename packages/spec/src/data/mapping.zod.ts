@@ -412,6 +412,41 @@ export function incrementalSourceDeleteRefusal(
 }
 
 /**
+ * [ADR-0153 D1, D3, D4] What the parse of a sourced mapping refuses: two
+ * sources, an incremental source that could mark nothing, a `mode` that is not
+ * `upsert`, no `upsertKey`. {@link MappingSchema} raises each at parse, and
+ * the metadata door asks again (`sourced-mapping.ts`), because a rollback
+ * activates a stored version without parsing it. Tolerant of an unparsed body.
+ */
+export function sourcedMappingShapeRefusals(
+  mapping: Readonly<Record<string, unknown>>,
+): Array<{ path: string[]; message: string }> {
+  const out: Array<{ path: string[]; message: string }> = [];
+  const sources = (['connectorSource', 'datasourceSource'] as const).filter((key) => mapping[key] !== undefined);
+  if (sources.length === 2) out.push({ path: ['datasourceSource'], message: MAPPING_SOURCE_EXCLUSIVE });
+  if (sources.length === 0) return out;
+  // ADR-0153 D3 — the incremental-`mark` refusal, with the reader that marks.
+  for (const source of sources) {
+    const unhonourable = incrementalSourceDeleteRefusal(source, mapping[source]);
+    if (unhonourable) out.push({ path: [source, 'deletePolicy'], message: unhonourable });
+  }
+  if (mapping.mode !== 'upsert') {
+    out.push({
+      path: ['mode'],
+      message: sourcedMappingModeRefusal(sources[0], typeof mapping.mode === 'string' ? mapping.mode : 'insert'),
+    });
+  } else if (!Array.isArray(mapping.upsertKey) || mapping.upsertKey.length === 0) {
+    out.push({
+      path: ['upsertKey'],
+      message: `A mapping with a \`${sources[0]}\` writes in \`mode: 'upsert'\`, which needs \`upsertKey\`: the `
+        + 'target fields a pulled row is matched on, so a row the source sends again updates its copy '
+        + 'instead of adding a second one. Name the field the source key is copied onto.',
+    });
+  }
+  return out;
+}
+
+/**
  * Data Mapping Schema
  * Defines a reusable data mapping configuration for ETL operations.
  * 
@@ -697,7 +732,9 @@ export const MappingSchema = lazySchema(() => strictObject({
         'Field of the source object the read windows are cut on: a `datetime`, a `date`, or a `number` '
         + 'field declaring `scale: 0` (and, as an integer, a `precision` of 15 digits or fewer). Its value '
         + 'must only grow — an update clock or a source-wide sequence, never a per-row version counter — '
-        + 'and a `fieldMapping` entry must copy it unchanged onto a target field of the same type',
+        + 'and a `fieldMapping` entry must copy it unchanged onto a target field of the same type. With '
+        + '`full: true` a value that never changes works too, such as the source\'s own integer key or a '
+        + 'creation date: every run reads the whole table, which is how it finds changes and deletes',
       ),
       start: z.union([z.string().min(1), z.number().int()]).describe(
         'The lowest watermark value a pull reads, where the first pull (and every `full` pull) starts: an '
@@ -739,35 +776,7 @@ export const MappingSchema = lazySchema(() => strictObject({
 // stays wider than this parse; the site is recorded in
 // `dropped-refinements.baseline.json`.
 }).superRefine((mapping, ctx) => {
-  const sources = (['connectorSource', 'datasourceSource'] as const).filter((key) => mapping[key] !== undefined);
-  if (sources.length === 2) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['datasourceSource'],
-      message: MAPPING_SOURCE_EXCLUSIVE,
-    });
-  }
-  if (sources.length === 0) return;
-  // ADR-0153 D3 — the incremental-`mark` refusal, with the reader that marks.
-  for (const source of sources) {
-    const unhonourable = incrementalSourceDeleteRefusal(source, mapping[source]);
-    if (unhonourable) ctx.addIssue({ code: 'custom', path: [source, 'deletePolicy'], message: unhonourable });
-  }
-  if (mapping.mode !== 'upsert') {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['mode'],
-      message: sourcedMappingModeRefusal(sources[0], mapping.mode),
-    });
-  } else if (!Array.isArray(mapping.upsertKey) || mapping.upsertKey.length === 0) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['upsertKey'],
-      message: `A mapping with a \`${sources[0]}\` writes in \`mode: 'upsert'\`, which needs \`upsertKey\`: the `
-        + 'target fields a pulled row is matched on, so a row the source sends again updates its copy '
-        + 'instead of adding a second one. Name the field the source key is copied onto.',
-    });
-  }
+  for (const { path, message } of sourcedMappingShapeRefusals(mapping)) ctx.addIssue({ code: 'custom', path, message });
 }));
 
 export type Mapping = z.input<typeof MappingSchema>;

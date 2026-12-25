@@ -19,7 +19,7 @@ interchangeable. Pick by **what the reader is looking at**:
 | **Report** | a whole pivot — grouped rows, optional across-axis columns, aggregated cells, an optional chart, drill-through to the records | a **dataset** | `defineStack({ reports })` | its own nav entry and URL |
 
 The line between the first and the third is the one that actually gets crossed. A flat
-list of records is an **object-bound row lens** (ADR-0017), not analytics — so it belongs
+list of records is an **object-bound row lens**, not analytics — so it belongs
 in a view, whatever it is called. The showcase package made exactly that move: its former
 `TaskListReport` is now the `tabular` list view on `showcase_task`, because a report that
 never aggregated anything was a view wearing the wrong kind.
@@ -31,7 +31,7 @@ datasets the same way, so the numbers agree by construction.
 ## A report binds a dataset — and only a dataset
 
 <Callout type="info">
-**There is one data path, not two.** Under the **ADR-0021** single-form cutover a report
+**There is one data path, not two.** Since the single-form cutover a report
 is dataset-bound, full stop. The legacy inline query — `objectName` plus `columns` plus
 `groupings` on the report itself — was removed in that cutover, so there is no
 object-bound report to choose between. Writing `objectName`, `object`, `source` or
@@ -104,13 +104,13 @@ panels over one domain — "open / completed", "new / qualified / closed" — wh
 is a different slice rather than a different subject.
 
 A block is a sub-report, so it takes the same `dataset` / `rows` / `columns` / `values` /
-`runtimeFilter` / `order` vocabulary, and each block is drawn as a table. Three keys are
+`runtimeFilter` / `order` / `hideZeroRows` vocabulary, and each block is drawn as a table. Three keys are
 **container-level only** and are rejected on a block: nested `blocks` (no recursion — a
 block's `type` enum excludes `joined`), `drilldown` and `protection`.
 
 The container selects nothing itself, so a `joined` report refuses every top-level key that
-selects or orders data and points it onto `blocks[]`: `dataset`, and a non-empty `rows`,
-`columns`, `values` or `order`. The container keys a `joined` report does read are
+selects or orders data and points it onto `blocks[]`: `dataset`, a non-empty `rows`,
+`columns`, `values` or `order`, and `hideZeroRows: true`. The container keys a `joined` report does read are
 `runtimeFilter` (ANDed into every block's own) and `drilldown`.
 
 **A `joined` report draws no chart.** `chart` on the container is refused with *a `joined`
@@ -170,9 +170,62 @@ Ordering is optional: a selected date dimension already comes back chronological
 dimension — and how it is applied server-side over the whole grid is covered in
 [Analytics & Datasets](/docs/data-modeling/analytics), which this page does not repeat.
 
+## Leaving out zero rows
+
+`hideZeroRows: true` leaves out the rows whose every number is 0. In a stock report, an item
+whose receipts and issues cancel out is then not listed.
+
+{/* os:check */}
+```typescript
+import { defineReport } from '@objectstack/spec/ui';
+
+export const OpenEffortReport = defineReport({
+  name: 'showcase_open_effort',
+  label: 'Open Effort',
+  type: 'summary',
+  dataset: 'showcase_task_metrics',
+  rows: ['status'],
+  values: ['est_hours'],
+  hideZeroRows: true,        // a status with 0 hours is not listed
+});
+```
+
+- **Every number of the row must be 0**, or empty: each measure in `values`, each cell of a
+  `matrix` row, and each comparison column. A row at quantity 0 and value 0.01 stays.
+- **A sum is 0 when it rounds to 0 at the decimal places its field declares** (`scale`, or the
+  currency's own for money), so the tiny remainder of a decimal sum does not keep a row. An
+  average, a derived measure and a sum over a field that declares no decimals are judged at six
+  places. A count, minimum or maximum must be exactly 0.
+- **Totals and subtotals do not change.** They are read from the records, not added up from the
+  listed rows, so an average in a total can differ from what the listed rows suggest. A subtotal
+  of 0 over rows that are not 0 (+5 and -5) stays with its rows.
+- **In a `matrix` a row is left out whole.** A listed row keeps its zero cells. A column is not
+  left out for its zeros, but it goes when no listed row has a cell in it.
+- **The period decides.** The numbers judged are those of the report's period and filters.
+- **The export lists the same rows** as the page.
+- **The embedded chart follows**: a category whose every drawn number is 0 is left out. A line,
+  area, radar or combo chart keeps every category, because a missing point would join its two
+  neighbours.
+
+The server leaves the rows out after it has every number, so the report reads the same groups as
+without the switch.
+
+On a `joined` report set it per block; the container refuses it. It is also refused together with
+`chart.showEmptyGroups`, which adds the groups that this switch leaves out. The report builder and
+the Studio form both offer it, and the builder turns the other switch off for you.
+
+## On a phone
+
+Nothing is authored for a phone. Below 768px a `tabular` or `summary` report draws each row
+as a line: the first of `rows`, the others under it, and the measure beside them. With two or
+more `values` each stands under its own name. A `matrix` keeps its row names in place while its
+columns scroll. So name first in `rows` what a reader looks a row up by. The report's
+`description` stands under its title on a phone, where one longer than four lines folds behind a
+button, and behind the info icon beside the title from 768px up. Print and the exported file keep the table.
+
 ## Drill-through
 
-`drilldown` is a **boolean**, on by default (ADR-0021 D2). It turns click-through from an
+`drilldown` is a **boolean**, on by default. It turns click-through from an
 aggregated row or cell to the underlying records on or off for a `summary` / `matrix`
 report; the host resolves the dataset's object and its dimension-to-field mapping.
 
@@ -263,12 +316,16 @@ same custom-range switch, on by default.
 - **The window is a filter, not a bucket.** It is applied with the report's `runtimeFilter`
   and the dataset's own filter. How rows are grouped by date stays with the dimension's
   `dateGranularity` and the report's `rows` / `columns`.
+- **A custom period may name one date.** An end date alone counts everything up to and
+  including that day; a start date alone counts everything from that day on. Records with no
+  date are left out either way.
 - **Compare with the previous period** is a switch beside the period chip, not a report key.
   Like the chip's own pick, it belongs to the viewer and is not saved. While it is on and the
   period names a window, the chart is compared with **the same-length window just before it**
   (`compareTo: { kind: 'previousPeriod' }` on the window's dimension): a bar or line chart draws
   the earlier window as a muted series, and a single number shows the previous value and the
-  change under it. All time names no window, so nothing is compared.
+  change under it. All time names no window, so nothing is compared. A custom period needs both
+  dates to be compared.
 - **Where it is offered**: a chart that can draw a second series (`bar`, `column`,
   `horizontal-bar`, `line`, `area`) over a category axis, or a single number (`metric`, `kpi`).
   It is not offered on a `seriesBy` split, nor on a chart whose x axis is the window's own date
@@ -351,7 +408,7 @@ The panel speaks the reader's language rather than the schema's:
 The report schema carries exactly **one** access-shaped block, and it is not about
 viewers:
 
-- **`protection`** — the ADR-0010 package-author lock policy, declared once on the report
+- **`protection`** — the package-author lock policy, declared once on the report
   (never per block). The loader translates it into the runtime protection envelope at
   registration time. It governs what an *installing org* may modify, not who may read the
   numbers.
@@ -388,7 +445,7 @@ name.
   written; nothing below is.
 </Callout>
 
-Before the ADR-0021 cutover a report carried its own query: an `objectName`,
+Before the single-form cutover a report carried its own query: an `objectName`,
 `columns` as column definition objects with `aggregate`, and
 `groupingsDown` / `groupingsAcross` with `sortOrder` and `dateGranularity`.
 That form is **rejected by the current schema** — `objectName` and

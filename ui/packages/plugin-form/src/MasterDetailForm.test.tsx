@@ -52,7 +52,7 @@ describe('MasterDetailForm — submit feedback (never silent)', () => {
     toastError.mockClear();
   });
 
-  it('atomic path: built-in toast (no host onSuccess) + clears the form on create', async () => {
+  it('atomic path: the line that names the record (no host onSuccess) + clears the form on create', async () => {
     const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }] });
     const ds = makeDataSource({ batchTransaction });
 
@@ -82,8 +82,9 @@ describe('MasterDetailForm — submit feedback (never silent)', () => {
     fireEvent.click(createBtn);
 
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
-    // No host onSuccess → the built-in toast is the fallback so the save is never silent.
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    // No host onSuccess → the form's own line says it, so the save is never silent
+    // (objectstack#44210).
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
     // Parent form remounted (cleared) for the next entry.
     await waitFor(() => {
       const el = container.querySelector('input[name="ref"]') as HTMLInputElement | null;
@@ -211,7 +212,7 @@ describe('MasterDetailForm — non-atomic fallback (emulation via runBatchTransa
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith('po_line', expect.objectContaining({ po: 'po1' })),
     );
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
     expect(toastError).not.toHaveBeenCalled();
   });
 
@@ -243,7 +244,8 @@ describe('MasterDetailForm — parent-scoped line rules ("paid invoice → lock 
   function lockDataSource(overrides: any = {}) {
     return {
       getObjectSchema: vi.fn().mockResolvedValue(invSchema),
-      find: vi.fn().mockResolvedValue({ data: [] }),
+      findOne: vi.fn().mockResolvedValue({ id: 'inv1', status: 'draft' }),
+      find: vi.fn().mockResolvedValue({ data: [{ id: 'l1', inv: 'inv1', product: 'Widget', qty: 6 }] }),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -254,7 +256,9 @@ describe('MasterDetailForm — parent-scoped line rules ("paid invoice → lock 
 
   const schema = {
     objectName: 'inv',
-    mode: 'create',
+    // A stored line: a lock is judged on it, not on a new one (objectstack#45082).
+    mode: 'edit',
+    recordId: 'inv1',
     fields: ['status'],
     details: [
       {
@@ -273,19 +277,22 @@ describe('MasterDetailForm — parent-scoped line rules ("paid invoice → lock 
 
     const status = await waitFor(() => {
       const el = container.querySelector('input[name="status"]') as HTMLInputElement | null;
-      if (!el) throw new Error('header not ready');
+      if (el?.value !== 'draft') throw new Error('header not ready');
       return el;
     });
-    const qty = () => screen.getAllByLabelText('Qty')[0] as HTMLInputElement;
-    // A line to lock: the grid draws no trailing entry row (objectstack#35507).
-    fireEvent.click(await waitFor(() => screen.getByTestId('line-items-add')));
+    const qtyCells = () => screen.getAllByLabelText('Qty') as HTMLInputElement[];
+    const qty = () => qtyCells()[0];
 
     // Header not paid → the Qty cell is editable.
     await waitFor(() => expect(qty().disabled).toBe(false));
+    // A new line beside the stored one: a create is not judged (objectstack#45082).
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    await waitFor(() => expect(qtyCells()).toHaveLength(2));
 
     // Header becomes paid → the Qty cell locks (parent.status == 'paid').
     fireEvent.change(status, { target: { value: 'paid' } });
     await waitFor(() => expect(qty().disabled).toBe(true));
+    expect(qtyCells()[1].disabled).toBe(false);
     // A column without a rule stays editable regardless of the header.
     expect((screen.getAllByLabelText('Product')[0] as HTMLInputElement).disabled).toBe(false);
 
@@ -299,12 +306,11 @@ describe('MasterDetailForm — parent-scoped line rules ("paid invoice → lock 
 
     const status = await waitFor(() => {
       const el = container.querySelector('input[name="status"]') as HTMLInputElement | null;
-      if (!el) throw new Error('header not ready');
+      if (el?.value !== 'draft') throw new Error('header not ready');
       return el;
     });
 
-    // A line to lock: the grid draws no trailing entry row (objectstack#35507).
-    fireEvent.click(await waitFor(() => screen.getByTestId('line-items-add')));
+    await waitFor(() => expect(screen.getAllByLabelText('Qty')).toHaveLength(1));
     fireEvent.change(status, { target: { value: 'paid' } });
     // The scrape-driven lock must NOT wipe the value the user just typed.
     await waitFor(() => expect((screen.getAllByLabelText('Qty')[0] as HTMLInputElement).disabled).toBe(true));

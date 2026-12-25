@@ -18,8 +18,10 @@ import { MatchFieldsSchema } from './batch.zod';
  *
  * The export the platform serves is the synchronous streaming door
  * `GET /api/v1/data/:object/export`, which answers the file itself as CSV,
- * JSON or XLSX. The asynchronous export-job API that used to be
- * declared here (export jobs, their progress / download / list shapes,
+ * JSON or XLSX. `POST /api/v1/data/:object/export` is the same door with the
+ * same parameters in a JSON body, for a filter too long for an address; it
+ * answers the file too, never a job. The asynchronous export-job API that used
+ * to be declared here (export jobs, their progress / download / list shapes,
  * scheduled exports and `ExportApiContracts`) was never served by any route and
  * was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove); a recurring
  * export is a `Job` whose handler you write.
@@ -56,15 +58,18 @@ export type ExportFormat = z.input<typeof ExportFormat>;
  * `ListExportJobsRequest` / `ExportJobSummary` / `ListExportJobsResponse`,
  * `ScheduleExportRequest` / `ScheduleExportResponse` and the
  * `ExportApiContracts` route map (formerly sections 2 and 5–9 of this file) —
- * that nothing served: no route under `/api/v1/data/export`, no `POST` on
- * `/api/v1/data/:object/export`, no provider for the `IExportService` contract
+ * that nothing served: no route under `/api/v1/data/export`, at the time no
+ * `POST` on `/api/v1/data/:object/export`, no provider for the `IExportService` contract
  * that retired with it, and no reader in any repo. Each def is registered in
  * `RETIRED_DEFS_BY_MAJOR[18]`; the D3 semantic entry
  * `export-job-family-retired` carries the prescription.
  *
  * The export that IS served is the synchronous streaming door
  * `GET /api/v1/data/:object/export` (`@objectstack/rest`), which answers CSV,
- * JSON or XLSX (its own `format` read, not `ExportFormat` above). A recurring
+ * JSON or XLSX (its own `format` read, not `ExportFormat` above), and since
+ * #44103 its `POST` twin, which carries the same parameters in a JSON body and
+ * answers the same file. That `POST` is not the one retired here: it reads no
+ * `CreateExportJobRequest` and creates no job. A recurring
  * export is a `Job` whose handler you write (`Job.schedule.expression`,
  * `system/job.zod.ts`).
  */
@@ -287,9 +292,10 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'Validate + coerce every row without persisting. The verdict is the engine\'s own write-path ' +
       'validation, with one boundary an author should know: a preview runs NO automations. Hooks never ' +
       'fire in a dry run — a preview that executed user-authored side effects (mail, outbound ' +
-      'calls, writes to other objects) would be the retired `validateOnly` defect in a new spelling. So a ' +
-      'dry run with `runAutomations: true` can report `required` for a field a `beforeInsert` hook would ' +
-      'populate during the real import; for hook-derived fields the real write is authoritative.',
+      'calls, writes to other objects) would be the retired `validateOnly` defect in a new spelling. So with ' +
+      '`runAutomations: true`, on an object with a `beforeInsert` / `beforeUpdate` hook the app declares, a blank ' +
+      'the hook may fill is not refused: the row is `ok`, and its `warnings` name the field. A blank only a hook ' +
+      'registered in code would fill is still refused. For hook-derived fields the real write is authoritative.',
     ),
   writeMode: ImportWriteMode.default('insert')
     .describe('insert / update / upsert semantics'),
@@ -446,11 +452,15 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + 'error only.',
   ),
   warnings: z.array(ValidateDataIssueSchema).optional().describe(
-    'Findings this deployment ADMITS rather than rejects, copied verbatim from the validate verdict\'s row '
-    + '`warnings`: ADR-0104 value shapes under a warn-first posture, then the hits of advisory validation rules '
+    'Findings that do not refuse the row, copied verbatim from the validate verdict\'s row '
+    + '`warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still '
+    + 'fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row '
+    + 'if the field stays blank), then the hits of advisory validation rules '
     + '(`severity: \'warning\'` or `\'info\'`, each naming its `rule` and `severity`). Set only on a dry-run row '
-    + 'the verdict accepted: the row is `ok` because the write would store it. A committed row does not carry '
-    + 'it: the import does not copy a write answer\'s `warnings` onto the row.',
+    + 'the verdict accepted: the write would store the row, except that a row with a blank named here is stored '
+    + 'only if the app fills that blank with a value the write accepts. A committed row does not carry '
+    + 'it: the import does not copy a write answer\'s `warnings` onto the row. In an async job\'s `results`, an '
+    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample.',
   ),
   droppedFields: z.array(DroppedFieldsEventSchema).optional().describe(
     'Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per '
@@ -507,12 +517,18 @@ export const IMPORT_JOB_MAX_ROWS = 50_000;
  * `succeeded`. A dry run follows the same rule. A cancel wins over that
  * counting rule, so over both of its outcomes, but not over a fatal abort: an
  * error thrown after the job was cancelled still ends it `failed`.
+ *
+ * A job whose worker is gone, because the server restarted or was replaced in
+ * mid-run, ends `failed` too, with `code` `IMPORT_JOB_INTERRUPTED` and the
+ * counts it reached. The rows it wrote stay, and the job is undoable if it
+ * kept an undo log; what the undo cannot vouch for, it names (`unrecorded` in
+ * its answer). A job the caller had already cancelled stays `cancelled`.
  */
 export const ImportJobStatus = z.enum([
   'pending',    // Row persisted, worker not yet started
   'running',    // Worker streaming through the batch
   'succeeded',  // Finished with a row created, updated or skipped, or with no rows (other rows may still have per-row errors)
-  'failed',     // Aborted on a fatal error, or every row failed (rows existed and none was created, updated or skipped)
+  'failed',     // Aborted on a fatal error, cut off when its worker went away, or every row failed (rows existed and none was created, updated or skipped)
   'cancelled',  // Cancelled by the caller before completion
 ]);
 export type ImportJobStatus = z.input<typeof ImportJobStatus>;
@@ -556,11 +572,17 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   skipped: z.number().int().describe('Rows skipped'),
   errors: z.number().int().describe('Rows that failed'),
   percentComplete: z.number().min(0).max(100).describe('processed / total as a percentage'),
-  undoable: z.boolean().describe('Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted)'),
-  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
+  undoable: z.boolean().describe('Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then.'),
+  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more.'),
   error: z.string().optional().describe(
     'Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, '
-    + 'one sentence pointing at the job\'s `results`, which carry each row\'s reason',
+    + 'one sentence pointing at the job\'s `results`, which carry each row\'s reason, or, when the job was '
+    + 'interrupted, how far it got',
+  ),
+  code: z.string().optional().describe(
+    'Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: '
+    + '`IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job '
+    + 'that failed for another reason, or did not fail',
   ),
   startedAt: z.string().optional().describe('Processing start timestamp (ISO 8601)'),
   completedAt: z.string().optional().describe('Completion timestamp (ISO 8601)'),
@@ -614,7 +636,7 @@ export const ImportJobSummarySchema = lazySchema(() => z.object({
   createdAt: z.string().describe('Job creation timestamp (ISO 8601)'),
   completedAt: z.string().optional().describe('Completion timestamp (ISO 8601)'),
   undoable: z.boolean().describe('Whether this job can still be logically rolled back'),
-  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
+  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more.'),
 }));
 export type ImportJobSummary = z.input<typeof ImportJobSummarySchema>;
 
@@ -636,7 +658,7 @@ export type ListImportJobsResponse = z.input<typeof ListImportJobsResponseSchema
  * it stays undoable for exactly the rows that remain.
  */
 export const UndoImportJobResponseSchema = lazySchema(() => z.object({
-  success: z.boolean().describe('Whether every row was reverted. False when any row is listed in `failures`: the undo did not complete, and the job is not stamped reverted.'),
+  success: z.boolean().describe('Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted.'),
   jobId: z.string().describe('Import job id'),
   object: z.string().describe('Target object name'),
   deleted: z.number().int().describe('Created records deleted'),
@@ -653,6 +675,15 @@ export const UndoImportJobResponseSchema = lazySchema(() => z.object({
     + '`state_machine` rule, so a row one of them refuses is listed here, as is a write that failed for any other '
     + 'reason. The job keeps these rows, each with its entry, in its undo log and stays undoable: undoing it again '
     + 'retries only them. Empty when every row was reverted.',
+  ),
+  unrecorded: z.object({
+    fromRow: z.number().int().describe('First of these rows, counted from 1'),
+    toRow: z.number().int().describe('Last of these rows'),
+  }).optional().describe(
+    'Set when the worker of the job went away (`IMPORT_JOB_INTERRUPTED`, or a cancelled job) while it was changing '
+    + 'existing records, or creating records under ids of its own file: the rows that were being written then. What '
+    + 'they wrote may be missing from the undo log, so records they name may still hold the imported values, and some of '
+    + 'these rows may have been reverted or never reached. Undoing again does not reach them.',
   ),
 }));
 export type UndoImportJobResponse = z.input<typeof UndoImportJobResponseSchema>;

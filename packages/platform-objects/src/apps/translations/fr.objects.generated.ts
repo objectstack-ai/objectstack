@@ -287,7 +287,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-mail du responsable",
-            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de cet environnement."
+            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de ce système."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Quitter l’organisation",
-        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à ses environnements et à ses membres.",
+        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à son système et à ses membres. Vos clés API, vos liens d’agenda et vos applications connectées pour cette organisation cessent définitivement de fonctionner : si vous la rejoignez de nouveau, vous devrez les reconfigurer.",
         successMessage: "Vous avez quitté l’organisation"
       }
     },
@@ -982,7 +982,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Retirer le membre",
-        confirmText: "Retirer ce membre de l’organisation ? Il perdra l’accès à toutes les ressources de l’organisation.",
+        confirmText: "Retirer ce membre de l’organisation ? Il perdra l’accès à toutes les ressources de l’organisation. Ses clés API, ses liens d’agenda et ses applications connectées pour cette organisation cessent définitivement de fonctionner : s’il est ajouté de nouveau, il devra les reconfigurer.",
         successMessage: "Membre retiré"
       },
       transfer_ownership: {
@@ -1347,7 +1347,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent."
+        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent. Les personnes des unités au-dessus qui ont un accès aux enregistrements par unité voient toujours ceux de ses membres. Les personnes affectées à un poste dans cette unité conservent les autorisations de ce poste : pour y mettre fin, renseignez « Valide jusqu’au » sur l’attribution ou supprimez-la."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -1422,13 +1422,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Affectation principale",
-        help: "Lorsque l’utilisateur appartient à plusieurs unités commerciales, indique celle qui fait référence pour le reporting."
+        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
       },
       effective_from: {
-        label: "En vigueur depuis le"
+        label: "En vigueur depuis le",
+        help: "Date à partir de laquelle cette appartenance compte. Avant cette date, elle ne donne rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les étapes d’approbation de l’unité. Laissez vide si elle compte déjà."
       },
       effective_to: {
-        label: "En vigueur jusqu’au"
+        label: "En vigueur jusqu’au",
+        help: "Date à laquelle cette appartenance cesse de compter. Dès lors, elle ne donne plus rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les nouvelles demandes d’approbation de l’unité. Les enregistrements partagés par une règle suivent en quelques minutes, et une demande déjà ouverte reste chez son approbateur. Transférez d’abord les enregistrements de la personne : ils ne sont plus ceux de l’unité."
       },
       created_at: {
         label: "Créé le"
@@ -1808,7 +1810,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nom",
-        help: "Le nom de la vue calendrier au moment de la création du lien ; les applications d’agenda l’affichent comme nom du calendrier."
+        help: "Le nom de la vue calendrier dans la langue de la personne à qui appartient ce lien ; les applications d’agenda l’affichent comme nom du calendrier."
       },
       object_name: {
         label: "Objet",
@@ -3641,6 +3643,92 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "E-mail de compte",
+    pluralLabel: "E-mails de compte",
+    description: "Journal des e-mails de compte sortants : e-mails de vérification, de réinitialisation du mot de passe et de connexion concernant une personne, et non une organisation",
+    fields: {
+      id: {
+        label: "ID de l’e-mail"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 attribué par le transport"
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "À",
+        help: "Adresses des destinataires séparées par des virgules"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cci"
+      },
+      reply_to: {
+        label: "Reply-To"
+      },
+      subject: {
+        label: "Objet"
+      },
+      body_text: {
+        label: "Corps (texte)"
+      },
+      body_html: {
+        label: "Corps (HTML)"
+      },
+      headers_json: {
+        label: "En-têtes (JSON)",
+        help: "En-têtes personnalisés fournis avec le message lors de son envoi, sous forme d’objet JSON nom → valeur. Écrits dans les deux modes d’envoi (ils constituent une preuve d’audit autant qu’une donnée d’envoi). Absents des lignes écrites avant l’existence de cette colonne, qui se relisent comme « aucun en-tête personnalisé ». Jamais renvoyés par le chemin de données générique — les en-têtes sont l’endroit habituel où se trouve un identifiant secret ; les chemins d’envoi les récupèrent via l’accesseur privilégié du moteur."
+      },
+      attachments_json: {
+        label: "Pièces jointes (JSON)",
+        help: "Pièces jointes sous forme de tableau JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Un contenu jusqu’au budget de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 Kio bruts au total — environ 350 Ko de base64 au pire) est encodé en base64 dans `inline` ; un contenu plus volumineux est confié à la capacité de stockage de fichiers et l’élément porte `storageKey` à la place, de sorte que la ligne reste bornée dans les deux cas. filename/contentType/size/hash sont des preuves d’audit PERMANENTES ; le contenu hors ligne est un artefact d’envoi, supprimé après un délai de grâce une fois que la ligne a atteint un état final, moment auquel `storageKey` est remplacé par `contentReclaimedAt`."
+      },
+      status: {
+        label: "Statut",
+        help: "État du cycle de vie — queued lorsque le message est soumis pour envoi, avant la première tentative d’envoi",
+        options: {
+          queued: "en file d’attente",
+          sent: "envoyé",
+          logged: "journalisé seulement (non distribué)",
+          failed: "échec"
+        }
+      },
+      error: {
+        label: "Erreur",
+        help: "Pourquoi le message a échoué — une erreur de transport, ou la validation qui l’a rejeté avant l’envoi."
+      },
+      attempt_count: {
+        label: "Tentatives",
+        help: "Nombre de tentatives d’envoi effectuées par le service"
+      },
+      sent_at: {
+        label: "Envoyé le",
+        help: "Renseigné lorsque le statut passe à « sent »"
+      },
+      related_object: {
+        label: "Objet associé",
+        help: "Nom d’objet de l’enregistrement associé (par ex. lead, opportunity)"
+      },
+      related_id: {
+        label: "Enregistrement associé",
+        help: "ID de l’enregistrement dans related_object"
+      },
+      sent_by: {
+        label: "Envoyé par"
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
   sys_email_template: {
     label: "Modèle d’e-mail",
     pluralLabel: "Modèles d’e-mail",
@@ -3985,6 +4073,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motif de l’échec"
+      },
+      error_code: {
+        label: "Code de l’échec",
+        help: "Code accompagnant le motif de l’échec, défini lorsque l’importation a été interrompue (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Résultats par ligne (échantillon)",
@@ -4680,6 +4772,274 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Mis à jour le"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Entrée du journal de migration",
+    pluralLabel: "Journal de migration",
+    description: "Trace en ajout seul des exécutions de migration : quels lots ont été validés, lesquels ont été compensés et où une exécution interrompue s’est arrêtée.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID de l’exécution",
+        help: "Identifie une exécution d’un plan. Chaque ligne est unique par (run_id, seq)."
+      },
+      seq: {
+        label: "N° d’ordre",
+        help: "Numéro croissant au sein d’une exécution, à partir de 0. C’est lui qui fait foi pour l’ordre : created_at peut être identique si l’horloge est peu précise et peut dériver, la reprise ne trie donc jamais selon cette valeur."
+      },
+      kind: {
+        label: "Type",
+        help: "Type d’événement. Voir MIGRATION_JOURNAL_KINDS dans @objectstack/spec/system.",
+        options: {
+          run_started: "Exécution démarrée",
+          chunk_started: "Lot démarré",
+          chunk_done: "Lot terminé",
+          compensated: "Compensé",
+          run_done: "Exécution terminée",
+          run_failed: "Échec de l’exécution"
+        }
+      },
+      migration_id: {
+        label: "ID de la migration",
+        help: "La migration nommée à laquelle appartient cette exécution, le cas échéant ; renvoie à sys_migration.id."
+      },
+      plan_hash: {
+        label: "Empreinte du plan",
+        help: "Pour « Exécution démarrée » : empreinte de la structure du plan. Une reprise dont l’empreinte diffère est refusée, car reprendre un plan modifié avec un ancien journal appliquerait des limites de lot que le journal n’a jamais décrites."
+      },
+      chunk_index: {
+        label: "Numéro de lot",
+        help: "Pour « Lot démarré », « Lot terminé » et « Compensé » : le numéro du lot sur l’ensemble de l’exécution."
+      },
+      attempt: {
+        label: "Tentative",
+        help: "Tentative qui a produit cet événement. Une valeur supérieure à 1 signifie qu’un résultat précédent était inconnu et que la fonction de rappel a dû vérifier par la clé naturelle avant de réécrire."
+      },
+      detail: {
+        label: "Détail (JSON)",
+        help: "Contenu JSON : le plan des lots pour « Exécution démarrée », l’erreur pour « Échec de l’exécution » ou une compensation en échec."
+      },
+      created_at: {
+        label: "Créé le",
+        help: "Heure de l’horloge, pour les personnes qui lisent la trace. Elle ne fait jamais foi pour l’ordre : c’est le rôle de seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Récentes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Activation de métadonnées",
+    pluralLabel: "Activations de métadonnées",
+    description: "Registre d’activation des éléments de métadonnées : une ligne par élément dont l’activation a été modifiée par rapport à la valeur par défaut. Sans ligne, la valeur par défaut s’applique : actif. Les éléments fournis par des packages ainsi que les postes et ensembles d’autorisations créés dans ce système y sont enregistrés.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Type de métadonnées",
+        help: "Type de registre de l’élément ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nom",
+        help: "Le nom technique de l’élément."
+      },
+      package_id: {
+        label: "Paquet",
+        help: "Le package qui fournit l’élément. Vide si aucun package ne le fournit : l’élément a été créé dans ce système."
+      },
+      active: {
+        label: "Actif",
+        help: "Indique si l’élément est actif dans cette portée."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Clé de confiance",
+    pluralLabel: "Clés de confiance",
+    description: "Clés publiques des éditeurs dont cet environnement accepte la signature sur un artefact de plugin. Clés publiques uniquement ; écrites par `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID de la clé",
+        help: "L’ID de clé indiqué par une signature (`ed25519:KEYID:SIG`, défini avec `os plugin sign --key-id`). Unique dans l’environnement et jamais réutilisé, lignes révoquées comprises."
+      },
+      public_key: {
+        label: "Clé publique",
+        help: "La clé publique Ed25519, au format SPKI PEM. Jamais une clé privée."
+      },
+      fingerprint: {
+        label: "Empreinte",
+        help: "sha256 des octets SPKI DER de la clé : `sha256:` suivi de 64 chiffres hexadécimaux en minuscules."
+      },
+      source: {
+        label: "Source",
+        help: "Provenance de la clé. `local` : ajoutée sur cet hôte avec `os plugin trust add`. `platform` et `cloud` sont réservés aux clés mises en cache depuis la chaîne de signature du marketplace ; rien ne les écrit pour l’instant.",
+        options: {
+          local: "Locale",
+          platform: "Plateforme",
+          cloud: "Nuage"
+        }
+      },
+      status: {
+        label: "Statut",
+        help: "Les clés actives (`active`) vérifient les signatures de plugins ; une clé révoquée (`revoked`) est refusée nommément et n’est jamais réactivée.",
+        options: {
+          active: "Active",
+          revoked: "Révoquée"
+        }
+      },
+      added_by: {
+        label: "Ajoutée par",
+        help: "Qui a ajouté la clé : pour une clé `local`, le compte du système d’exploitation qui a exécuté `os plugin trust add`."
+      },
+      added_at: {
+        label: "Ajoutée le",
+        help: "Date d’ajout de la clé à cet environnement."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    },
+    _views: {
+      all: {
+        label: "Toutes les clés de confiance"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "État du cycle de vie",
+    pluralLabel: "États du cycle de vie",
+    description: "État de l’horloge des traitements périodiques : jusqu’à quel moment chacun a fait son travail sur ce magasin de données. Une ligne par horloge.",
+    fields: {
+      id: {
+        label: "ID de l’horloge",
+        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL, `sharing_passed_dates` le traitement qui applique les dates des appartenances aux unités et des affectations de poste lorsqu’elles sont passées. Une ligne par horloge."
+      },
+      last_swept_at: {
+        label: "Dernier nettoyage",
+        help: "`lifecycle` : date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données ; pour un magasin que le processus a créé vide, le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne. `sharing_passed_dates` : l’instant jusqu’auquel toute date passée a été appliquée."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrée de la corbeille",
+    pluralLabel: "Corbeille",
+    description: "Une entrée par opération de suppression : les lignes supprimées, conservées jusqu’à leur échéance de purge pour pouvoir être restaurées avec leurs ID d’origine.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID de l’entrée. Une entrée par opération de suppression."
+      },
+      object_name: {
+        label: "Objet",
+        help: "L’objet visé par la suppression : celui de l’enregistrement principal de l’ensemble en cascade."
+      },
+      record_id: {
+        label: "ID de l’enregistrement",
+        help: "L’ID de l’enregistrement visé par la suppression ; il reste inchangé après restauration."
+      },
+      record_count: {
+        label: "Lignes",
+        help: "Nombre de lignes de l’instantané : l’enregistrement principal et ses détails supprimés en cascade."
+      },
+      snapshot: {
+        label: "Instantané",
+        help: "L’ensemble en cascade tel qu’il était lors de la suppression : d’abord l’enregistrement principal, puis ses détails dans l’ordre de la cascade, plus les références set_null que la suppression a vidées. Les références du canal des secrets sont omises."
+      },
+      deleted_by: {
+        label: "Supprimé par",
+        help: "L’auteur de la suppression des lignes. Une personne restaure les entrées qu’elle a supprimées."
+      },
+      deleted_at: {
+        label: "Supprimé le",
+        help: "Début de l’opération de suppression, avant le parcours de la cascade : l’instant où la capture a commencé, et non celui où l’entrée a été écrite."
+      },
+      retention_days: {
+        label: "Conservation (jours)",
+        help: "La durée de conservation en jours déterminée lors de la suppression, sinon la valeur par défaut configurée : un nombre entier positif."
+      },
+      purge_after: {
+        label: "Purger après le",
+        help: "L’échéance de purge, fixée lors de la suppression à deleted_at plus retention_days. Aucune entrée n’est purgée avant."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation à laquelle appartient l’enregistrement contenu dans l’entrée. Supprimer l’organisation supprime ses entrées."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Clé d’amorçage chargée",
+    pluralLabel: "Clés d’amorçage chargées",
+    description: "Les lignes d’amorçage déclarées qui ont été chargées dans cette organisation, une ligne par clé d’amorçage : relancer l’amorçage n’insère pas à nouveau une clé enregistrée dont la ligne n’existe plus.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objet",
+        help: "L’objet amorcé auquel appartient la clé."
+      },
+      seed_key: {
+        label: "Clé d’amorçage",
+        help: "La clé naturelle de la ligne d’amorçage : les noms des champs externalId de son jeu de données avec les valeurs ayant servi à identifier la ligne, en JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation dans laquelle la ligne d’amorçage a été chargée. Supprimer l’organisation supprime ses lignes."
+      },
+      created_at: {
+        label: "Chargée le",
+        help: "Date à laquelle le chargeur d’amorçage a enregistré cette clé pour la première fois dans cette organisation."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Reçu d'enregistrement",
+    pluralLabel: "Reçus d'enregistrement",
+    description: "Indique si un enregistrement a été conservé, une ligne par opération : une opération renvoyée avec la même clé reçoit sa réponse d'ici et n'est pas conservée deux fois. L'utilisateur contenu dans la clé est celui dont les droits autorisent l'écriture : le propriétaire d'une clé d'API ou la personne pour laquelle agit un agent.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Empreinte de l'organisation, de l'utilisateur et de la clé de l'opération."
+      },
+      state: {
+        label: "État",
+        help: "Indique si l'opération a été conservée.",
+        options: {
+          done: "Conservé",
+          void: "Non conservé"
+        }
+      },
+      fingerprint: {
+        label: "Empreinte du contenu",
+        help: "Empreinte de ce qui a été envoyé. La même clé avec un autre contenu est refusée."
+      },
+      result: {
+        label: "Résultat",
+        help: "Les enregistrements écrits, par objet, ID et action, au format JSON. Aucune valeur de champ."
+      },
+      created_at: {
+        label: "Créé le",
+        help: "Moment où l'opération a commencé."
       }
     }
   },

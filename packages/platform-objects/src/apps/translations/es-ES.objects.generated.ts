@@ -287,7 +287,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Correo del responsable",
-            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este entorno."
+            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este sistema."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso a sus entornos y miembros.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si vuelve a unirse, tendrá que configurarlos de nuevo.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -982,7 +982,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Eliminar miembro",
-        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización.",
+        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si se le vuelve a añadir, tendrá que configurarlos de nuevo.",
         successMessage: "Miembro eliminado"
       },
       transfer_ownership: {
@@ -1347,7 +1347,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Si es falso, los miembros no se expanden en las consultas del grafo."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros. Las personas asignadas a un puesto en esta unidad conservan los permisos de ese puesto: para retirarlos, indique «Válido hasta» en la asignación o elimínela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1422,13 +1422,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
+        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Cuándo empieza a contar esta pertenencia. Antes de esa fecha no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o los pasos de aprobación de la unidad. Déjelo vacío si ya cuenta."
       },
       effective_to: {
-        label: "Vigente hasta"
+        label: "Vigente hasta",
+        help: "Cuándo deja de contar esta pertenencia. A partir de entonces no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o las nuevas solicitudes de aprobación de la unidad. Los registros compartidos por una regla se actualizan en unos minutos, y una solicitud ya abierta sigue con su aprobador. Traspase antes los registros de la persona: dejan de ser de la unidad."
       },
       created_at: {
         label: "Creado el"
@@ -1808,7 +1810,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nombre",
-        help: "El nombre de la vista de calendario cuando se creó el enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
+        help: "El nombre de la vista de calendario en el idioma de la persona a la que pertenece este enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
       },
       object_name: {
         label: "Objeto",
@@ -3641,6 +3643,92 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Correo de cuenta",
+    pluralLabel: "Correos de cuenta",
+    description: "Registro de correos de cuenta salientes: correos de verificación, restablecimiento de contraseña e inicio de sesión sobre una persona, no sobre una organización",
+    fields: {
+      id: {
+        label: "ID de correo"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 asignado por el transporte."
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "Para",
+        help: "Direcciones de destinatarios separadas por comas."
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cco"
+      },
+      reply_to: {
+        label: "Responder a"
+      },
+      subject: {
+        label: "Asunto"
+      },
+      body_text: {
+        label: "Contenido (texto)"
+      },
+      body_html: {
+        label: "Contenido (HTML)"
+      },
+      headers_json: {
+        label: "Cabeceras (JSON)",
+        help: "Cabeceras personalizadas facilitadas con el mensaje al enviarlo, como un objeto JSON de nombre → valor. Se escriben en ambos modos de entrega (son tanto evidencia de auditoría como entrada de la entrega). Ausentes en las filas escritas antes de que existiera esta columna, que se leen como «sin cabeceras personalizadas»."
+      },
+      attachments_json: {
+        label: "Adjuntos (JSON)",
+        help: "Adjuntos como un array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. El contenido que cabe en el presupuesto de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos combinados — ~350 KB de base64 en el peor caso) va en base64 en `inline`; el contenido mayor se guarda en la capacidad file-storage y el elemento lleva `storageKey` en su lugar, de modo que la fila permanece acotada en ambos casos. filename/contentType/size/hash son evidencia de auditoría PERMANENTE; el contenido fuera de la fila es un artefacto de entrega y se elimina tras un periodo de gracia una vez que la fila alcanza un estado terminal, momento en el que `storageKey` se sustituye por `contentReclaimedAt`."
+      },
+      status: {
+        label: "Estado",
+        help: "Estado del ciclo de vida; queda en cola al solicitarse el envío del mensaje, antes del primer intento de entrega.",
+        options: {
+          queued: "En cola",
+          sent: "Enviado",
+          logged: "Solo registrado (no entregado)",
+          failed: "Fallido"
+        }
+      },
+      error: {
+        label: "Error",
+        help: "Mensaje de error del transporte cuando status=failed."
+      },
+      attempt_count: {
+        label: "Intentos",
+        help: "Número de intentos de entrega realizados por el servicio."
+      },
+      sent_at: {
+        label: "Enviado el",
+        help: "Se establece cuando el estado pasa a \"sent\"."
+      },
+      related_object: {
+        label: "Objeto relacionado",
+        help: "Nombre del objeto del registro relacionado (p. ej. lead, opportunity)."
+      },
+      related_id: {
+        label: "Registro relacionado",
+        help: "ID del registro dentro de related_object."
+      },
+      sent_by: {
+        label: "Enviado por"
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
   sys_email_template: {
     label: "Plantilla de correo",
     pluralLabel: "Plantillas de correo",
@@ -3985,6 +4073,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo del fallo"
+      },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por fila (muestra)",
@@ -4680,6 +4772,274 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Actualizado el"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Entrada del diario de migraciones",
+    pluralLabel: "Diario de migraciones",
+    description: "Registro de solo adición de las ejecuciones de migración: qué bloques se confirmaron, cuáles se compensaron y dónde se detuvo una ejecución interrumpida.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID de ejecución",
+        help: "Identifica una ejecución de un plan. Cada fila es única por (run_id, seq)."
+      },
+      seq: {
+        label: "N.º de secuencia",
+        help: "Número creciente dentro de cada ejecución, desde 0. Es el que determina el orden: created_at puede coincidir si el reloj es poco preciso y puede desviarse, por lo que la recuperación nunca ordena por él."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Clase de evento. Consulte MIGRATION_JOURNAL_KINDS en @objectstack/spec/system.",
+        options: {
+          run_started: "Ejecución iniciada",
+          chunk_started: "Bloque iniciado",
+          chunk_done: "Bloque completado",
+          compensated: "Compensado",
+          run_done: "Ejecución completada",
+          run_failed: "Ejecución fallida"
+        }
+      },
+      migration_id: {
+        label: "ID de migración",
+        help: "La migración con nombre a la que pertenece esta ejecución, si la tiene; enlaza con sys_migration.id."
+      },
+      plan_hash: {
+        label: "Hash del plan",
+        help: "En «Ejecución iniciada»: hash de la estructura del plan. Si el hash del plan es distinto, la reanudación se rechaza, porque reanudar un plan modificado con un diario antiguo aplicaría límites de bloque que el diario nunca describió."
+      },
+      chunk_index: {
+        label: "Índice de bloque",
+        help: "En «Bloque iniciado», «Bloque completado» y «Compensado»: el índice del bloque dentro de toda la ejecución."
+      },
+      attempt: {
+        label: "Intento",
+        help: "Intento que produjo este evento. Un valor mayor que 1 significa que se desconocía un resultado anterior y se pidió a la función de retorno que lo comprobara por la clave natural antes de volver a escribir."
+      },
+      detail: {
+        label: "Detalle (JSON)",
+        help: "Contenido JSON: el plan de bloques en «Ejecución iniciada», el error en «Ejecución fallida» o en una compensación fallida."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Hora del reloj, para quien lea el registro. Nunca determina el orden: eso lo hace seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recientes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Activación de metadatos",
+    pluralLabel: "Activaciones de metadatos",
+    description: "Registro de activación de los elementos de metadatos: una fila por cada elemento cuya activación se ha cambiado respecto al valor predeterminado. Sin fila se aplica el valor predeterminado, es decir, activo. Aquí se registran tanto los elementos de paquetes como los puestos y conjuntos de permisos creados en este sistema.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Tipo de metadatos",
+        help: "Tipo de registro del elemento ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nombre",
+        help: "El nombre técnico del elemento."
+      },
+      package_id: {
+        label: "Paquete",
+        help: "El paquete que incluye el elemento. Vacío si no lo incluye ningún paquete, es decir, si se creó en este sistema."
+      },
+      active: {
+        label: "Activo",
+        help: "Indica si el elemento está activo en este ámbito."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Clave de confianza",
+    pluralLabel: "Claves de confianza",
+    description: "Claves públicas de editores cuya firma acepta este entorno en los artefactos de plugin. Solo claves públicas; las escribe `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID de clave",
+        help: "El ID de clave que indica una firma (`ed25519:KEYID:SIG`, establecido con `os plugin sign --key-id`). Único en el entorno y nunca reutilizado, incluidas las filas revocadas."
+      },
+      public_key: {
+        label: "Clave pública",
+        help: "La clave pública Ed25519, en SPKI PEM. Nunca una clave privada."
+      },
+      fingerprint: {
+        label: "Huella digital",
+        help: "sha256 de los bytes SPKI DER de la clave: `sha256:` y 64 dígitos hexadecimales en minúsculas."
+      },
+      source: {
+        label: "Origen",
+        help: "Procedencia de la clave. `local`: añadida en este host con `os plugin trust add`. `platform` y `cloud` están reservados para las claves que se guarden en caché desde la cadena de firma del marketplace; todavía nada las escribe.",
+        options: {
+          local: "Local",
+          platform: "Plataforma",
+          cloud: "Nube"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "Las claves activas (`active`) verifican las firmas de plugins; una clave revocada (`revoked`) se rechaza por su nombre y nunca se reactiva.",
+        options: {
+          active: "Activa",
+          revoked: "Revocada"
+        }
+      },
+      added_by: {
+        label: "Añadida por",
+        help: "Quién añadió la clave: en una clave `local`, la cuenta del sistema operativo que ejecutó `os plugin trust add`."
+      },
+      added_at: {
+        label: "Añadida el",
+        help: "Cuándo se añadió la clave a este entorno."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    },
+    _views: {
+      all: {
+        label: "Todas las claves de confianza"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Estado del ciclo de vida",
+    pluralLabel: "Estados del ciclo de vida",
+    description: "Estado del reloj de los procesos periódicos: hasta qué momento ha hecho cada uno su trabajo en este almacén de datos. Una fila por reloj.",
+    fields: {
+      id: {
+        label: "ID del reloj",
+        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL y `sharing_passed_dates`, el proceso que aplica las fechas de las pertenencias a unidades y de las asignaciones de puesto cuando pasan. Una fila por reloj."
+      },
+      last_swept_at: {
+        label: "Última limpieza",
+        help: "`lifecycle`: cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos; en un almacén que el proceso creó vacío, el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua. `sharing_passed_dates`: el instante hasta el que se ha aplicado toda fecha pasada."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrada de la papelera",
+    pluralLabel: "Papelera",
+    description: "Una entrada por operación de eliminación: las filas eliminadas, conservadas hasta su fecha límite de purga para poder restaurarlas con sus ID originales.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID de la entrada. Una entrada por operación de eliminación."
+      },
+      object_name: {
+        label: "Objeto",
+        help: "El objeto al que se dirigió la eliminación: el del registro principal del conjunto en cascada."
+      },
+      record_id: {
+        label: "ID del registro",
+        help: "El ID del registro al que se dirigió la eliminación; no cambia al restaurarlo."
+      },
+      record_count: {
+        label: "Filas",
+        help: "Cuántas filas contiene la instantánea: el registro principal y sus detalles eliminados en cascada."
+      },
+      snapshot: {
+        label: "Instantánea",
+        help: "El conjunto en cascada tal como estaba al eliminarlo: primero el registro principal, después sus detalles en el orden de la cascada, más las referencias set_null que la eliminación vació. Se omiten las referencias del canal de secretos."
+      },
+      deleted_by: {
+        label: "Eliminado por",
+        help: "Quién eliminó las filas. Cada persona restaura las entradas que ha eliminado."
+      },
+      deleted_at: {
+        label: "Eliminado el",
+        help: "Cuándo empezó la eliminación, antes de recorrer la cascada: el instante en que se abrió la captura, no el instante en que se escribió la entrada."
+      },
+      retention_days: {
+        label: "Retención (días)",
+        help: "Los días de retención determinados al eliminar o, en su defecto, el valor predeterminado configurado: un número entero positivo."
+      },
+      purge_after: {
+        label: "Purgar después del",
+        help: "La fecha límite de purga, fijada al eliminar como deleted_at más retention_days. Ninguna entrada se purga antes."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización a la que pertenece el registro de la entrada. Al eliminar la organización se eliminan sus entradas."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Clave de semilla cargada",
+    pluralLabel: "Claves de semilla cargadas",
+    description: "Qué filas de semilla declaradas se han cargado en esta organización, una fila por clave de semilla: al repetir la carga no se vuelve a insertar una clave registrada cuya fila ya no existe.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objeto",
+        help: "El objeto con datos de semilla al que pertenece la clave."
+      },
+      seed_key: {
+        label: "Clave de semilla",
+        help: "La clave natural de la fila de semilla: los nombres de los campos externalId de su conjunto de datos con los valores con los que se identificó la fila, en JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización en la que se cargó la fila de semilla. Al eliminar la organización se eliminan sus filas."
+      },
+      created_at: {
+        label: "Cargada el",
+        help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de guardado",
+    pluralLabel: "Recibos de guardado",
+    description: "Indica si un guardado quedó almacenado, una fila por guardado: si se envía de nuevo con la misma clave, se responde desde aquí y no se almacena dos veces. El usuario de la clave es aquel con cuyos permisos se escribe: el propietario de una clave de API o la persona por la que actúa un agente.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hash de la organización, el usuario y la clave del guardado."
+      },
+      state: {
+        label: "Estado",
+        help: "Indica si el guardado quedó almacenado.",
+        options: {
+          done: "Almacenado",
+          void: "No almacenado"
+        }
+      },
+      fingerprint: {
+        label: "Huella",
+        help: "Hash de lo que se envió. La misma clave con otro contenido se rechaza."
+      },
+      result: {
+        label: "Resultado",
+        help: "Los registros que escribió el guardado, por objeto, ID y acción, en JSON. Sin valores de campos."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Cuándo empezó el guardado."
       }
     }
   },

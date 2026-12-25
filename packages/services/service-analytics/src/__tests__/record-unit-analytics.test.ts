@@ -169,7 +169,7 @@ describe('[ADR-0158 U7 R1] analytics over a record-unit quantity', () => {
             [Number(r.total), Number(r.mean), Number(r.least), Number(r.largest)],
           ]),
         );
-        expect(byUnit).toEqual({ KGM: [15, 7.5, 5, 10], LBR: [10, 10, 10, 10] });
+        expect(byUnit).toEqual({ kilogram: [15, 7.5, 5, 10], pound: [10, 10, 10, 10] });
       });
 
       it('grouped by the unit field and another dimension, with a totals grouping that keeps the unit: served', async () => {
@@ -181,7 +181,7 @@ describe('[ADR-0158 U7 R1] analytics over a record-unit quantity', () => {
         const totals = Object.fromEntries(
           (result.totals?.[0]?.rows as Array<Record<string, unknown>>).map((r) => [r.unit, Number(r.total)]),
         );
-        expect(totals).toEqual({ KGM: 15, LBR: 10 });
+        expect(totals).toEqual({ kilogram: 15, pound: 10 });
       });
 
       for (const [label, selection, member] of [

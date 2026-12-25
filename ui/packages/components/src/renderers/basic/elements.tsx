@@ -27,7 +27,15 @@
  */
 
 import * as React from 'react';
-import { ComponentRegistry, elementDataSourceBlock, toFilterNodeSafely } from '@object-ui/core';
+import {
+  ComponentRegistry,
+  elementDataSourceBlock,
+  toFilterNodeSafely,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withheldNamesLeftOut,
+} from '@object-ui/core';
 import type { ActionDef, FilterOperatorError } from '@object-ui/core';
 import {
   ElementDataSourceErrorPanel,
@@ -36,10 +44,12 @@ import {
   useAdapter,
   useAction,
   useActionTextLocalizer,
+  useRecordActionHold,
   useDataInvalidation,
   useElementDataSource,
   useFilterScope,
   useResolvedFilter,
+  useSettledSchema,
 } from '@object-ui/react';
 import {
   useObjectTranslation,
@@ -51,10 +61,13 @@ import {
 } from '@object-ui/i18n';
 import type { AriaProps, TextSchema } from '@object-ui/types';
 import { cn } from '../../lib/utils';
+import { WithheldFieldsNotice } from '../../custom/withheld-fields-notice';
 import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { hostElementProps, usePressHandlers } from './as-trigger';
+import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
 
@@ -322,7 +335,7 @@ const SHADCN_BUTTON_SIZE: Record<string, string> = {
 };
 
 
-function ElementButtonRenderer({ schema }: { schema: any }) {
+function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: string]: unknown }) {
   const props = readProps<{
     label?: unknown;
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'link';
@@ -483,23 +496,36 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
     () => runPayload(addressPayload && { ...addressPayload }),
     [runPayload, addressPayload],
   );
-  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
+  // On a record page the button's action waits while the page holds unsaved
+  // changes or a save is under way (objectstack#44855).
+  const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
 
-  return (
+  // This button may be the trigger of a menu, popover, tooltip or hover card:
+  // what that block puts on its trigger goes on the element drawn here.
+  const { onClick: hostClick, ...elementProps } = hostElementProps(hostProps);
+  const pressHandlers = usePressHandlers(declaredAction && !props.disabled && !held ? handleClick : undefined, hostClick);
+  // The button's own `aria` stands over what a host put on its trigger.
+  const ariaProps: Record<string, unknown> = { ...elementProps, ...resolveInlineAriaProps(props.aria, locale) };
+
+  const button = (
     <Button
+      {...elementProps}
       type="button"
       variant={variant}
       size={size}
-      disabled={props.disabled || running}
+      disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
-      onClick={declaredAction ? handleClick : undefined}
+      {...pressHandlers}
       {...resolveInlineAriaProps(props.aria, locale)}
+      aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
     >
       {iconPosition === 'left' && icon}
       {label}
       {iconPosition === 'right' && icon}
     </Button>
   );
+  return <DisabledReasonTrigger reason={held}>{button}</DisabledReasonTrigger>;
 }
 
 ComponentRegistry.register('button', ElementButtonRenderer, {
@@ -625,7 +651,6 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
   // (objectui#10909, objectui#11880).
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(scopedFilter.filter, filterScope);
-  const filterKey = React.useMemo(() => (queryFilter ? JSON.stringify(queryFilter) : ''), [queryFilter]);
   // objectui#10623 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10494 way: the nonce moves when a
   // write to the object this number AGGREGATES is declared, and the effect
@@ -634,9 +659,38 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
   // RESOLVED object, so a bound metric re-reads for the object it aggregates.
   const invalidationNonce = useDataInvalidation(adapter && props.aggregate ? object : undefined);
 
+  // objectstack#44330 — the fields a DISABLED package withholds from this
+  // object (`readWithheldFieldNames`, the same marker the standalone views
+  // read). Keyed on the settled definition, not on the Set's identity, so the
+  // memos below stay stable across renders (AGENTS.md §5 #10).
+  const { ready: schemaReady, def: objectDef } = useSettledSchema<unknown>(object ?? '', adapter);
+  const withheld = React.useMemo(() => readWithheldFieldNames(objectDef), [objectDef]);
+  // A `number` paints ONE aggregate value, so a withheld measure field leaves
+  // nothing to draw: it shows the notice sentence instead of a raw read error,
+  // like a metric whose aggregate IS the withheld field.
+  const fieldWithheld = refersToWithheldField(props.field, withheld);
+  const fieldRoot = props.field ? props.field.split('.')[0] : undefined;
+  // A withheld field named only in the filter is left out of the read (the
+  // read would 400 on it), and the notice says so — never a wider, silent set.
+  const effectiveFilter = React.useMemo(
+    () => withoutWithheldFilterFields(queryFilter, withheld),
+    [queryFilter, withheld],
+  );
+  const effectiveFilterKey = React.useMemo(
+    () => (effectiveFilter ? JSON.stringify(effectiveFilter) : ''),
+    [effectiveFilter],
+  );
+  const withheldLeftOut = React.useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: queryFilter }),
+    [withheld, queryFilter],
+  );
+
   React.useEffect(() => {
     let cancelled = false;
-    if (!adapter || !object || !props.aggregate) {
+    // objectstack#44330 — wait for the object schema to settle before reading,
+    // so a withheld measure field or filter clause is known first and never
+    // named on the wire (the standalone views gate the same way).
+    if (!adapter || !object || !props.aggregate || fieldWithheld || !schemaReady) {
       setLoading(false);
       return;
     }
@@ -649,7 +703,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
             field: props.field,
             function: props.aggregate,
             groupBy: '_all',
-            filter: queryFilter,
+            filter: effectiveFilter,
           });
           const row = Array.isArray(rows) ? rows[0] : rows;
           const measureKey = props.aggregate === 'count' ? 'count' : `${props.field ?? ''}_${props.aggregate}`;
@@ -662,7 +716,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
         } else if (typeof adapter.find === 'function') {
           // Last-resort: pull all rows and aggregate client-side. Costly
           // but matches the chart renderer fallback path.
-          const res = await adapter.find(object, queryFilter ? { $filter: queryFilter } : undefined);
+          const res = await adapter.find(object, effectiveFilter ? { $filter: effectiveFilter } : undefined);
           // `data` is the ONE rows member `QueryResult` (`@object-ui/types`)
           // declares; the bare-array arm stays because fakes at this seam
           // really do answer with a plain array. A `res?.records` arm sat
@@ -698,7 +752,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adapter, object, props.field, props.aggregate, filterKey, invalidationNonce]);
+  }, [adapter, object, props.field, props.aggregate, effectiveFilterKey, fieldWithheld, schemaReady, invalidationNonce]);
 
   // After every hook above, so hook order stays stable across resolution
   // states. A `view` that names nothing, or a filter the merge refuses,
@@ -737,8 +791,27 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
     );
   }
 
+  // objectstack#44330 — the measure field is withheld by a disabled package,
+  // so there is no value to aggregate: say in the user's own words that the
+  // field belongs to a switched-off package, never a raw read error.
+  if (fieldWithheld && fieldRoot) {
+    return (
+      <div
+        className={cn(schema?.className)}
+        data-testid="element-number-withheld"
+        {...resolveInlineAriaProps(props.aria, locale)}
+      >
+        <WithheldFieldsNotice fields={[fieldRoot]} />
+      </div>
+    );
+  }
+
   return (
     <div className={cn('flex flex-col gap-1', schema?.className)} {...resolveInlineAriaProps(props.aria, locale)}>
+      {/* objectstack#44330 — a withheld field named only in the filter was left
+          out of the read; the notice says so, so the number is never silently
+          computed over a wider set. */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {/* objectui#12889 — while the aggregate runs, a skeleton bar the height
           of the number's line and about a figure's width, not a bare `…`
           glyph at the number's size. Its accessible name is `common.loading`,

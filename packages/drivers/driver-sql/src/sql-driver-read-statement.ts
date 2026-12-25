@@ -7,7 +7,7 @@
  *
  * `explain` used to build its own. A plan is only worth reading when it is the
  * plan of the statement `find` runs, and the copy fell behind each time the
- * original changed: the tenant predicate (#6577), `limit: 0` (#6792), the
+ * original changed: the tenant predicate (#6792), `limit: 0` (#6577), the
  * remote columns (#42785), and at last the whole ORDER BY (the tie-breaker a
  * page is given, and the presented millisecond of #42844).
  *
@@ -23,15 +23,24 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { CrudHost } from './sql-driver-crud.js';
-import { orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
+import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
+import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
  * transaction ends, the promise `supports.lockRows` makes for this driver.
  *
- * knex compiles `forUpdate()` per dialect: `FOR UPDATE` on PostgreSQL, MySQL
- * and Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
+ * PostgreSQL takes `FOR NO KEY UPDATE`, the lock its own `UPDATE` takes on a
+ * row whose key stays. Every writer still waits for it: `UPDATE`, `DELETE`,
+ * another locked read, `FOR SHARE`. The one request it lets through is
+ * `FOR KEY SHARE`, which a foreign key check takes and which asks only that
+ * the row stays and keeps its key. `FOR UPDATE` refuses that one too, and two
+ * transactions that each hold a key share on a row deadlock when both then
+ * lock it here (#44795).
+ *
+ * Elsewhere knex compiles `forUpdate()` per dialect: `FOR UPDATE` on MySQL and
+ * Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
  * SQLite, whose single-connection pool and database lock already keep another
  * writer from changing a returned row behind the transaction: it waits, or one
  * side fails busy (the capability's TSDoc in `data/driver.zod.ts`). That
@@ -41,13 +50,13 @@ import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-p
  *
  * A request with no `transaction` is refused, PRECONDITION_REQUIRED / 428: a
  * read outside a transaction has nothing to hold the lock to (on PostgreSQL a
- * bare `FOR UPDATE` releases at the statement's own implicit commit), and
+ * bare row lock releases at the statement's own implicit commit), and
  * answering it as if the rows were locked is the one wrong answer. The engine
  * refuses the same request before it reaches a driver; this is the answer a
  * direct caller gets.
  */
-function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions): Knex.QueryBuilder {
-  if (options?.lockRows !== true) return builder;
+function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions, forPlan = false): Knex.QueryBuilder {
+  if (options?.lockRows !== true || forPlan) return builder;
   if (!options.transaction) {
     const err = new Error(
       `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the transaction ` +
@@ -57,7 +66,8 @@ function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: D
     err.status = 428;
     throw err;
   }
-  return builder.forUpdate();
+  const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
+  return dialect === 'postgresql' ? builder.forNoKeyUpdate() : builder.forUpdate();
 }
 
 /** What {@link readStatement} reads of the driver. */
@@ -66,7 +76,7 @@ export type ReadStatementHost = Pick<CrudHost, 'applyFilters' | 'applyTenantScop
 /** A read, ready to run. */
 export interface ReadStatement {
   /** The whole ORDER BY: the caller's keys, then what the driver added, as remote columns. */
-  readonly orderColumns: ReadonlyArray<{ field: string; column: string; direction: 'asc' | 'desc' }>;
+  readonly orderColumns: readonly InstantOrderKey[];
   /** Those of them ordered at the presented millisecond. */
   readonly instantColumns: Awaited<ReturnType<typeof presentedInstantColumns>>;
   /** The statement without its SELECT list, once more: `find`'s recovery rebuilds it without a clause that failed. */
@@ -78,8 +88,12 @@ export interface ReadStatement {
 /**
  * Read what the filter and the order need from a catalog, then build the
  * statement of `query` over `object`. `singleRowLookup`: see `CrudFacet.findRows`.
+ *
+ * `forPlan`: the statement `explain` asks a plan for. It is `find`'s statement
+ * whole, the order `lockRows` asks for included, without the row lock itself
+ * (`QueryPlanFacet.analyzeQuery` says why), so it needs no transaction.
  */
-export async function readStatement(this: ReadStatementHost, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<ReadStatement> {
+export async function readStatement(this: ReadStatementHost, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false, forPlan = false): Promise<ReadStatement> {
   // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
   // the remote catalog before a comparand or a written value is bound.
   if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
@@ -100,8 +114,12 @@ export async function readStatement(this: ReadStatementHost, object: string, que
   const orderKeys = this.orderKeysFor(object, query, { singleRowLookup });
   // [#42844, #42900] The instant keys to order at the millisecond a read
   // presents, the grain a cursor's filter compares at.
-  const orderColumns = orderKeys.map((key) => ({
+  // [#43735] …and the option fields to order as their options are declared,
+  // when the engine handed the codes.
+  const optionOrder = optionOrderDirectiveOf(query);
+  const orderColumns: InstantOrderKey[] = orderKeys.map((key) => ({
     field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
+    codes: optionOrder?.get(key.field),
   }));
   const instantColumns = await presentedInstantColumns(this, object, orderColumns, options);
   // [latest per group] One row per group, when the engine handed the window
@@ -123,7 +141,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     if (latestPer !== undefined) {
       b.whereIn(
         this.remoteColumn(object, 'id', 'id'),
-        latestPerIdSubquery.call(this, object, query.where, latestPer, options),
+        latestPerIdSubquery.call(this, object, query.where, latestPer, options, optionOrder),
       );
     }
 
@@ -131,10 +149,13 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     if (withOrderBy && instantColumns.size > 0) {
       // [#42844] Carries its own pagination: `sql-driver-instant-order.ts`.
       const wholeRead = latestPer !== undefined || options?.lockRows === true;
-      return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options);
+      return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options, forPlan);
     }
     if (withOrderBy) {
-      for (const key of orderColumns) b.orderBy(key.column, key.direction);
+      for (const { column, codes, direction } of orderColumns) {
+        if (codes !== undefined) orderByDeclaredOption(b, column, codes, direction);
+        else b.orderBy(column, direction);
+      }
     }
     // PAGINATION
     if (this.isMssql) {
@@ -149,12 +170,12 @@ export async function readStatement(this: ReadStatementHost, object: string, que
       if (window.offset !== null) b.offset(window.offset);
       const rows = window.top ?? window.fetch;
       if (rows !== null) b.limit(rows);
-      return lockRowsIfAsked(b, object, options);
+      return lockRowsIfAsked(b, object, options, forPlan);
     }
     if (query.offset !== undefined) b.offset(query.offset);
     if (query.limit !== undefined) b.limit(query.limit);
 
-    return lockRowsIfAsked(b, object, options);
+    return lockRowsIfAsked(b, object, options, forPlan);
   };
 
   const builder = buildBase();

@@ -10,8 +10,8 @@
  * An action body runs in the QuickJS sandbox with exactly the capabilities its
  * `body.capabilities` grants (`HookBodyCapability`, `@objectstack/spec/data`).
  * The sandbox installs the write leaves of `ctx.api.object(name)` —
- * `insert`, `update`, `updateById`, `delete`, `updateMany`, `deleteMany`,
- * `upsert` — behind
+ * `insert`, `update`, `updateById` and `delete`, and three names it refuses at
+ * every call ({@link SANDBOX_API_WRITE_METHODS}) — behind
  * the `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
  * quickjs-runner.ts`), and a call the body was not granted throws at the call
  * site: the action answers `403 INSUFFICIENT_PRIVILEGES` on every click that
@@ -144,6 +144,7 @@
 
 import { collectActionBodies } from './validate-action-body-writes.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -153,6 +154,12 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED = 'action-body-write-capabi
  * The write leaves the sandbox installs on `ctx.api.object(name)` behind
  * `api.write` — `WRITE` in `installCtx`. Pinned equal to the runner's list by
  * this rule's test.
+ *
+ * What is gated, not what works: `updateMany`, `deleteMany` and `upsert` are
+ * installed only to answer with the form that does, and a body that calls one is
+ * refused whatever it is granted (`body-unrunnable-write`,
+ * `validate-body-unrunnable-writes.ts`). They stay listed because the sandbox
+ * asks for the token first, so a body without it is told of both.
  */
 export const SANDBOX_API_WRITE_METHODS: readonly string[] = [
   'insert',
@@ -585,12 +592,12 @@ function calledWithArgument(masked: string, receivers: readonly string[]): boole
 
 /**
  * The write methods a body calls through `ctx.api` (see the header for the
- * three shapes), in first-seen order.
+ * three shapes), in first-seen order: the gated ones, or `methods`.
  */
-export function bodyApiWriteCalls(source: string): string[] {
+export function bodyApiWriteCalls(source: string, methods: readonly string[] = SANDBOX_API_WRITE_METHODS): string[] {
   if (!/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
-  return objectLeafCalls(masked, memberReceivers(masked, 'api'), SANDBOX_API_WRITE_METHODS);
+  return objectLeafCalls(masked, memberReceivers(masked, 'api'), methods);
 }
 
 /** The gated calls of one token that a body makes, spelled the way a message names them. */
@@ -679,7 +686,7 @@ export function validateActionBodyCapabilities(stack: AnyRec): ActionBodyCapabil
       });
     }
   }
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const body = hook.body;
     if (!isRecord(body) || body.language !== 'js') return;
     const source = body.source;

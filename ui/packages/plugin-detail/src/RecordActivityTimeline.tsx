@@ -43,6 +43,7 @@ import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
+import { PerformerPeekRow, PerformerStreamRow } from './PerformerRow';
 import { useFieldChangeWording } from './fieldChangeText';
 import {
   foldFeedItems,
@@ -50,6 +51,7 @@ import {
   withReaderRecordName,
   type ActivityTimelineEntry,
 } from './renderers/recordActivityFeed';
+import { actorNamesPerformer } from './renderers/connectedAppActor';
 import {
   RecordFieldHistoryContext,
   TIMELINE_STREAM_FILTERS,
@@ -569,7 +571,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         )}
         {onRetryFeed && (
           <Button type="button" variant="outline" size="sm" onClick={onRetryFeed} disabled={loading} data-feed-retry="">
-            <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
+            <RefreshCw className="me-1 h-4 w-4" aria-hidden="true" />
             {t('detail.retryLoadFeed')}
           </Button>
         )}
@@ -763,32 +765,23 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // what, and the time at the right, on ONE 30 px line. The what truncates
   // (its whole text is the row's title) and the time never breaks
   // (objectstack#34614), so a narrow drawer keeps one line per entry.
-  // Who acted, capped at 40% of the line. An AI employee's run is drawn after
-  // it as its own piece (objectstack#41776) that does not give way to the
-  // actor: on a narrow line the actor shortens first, so the run stays
-  // readable, and it is a link where the host offers one.
-  const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => {
-    const run = item.agentRun;
-    if (!run) {
-      return (
-        <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
-          {item.actor}
-        </span>
-      );
-    }
-    const linked = agentRunLink?.(run, run.runText) ?? null;
-    return (
-      <>
-        <span className={cn('min-w-0 max-w-[40%] shrink truncate', className)} {...{ [marker]: '' }}>
-          {run.actorLead}
-        </span>
-        <span className={cn('max-w-[50%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
-          {'· '}
-          {linked ?? run.runText}
-        </span>
-      </>
-    );
-  };
+  // Who acted, capped at 40% of the line. A line that names a performer beside
+  // the person (a connected application, an AI employee) is not cut: its row is
+  // `./PerformerRow`'s, which gives the actor a line of its own past that cap.
+  const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => (
+    <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
+      {item.actor}
+    </span>
+  );
+  // An AI employee's run, drawn after the actor as its own piece
+  // (objectstack#41776), a link where the host offers one.
+  const runCell = (item: FeedItem, className: string): React.ReactNode =>
+    item.agentRun ? (
+      <span className={cn('max-w-[80%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
+        {'· '}
+        {agentRunLink?.(item.agentRun, item.agentRun.runText) ?? item.agentRun.runText}
+      </span>
+    ) : null;
   const streamRow = (
     item: FeedItem,
     Icon: React.ElementType,
@@ -799,15 +792,13 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     below?: React.ReactNode,
   ): React.ReactNode => {
     const when = formatTimestamp(item.createdAt, t, displayLocale);
-    const line = (
-      <div
-        key={item.id}
-        className="flex min-h-[30px] items-center gap-2 text-sm leading-[18px]"
-        title={`${item.actor} · ${whatTitle} · ${when}`}
-        {...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps })}
-      >
-        <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {actorCell(item, 'font-medium text-foreground', 'data-stream-actor')}
+    const lineProps = {
+      title: `${item.actor} · ${whatTitle} · ${when}`,
+      ...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps }),
+    };
+    const icon = <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+    const rest = (
+      <>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{what}</span>
         {/* Reactions a non-comment row carries stay readable, as chips that
             cannot be toggled: only a comment can store one (objectui#11035). */}
@@ -818,6 +809,23 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums" data-stream-when="">
           {when}
         </span>
+      </>
+    );
+    const line = actorNamesPerformer(item) ? (
+      <PerformerStreamRow
+        key={item.id}
+        icon={icon}
+        item={item}
+        run={runCell(item, 'font-medium text-foreground')}
+        rowProps={lineProps}
+      >
+        {rest}
+      </PerformerStreamRow>
+    ) : (
+      <div key={item.id} className="flex min-h-[30px] items-center gap-2 text-sm leading-[18px]" {...lineProps}>
+        {icon}
+        {actorCell(item, 'font-medium text-foreground', 'data-stream-actor')}
+        {rest}
       </div>
     );
     if (!below) return line;
@@ -991,7 +999,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               )}
               {/* The time sits on the right like every other row; the hover
                   actions come in just before it. */}
-              <span className="ml-auto flex items-center gap-2">
+              <span className="ms-auto flex items-center gap-2">
                 {(toggleReaction && (!item.reactions || item.reactions.length === 0)) || offersReply ? (
                   <span className={cn('flex items-center gap-1', ROW_ACTIONS_REVEAL)}>
                     {toggleReaction && (!item.reactions || item.reactions.length === 0) && (
@@ -1029,14 +1037,14 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               onEditComment={onEditComment}
               onDeleteComment={onDeleteComment}
               bodyClassName="inline text-sm leading-5 whitespace-pre-wrap break-words text-foreground"
-              controlsClassName={cn('ml-1 inline-flex h-5 items-center gap-0.5 align-top [&_button]:h-5 [&_button]:w-5', ROW_ACTIONS_REVEAL)}
+              controlsClassName={cn('ms-1 inline-flex h-5 items-center gap-0.5 align-top [&_button]:h-5 [&_button]:w-5', ROW_ACTIONS_REVEAL)}
             />
 
             {/* Drill to source rich entity (ADR-0052 ActivityPointer) */}
             {item.sourceObject && item.sourceId != null && (
               <a
                 href={`/objects/${item.sourceObject}/${item.sourceId}`}
-                className="ml-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                className="ms-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
                 data-testid="activity-source-link"
               >
                 {t('detail.viewSource')}
@@ -1116,7 +1124,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
           { 'data-stream-fold-row': '' },
         )}
         {expanded && (
-          <div className="ml-1.5 border-l border-border pl-3" data-testid="activity-fold-entries">
+          <div className="ms-1.5 border-s border-border ps-3" data-testid="activity-fold-entries">
             {entry.items.map((item) => renderItem(item))}
           </div>
         )}
@@ -1229,14 +1237,29 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
       const body = item.type === 'comment' ? commentLine(item.body ?? '') : (item.body ?? '').replace(/\s+/g, ' ').trim();
       const what = isSystemStreamEntry(item) ? systemLineText(item) : body || item.actor;
       const when = formatTimestamp(item.createdAt, t, displayLocale);
+      const title = `${what} · ${item.actor} · ${when}`;
+      const icon = <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+      if (actorNamesPerformer(item)) {
+        return (
+          <PerformerPeekRow
+            key={item.id}
+            icon={icon}
+            item={item}
+            run={runCell(item, 'text-xs text-muted-foreground')}
+            what={what}
+            when={when}
+            title={title}
+          />
+        );
+      }
       return (
         <div
           key={item.id}
           className="flex h-8 items-center gap-2 border-t border-border px-3 text-sm"
-          title={`${what} · ${item.actor} · ${when}`}
+          title={title}
           data-record-timeline-peek-row=""
         >
-          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          {icon}
           <span className="min-w-0 flex-1 truncate">{what}</span>
           {/* Every row says who (objectstack#30122). */}
           {actorCell(item, 'text-xs text-muted-foreground', 'data-record-timeline-peek-actor')}
@@ -1453,9 +1476,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               data-stream-load-more={isStream ? '' : undefined}
             >
               {isLoadingMore ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                <Loader2 className="h-4 w-4 animate-spin me-1" />
               ) : (
-                <ChevronDown className="h-4 w-4 mr-1" />
+                <ChevronDown className="h-4 w-4 me-1" />
               )}
               {t('detail.loadMore')}
             </Button>

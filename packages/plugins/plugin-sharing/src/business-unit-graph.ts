@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import type { IBusinessUnitGraphService } from '@objectstack/spec/contracts';
 import type { SharingEngine } from './sharing-service.js';
 import { TeamGraphService, managerIsProvablyOutsideOrg, readMembershipToCompletion } from './team-graph.js';
@@ -10,6 +11,13 @@ import { TeamGraphService, managerIsProvablyOutsideOrg, readMembershipToCompleti
  * and one with more is read in further pages rather than cut.
  */
 const CHILD_UNIT_PAGE_ROWS = 1000;
+
+/**
+ * Rows per page of the reads behind {@link BusinessUnitGraphService.unitsOfUser}
+ * and {@link BusinessUnitGraphService.reachesUser}: one person's memberships, and
+ * the units above them.
+ */
+const PERSON_CHECK_PAGE_ROWS = 1000;
 
 type DeptCache = {
   descendants?: Map<string, string[]>;
@@ -46,7 +54,11 @@ export interface BusinessUnitGraphOptions {
  * Walks `sys_business_unit.parent_business_unit_id` for hierarchy and
  * `sys_business_unit_member` for member expansion. Treats the optional
  * `active` flag as a hard filter (inactive departments contribute no
- * members and stop BFS descent into their subtrees).
+ * members and stop BFS descent into their subtrees). A membership counts
+ * within its dates (`isUnitMembershipActive`, `@objectstack/core`): one that
+ * ended or has not begun contributes nobody, as if its row did not exist. That
+ * is judged at expansion time; stored grants follow when a date passes with no
+ * write through `passed-date-recompute.ts`.
  *
  * Two DIFFERENT widths live here, and keeping them distinct is the point
  * (#7807):
@@ -237,7 +249,7 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
 
   /**
    * [#29606] The `user_id`s of every `sys_business_unit_member` row matching
-   * `where`, read to completion through the one walk the team, role and
+   * `where` whose dates it is within now, read to completion through the one walk the team, role and
    * position reads share ({@link readMembershipToCompletion}) — or a refusal,
    * never a shortened or an invented empty set.
    *
@@ -252,11 +264,117 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
     const rows = await readMembershipToCompletion(this.engine, {
       object: 'sys_business_unit_member',
       where,
-      fields: ['user_id'],
+      fields: ['user_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
       subject,
     });
     if (!rows) return [];
-    return Array.from(new Set(rows.map((r) => String(r?.user_id ?? '')).filter(Boolean)));
+    const nowMs = Date.now();
+    return Array.from(new Set(
+      rows.filter((r) => isUnitMembershipActive(r, nowMs)).map((r) => String(r?.user_id ?? '')).filter(Boolean),
+    ));
+  }
+
+  /**
+   * The units one person is in, all at once:
+   *
+   *  - `direct`: every active unit in which a membership of theirs is in force
+   *    now;
+   *  - `reach`: `direct`, and every active unit above one of those, climbing
+   *    only through active units.
+   *
+   * It is the two expansions read from the person's side: `direct` holds
+   * exactly the units whose {@link expandUnitMembers} names the person, and
+   * `reach` those whose {@link expandUsers} does. {@link reachesUser} is the
+   * same climb asked about one unit.
+   *
+   * It answers for this instance's organization screen. The reads are one of
+   * the memberships and one per level climbed, whatever the size of the units.
+   * Nothing is cached, and a failed or incomplete read refuses, so a caller
+   * never holds a set that is short.
+   */
+  async unitsOfUser(userId: string): Promise<{ direct: string[]; reach: string[] }> {
+    if (!userId) return { direct: [], reach: [] };
+    const subject = `the business units of user '${userId}'`;
+    const levels: string[][] = [];
+    for await (const level of this.climbFrom(await this.unitsNamedFor(userId, subject), subject)) levels.push(level);
+    return { direct: [...(levels[0] ?? [])], reach: levels.flat() };
+  }
+
+  /**
+   * Is `userId` among the people `businessUnitId` reaches at the given width?
+   * The person-scoped twin of {@link expandUnitMembers} (`unit`) and
+   * {@link expandUsers} (`subtree`): the answer is `(await expansion).includes(userId)`,
+   * read from the person's own memberships upwards instead of from the unit's
+   * whole member list downwards. So a pass over a few people costs those
+   * people's rows and the units above them, whatever the size of the unit.
+   *
+   * One climb serves this and {@link unitsOfUser}; this one stops at the unit
+   * it was asked about. Uncached, and a failed read refuses, for the reasons
+   * `PositionGraphService.holdsPosition` gives.
+   */
+  async reachesUser(businessUnitId: string, userId: string, width: 'unit' | 'subtree'): Promise<boolean> {
+    if (!businessUnitId || !userId) return false;
+    const subject = `whether user '${userId}' is in business unit '${businessUnitId}'${width === 'subtree' ? ' or a unit under it' : ''}`;
+    const named = await this.unitsNamedFor(userId, subject);
+    if (width === 'unit' && !named.includes(businessUnitId)) return false;
+    for await (const level of this.climbFrom(named, subject)) {
+      if (level.includes(businessUnitId)) return true;
+      if (width === 'unit') return false;
+    }
+    return false;
+  }
+
+  /**
+   * The unit ids `userId`'s memberships in force now name, whether or not such
+   * a unit exists or is active: {@link climbFrom} judges the units.
+   */
+  private async unitsNamedFor(userId: string, subject: string): Promise<string[]> {
+    const rows = await readMembershipToCompletion(this.engine, {
+      object: 'sys_business_unit_member',
+      where: this.memberScope({ user_id: userId }),
+      fields: ['user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
+      subject,
+      pageRows: PERSON_CHECK_PAGE_ROWS,
+      kind: 'check',
+    });
+    const nowMs = Date.now();
+    return [...new Set((rows ?? [])
+      .filter((r) => String(r?.user_id ?? '') === userId && isUnitMembershipActive(r, nowMs))
+      .map((r) => String(r?.business_unit_id ?? ''))
+      .filter(Boolean))];
+  }
+
+  /**
+   * The one climb: the active, in-scope units among `named`, then those among
+   * their parents, and so on, a level at a time and each unit once.
+   *
+   * It agrees with the descent by construction. {@link descendants} enters a
+   * child that is active and in scope, so the climb leaves a unit only when the
+   * unit is; and a unit is yielded on the test {@link seedIsUsable} makes of
+   * the unit an expansion starts from. The set of ids already asked about ends
+   * the climb on a parent link that loops.
+   */
+  private async *climbFrom(named: readonly string[], subject: string): AsyncGenerator<string[]> {
+    const seen = new Set<string>(named);
+    let level = [...seen];
+    while (level.length > 0) {
+      const units = await readMembershipToCompletion(this.engine, {
+        object: 'sys_business_unit',
+        where: this.orgScope({ id: { $in: level }, active: { $ne: false } }),
+        fields: ['parent_business_unit_id'],
+        subject,
+        pageRows: PERSON_CHECK_PAGE_ROWS,
+        kind: 'check',
+      }) ?? [];
+      yield units.map((unit) => String(unit?.id ?? '')).filter(Boolean);
+      level = [];
+      for (const unit of units) {
+        const parent = String(unit?.parent_business_unit_id ?? '');
+        if (!parent || seen.has(parent)) continue;
+        seen.add(parent);
+        level.push(parent);
+      }
+    }
   }
 
   /**

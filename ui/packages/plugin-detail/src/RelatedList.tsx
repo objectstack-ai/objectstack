@@ -60,6 +60,7 @@ import {
   collectPredicateFieldRefs,
   columnIdentity,
   columnHeader,
+  compareByOptionOrder,
   compareSortValues,
   declaredNameField,
   deriveTitleField,
@@ -70,13 +71,16 @@ import {
   isPlatformSortableField,
   isUnmaterializedFieldType,
   listViewPredicates,
+  optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
   declaresQuantityUnit,
+  withObjectUnitCode,
   recordDisplayValueAt,
+  singleChoiceOptions,
   resolveNameField,
   composeParentScopeFilter,
   isMultiValueRelationship,
@@ -98,7 +102,7 @@ import {
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, withFollowedParent } from '@object-ui/i18n';
+import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, withFollowedParent } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment';
 import {
@@ -123,6 +127,7 @@ import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
+import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -743,14 +748,19 @@ const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal
  * `sameRows` says whether the roll-up's value IS this list's total
  * (objectstack#35597): it sums every child row through this list's foreign key
  * with no `filter` of its own. A roll-up names that key by its
- * `relationshipField`; with none, the engine takes the child's FIRST `lookup` /
- * `master_detail` field that references the parent
- * (`ObjectQL.buildSummaryIndex`), so an absent one is this list's key only when
- * this list's key is that field (`engineRollUpForeignKey`). A child with two
- * keys to the same parent otherwise draws the other key's roll-up under this
- * list. Only then may the parent's stored figure stand for the list; otherwise
+ * `relationshipField`. With none, the engine picks the key from the child's
+ * whole definition (`summaryRelationOf`), and the one served here is not whole:
+ * it leaves out the fields this reader may not see, so nothing here can say
+ * which key was picked (objectstack#44748). A child with two keys to the same
+ * parent would then draw the other key's roll-up under this list. Only for a
+ * known key may the parent's stored figure stand for the list; otherwise
  * the column is still additive, and the server aggregates it over the list's
  * own condition.
+ *
+ * One unnamed roll-up has a known key: over a `record` amount that follows its
+ * parent's currency, the engine admits a roll-up only through the
+ * `master_detail` the amount follows (ADR-0144 D6,
+ * `record-currency-aggregate-door.ts`), and the amount's own definition names it.
  */
 interface RolledUpSum {
   readonly summaryField: string;
@@ -765,33 +775,15 @@ function fieldEntriesOf(container: unknown): Array<[string | undefined, unknown]
     : Object.entries(container as Record<string, unknown>);
 }
 
-/**
- * The child's foreign key a roll-up with no `relationshipField` sums through:
- * the engine's own pick (`ObjectQL.buildSummaryIndex`, the `fkField` scan) —
- * the FIRST `lookup` / `master_detail` field, in the child's declared order,
- * whose `reference` names the parent. `undefined` when none does.
- */
-function engineRollUpForeignKey(childFields: unknown, parentObject: string | undefined): string | undefined {
-  if (!parentObject) return undefined;
-  for (const [name, def] of fieldEntriesOf(childFields)) {
-    const d = def as { type?: unknown; reference?: unknown } | null;
-    if (d?.type !== 'master_detail' && d?.type !== 'lookup') continue;
-    if (typeof name === 'string' && name !== '' && d.reference === parentObject) return name;
-  }
-  return undefined;
-}
-
 function rolledUpSums(
   parentFields: unknown,
   childObject: string | undefined,
   referenceField: string | undefined,
-  childFields: unknown,
-  parentObject: string | undefined,
+  childFields: Record<string, any>,
 ): ReadonlyMap<string, RolledUpSum> {
   const out = new Map<string, RolledUpSum>();
   if (!childObject || !parentFields || typeof parentFields !== 'object') return out;
   const entries = fieldEntriesOf(parentFields);
-  const engineKey = engineRollUpForeignKey(childFields, parentObject);
   for (const [name, def] of entries) {
     const d = def as {
       type?: unknown;
@@ -801,9 +793,8 @@ function rolledUpSums(
     if (ops?.function !== 'sum' || ops.object !== childObject || typeof ops.field !== 'string' || ops.field === '') continue;
     const sameRows =
       typeof name === 'string' && name !== ''
-      && (ops.relationshipField === undefined
-        ? referenceField !== undefined && referenceField === engineKey
-        : ops.relationshipField === referenceField)
+      && referenceField !== undefined
+      && (ops.relationshipField ?? recordCurrencyPath(childFields[ops.field])?.via) === referenceField
       && (ops.filter === undefined || ops.filter === null);
     const known = out.get(ops.field);
     if (!known || (!known.sameRows && sameRows)) out.set(ops.field, { summaryField: name ?? '', sameRows });
@@ -864,7 +855,9 @@ interface BodyTableTotalPlan {
  *    engine keeps it current inside the write that moved the rows;
  *  - otherwise one aggregate over the list's condition through the data
  *    source's spec-shape `aggregate` (`POST /data/:object/query` with
- *    `aggregations`, `engine.aggregate`). No new endpoint.
+ *    `aggregations`, `engine.aggregate`). No new endpoint. A `record` amount
+ *    is never asked for: the engine refuses that sum, so with no stored figure
+ *    its column draws no total.
  *
  * A data source with no `aggregate`, a read that fails, or a list not scoped
  * to a parent draws no totals at all rather than a client sum.
@@ -888,16 +881,13 @@ function useBodyTableTotals(opts: {
   const { currency: tenantCurrency } = useLocalization();
   // The record page's own object: the parent whose roll-ups name this child.
   const recordContext = useRecordContext();
-  const parentSchema = recordContext?.objectSchema as { name?: unknown; fields?: unknown } | undefined;
-  const parentObject = typeof parentSchema?.name === 'string' && parentSchema.name !== ''
-    ? parentSchema.name
-    : recordContext?.objectName || undefined;
+  const parentSchema = recordContext?.objectSchema as { fields?: unknown } | undefined;
   const parentRecord = recordContext?.data as Record<string, unknown> | undefined;
   const fields: Record<string, any> = (objectSchema?.fields as any) ?? {};
 
   const plans = React.useMemo<BodyTableTotalPlan[]>(() => {
     if (!enabled) return [];
-    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, objectSchema?.fields, parentObject);
+    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, fields);
     const out: BodyTableTotalPlan[] = [];
     for (const col of columns ?? []) {
       const key = col?.accessorKey || columnIdentity(col);
@@ -923,11 +913,15 @@ function useBodyTableTotals(opts: {
         const n = typeof stored === 'number' ? stored : typeof stored === 'string' && stored !== '' ? Number(stored) : NaN;
         if (Number.isFinite(n)) plan.stored = n;
       }
+      // The engine refuses an ungrouped sum of a `record` amount (ADR-0144 D6),
+      // and the refusal would cost the other columns their totals. Only the
+      // stored figure can be this column's.
+      if (plan.stored === undefined && recordCurrencyField(def) !== undefined) continue;
       out.push(plan);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, columns, objectSchema, parentSchema, parentObject, parentRecord, childObject, referenceField, tenantCurrency, filterKey]);
+  }, [enabled, columns, objectSchema, parentSchema, parentRecord, childObject, referenceField, tenantCurrency, filterKey]);
 
   const [sums, setSums] = React.useState<Record<string, { value: number; currency?: string }> | null>(null);
   const scoped = !!referenceField && parentId !== undefined && parentId !== null && parentId !== '';
@@ -1084,6 +1078,7 @@ interface RelationFieldDef {
   type?: unknown;
   reference?: unknown;
   required?: unknown;
+  visibleWhen?: unknown;
   multiple?: unknown;
   hidden?: unknown;
   readonly?: unknown;
@@ -1111,6 +1106,9 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *    here would be a no-op pick, and a row under another parent would move
  *    silently. Moving a child between parents stays on the child's own
  *    form, where the change is visible (seat ruling on L1-a S1, #35725).
+ *    When every saved child must name a parent (`alwaysLinked`), there is no
+ *    unlinked child to list and no picker (objectstack#42846 — an account's
+ *    Projects tab offered an Add that could only open an empty list).
  *    When the relationship lookup is scoped by the child's own fields
  *    (`dependsOn`: a contract's opportunity `dependsOn` the contract's
  *    account), the picker lists only children that lookup could name this
@@ -1156,6 +1154,7 @@ export function derivedAddOf(
   const rel = entries.find(([name]) => name === referenceField)?.[1];
   if (!rel || rel.multiple === true) return undefined;
   if (rel.type === 'lookup') {
+    if (alwaysLinked(rel)) return undefined;
     const scope = parentScopeOf(rel, parentRecord);
     if (!scope) return undefined;
     return { picker: { object: childObject, filter: [{ field: referenceField, operator: 'is_empty' }, ...scope] } };
@@ -1182,6 +1181,21 @@ export function derivedAddOf(
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
   return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
+}
+
+/**
+ * Does the metadata say that every saved child names a parent here: is the
+ * relationship field `required` on every record?
+ *
+ * Not when it also has a `visibleWhen`: such a field is required only on the
+ * records that show it (`requiredWhenShown` in the engine), so a record that
+ * hides it is saved without a parent. A `requiredWhen` alone binds some records
+ * only, and leaves the picker too. A row saved before the field became required
+ * may still be empty; it is given its parent on its own form, which asks for
+ * the field.
+ */
+function alwaysLinked(rel: RelationFieldDef): boolean {
+  return rel.required === true && rel.visibleWhen == null;
 }
 
 /**
@@ -1991,7 +2005,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       // field and the row's organization, which the number cell reads off the
       // row. The code field passes the same declared and FLS gates;
       // `organization_id` is a platform column every object carries.
-      const drawnDefs = Object.fromEntries(drawnKeys.map((key) => [key, parentRelationshipFieldDef(fields, key)]));
+      // Each column as its object makes it: a unit code field may be one only by
+      // a quantity's pointer, and that quantity need not be a drawn column.
+      const drawnDefs = Object.fromEntries(
+        drawnKeys.map((key) => [key, withObjectUnitCode(parentRelationshipFieldDef(fields, key), key, fields)]),
+      );
       for (const field of shownQuantityUnitReads(drawnKeys, drawnDefs)) {
         const declared = parentRelationshipFieldDef(fields, field) !== undefined;
         if (!declared && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
@@ -2766,10 +2784,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
   const [deleteTarget, setDeleteTarget] = React.useState<any | null>(null);
+  // The list as one question or one selection sees it: its child object, its
+  // relationship and its parent record.
+  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
+  const { ask: askDelete, copy: deleteCopy } = useRelatedDeleteCopy({
+    objectName: api ?? objectName,
+    objectSchema,
+    schemaReady: objectSchemaReady,
+    dataSource,
+    listKey: bulkDeleteListKey,
+  });
 
   const handleDeleteRow = React.useCallback((row: any) => {
-    setDeleteTarget(row);
-  }, []);
+    askDelete({ record: row }, () => setDeleteTarget(row));
+  }, [askDelete]);
 
   const { objectLabel } = useObjectLabel();
   /**
@@ -2818,7 +2846,6 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // instance across its related tabs, so a change of any of those drops both
   // (during render, so no frame shows the old list's outcome), and an outcome
   // that settles after the change is never drawn on the new list.
-  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
   const [bulkDeleteListKeySeen, setBulkDeleteListKeySeen] = React.useState(bulkDeleteListKey);
   if (bulkDeleteListKeySeen !== bulkDeleteListKey) {
     setBulkDeleteListKeySeen(bulkDeleteListKey);
@@ -2827,8 +2854,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }
   const bulkDeleteOutcomeHere = bulkDeleteOutcome?.listKey === bulkDeleteListKey ? bulkDeleteOutcome : null;
   const handleBulkDeleteRows = React.useCallback((rows: any[]) => {
-    if (rows.length > 0) setBulkDeleteTargets(rows);
-  }, []);
+    if (rows.length > 0) askDelete({ count: rows.length }, () => setBulkDeleteTargets(rows));
+  }, [askDelete]);
   const handleConfirmBulkDelete = React.useCallback(async () => {
     const rows = (bulkDeleteTargets ?? []).filter((row) => row?.id != null || row?._id != null);
     setBulkDeleteTargets(null);
@@ -3116,7 +3143,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // values, etc. Shared by BOTH the explicit-columns path and the
     // auto-derived path so a `status` column reads "Planned" (badge), never the
     // raw `planned`, regardless of how the columns were supplied.
-    const makeCell = (key: string, def: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+    const makeCell = (key: string, declaredDef: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+      // A field a quantity points at is a unit code field (ADR-0158).
+      const def = withObjectUnitCode(declaredDef, key, objectSchema?.fields);
       // ⛔ A column whose field carries no `type` gets NO cell — and therefore
       // none of the objectui#8459 placeholder below. That boundary is
       // DELIBERATE, and objectui#8477 is the card that measured it and chose to
@@ -3730,8 +3759,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       row,
       keys: levels.map((level) => getSortValue(row[level.field], { labels: lookupLabels[level.field] })),
     }));
+    // objectstack#43735 — a single-choice field sorts in the order of its
+    // options, as the windowed list's server sort does.
+    const ranks = levels.map((level) => optionRanksOf(singleChoiceOptions(objectSchema?.fields?.[level.field])));
     keyed.sort((a, b) => {
       for (let i = 0; i < levels.length; i += 1) {
+        const rank = ranks[i];
+        if (rank) {
+          const placed = compareByOptionOrder(a.keys[i], b.keys[i], rank, levels[i].order === 'asc' ? 'asc' : 'desc');
+          if (placed !== 0) return placed;
+          continue;
+        }
         const cmp = compareSortValues(a.keys[i], b.keys[i]);
         if (cmp !== 0) return levels[i].order === 'asc' ? cmp : -cmp;
       }
@@ -3740,7 +3778,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     return keyed.map((entry) => entry.row);
     // `sortKey` is the content of `sortSpec`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredData, sortKey, windowed, lookupLabels, unmaskedColumnKeysKey]);
+  }, [filteredData, sortKey, windowed, lookupLabels, objectSchema, unmaskedColumnKeysKey]);
 
   // Paginate data. Windowed mode already holds exactly one page; client mode
   // slices the in-memory collection as before.
@@ -4440,18 +4478,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t('detail.deleteRowTitle', { defaultValue: 'Delete record' })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {/* objectui#13333 — the sentence names the row by its title, the
-                    ONE ADR-0079 resolver over this list's object schema (a
-                    grant's `nameField` formula names the grant and its user). */}
-                {deleteTarget !== null &&
-                  t('detail.deleteRowConfirmation', {
-                    name: getRecordDisplayName(objectSchema, deleteTarget),
-                  })}
-              </AlertDialogDescription>
+              {/* The object list's own question: the title names the row
+                  (objectui#13333), the body the objects whose records go too. */}
+              <AlertDialogTitle>{deleteCopy?.title}</AlertDialogTitle>
+              <AlertDialogDescription>{deleteCopy?.message}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>
@@ -4473,12 +4503,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t('detail.deleteRowsTitle', { count: bulkDeleteTargets?.length ?? 0 })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
-              </AlertDialogDescription>
+              <AlertDialogTitle>{deleteCopy?.title}</AlertDialogTitle>
+              <AlertDialogDescription>{deleteCopy?.message}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>

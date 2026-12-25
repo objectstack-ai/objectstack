@@ -67,13 +67,13 @@ export const ar: PlatformTranslationData = {
       keys: {
         provider: {
           label: 'المزوّد',
-          options: { log: 'لا شيء (تسجيل فقط — دون إرسال فعلي)', aliyun: 'Aliyun SMS (阿里云短信)', twilio: 'Twilio' },
+          options: { log: 'لا شيء (تسجيل فقط — دون إرسال فعلي)', aliyun: 'Aliyun SMS', twilio: 'Twilio' },
         },
         aliyun_access_key_id: { label: 'AccessKey ID' },
         aliyun_access_key_secret: { label: 'AccessKey Secret' },
-        aliyun_sign_name: { label: 'اسم التوقيع (短信签名)' },
+        aliyun_sign_name: { label: 'اسم التوقيع' },
         aliyun_template_code: {
-          label: 'رمز القالب الافتراضي (短信模板)',
+          label: 'رمز القالب الافتراضي',
           help: 'يُستخدم عندما لا يحدد الإرسال قالبًا صريحًا. يتيح قالب عام بمتغير ${content} واحد إرسال رسائل إشعارات عامة.',
         },
         twilio_account_sid: { label: 'Account SID' },
@@ -497,15 +497,15 @@ export const ar: PlatformTranslationData = {
           description: 'واجهة API متوافقة مع OpenAI على https://api.deepseek.com. يُملأ Base URL تلقائيًا.',
         },
         dashscope: {
-          title: '阿里通义 DashScope',
+          title: 'Alibaba Cloud DashScope',
           description: 'نقطة نهاية متوافقة مع OpenAI على dashscope.aliyuncs.com/compatible-mode/v1. يُملأ Base URL تلقائيًا.',
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-4o-mini وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
+          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-6-luna وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
         },
         siliconflow: {
-          title: '硅基流动 SiliconFlow',
+          title: 'SiliconFlow',
           description: 'نقطة نهاية متوافقة مع OpenAI على api.siliconflow.cn/v1. يُملأ Base URL تلقائيًا.',
         },
         openrouter: {
@@ -517,7 +517,6 @@ export const ar: PlatformTranslationData = {
           title: 'الإعدادات الافتراضية للتوليد',
           description: 'تُطبَّق عندما لا يحدد طلب الوكيل أو الدردشة قيمته الخاصة.',
         },
-        observability: { title: 'قابلية المراقبة' },
         embedder: {
           title: 'Embedder',
           description:
@@ -535,9 +534,9 @@ export const ar: PlatformTranslationData = {
             anthropic: 'Anthropic',
             google: 'Google Generative AI',
             deepseek: 'DeepSeek (متوافق مع OpenAI)',
-            dashscope: '阿里通义 DashScope (متوافق مع OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (متوافق مع OpenAI)',
             cloudflare: 'Cloudflare AI Gateway (متوافق مع OpenAI)',
-            siliconflow: '硅基流动 SiliconFlow (متوافق مع OpenAI)',
+            siliconflow: 'SiliconFlow (متوافق مع OpenAI)',
             openrouter: 'OpenRouter (متوافق مع OpenAI)',
           },
         },
@@ -603,26 +602,22 @@ export const ar: PlatformTranslationData = {
           label: 'الحد الأقصى لطول العنوان (أحرف)',
           help: 'حد صارم لطول العنوان المُنشأ. أي زيادة تُقتطع على الخادم.',
         },
-        temperature: { label: 'درجة الحرارة', help: '0 = حتمي، 2 = إبداعي جدًا.' },
-        max_tokens: { label: 'الحد الأقصى لرموز الإخراج', help: 'حد صارم لعدد الرموز المولَّدة في كل استجابة.' },
-        request_timeout_ms: { label: 'مهلة الطلب (ملّي ثانية)' },
-        trace_enabled: {
-          label: 'تسجيل التتبعات',
-          help: 'الاحتفاظ بسجل لكل طلب ذكاء اصطناعي واستجابته، حتى يمكن فحص المحادثة وإعادة تشغيلها عند حدوث خطأ.',
+        temperature: {
+          label: 'درجة الحرارة',
+          help: '0 = حتمي، 2 = إبداعي جدًا. يستخدم المساعد المدمج 0.2 إلى أن تُغيَّر هذه القيمة. ويحتفظ كل وكيل أو طلب له درجة حرارة خاصة به بقيمته. وبعض النماذج تتجاهل هذا الإعداد، ولا سيما النماذج التي تفكّر قبل الإجابة.',
         },
-        log_prompts: {
-          label: 'تسجيل المطالبات كاملة',
-          help: 'تضمين المطالبات المعروضة (لا البيانات الوصفية فقط) في صفوف التتبع.',
-        },
+        max_tokens: { label: 'الحد الأقصى لرموز الإخراج', help: 'أقصى عدد من الرموز يمكن للنموذج كتابته في الاستدعاء الواحد، بما في ذلك تفكيره. القيمة المنخفضة تقطع الإجابات. اتركه فارغًا لاستخدام حد النموذج نفسه. ويحتفظ كل وكيل أو طلب له حد خاص به بقيمته.' },
+        request_timeout_ms: { label: 'مهلة الطلب (ملّي ثانية)',
+          help: 'أطول مدة يمكن أن يستغرقها استدعاء واحد للنموذج قبل إيقافه. وقد تحتاج الإجابة الواحدة إلى عدة استدعاءات. اتركه فارغًا لاستخدام حد خدمة الذكاء الاصطناعي نفسها.' },
         default_model: { label: 'النموذج الافتراضي', help: 'أحد نماذج المزوّد الافتراضي. اتركه فارغًا لاستخدام نموذجه الأول.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
         anthropic_enabled: { label: 'Anthropic' },
         google_enabled: { label: 'Google Generative AI' },
         deepseek_enabled: { label: 'DeepSeek' },
-        dashscope_enabled: { label: '阿里通义 DashScope' },
+        dashscope_enabled: { label: 'Alibaba Cloud DashScope' },
         cloudflare_enabled: { label: 'Cloudflare AI Gateway' },
-        siliconflow_enabled: { label: '硅基流动 SiliconFlow' },
+        siliconflow_enabled: { label: 'SiliconFlow' },
         openrouter_enabled: { label: 'OpenRouter' },
         gateway_models: { label: 'نماذج إضافية', help: 'معرّفات نماذج أخرى لهذا المزوّد، واحد في كل سطر. يأتي النموذج أعلاه أولاً.' },
         openai_models: { label: 'نماذج إضافية', help: 'معرّفات نماذج أخرى لهذا المزوّد، واحد في كل سطر. يأتي النموذج أعلاه أولاً.' },
@@ -642,10 +637,10 @@ export const ar: PlatformTranslationData = {
             none: 'معطّل (دون تضمينات)',
             openai: 'OpenAI',
             azure: 'Azure OpenAI',
-            dashscope: '阿里通义 DashScope',
-            zhipu: '智谱 BigModel',
-            siliconflow: '硅基流动 SiliconFlow',
-            doubao: '火山引擎 Doubao',
+            dashscope: 'Alibaba Cloud DashScope',
+            zhipu: 'Zhipu BigModel',
+            siliconflow: 'SiliconFlow',
+            doubao: 'Volcano Engine Doubao',
             minimax: 'MiniMax',
             ollama: 'Ollama (محلي)',
             custom: 'مخصص (متوافق مع OpenAI)',
@@ -657,7 +652,7 @@ export const ar: PlatformTranslationData = {
         },
         embedder_model: {
           label: 'النموذج',
-          help: 'أمثلة — OpenAI: text-embedding-3-small · 阿里通义: text-embedding-v3 · 智谱: embedding-3 · 硅基流动: BAAI/bge-m3 · Ollama: bge-m3',
+          help: 'أمثلة — OpenAI: text-embedding-3-small · DashScope: text-embedding-v3 · Zhipu: embedding-3 · SiliconFlow: BAAI/bge-m3 · Ollama: bge-m3',
         },
         embedder_base_url: {
           label: 'Base URL',
@@ -685,12 +680,6 @@ export const ar: PlatformTranslationData = {
         test_openrouter: { label: 'اختبار الاتصال' },
         test_embedder: { label: 'اختبار التضمين (Embedder)' },
         reset: { label: 'إعادة التعيين إلى افتراضيات البيئة' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'قد تحتوي المطالبات على بيانات شخصية',
-          text: 'قد يسرّب بيانات شخصية — عطّله في البيئات الخاضعة للتنظيم.',
-        },
       },
     },
     knowledge: {

@@ -2729,8 +2729,9 @@ function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string
  * nothing derives them (the entry auto-detects the FK and derives the
  * columns; this panel queries `{ [relationshipField]: parentId }` and draws
  * only the authored `columns`), and `childObject` is optional because the
- * component-level `dataSource` binding can supply it instead. `title` is a
- * plain string because the panel draws it as a React child.
+ * component-level `dataSource` binding can supply it instead. `title` is an
+ * {@link I18nLabelSchema}, as `record:related_list.title` is (#44946): the
+ * panel resolves it with `pickLocalized` against the session language.
  */
 export const RecordLineItemsProps = lazySchema(() => strictObject({
   surface: 'this `record:line_items`',
@@ -2786,8 +2787,8 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
     .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
-  title: z.string().optional()
-    .describe('Panel title. A literal string rendered as-is in every locale (no inline locale map — the panel renders it as a React child); renderer default: the localized "Line Items"'),
+  title: I18nLabelSchema.optional()
+    .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
     .describe('Render the grid read-only: cells locked, no Save button, and no adding or removing lines (renderer default: editable)'),
   minRows: z.number().optional().describe('Minimum number of rows'),
@@ -3767,7 +3768,8 @@ function refuseActionBlockDestructiveVariant(subject: string): string {
   return `${subject} \`variant: 'destructive'\` was renamed \`'danger'\` in @objectstack/spec 18: an action has one `
     + 'spelling for a destructive variant, the one `ActionSchema.variant` and the action runner use. Write '
     + "`variant: 'danger'`: it draws the same destructive button, and the confirm question asks through the "
-    + 'destructive confirm button. Run `os migrate meta --from 17 --write` to rewrite existing sources.';
+    + 'destructive confirm button. Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; '
+    + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 }
 
 /**
@@ -6731,7 +6733,7 @@ const OBJECT_FORM_LAYOUT_RETIRED: ReadonlyMap<string, string> = new Map([
 // `form-view-presentation-types-removed` conversion (ADR-0087 D2) deletes the
 // member and strips the keys from every `object-form` page component.
 const OBJECT_FORM_SPLIT_FIX =
-  'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const OBJECT_FORM_TYPE_RETIRED = {
   split:
@@ -7512,7 +7514,7 @@ export const ObjectFormPropsSchema = lazySchema(() => strictObject({
   submitBehavior: FormViewSchema.shape.submitBehavior
     .describe("What happens after a successful submit — the same block a form view's `submitBehavior` declares: `{ kind: 'thank-you', title?, message? }`, `{ kind: 'redirect', url, delayMs? }` (a relative `url`, interpolating declared record fields as `{{record.field_name}}`), `{ kind: 'continue' }` or `{ kind: 'next-record' }`. Takes precedence over `navigateOnSuccess` and `resetOnSuccess`"),
   successMessage: I18nLabelSchema.optional().describe('Toast message on successful submit'),
-  resetOnSuccess: z.boolean().optional().describe('Reset the form after a successful submit'),
+  resetOnSuccess: z.boolean().optional().describe("`true` clears a create form after a save, for another entry, when it declares no `submitBehavior`. Left out, a `mode: 'create'` form placed in a page clears as well and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess`; a tabbed form reads neither, so it clears then too. `false` keeps the saved values. A `formType` 'drawer' or 'modal' form does not read this key"),
   /**
    * [#21464] Typed to the read: `resolveSuccessNavigate` (called from both
    * form renderers' submit paths; read points recorded in

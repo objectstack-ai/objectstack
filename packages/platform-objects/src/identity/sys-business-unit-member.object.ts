@@ -7,8 +7,12 @@ import { F } from '@objectstack/spec/shared';
  * sys_business_unit_member — User ↔ Business Unit Assignment
  *
  * Many-to-many between `sys_user` and `sys_business_unit`. A user can belong
- * to multiple business units (matrix orgs) but exactly one is marked
- * `is_primary` to drive the default reporting view.
+ * to multiple business units (matrix orgs), and at most one per organization is
+ * marked `is_primary`: the person's own department.
+ *
+ * The write rules (one primary per person, no placement in a unit that is
+ * switched off, no end before the start) are plugin-sharing's
+ * `business-unit-member-write-rules.ts`, the package that registers this object.
  *
  * Effective-dated so that historical reports & audits can reconstruct
  * who reported to which unit at any point in time.
@@ -92,23 +96,35 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       },
     ),
 
+    // No `defaultValue`: whether a new membership is the primary one depends on
+    // the person's other memberships, so the write rules answer it. A default of `true`
+    // stored the second department of a person as a second primary one.
     is_primary: Field.boolean({
       label: 'Primary Assignment',
       required: false,
-      defaultValue: true,
-      description: 'When the user is in multiple business units, this marks the canonical one for reporting.',
+      description: 'The person\'s main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization.',
       group: 'Assignment',
     }),
 
+    // A membership counts within its dates (`isUnitMembershipActive`,
+    // `@objectstack/core`), for every reader: record access by unit, sharing to a
+    // unit, queues and approval steps naming it, delegated administration, the
+    // primary unit. Ending it by its date takes away what removing the row
+    // does; what is stored per person (shares, the primary unit) follows a date
+    // that passes within minutes (plugin-sharing's `passed-date-recompute.ts`).
     effective_from: Field.datetime({
       label: 'Effective From',
       required: false,
+      description:
+        "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already.",
       group: 'Lifecycle',
     }),
 
     effective_to: Field.datetime({
       label: 'Effective To',
       required: false,
+      description:
+        "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's.",
       group: 'Lifecycle',
     }),
 

@@ -171,7 +171,8 @@ function printPendingSuggestions(pendingSuggestions: unknown): void {
 /**
  * [#43415] The addresses the installed app opens to callers who are not signed
  * in, as the managed install-local answer names them (`openAddresses`): one
- * notice, one line per address, and `new` on each an upgrade added. `null` is
+ * notice, one line per address (a public form by its page, not as a call), and
+ * `new` on each an upgrade added. `null` is
  * the runtime saying that it could not read them: one warning, because the app
  * may open some.
  *
@@ -185,11 +186,11 @@ function printOpenAddresses(openAddresses: unknown): void {
     console.log("      The app's marketplace page lists them once they can be read. The server log gives the reason.");
     return;
   }
-  const open: Array<{ method?: unknown; path?: unknown; new?: unknown }> = Array.isArray(openAddresses) ? openAddresses : [];
+  const open: Array<{ kind?: unknown; method?: unknown; path?: unknown; new?: unknown }> = Array.isArray(openAddresses) ? openAddresses : [];
   if (open.length === 0) return;
   console.log('');
   printInfo(`This app opens ${open.length} ${open.length === 1 ? 'address' : 'addresses'} that anyone can call without signing in:`);
-  for (const address of open) console.log(`    ${String(address.method)} ${String(address.path)}${address.new === true ? '  (new)' : ''}`);
+  for (const address of open) console.log(`    ${address.kind === 'form' ? 'Public form' : String(address.method)} ${String(address.path)}${address.new === true ? '  (new)' : ''}`);
 }
 
 /**
@@ -620,7 +621,7 @@ export default class PackageInstall extends Command {
       if (org && typeof org === 'object' && typeof org.packageId === 'string') {
         console.log('');
         printSuccess(
-          'Organization customization installed — its positions and permission sets are items of this runtime\'s '
+          'Organization customization installed — its items are now in this runtime\'s '
           + 'own organization customization package, editable here; items it already held are kept',
         );
         printKV('  Package',   `${org.packageId}${org.created === true ? ' (created by this install)' : ''}`);

@@ -206,3 +206,70 @@ describe('the posture decides the reach, not this module', () => {
     expect([file?.ref_object, file?.ref_id]).toEqual([OBJECT, 'case_s1']);
   });
 });
+
+/**
+ * [#44539] The platform's own after-write handlers act on the stored row,
+ * whatever an app's hook answers: a file's ownership columns name the record
+ * and the slot that hold it.
+ */
+describe('[#44539] the ownership columns follow the stored record, whatever an app\'s hook answers', () => {
+  const ORG = 'org_a';
+  const slotOf = async (h: Harness, id: string) => {
+    const file = await fileRow(h, id);
+    return [file?.ref_object ?? null, file?.ref_id ?? null, file?.ref_field ?? null];
+  };
+  const NONE = [null, null, null];
+  const slot = (recordId: string) => [OBJECT, recordId, 'attachment'];
+
+  const ANSWERS: [string, (c: any) => void][] = [
+    ['only leaves the field out', (c) => { delete c.result.attachment; }],
+    ['`null`', (c) => { c.result = null; }],
+    ['names another file', (c) => { c.result = { ...c.result, attachment: 'file_other' }; }],
+    ['another `id`', (c) => { c.result.id = 'rec_other'; }],
+    ['no `id`', (c) => { delete c.result.id; }],
+    ['another `id` and file, on the payload too', (c) => {
+      c.result = { ...c.result, id: 'rec_other', attachment: 'file_other' };
+      c.input.id = 'rec_other';
+      Object.assign(c.input.data, { id: 'rec_other', attachment: 'file_other' });
+      if (c.previous) Object.assign(c.previous, { id: 'rec_other', attachment: 'file_other' });
+    }],
+    ['the field off the payload', (c) => { delete c.input.data.attachment; }],
+  ];
+  const cases = ANSWERS.flatMap(([label, hook]) => [100, -1_000_000, 1_000_000].map((priority) => ({ label, hook, priority })));
+
+  it.each(cases)('create and update, the answer: $label, at priority $priority', async ({ hook, priority }) => {
+    const h = await boot('isolated');
+    await seedRecord(h, ORG, 'rec_other');
+    for (const id of ['file_1', 'file_2', 'file_other']) await seedFile(h, ORG, id);
+    for (const event of ['afterInsert', 'afterUpdate']) h.ql.registerHook(event, hook, { object: OBJECT, priority });
+
+    await h.ql.insert(OBJECT, { id: 'rec', name: 'r', attachment: 'file_1' }, actingIn(ORG));
+    expect(await slotOf(h, 'file_1')).toEqual(slot('rec'));
+
+    await h.ql.update(OBJECT, { id: 'rec', attachment: 'file_2' }, actingIn(ORG));
+    expect((await recordRow(h, 'rec'))?.attachment).toBe('file_2');
+    expect(await slotOf(h, 'file_1')).toEqual(NONE);
+    expect(await slotOf(h, 'file_2')).toEqual(slot('rec'));
+    expect(await slotOf(h, 'file_other')).toEqual(NONE);
+  });
+
+  it.each([100, -1_000_000, 1_000_000])('a field the write did not name keeps its file, whatever the answer and the payload say, at priority %s', async (priority) => {
+    const h = await boot('isolated');
+    await seedFile(h, ORG, 'file_1');
+    await h.ql.insert(OBJECT, { id: 'rec', name: 'r', attachment: 'file_1' }, actingIn(ORG));
+    h.ql.registerHook('afterUpdate', (c: any) => { c.result.attachment = null; c.input.data.attachment = null; }, { object: OBJECT, priority });
+    await h.ql.update(OBJECT, { id: 'rec', name: 'renamed' }, actingIn(ORG));
+    expect(await slotOf(h, 'file_1')).toEqual(slot('rec'));
+  });
+
+  it.each([100, -1_000_000, 1_000_000])('delete: the deleted record\'s file is let go, and no other\'s, at priority %s', async (priority) => {
+    const h = await boot('isolated');
+    for (const id of ['file_1', 'file_2']) await seedFile(h, ORG, id);
+    await h.ql.insert(OBJECT, { id: 'rec', name: 'r', attachment: 'file_1' }, actingIn(ORG));
+    await h.ql.insert(OBJECT, { id: 'rec_other', name: 'o', attachment: 'file_2' }, actingIn(ORG));
+    h.ql.registerHook('afterDelete', (c: any) => { c.input.id = 'rec_other'; c.previous.id = 'rec_other'; }, { object: OBJECT, priority });
+    await h.ql.delete(OBJECT, { where: { id: 'rec' }, ...actingIn(ORG) });
+    expect(await slotOf(h, 'file_1')).toEqual(NONE);
+    expect(await slotOf(h, 'file_2')).toEqual(slot('rec_other'));
+  });
+});

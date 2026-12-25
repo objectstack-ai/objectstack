@@ -16,7 +16,7 @@
  *    the selection, scoped per sub-selection, and part of the refetch key
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { ComponentRegistry } from '@object-ui/core';
@@ -895,6 +895,73 @@ describe('DatasetReportRenderer', () => {
     const withOrder = src.calls.filter((c) => 'order' in c.selection);
     expect(withOrder).toHaveLength(1);
     expect(withOrder[0].selection.order).toEqual({ task_count: 'desc' });
+  });
+
+  /**
+   * `ReportSchema.hideZeroRows` (objectstack#44467). The server leaves the rows
+   * out; what is pinned here is the drawn row each face names, because that is
+   * what decides whether a cross-tab row goes whole or loses a cell.
+   */
+  describe('hideZeroRows', () => {
+    const base = { name: 'stock', dataset: 'task_metrics', rows: ['status', 'owner'], values: ['est_hours'] };
+    const rows = [{ status: 'Backlog', owner: 'Ann', closed_month: '2026-06', est_hours: 30 }];
+    const posted = async (report: Record<string, unknown>, calls = 1) => {
+      const src = makeSource({ task_metrics: rows });
+      const { unmount } = render(<DatasetReportRenderer report={report} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(calls));
+      unmount();
+      return src.calls.map((c) => c.selection as Record<string, unknown>);
+    };
+
+    it('a flat table names every dimension it groups by, and its totals are asked for as before', async () => {
+      const [off] = await posted({ ...base, type: 'summary' });
+      expect('hideZeroRowsBy' in off).toBe(false);
+      const [on] = await posted({ ...base, type: 'summary', hideZeroRows: true });
+      expect(on).toEqual({ ...off, hideZeroRowsBy: ['status', 'owner'] });
+      expect('hideZeroRowsBy' in (await posted({ ...base, type: 'summary', hideZeroRows: false }))[0]).toBe(false);
+    });
+
+    it('a cross-tab names its down axis alone, so a listed row keeps its zero cells', async () => {
+      const [on] = await posted({ ...base, type: 'matrix', columns: ['closed_month'], hideZeroRows: true });
+      expect(on.dimensions).toEqual(['status', 'owner', 'closed_month']);
+      expect(on.hideZeroRowsBy).toEqual(['status', 'owner']);
+    });
+
+    it('a report with no grouping is one number, which has no row to leave out', async () => {
+      const [on] = await posted({ ...base, rows: [], type: 'summary', hideZeroRows: true });
+      expect('hideZeroRowsBy' in on).toBe(false);
+    });
+
+    it('a joined report sets it per block', async () => {
+      const block = { dataset: 'task_metrics', rows: ['status'], values: ['est_hours'] };
+      const calls = await posted({
+        name: 'j', type: 'joined', blocks: [{ ...block, name: 'a', hideZeroRows: true }, { ...block, name: 'b' }],
+      }, 2);
+      expect(calls.map((c) => c.hideZeroRowsBy)).toEqual([['status'], undefined]);
+    });
+
+    it('the chart follows by its category, except where its marks are joined across categories', async () => {
+      const chartCall = async (chart: Record<string, unknown>) =>
+        (await posted({ ...base, type: 'summary', hideZeroRows: true, chart: { xAxis: 'status', yAxis: 'est_hours', ...chart } }, 2))
+          .find((c) => !('totals' in c))!;
+      for (const type of ['bar', 'column', 'horizontal-bar', 'pie', 'donut', 'funnel', 'treemap']) {
+        expect([type, (await chartCall({ type })).hideZeroRowsBy]).toEqual([type, ['status']]);
+      }
+      // A category goes only with all its series.
+      expect((await chartCall({ type: 'bar', seriesBy: 'owner' })).hideZeroRowsBy).toEqual(['status']);
+      for (const type of ['line', 'area', 'radar', 'combo', 'metric']) {
+        expect([type, (await chartCall({ type })).hideZeroRowsBy]).toEqual([type, undefined]);
+      }
+    });
+
+    it('turning it on asks again: it changes the rows, not the view', async () => {
+      const src = makeSource({ task_metrics: rows });
+      const { rerender } = render(<DatasetReportRenderer report={{ ...base, type: 'summary' }} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(1));
+      rerender(<DatasetReportRenderer report={{ ...base, type: 'summary', hideZeroRows: true }} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(2));
+      expect(src.calls[1].selection.hideZeroRowsBy).toEqual(['status', 'owner']);
+    });
   });
 
   it('drops malformed order entries rather than failing the report', async () => {
@@ -1788,5 +1855,197 @@ describe('DatasetReportRenderer — a relationship path in the report filter (ob
     const onDrill = renderRow({ region: 'emea' });
     await clickRow();
     expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [{ region: 'emea' }, { status: 'open' }] });
+  });
+});
+
+/**
+ * objectstack#44687 — on a phone the table's measures stood outside the
+ * screen. The same cells are drawn as lines (the flat and the grouped table)
+ * or as a cross-tab whose names stay in place (the matrix); the table stays in
+ * the page, for print alone. jsdom does no layout: which of the two a class
+ * hides is what is pinned here, and that nothing is cut is a browser reading.
+ */
+describe('DatasetReportRenderer — on a phone (objectstack#44687)', () => {
+  const realWidth = window.innerWidth;
+  const setWindowWidth = (value: number) =>
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+  beforeEach(() => setWindowWidth(390));
+  afterEach(() => setWindowWidth(realWidth));
+
+  const FIELDS: MockField[] = [
+    { name: 'item', label: 'Item' },
+    { name: 'code', label: 'Item code' },
+    { name: 'warehouse', label: 'Warehouse' },
+    { name: 'bin', label: 'Bin' },
+    { name: 'quantity', type: 'number', label: 'Quantity', format: '0,0' },
+    { name: 'value', type: 'number', label: 'Stock value', format: '0,0' },
+  ];
+  const textsOf = (testId: string) => screen.getAllByTestId(testId).map((el) => el.textContent);
+  /** The table is in the page once, inside the box only print shows. */
+  const expectTableForPrintOnly = () => {
+    const printed = screen.getByTestId('report-print-table');
+    expect(printed.className.split(' ')).toEqual(['hidden', 'print:block']);
+    expect(printed.querySelectorAll('table')).toHaveLength(1);
+    return printed;
+  };
+
+  it('a detail report: four names and the measure stand in one line, under their column names', async () => {
+    const onDrill = vi.fn();
+    const source = makeSource({
+      stock: {
+        fields: FIELDS,
+        rows: [
+          { item: 'Hex bolt M8', code: 'ITM-0001', warehouse: 'Main warehouse', bin: 'A-04', quantity: 1250 },
+          { item: 'Washer M8', code: 'ITM-0002', warehouse: 'Main warehouse', bin: 'A-05', quantity: 8 },
+        ],
+      },
+    });
+    const report = { name: 'r', type: 'tabular', dataset: 'stock', rows: ['item', 'code', 'warehouse', 'bin'], values: ['quantity'] };
+    render(<DatasetReportRenderer report={report as never} dataSource={source} onDrill={onDrill} />);
+
+    await screen.findByTestId('report-phone-lines');
+    expect(screen.getByTestId('report-phone-lines').querySelector('table')).toBeNull();
+    expect(screen.getByTestId('report-phone-head')).toHaveTextContent('Item · Item code · Warehouse · BinQuantity');
+    expect(textsOf('report-phone-detail')).toEqual([
+      'Hex bolt M8ITM-0001 · Main warehouse · A-04Quantity 1,250',
+      'Washer M8ITM-0002 · Main warehouse · A-05Quantity 8',
+    ]);
+    // The measure's name is on the line for a screen reader alone: the eye has
+    // it in the head.
+    expect(screen.getByRole('button', { name: /Washer M8.*Quantity 8$/ })).toBeInTheDocument();
+    expect(within(screen.getAllByTestId('report-phone-measure')[0]).getByText('Quantity')).toHaveClass('sr-only');
+    // Each separator belongs to the name after it, and the row clips what
+    // stands before its start: a head that wraps leaves none at a line's end.
+    const names = Array.from(screen.getByTestId('report-phone-head').querySelectorAll('[data-report-name]'));
+    expect(names.map((name) => name.textContent)).toEqual(['Item', ' · Item code', ' · Warehouse', ' · Bin']);
+    expect(screen.queryByTestId('report-phone-total')).toBeNull();
+    // Print keeps the table.
+    expectTableForPrintOnly();
+
+    // A button, so a tap, Enter and Space all open the line's records.
+    fireEvent.click(screen.getByRole('button', { name: /Washer M8/ }));
+    expect(onDrill).toHaveBeenCalledTimes(1);
+    expect(onDrill.mock.calls[0][0].groupKey).toEqual({ item: 'Washer M8', code: 'ITM-0002', warehouse: 'Main warehouse', bin: 'A-05' });
+  });
+
+  it('more than one measure: each stands under its own name, and all of them are drawn', async () => {
+    const onDrill = vi.fn();
+    const source = makeSource({
+      stock: {
+        object: 'stock_move',
+        dimensionFields: { item: 'item' },
+        drillRawRows: [{ item: 'i1' }],
+        // The two measures count different records, so each cell drills alone.
+        drillScopes: { quantity: { moved: true }, value: { priced: true } },
+        fields: FIELDS,
+        rows: [{ item: 'Hex bolt M8', quantity: 1250, value: 5000 }],
+      },
+    });
+    const report = { name: 'r', type: 'tabular', dataset: 'stock', rows: ['item'], values: ['quantity', 'value'] };
+    render(<DatasetReportRenderer report={report as never} dataSource={source} onDrill={onDrill} />);
+
+    await screen.findByTestId('report-phone-lines');
+    expect(screen.getByTestId('report-phone-head')).toHaveTextContent(/^Item$/);
+    expect(textsOf('report-phone-measure')).toEqual(['Quantity1,250', 'Stock value5,000']);
+    const buttons = screen.getAllByRole('button').filter((b) => b.dataset.testid === 'report-phone-measure');
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
+    expect(onDrill).toHaveBeenCalledTimes(1);
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [{ priced: true }, { item: 'i1' }] });
+  });
+
+  it('a summary: subtotals name their group and keep their number, and the grand total closes the list', async () => {
+    const onDrill = vi.fn();
+    const source = makeSource({
+      stock: {
+        fields: FIELDS,
+        rows: [
+          { warehouse: 'Main warehouse', item: 'Hex bolt M8', quantity: 1250 },
+          { warehouse: 'Main warehouse', item: 'Washer M8', quantity: 8 },
+          { warehouse: 'North yard', item: 'Hex bolt M8', quantity: 40 },
+        ],
+        totals: [
+          { dimensions: ['warehouse'], rows: [{ warehouse: 'Main warehouse', quantity: 1258 }, { warehouse: 'North yard', quantity: 40 }] },
+          { dimensions: [], rows: [{ quantity: 1298 }] },
+        ],
+      },
+    });
+    const report = { name: 'r', type: 'summary', dataset: 'stock', rows: ['warehouse', 'item'], values: ['quantity'] };
+    render(<DatasetReportRenderer report={report as never} dataSource={source} onDrill={onDrill} />);
+
+    await screen.findByTestId('report-phone-lines');
+    const lines = Array.from(screen.getByTestId('report-phone-lines').querySelectorAll('li')).map((li) => li.textContent);
+    expect(lines).toEqual([
+      'Main warehouse',
+      'Hex bolt M8Quantity 1,250',
+      'Washer M8Quantity 8',
+      'SubtotalMain warehouseQuantity 1,258',
+      'North yard',
+      'Hex bolt M8Quantity 40',
+      'SubtotalNorth yardQuantity 40',
+      'TotalQuantity 1,298',
+    ]);
+    expectTableForPrintOnly();
+    // A subtotal opens its whole group; the grand total and a group's line open nothing.
+    fireEvent.click(screen.getByRole('button', { name: /Subtotal.*North yard/ }));
+    expect(onDrill.mock.calls[0][0].groupKey).toEqual({ warehouse: 'North yard' });
+    expect(screen.getByTestId('report-phone-total').querySelector('button')).toBeNull();
+    expect(screen.getAllByTestId('report-phone-group')[0].querySelector('button')).toBeNull();
+  });
+
+  it('a matrix: the names stay in place, every cell keeps its drill, and an edge shadow says there is more', async () => {
+    // The box is 324px wide and its cross-tab 700px.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(324);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(700);
+    const onDrill = vi.fn();
+    const source = makeSource({
+      stock: {
+        fields: FIELDS,
+        rows: [
+          { item: 'Hex bolt M8', code: 'ITM-0001', warehouse: 'Main warehouse', quantity: 1250 },
+          { item: 'Hex bolt M8', code: 'ITM-0001', warehouse: 'North yard', quantity: 40 },
+        ],
+        totals: [
+          { dimensions: ['item', 'code'], rows: [{ item: 'Hex bolt M8', code: 'ITM-0001', quantity: 1290 }] },
+          { dimensions: ['warehouse'], rows: [{ warehouse: 'Main warehouse', quantity: 1250 }, { warehouse: 'North yard', quantity: 40 }] },
+          { dimensions: [], rows: [{ quantity: 1290 }] },
+        ],
+      },
+    });
+    const report = { name: 'r', type: 'matrix', dataset: 'stock', rows: ['item', 'code'], columns: ['warehouse'], values: ['quantity'] };
+    render(<DatasetReportRenderer report={report as never} dataSource={source} onDrill={onDrill} />);
+
+    const box = await screen.findByTestId('report-phone-matrix');
+    const rows = Array.from(box.querySelectorAll('tr')).map((tr) => Array.from(tr.children).map((c) => c.textContent));
+    expect(rows).toEqual([
+      ['Item · Item code', 'Main warehouse', 'North yard', 'Total'],
+      ['Hex bolt M8ITM-0001', '1,250', '40', '1,290'],
+      ['Total', '1,250', '40', '1,290'],
+    ]);
+    for (const name of box.querySelectorAll('tr > :first-child')) {
+      expect(name.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'start-0']));
+    }
+    expect(screen.getByTestId('horizontal-overflow-shadow')).toBeInTheDocument();
+    expect(expectTableForPrintOnly()).toContainElement(screen.getByTestId('dataset-matrix'));
+
+    const cells = Array.from(box.querySelectorAll('button'));
+    expect(cells.map((c) => c.textContent)).toEqual(['1,250', '40']);
+    fireEvent.click(cells[1]);
+    expect(onDrill.mock.calls[0][0].groupKey).toEqual({ item: 'Hex bolt M8', code: 'ITM-0001', warehouse: 'North yard' });
+    vi.restoreAllMocks();
+  });
+
+  it('from 768px up the table alone is drawn', async () => {
+    setWindowWidth(768);
+    const report = { name: 'r', type: 'tabular', dataset: 'stock', rows: ['item'], values: ['quantity'] };
+    render(
+      <DatasetReportRenderer
+        report={report as never}
+        dataSource={makeSource({ stock: [{ item: 'Hex bolt M8', quantity: 1 }] })}
+      />,
+    );
+    await screen.findByRole('table');
+    expect(screen.queryByTestId('report-phone-lines')).toBeNull();
+    expect(screen.queryByTestId('report-print-table')).toBeNull();
   });
 });

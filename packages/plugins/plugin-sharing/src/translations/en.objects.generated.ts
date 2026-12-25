@@ -440,6 +440,33 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Assignment Cursor",
+    pluralLabel: "Assignment Cursors",
+    description: "Where round-robin assignment last left off, per assignment rule entry.",
+    fields: {
+      rule: {
+        label: "Assignment Rule",
+        help: "The name of the assignment rule."
+      },
+      rule_package: {
+        label: "Assignment Rule Package",
+        help: "The app the assignment rule comes from."
+      },
+      entry: {
+        label: "Entry",
+        help: "The name of the rule entry whose rotation this is."
+      },
+      last_user_id: {
+        label: "Last Assigned User",
+        help: "The member this entry assigned a record to most recently."
+      },
+      version: {
+        label: "Version",
+        help: "Advanced by one on every assignment; a concurrent advance that read an older value retries."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
@@ -456,6 +483,41 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Sharing Rule Pass",
+    pluralLabel: "Sharing Rule Passes",
+    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The id of the stored sharing rule, or the name of the declared one."
+      },
+      owed: {
+        label: "Owed",
+        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+      },
+      pass: {
+        label: "Pass",
+        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+      },
+      settled_through: {
+        label: "Settled Through",
+        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+      },
+      records_changed: {
+        label: "Records Changed",
+        help: "Records that changed under the pass up to this place."
+      },
+      finished_at: {
+        label: "Finished At",
+        help: "When the last whole recompute of the rule finished."
       }
     }
   }

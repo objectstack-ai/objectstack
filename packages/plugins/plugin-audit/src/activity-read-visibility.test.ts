@@ -219,7 +219,7 @@ describe('installActivityReadVisibility', () => {
   it('probes the parent with the caller envelope, minus the operation-private keys', async () => {
     const { mw, calls } = install({ scan: () => [{ object_name: 'crm_case', record_id: 'c1' }], readable: { crm_case: ['c1'] } });
     await read(mw, {
-      context: { userId: 'u1', principalKind: 'agent', __readScope: 'org', __expandRead: true } as any,
+      context: { userId: 'u1', principalKind: 'agent', __readScope: { scope: 'org' }, __expandRead: true } as any,
     });
     expect(calls.probes).toHaveLength(1);
     expect(calls.probes[0].context).toMatchObject({ userId: 'u1', principalKind: 'agent' });
@@ -281,7 +281,7 @@ describe('installActivityReadVisibility', () => {
       const { canReadObject, source } = admissionOf(() => true);
       const { mw, calls } = install({ scan, readable: { crm_case: ['c1'], crm_secret: [] }, admission: source });
       await read(mw, {
-        context: { userId: 'u1', positions: ['org_member'], __readScope: 'org', __expandRead: true } as any,
+        context: { userId: 'u1', positions: ['org_member'], __readScope: { scope: 'org' }, __expandRead: true } as any,
       });
       for (const [, context] of canReadObject.mock.calls as unknown as Array<[string, Record<string, unknown>]>) {
         expect(context).toEqual(calls.probes[0].context);
@@ -646,7 +646,7 @@ describe('[ADR-0139 D5] two classes keep the bounded probe, by name, chosen befo
       readable: { sys_attachment: ['f1'] },
     };
     const { mw, calls } = installClassifying(opts);
-    const { where } = await read(mw, { context: { userId: 'u_agent', onBehalfOf, __readScope: 'org' } as any });
+    const { where } = await read(mw, { context: { userId: 'u_agent', onBehalfOf, __readScope: { scope: 'org' } } as any });
     const branches = branchesOf(where);
     expect(branches.map(leafObjectOf)).toEqual(['crm_case', 'crm_deal', null]);
     expect(branches[2]).toEqual({ object_name: 'sys_attachment', record_id: { $in: ['f1'] } });

@@ -92,6 +92,18 @@ function textOrUnset(raw: string): string | null {
   return raw === '' ? null : raw;
 }
 
+/**
+ * How far a slider moves at a time when its row declares no `step`: 1, or for
+ * a window too narrow for five whole steps, the largest power of ten that
+ * gives five (0 to 2 moves by 0.1). It is the feel of the control only: a
+ * declared `step` binds the save as well, so a row that means whole numbers,
+ * or a grid of its own, declares one.
+ */
+export function sliderMovement(min: number, max: number): number {
+  const span = max - min;
+  return span > 0 && span < 5 ? 10 ** Math.floor(Math.log10(span / 5)) : 1;
+}
+
 export interface SettingsFieldProps {
   spec: Specifier;
   resolved?: ResolvedSettingValue;
@@ -1149,7 +1161,7 @@ export function SettingsField(props: SettingsFieldProps) {
             value={[Number(value ?? spec.min ?? 0)]}
             min={spec.min ?? 0}
             max={spec.max ?? 100}
-            step={spec.step ?? 1}
+            step={spec.step ?? sliderMovement(spec.min ?? 0, spec.max ?? 100)}
             disabled={disabled}
             onValueChange={(v) => onChange(v[0])}
             className="flex-1"

@@ -59,6 +59,7 @@ import {
 } from '../skeletons/index.js';
 import { skeletonKindForPath, type SkeletonKind } from './skeletonKindForPath.js';
 import { landingAwareSkeletonKind, readLastLandingKind } from './lastLandingKind.js';
+import { useCountedBootShell } from './bootShellOnScreen.js';
 
 /** An app route: `/apps/:app` and everything under it. */
 const APP_ROUTE = /^\/apps\/[^/]+(?:\/|$)/;
@@ -120,6 +121,8 @@ const SIDEBAR_ROWS = ['w-[72%]', 'w-[58%]', 'w-[80%]', 'w-[64%]', 'w-[50%]', 'w-
  * a landing kind is kept ({@link ConsoleBootFallback}).
  */
 export function ConsoleBootShell() {
+  // objectstack#44777: the create dialog stays up while this frame is drawn.
+  useCountedBootShell();
   // Before the sidebar provider reads its cookie, as `ConsoleLayout` does
   // (objectstack#28077): a narrow window's first frame is already the rail,
   // so the frame and the chrome draw the sidebar at the same width.
@@ -152,8 +155,8 @@ export function ConsoleBootShell() {
         navbar={
           <div className="flex w-full items-center gap-3">
             <Skeleton className="h-7 w-28 rounded-md" />
-            <Skeleton className="ml-auto hidden h-8 w-64 rounded-md sm:block" />
-            <Skeleton className="ml-auto size-8 rounded-full sm:ml-0" />
+            <Skeleton className="ms-auto hidden h-8 w-64 rounded-md sm:block" />
+            <Skeleton className="ms-auto size-8 rounded-full sm:ms-0" />
           </div>
         }
         sidebar={
@@ -166,7 +169,7 @@ export function ConsoleBootShell() {
                 <div className={cn('flex shrink-0 items-center gap-2 border-b pl-3.5 pr-2', PAGE_BAR_HEIGHT)}>
                   <Skeleton className="size-5 rounded-md" />
                   <Skeleton className="h-4 w-24" />
-                  <Skeleton className="ml-auto size-7 rounded-md" />
+                  <Skeleton className="ms-auto size-7 rounded-md" />
                 </div>
                 <div className="flex items-center gap-1.5 px-2 pb-1 pt-2">
                   <Skeleton className="h-7 flex-1 rounded-md" />
@@ -178,7 +181,7 @@ export function ConsoleBootShell() {
               <SidebarGroup>
                 <SidebarMenu>
                   {SIDEBAR_ROWS.map((width, i) => (
-                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2">
+                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2 md:h-7">
                       <Skeleton className="size-4 rounded-md" />
                       <Skeleton className={`h-4 ${width}`} />
                     </div>

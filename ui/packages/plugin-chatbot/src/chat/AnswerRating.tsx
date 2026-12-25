@@ -201,7 +201,7 @@ export function AnswerRating({
           {tt('chatbot.answerFeedback.cancel', 'Cancel')}
         </Button>
         {stored ? (
-          <Button type="button" size="sm" variant="ghost" onClick={remove} disabled={busy} className="ml-auto">
+          <Button type="button" size="sm" variant="ghost" onClick={remove} disabled={busy} className="ms-auto">
             {tt('chatbot.answerFeedback.remove', 'Remove rating')}
           </Button>
         ) : null}

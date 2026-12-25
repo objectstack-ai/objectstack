@@ -1541,7 +1541,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       searchableFields: {
         label: "Durchsuchbare Felder",
@@ -1765,7 +1769,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Oberfläche (Listenseiten)",
-        description: "Oberflächenmodus (wie bei Airtable): Die Seite definiert ihre Datenoberfläche direkt – Spalten, Filter, Visualisierungen und Symbolleiste –, ohne von einer separaten Ansicht zu erben."
+        description: "Oberflächenmodus: Die Seite definiert ihre Datenoberfläche direkt – Spalten, Filter, Visualisierungen und Symbolleiste –, ohne von einer separaten Ansicht zu erben."
       },
       advanced: {
         label: "Erweitert",
@@ -1870,7 +1874,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "interfaceConfig.sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       "interfaceConfig.levels": {
         label: "Ebenen",
@@ -2030,6 +2038,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "Widget-Beschreibung"
+      },
+      "widgets.emptyState": {
+        label: "Leerer Zustand",
+        helpText: "Was eine Liste oder ein Diagramm ohne Zeilen anzeigt: eine Überschrift, eine Meldung, ein Symbol und ein Link. Leer lassen für den Standardtext. Ein Widget, das eine einzelne Zahl zeigt, nimmt ihn nicht an."
       },
       "widgets.type": {
         label: "Visualisierungstyp"
@@ -2955,7 +2967,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sortieren nach"
       },
       "order.direction": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
+      },
+      hideZeroRows: {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       drilldown: {
         label: "Drilldown",
@@ -2995,6 +3015,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideZeroRows": {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen dieses Blocks auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       runtimeFilter: {
         label: "Laufzeitfilter",
@@ -3708,8 +3732,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Hintergrundauslöser",
+        description: "Führt den Agenten von selbst aus, wenn ein Datensatz seines Rückschreibobjekts erstellt oder aktualisiert wird."
       },
       access: {
         label: "Sicherheit",
@@ -3717,13 +3741,13 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Name",
-        helpText: "Eindeutige Kennung (snake_case)"
-      },
       label: {
         label: "Bezeichnung",
         helpText: "Anzeigename (z. B. „Vertriebsassistent“)"
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutige Kennung (snake_case)"
       },
       role: {
         label: "Rolle",
@@ -3795,8 +3819,21 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Auslöser",
+        helpText: "Wann der Agent im Hintergrund läuft. Benötigt ein Rückschreibziel. Eine Bearbeitung, die nur Rückschreibfelder ändert, startet nie einen Lauf. Läuft nur, wo die Bereitstellung einen Hintergrunddienst bietet."
+      },
+      "trigger.on": {
+        label: "Ausführen, wenn",
+        helpText: "Die Änderung an einem Datensatz des Rückschreibobjekts, die einen Lauf startet.",
+        options: {
+          create: "Ein Datensatz erstellt wird",
+          update: "Ein Datensatz aktualisiert wird",
+          write: "Ein Datensatz erstellt oder aktualisiert wird"
+        }
+      },
+      "trigger.condition": {
+        label: "Bedingung",
+        helpText: "Optional. Ein CEL-Ausdruck, der wahr sein muss, damit ein Lauf startet: record ist der gespeicherte Datensatz, previous der Datensatz vor der Änderung (z. B. record.status == 'open'). Leer lassen, um bei jeder solchen Änderung auszuführen."
       },
       guardrails: {
         label: "Schutzmaßnahmen",

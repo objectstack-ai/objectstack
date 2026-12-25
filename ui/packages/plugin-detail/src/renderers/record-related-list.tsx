@@ -29,7 +29,7 @@ import {
 import { useFieldPermissions, usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { humanizeLabel } from '@object-ui/fields';
-import { usePageTabCountReporter } from '@object-ui/components';
+import { usePageTabCountReporter, WithheldFieldsNotice } from '@object-ui/components';
 import {
   columnIdentity,
   elementDataSourceBlock,
@@ -37,6 +37,10 @@ import {
   resolveAffordance,
   servedObjectPluralLabel,
   toPredicateRecord,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withheldNamesLeftOut,
   type ElementDataSourceConfig,
 } from '@object-ui/core';
 import type { RecordRelatedListComponentProps } from '@object-ui/types';
@@ -246,6 +250,13 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     objectName ?? '',
     ctx?.dataSource,
   );
+
+  // objectstack#44330 — the fields a DISABLED package withholds from the
+  // related (child) object. The relationship this list is BUILT AROUND is a
+  // field of that object, and so are its columns, so this is the definition
+  // whose withheld marker the list reads. Memoised on the settled def so its
+  // identity is stable across renders (AGENTS.md §5 #10).
+  const withheld = React.useMemo(() => readWithheldFieldNames(relatedObjectDef), [relatedObjectDef]);
 
   // Resolve a human-friendly title:
   //   1. authored `schema.title` wins — via pickLocalized so inline-i18n
@@ -523,12 +534,30 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     );
   }
 
+  // objectstack#44330 — the relationship this list is BUILT AROUND (the
+  // parent-scope `{ [relationshipField]: parentId }` the read is filtered by)
+  // is withheld by a disabled package, so there is no list to draw: the notice
+  // sentence stands in for it, in the user's own words, never a raw read error.
+  if (typeof schema.relationshipField === 'string' && refersToWithheldField(schema.relationshipField, withheld)) {
+    return (
+      <div className={className} {...designer}>
+        <WithheldFieldsNotice fields={[schema.relationshipField.split('.')[0]]} />
+      </div>
+    );
+  }
+
   const enforceFLS = schema.enforceFieldSecurity === true;
   const redact: string[] = Array.isArray(schema.redactFields)
     ? schema.redactFields
     : [];
   const rawColumns: any[] = Array.isArray(schema.columns) ? (schema.columns as any[]) : [];
-  let filteredColumns: any[] = rawColumns;
+  // objectstack#44330 — a withheld non-essential column is left out of the
+  // list, and the notice below names it; a column on a live field is kept.
+  const withheldLeftOut = withheldNamesLeftOut(withheld, {
+    filter: resolvedListFilter,
+    refs: rawColumns.map(colName).filter((n): n is string => !!n),
+  });
+  let filteredColumns: any[] = rawColumns.filter((c) => !refersToWithheldField(colName(c), withheld));
   if (enforceFLS || redact.length > 0) {
     const names = rawColumns.map(colName).filter((n): n is string => !!n);
     const allowed = new Set(
@@ -556,7 +585,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       // Scoped to the filtering path only: with neither key set this whole
       // branch is skipped and `columns` is handed down by reference, so an
       // ordinary related list renders exactly what it always did.
-      return n ? allowed.has(n) : false;
+      // objectstack#44330 — a withheld column is left out here too, so the FLS
+      // path cannot re-admit one the withheld drop above removed.
+      return n ? allowed.has(n) && !refersToWithheldField(n, withheld) : false;
     });
   }
 
@@ -677,6 +708,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       className={className}
       rootProps={{ ...designer, ...ariaProps }}
     >
+      {/* objectstack#44330 — withheld names this list left out of its read
+          (filter clauses and non-essential columns). */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {showActionRefusals && (
         // The author-visible refusal the ruling asks for: an authored entry
         // this list cannot draw is named here, where the lookup answered,
@@ -739,7 +773,10 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
         // already carries the composed component-AND-view-AND-binding filter —
         // `ElementDataSourceGate` wrote it here, which is only legitimate now
         // that the value is read.
-        filter={schema.filter}
+        // objectstack#44330 — a withheld field named only in the list's own
+        // filter is left out, so the data door does not 400 the whole list
+        // while the package is off; the notice above says so.
+        filter={withoutWithheldFilterFields(schema.filter, withheld) as any}
         dataSource={ctx?.dataSource}
         add={
           // Read UN-CAST (objectui#9964). The cast that used to stand here was

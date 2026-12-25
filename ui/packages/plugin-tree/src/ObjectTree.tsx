@@ -56,6 +56,7 @@ import {
   DataErrorState,
   NavigationOverlay,
   RefreshIndicator,
+  WithheldFieldsNotice,
   cn,
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
@@ -83,6 +84,12 @@ import {
   applyNonGridRowCeiling,
   nonGridRowCeilingQuery,
   isDeadlineSettled,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withheldNamesLeftOut,
+  declaresQuantityUnit,
+  withObjectUnitCode,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import { ChevronRight, ChevronDown } from 'lucide-react';
@@ -599,6 +606,11 @@ interface CellFormatContext {
   translateOptions: TranslateOptions;
   /** The host's `isDeadlineSettled` verdict for this cell's row (objectui#11815). */
   deadlineSettled?: boolean;
+  /**
+   * The cell's row. A quantity reads its unit's code off it, and a unit its
+   * organization, which says whose unit it is (ADR-0158).
+   */
+  row?: Record<string, unknown>;
 }
 
 /**
@@ -656,7 +668,18 @@ function renderTreeCell(value: unknown, ctx: CellFormatContext, empty = ''): Rea
     label: ctx.columnLabel,
     ...(options ? { options } : {}),
   };
-  return <Face value={value} field={field} deadlineSettled={ctx.deadlineSettled} />;
+  const drawsUnit = declaresQuantityUnit(field);
+  const face = (
+    <Face
+      value={value}
+      field={field}
+      deadlineSettled={ctx.deadlineSettled}
+      {...(drawsUnit ? { dependentValues: ctx.row } : {})}
+    />
+  );
+  // On a phone the columns are narrow and a unit's name in Chinese would break
+  // after every character; the tree scrolls sideways instead.
+  return drawsUnit ? <span className="whitespace-nowrap">{face}</span> : face;
 }
 
 /**
@@ -824,6 +847,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     dataSource,
   );
 
+  // objectstack#44330 — the fields a DISABLED package withholds from this
+  // object (`readWithheldFieldNames`, the marker the standalone views read).
+  // Memoised on the settled schema so its identity is stable across renders
+  // and the record fetch re-runs only on a real schema change (AGENTS.md §5 #10).
+  const withheld = useMemo(() => readWithheldFieldNames(objectSchema), [objectSchema]);
+  const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
+
   /**
    * The record-fetch effect below used to key on `dataConfig` itself — the
    * whole memoised object identity. `useMemo` carries no semantic guarantee:
@@ -962,7 +992,11 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           // discriminated union — same narrowing the pre-refactor
           // `dataConfig.object` read carried.
           const result = await dataSource.find(dataObjectName as string, {
-            $filter: queryFilter,
+            // objectstack#44330 — a withheld field named only in the filter is
+            // left out of the read, so the data door does not 400 the whole
+            // tree while the package that adds the field is off; the notice
+            // says so, so no wider set is drawn in silence.
+            $filter: withoutWithheldFilterFields(queryFilter, withheld),
             // The platform ceiling (objectui#7210, ruling a′). A tree still
             // fetches the whole FILTERED set — a hierarchy assembled from a
             // page loses every child whose parent fell outside it, which is
@@ -1085,12 +1119,27 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
+  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, withheldKey, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
 
   const config = useMemo(() => getTreeConfig(schema), [schema]);
   const parentField = useMemo(
     () => config.parentField ?? detectParentField(objectSchema, schema.objectName),
     [config.parentField, objectSchema, schema.objectName],
+  );
+
+  // objectstack#44330 — the parent pointer is the relationship the tree is
+  // BUILT AROUND: a withheld parent field has no hierarchy to draw, so the
+  // notice sentence stands in for the tree, like a related list whose
+  // relationship field is withheld.
+  const parentFieldWithheld = refersToWithheldField(parentField, withheld);
+  // The withheld names this tree's own read leaves out — its filter, and the
+  // display columns and label it would otherwise paint as blank.
+  const withheldLeftOut = useMemo(
+    () => withheldNamesLeftOut(withheld, {
+      filter: queryFilter,
+      refs: [config.labelField, ...config.fields],
+    }),
+    [withheld, queryFilter, config.labelField, config.fields],
   );
 
   /**
@@ -1173,12 +1222,15 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
    * cannot be labelled from the schema and then formatted without it.
    */
   const cellContext = (field: string, row?: Record<string, unknown>): CellFormatContext => ({
-    fieldDef: objectSchema?.fields?.[field],
+    // A unit code field when a quantity of this object points at it, so the
+    // unit reads by its name (`withObjectUnitCode`).
+    fieldDef: withObjectUnitCode(objectSchema?.fields?.[field], field, objectSchema?.fields),
     fieldName: field,
     columnLabel: fieldLabel(field),
     objectName: headerObjectName,
     translateOptions: i18n.translateOptions,
     deadlineSettled: isDeadlineSettled(objectSchema?.fields?.[field], row, { scope: predicateScope, fields: objectSchema?.fields }),
+    row,
   });
 
   const navigation = useNavigationOverlay({
@@ -1211,6 +1263,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
   // the bottom of this file. Must stay above the conditional returns below —
   // rules-of-hooks.
   const { t } = useTreeTranslation();
+
+  // objectstack#44330 — the parent pointer is withheld by a disabled package,
+  // so there is no hierarchy to draw: say in the user's own words that the
+  // field belongs to a switched-off package, never a raw read error.
+  if (parentFieldWithheld && parentField) {
+    return <WithheldFieldsNotice fields={[parentField.split('.')[0]]} className={className} />;
+  }
 
   // The load-failure panel: a translated title and the error's own message,
   // drawn by the component named for a failure (`role="alert"`), never an
@@ -1337,6 +1396,9 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
 
   const treeView = (
     <div className={cn('w-full overflow-auto', className)} data-testid="object-tree">
+      {/* objectstack#44330 — withheld names this tree left out of its read
+          (filter clauses, and display columns it would paint blank). */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {/* objectui#10816 — the re-read bar, over the rows it is re-reading.
           `sticky`, not the component's default `absolute`, because this div
           is itself the scroll container (`ListView` hands it `h-full`): an
@@ -1354,10 +1416,10 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
       />
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
+          <tr className="border-b text-left rtl:text-right text-muted-foreground">
             <th className="px-3 py-2 font-medium">{fieldLabel(config.labelField)}</th>
             {config.fields
-              .filter((f) => f !== config.labelField)
+              .filter((f) => f !== config.labelField && !refersToWithheldField(f, withheld))
               .map((f) => (
                 <th key={f} className="px-3 py-2 font-medium">
                   {fieldLabel(f)}
@@ -1382,7 +1444,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                 <td className="px-3 py-2">
                   <div
                     className="flex items-center gap-1"
-                    style={{ paddingLeft: `${node.depth * 20}px` }}
+                    style={{ paddingInlineStart: `${node.depth * 20}px` }}
                   >
                     {hasChildren ? (
                       <button
@@ -1397,7 +1459,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                         {isOpen ? (
                           <ChevronDown className="h-4 w-4" />
                         ) : (
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         )}
                       </button>
                     ) : (
@@ -1409,7 +1471,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                   </div>
                 </td>
                 {config.fields
-                  .filter((f) => f !== config.labelField)
+                  .filter((f) => f !== config.labelField && !refersToWithheldField(f, withheld))
                   .map((f) => (
                     <td key={f} className="px-3 py-2 text-muted-foreground">
                       {renderTreeCell(node.record[f], cellContext(f, node.record))}

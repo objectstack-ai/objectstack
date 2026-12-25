@@ -27,6 +27,11 @@ const tierRepeated = {
     options: [{ label: 'Gold', value: 'gold' }, { label: 'Gold (old)', value: 'gold' }],
 };
 
+const accountBlankFilter = {
+    type: 'lookup', label: 'Account', reference: 'crm_account',
+    lookupFilters: [{ field: 'is_active', operator: 'eq', value: true }, { field: ' ', operator: 'eq', value: '' }],
+};
+
 describe('[#39401] registrableStoredObjectExtension', () => {
     it('a body the schema admits registers exactly as the doors register it', () => {
         const body = { extend: 'crm_account', fields: { region__c: region } };
@@ -102,6 +107,15 @@ describe('[#39401] the two boot lines', () => {
         expect(noEntry).toContain('(no upgrade entry)');
         expect(noEntry).not.toContain('as the upgrade entry');
         expect(noEntry).toContain('until it is corrected. Correct it in Studio');
+    });
+
+    it('a lookup filter with a blank field: the line names its path with the entry, never "no upgrade entry"', () => {
+        const refusals = storedObjectExtensionRefusals({ extend: 'crm_account', fields: { account__c: accountBlankFilter } });
+        const line = storedObjectExtensionInvalidLine('crm_account', PKG, refusals)!;
+        expect(line).toContain('fields.account__c.lookupFilters.1.field (upgrade entry lookup-filter-empty-field-refused): ');
+        expect(line).toContain('as the upgrade entry lookup-filter-empty-field-refused says');
+        expect(line).not.toContain('no upgrade entry');
+        expect(MIGRATIONS_BY_MAJOR[19]!.semantic.map((e) => e.id)).toContain('lookup-filter-empty-field-refused');
     });
 
     it('the not-registered line names the refusal and its code, never a receipt', () => {

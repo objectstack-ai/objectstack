@@ -64,6 +64,7 @@ const ja = {
       validateHint: "インポート前に全行をサーバーで検査します。",
       validatePassed: "{{ok}} 行すべてが有効です。",
       validateFailed: "有効 {{ok}} 行、エラー {{errors}} 行。",
+      validateAppMayFill: "次の空欄は、保存時にアプリが入力する場合があります: {{fields}}。空欄のまま残った行はインポートされません。",
       errorRowPrefix: "{{row}} 行目: ",
       referenceNotFound: "「{{value}}」に一致するレコードがありません",
       referenceAmbiguous: "「{{value}}」は複数のレコードに一致します — 一意の値かレコード ID を使用してください",
@@ -106,6 +107,7 @@ const ja = {
       undoPartial: "{{count}} 行を取り消せませんでした。もう一度取り消すと、これらの行だけを再試行します。",
       undoPartial_one: "{{count}} 行を取り消せませんでした。もう一度取り消すと、この行だけを再試行します。",
       undoPartial_other: "{{count}} 行を取り消せませんでした。もう一度取り消すと、これらの行だけを再試行します。",
+      undoUnrecorded: "インポートを可能な範囲で取り消しました。ファイルの {{from}}～{{to}} 行目の書き込み中にインポートが中断されたため、これらの行のレコードにはインポートした値が残っている可能性があります。確認してください。",
       jobStatus: {
         pending: "待機中",
         running: "実行中",

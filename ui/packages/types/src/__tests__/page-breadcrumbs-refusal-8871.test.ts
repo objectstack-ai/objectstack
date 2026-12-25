@@ -234,8 +234,9 @@ describe('objectui#8871 — the guide teaches the node, not the key', () => {
 
   it('the retirement is EXPLAINED where it was taught, not silently dropped', () => {
     // A deletion that leaves no trace teaches the next author nothing — they
-    // rewrite the key from memory. The guide must name the card and the remedy.
-    expect(guide).toContain('objectui#8871');
+    // rewrite the key from memory. The guide must name the refusal and the remedy.
+    // It names the refusal in words: a public guide carries no issue number.
+    expect(guide).toContain('`breadcrumbs` on a `page` node is refused by name');
     expect(guide).toMatch(/breadcrumb.*node.*`children`|`children`.*breadcrumb.*node/s);
   });
 });

@@ -4,10 +4,10 @@ navTitle: "Profiles (removed)"
 description: "Profiles were removed. Author baseline access with the everyone audience anchor, package isDefault suggestions and permission sets given via positions."
 ---
 
-## Profiles — removed (ADR-0090 D2)
+## Profiles — removed [#profiles--removed-adr-0090-d2]
 
 ObjectStack **no longer has a Profile concept**. It was removed pre-launch
-(ADR-0090 D2) because it duplicated permission sets while adding a second
+because it duplicated permission sets while adding a second
 mental model: admins had to learn "the ONE primary set" vs "add-on sets",
 every user needed a profile picked, and packaged profiles could not compose
 across packages without an owner.
@@ -16,7 +16,7 @@ Everything a profile did is expressed with the remaining vocabulary:
 
 | You wanted a profile for… | Author it as… |
 |:---|:---|
-| A user's baseline permissions | A permission set bound to the **`everyone`** audience anchor (default grants for all authenticated users), or the configured baseline set (`member_default`) — both **additive** (ADR-0090 D5) |
+| A user's baseline permissions | A permission set bound to the **`everyone`** audience anchor (default grants for all authenticated users), or the configured baseline set (`member_default`) — both **additive** |
 | A package's default access posture | `isDefault: true` on the package's permission set — an install-time **suggestion** to bind it to `everyone`; the admin confirms, nothing auto-binds |
 | A job function's permissions ("Sales Rep") | An ordinary permission set named in a **[position](/docs/permissions/positions)**'s `permissionSets` (`sales_rep`) |
 | Tab/app visibility defaults | `tabPermissions` on any permission set (unchanged) |
@@ -36,4 +36,3 @@ never by authoring "subtraction profiles".
 
 - [Permission Sets](/docs/permissions/permission-sets) — the only capability container
 - [Positions](/docs/permissions/positions) — distribution, built-ins, and the `everyone`/`guest` anchors
-- Decision record: ADR-0090 (D2, D5, D9) · Design reference: `docs/design/permission-model.md`

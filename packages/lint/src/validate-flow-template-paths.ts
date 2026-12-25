@@ -205,7 +205,7 @@ interface TemplateRef {
  * Extract the dotted `{{ root.<path> }}` references from a template string —
  * the `{{ ... }}` holes of the formula template engine, which the text slots
  * render (#22110: a notify `title` / `message` and, since #19939, its
- * `actionUrl` and an http `url` and `headers` values, a screen `title` /
+ * `actionUrl` and `dedupKey` and an http `url` and `headers` values, a screen `title` /
  * `description`, an `end` `message`): a path with an optional
  * `| formatter[:arg]`, whose segments may be bracket-indexed
  * (`{{ rows[0].subject }}`). The path before the pipe, with each `[i]` read as

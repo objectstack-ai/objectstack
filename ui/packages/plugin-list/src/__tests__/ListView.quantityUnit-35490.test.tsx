@@ -21,6 +21,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import '@object-ui/plugin-grid';
 import { ListView } from '../ListView';
+import { ListViewCompactRows } from '../ListViewCompact';
 
 registerAllFields();
 afterEach(cleanup);
@@ -78,5 +79,90 @@ describe('list view: a quantity with its unit column not shown (objectstack#3549
     });
     const read = calls.find((c) => c.object === 'line')!;
     expect(read.params.$select).toEqual(expect.arrayContaining(['unit_code', 'organization_id']));
+  });
+});
+
+describe('list view: the unit column alone (objectstack#44374)', () => {
+  it("draws the unit's name, and the read brings the organization that names it", async () => {
+    const { ds, calls } = source();
+    render(
+      <LocalizationProvider value={{ locale: 'en-US' }}>
+        <SchemaRendererProvider dataSource={ds as never}>
+          <ActionProvider>
+            <ListView schema={{ type: 'list-view', objectName: 'line', viewType: 'grid', columns: ['name', 'unit_code'] } as never} dataSource={ds as never} />
+          </ActionProvider>
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    expect(await screen.findByText('Box of 12', undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText('gram')).toBeInTheDocument();
+    expect(calls.find((c) => c.object === 'line')!.params.$select).toEqual(expect.arrayContaining(['unit_code', 'organization_id']));
+  });
+});
+
+/*
+ * objectstack#44599 — the postures beside the grid: the compact list draws its
+ * own cells, and a board draws the card fields its `kanban` block names, which
+ * the list's read must bring the unit and the organization for.
+ */
+describe('list view: the compact list and the board (objectstack#44599)', () => {
+  const LINE_FIELDS = {
+    ...FIELDS,
+    team: { name: 'team', type: 'lookup', label: 'Team', reference: 'team' },
+    unit: { name: 'unit', type: 'text', label: 'Pack', unitConfig: { unitMode: 'code' } },
+  };
+  const UNITS = [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    { code: 'CRATE', label: 'Crate B', retired: false, organization_id: 'org_b' },
+  ];
+  const ROWS = [
+    { id: 'l1', name: 'L1', qty: 4, unit_code: 'BOX', unit: 'BOX', organization_id: 'org_a' },
+    { id: 'l2', name: 'L2', qty: 2, unit_code: 'BOX', unit: 'BOX', organization_id: { id: 'org_b', name: 'B' } },
+    { id: 'l3', name: 'L3', qty: 1, unit_code: 'CRATE', unit: 'CRATE', organization_id: 'org_a' },
+    { id: 'l4', name: 'L4', qty: 7, unit_code: 'NOPE', unit: 'NOPE', organization_id: 'org_a' },
+  ];
+  const unitsOf = (object: string) => ({ data: object === 'sys_unit' ? UNITS : [] });
+
+  it.each([
+    ['a declared unit', 'unit', ['Box of 12', 'Box of 24', 'CRATE', 'NOPE']],
+    ['a unit a quantity points at', 'unit_code', ['Box of 12', 'Box of 24', 'CRATE', 'NOPE']],
+    ['the quantity', 'qty', ['4 Box of 12', '2 Box of 24', '1 CRATE', '7 NOPE']],
+  ])('compact list, %s: each row in its own organization', async (_case, field, expected) => {
+    render(
+      <LocalizationProvider value={{ locale: 'en-US' }}>
+        <SchemaRendererProvider dataSource={{ find: async (object: string) => unitsOf(object) } as never}>
+          <ListViewCompactRows rows={ROWS} fields={['name', field]} objectName="line" objectDef={{ fields: LINE_FIELDS }} />
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByTestId('list-compact-secondary').map((el) => (el.textContent ?? '').replace(/\u00a0/g, ' '))).toEqual(expected),
+    );
+  });
+
+  it("a board's own card fields: the read brings the unit and the organization", async () => {
+    const reads: Array<Record<string, unknown>> = [];
+    const ds = {
+      find: async (object: string, params: Record<string, unknown>) => {
+        if (object !== 'line') return unitsOf(object);
+        reads.push(params);
+        return { data: ROWS, total: ROWS.length };
+      },
+      findOne: async () => null,
+      getObjectSchema: async () => ({ name: 'line', fields: LINE_FIELDS }),
+    };
+    render(
+      <SchemaRendererProvider dataSource={ds as never}>
+        <ActionProvider>
+          <ListView
+            schema={{ type: 'list-view', objectName: 'line', viewType: 'kanban', columns: ['name'], kanban: { groupByField: 'team', columns: ['qty'] } } as never}
+            dataSource={ds as never}
+          />
+        </ActionProvider>
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(reads.find((p) => Array.isArray(p?.$select))).toBeDefined());
+    expect(reads.find((p) => Array.isArray(p?.$select))!.$select).toEqual(expect.arrayContaining(['qty', 'unit_code', 'organization_id']));
   });
 });
