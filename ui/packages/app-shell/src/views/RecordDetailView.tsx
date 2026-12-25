@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -84,7 +84,7 @@ import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
 import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
 import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js';
-import { resolveActionParams } from '@object-ui/fields';
+import { missingParamOwners, resolveActionParams, withKnownObjects } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { withPendingRecordApiRefusal } from '../utils/pendingRecordApiRefusal.js';
@@ -95,6 +95,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { RelatedReadersContext } from '@object-ui/react';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
 import { headerReadsPins } from '../layout/designModeHeaderPinsModel.js';
@@ -996,6 +997,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const requestedPageName = embedded ? undefined : params.pageName;
   const metadata = useMetadata();
   const metadataApps = metadata.apps;
+  const readMetadataItem = metadata.getItem;
   const routeApp = matchAppBySegment(metadataApps, appName);
   const assignment = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeApp?.name });
   const pageAssignmentLoading = assignment.loading;
@@ -1387,12 +1389,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#44608 — the assistant beside the page may have written the
   // record: it is read again once the turn is over, and the page with it when
   // it differs. `rowEdits` is what it waits for: the edits under way.
-  const { rowEdits, takeRead: takeRereadRecord } = useRecordPageReread({
+  // objectstack#45359 — when it does not, the related lists that came with it
+  // are compared with what the page shows of them (`relatedReaders`).
+  const recordPagePlanRef = useRef('');
+  const { rowEdits, relatedReaders, takeRead: takeRereadRecord } = useRecordPageReread({
     enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
     dataSource,
     objectName,
     recordId: pureRecordId,
     expand: pageRecordExpand,
+    relatedLists: () => (recordPagePlanRef.current ? JSON.parse(recordPagePlanRef.current).related : null),
     held: pageRecordFor === routeRecordKey ? pageRecord : null,
     refreshPage: notifyViewChanged,
   });
@@ -1681,9 +1687,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       const row = action?.params && !Array.isArray(action.params)
         ? (action.params as Record<string, any>)._rowRecord
         : undefined;
+      const paramObject = actionObject || objectName || objectDef?.name || '';
+      // `objects` are the open app's. A param may borrow a field of any object
+      // (`objectOverride`), so each one missing there is asked for by name, and
+      // the param is the field's in every app (objectstack#45510). ⛔ Not the
+      // store's `objects`: reading it loads the whole registry (objectui#12811).
+      const borrowed = await Promise.all(
+        missingParamOwners(params as any, paramObject, objects)
+          .map((name) => readMetadataItem('object', name).catch(() => null)),
+      );
       const resolved = resolveActionParams(params as any, {
-        objectName: actionObject || objectName || objectDef?.name || '',
-        objects: objects || [],
+        objectName: paramObject,
+        objects: withKnownObjects(objects, borrowed),
         fieldLabel,
         fieldOptionLabel,
         row,
@@ -1766,7 +1781,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
+  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, readMetadataItem, holdDuring]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
   // "Undo" button (for `undoable` actions) restores the record's prior values.
@@ -2844,6 +2859,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       dataLock: true,
     });
   }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  recordPagePlanRef.current = recordPagePlan;
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
   // keyed into the plan: an assigned page landing after a synthesized one (which
@@ -4992,13 +5008,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             );
             navigate(`${baseAppUrl}/${objectName}`, { replace: true });
           } catch (err: any) {
-            // A delete the object's external datasource does not admit
-            // (ADR-0015, `EXTERNAL_WRITE_FORBIDDEN`) says the table is
-            // read-only, never the gate's diagnostic.
+            // The words the server marked for the user, when the refusal
+            // carries some (objectstack#45485). Else a delete the object's
+            // external datasource does not admit (ADR-0015,
+            // `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, never
+            // the gate's diagnostic.
             toast.error(
-              isExternalWriteRefusal(err)
-                ? t('form.readOnlyExternalSource')
-                : err?.message || 'Delete failed',
+              declaredUserMessage(err)
+                ?? (isExternalWriteRefusal(err)
+                  ? t('form.readOnlyExternalSource')
+                  : err?.message || 'Delete failed'),
             );
           }
         }),
@@ -5683,6 +5702,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             mirror: a record whose state locks every field has no pencil. */}
         <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <OpenRowEditsContext.Provider value={rowEdits}>
+        <RelatedReadersContext.Provider value={relatedReaders}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6140,6 +6160,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
+        </RelatedReadersContext.Provider>
         </OpenRowEditsContext.Provider>
         </RecordChangesScope>
       </RecordContextProvider>
