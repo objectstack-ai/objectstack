@@ -13,4 +13,5 @@ export const STUDIO_ZH_ONLY_FAMILIES: readonly string[] = Object.freeze([
   'engine.enum.type.',
   'engine.packages.form.help.',
   'engine.validation.spec.',
+  'engine.celRefusal.',
 ]);

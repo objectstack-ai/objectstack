@@ -58,7 +58,12 @@ export function SavedToCustomizationNote({
   pairId,
   testId,
 }: {
-  baseLabel: string;
+  /**
+   * The customized base; null where the open package itself holds the changes
+   * (the organization customization package, objectstack#44452), which leaves
+   * the second sentence alone.
+   */
+  baseLabel: string | null;
   /** The base's `<base>.custom` pair; nothing more is said without one. */
   pairId?: string | null;
   testId?: string;
@@ -66,7 +71,7 @@ export function SavedToCustomizationNote({
   const { t } = useObjectTranslation();
   return (
     <>
-      <span data-testid={testId}>{savedToCustomizationText(t, baseLabel)}</span>
+      {baseLabel === null ? null : <span data-testid={testId}>{savedToCustomizationText(t, baseLabel)}</span>}
       {pairId ? (
         <span data-testid={testId ? `${testId}-environment` : undefined} className="block">
           {customizationEnvironmentText(t, pairId)}

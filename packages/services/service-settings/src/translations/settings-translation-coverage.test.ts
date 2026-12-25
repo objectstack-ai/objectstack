@@ -17,9 +17,11 @@
  * `settings.<namespace>.actions`), and each `map` setting's table headers
  * (`keys.<key>.keyColumn.label`, `keys.<key>.columns.<name>.label`), and each
  * field's help (`keys.<key>.help`) when the field declares a `description`.
- * Dropdown *option* labels are intentionally excluded: several must not be "translated" (the `timezone` option "UTC" is a
- * code; each `locale` option names its language in that language), and
- * option-level parity is filled per-locale on a best-effort basis.
+ * A dropdown's *option* labels are held to the other languages rather than to
+ * the manifest: an option one language names, every language names
+ * (`optionsOthersName`). An option no language names is one that must not be
+ * translated, such as each `locale` option, which names its language in that
+ * language.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -27,7 +29,7 @@ import type { SettingsManifest } from '@objectstack/spec/system';
 import { lifecycleSettingsManifest } from '@objectstack/objectql';
 import * as manifestsModule from '../manifests/index.js';
 import { AI_PROVIDERS, aiModelRuleRefusal } from '../manifests/ai-models.js';
-import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko } from './index.js';
+import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko, settingsBuiltinTranslations } from './index.js';
 
 // The manifests barrel also exports action handlers and the aggregate array;
 // keep only the manifest objects.
@@ -130,6 +132,26 @@ function missingFor(data: { settings?: Record<string, any> }, m: SettingsManifes
 }
 
 /**
+ * The options of `m`'s lists that some language names and `data` does not, so
+ * the page shows them in English to that language's readers alone. An entry
+ * spelled as in English ("UTC") is still an entry: it says the word was read.
+ */
+function optionsOthersName(data: { settings?: Record<string, any> }, m: SettingsManifest): string[] {
+  const named = (d: { settings?: Record<string, any> }, key: string, value: string): boolean =>
+    d.settings?.[m.namespace]?.keys?.[key]?.options?.[value] != null;
+  const missing: string[] = [];
+  for (const s of m.specifiers) {
+    const key = s.key;
+    if (!key) continue;
+    for (const o of s.options ?? []) {
+      const value = String(o.value);
+      if (!named(data, key, value) && LOCALES.some(([, other]) => named(other, key, value))) missing.push(`${key}.${value}`);
+    }
+  }
+  return missing;
+}
+
+/**
  * The other direction: copy for a group, key, banner or action no manifest declares.
  * Such an entry renders nowhere, so it survives every review as dead text. The four
  * Localization format keys retired by #21958 are the case that named it.
@@ -203,6 +225,22 @@ describe('settings translation coverage', () => {
       });
     }
   }
+
+  for (const [locale, data] of LOCALES) {
+    it(`${locale} names every list option another language names`, () => {
+      const missing = manifests.flatMap((m) => optionsOthersName(data, m).map((o) => `${m.namespace}.${o}`));
+      expect(missing, `${locale} shows these options in English: ${missing.join(', ')}`).toEqual([]);
+    });
+  }
+
+  it('an option is missed only where another language names it', () => {
+    const localization = bundledManifests.find((m) => m.namespace === 'localization')!;
+    const bare = { settings: { localization: { keys: {} } } };
+    const missed = optionsOthersName(bare, localization);
+    expect(missed).toEqual(expect.arrayContaining(['timezone.UTC', 'currency.USD', 'fiscal_year_start.january']));
+    // No language translates a language's own name, so none owes it.
+    expect(missed.filter((o) => o.startsWith('locale.'))).toEqual([]);
+  });
 
   it('every owed help entry is a described field that some locale still leaves untranslated', () => {
     const stale: string[] = [];
@@ -437,4 +475,37 @@ describe('only the Chinese bundles write a name in Chinese', () => {
     expect(off('zh-Hans')).toContain('阿里通义 DashScope');
     expect(off('en-US')).toContain('Alibaba Cloud DashScope');
   });
+});
+
+/**
+ * The AI page asks for a provider twice: the default provider and the
+ * structured-output provider. The second list had no translated rows, so it
+ * kept an English remark beside a translated list, and Traditional Chinese
+ * spelled one provider two ways.
+ */
+describe('the AI page names a provider one way in each language', () => {
+  const ai = bundledManifests.find((m) => m.namespace === 'ai')!;
+  const optionsOf = (key: string) => ai.specifiers.find((s) => s.key === key)?.options ?? [];
+  const languages = Object.entries(settingsBuiltinTranslations) as typeof LOCALES;
+
+  it('reads every language pack and every provider', () => {
+    expect(languages.map(([locale]) => locale)).toEqual(expect.arrayContaining(['en', ...LOCALES.map(([l]) => l)]));
+    expect(optionsOf('provider').map((o) => o.value)).toEqual(AI_PROVIDERS.map((p) => p.id));
+    expect(optionsOf('structured_output_provider').map((o) => o.value)).toEqual(AI_PROVIDERS.map((p) => p.id));
+  });
+
+  for (const [locale, data] of languages) {
+    it(`${locale}: both provider lists read the same, and each option begins with the name on its toggle`, () => {
+      const keys = data.settings?.ai?.keys ?? {};
+      /** The list as the page shows it: the pack's row, else the source label. */
+      const shown = (key: string) =>
+        Object.fromEntries(optionsOf(key).map((o) => [String(o.value), keys[key]?.options?.[String(o.value)] ?? o.label]));
+      expect(shown('structured_output_provider')).toEqual(shown('provider'));
+      for (const { id } of AI_PROVIDERS) {
+        expect(shown('provider')[id].startsWith(keys[`${id}_enabled`]?.label), `${locale} ${id}`).toBe(true);
+        // Two lists that both fall back to English also read the same.
+        if (locale !== 'en') expect(keys.structured_output_provider?.options?.[id], `${locale} ${id}`).toBeTruthy();
+      }
+    });
+  }
 });

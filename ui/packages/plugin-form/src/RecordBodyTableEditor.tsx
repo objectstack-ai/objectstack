@@ -42,6 +42,7 @@ import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
   useInlineEdit,
@@ -51,7 +52,7 @@ import {
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
@@ -173,7 +174,7 @@ export interface RecordEditRefusal {
   rowErrors: Record<string, BodyTableRowError[]>;
   /** Reasons about a table that no single line carries, by table id. */
   tableErrors: Record<string, string[]>;
-  /** The summary line for the whole save. */
+  /** The summary line for the whole save: the sentence the server marked for the person, else its text. */
   message: string;
 }
 
@@ -185,13 +186,17 @@ export interface RecordEditRefusal {
  * only the record's update carries it, on a line when exactly one line's write
  * carries it, and on its table when several lines of one table do. A reason
  * that names no field (a lock, a permission refusal) stays the summary.
+ *
+ * The summary is the server's own sentence for the person where the refusal
+ * carries one (`declaredUserMessage`, the reader the New and Edit forms ask
+ * first), so one refusal reads the same on the page and in the form.
  */
 export function attributeRecordEditRefusal(
   err: unknown,
   ops: ReadonlyArray<BatchTransactionOperation>,
   owners: ReadonlyArray<RecordEditOpOwner>,
 ): RecordEditRefusal {
-  const message = extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
+  const message = declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
   const out: RecordEditRefusal = { fieldErrors: null, rowErrors: {}, tableErrors: {}, message };
   const fields = extractFieldErrors(err);
   if (!fields) return out;
@@ -289,10 +294,14 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       });
       // objectstack#44800 — the columns and the total this reader has values for.
       const served = { objectName, objectSchema: childSchema, perms };
+      const columns = servedColumns(detail.columns, served);
+      const amountField = servedAmountField(detail.amountField, served);
       return {
         ...detail,
-        columns: servedColumns(detail.columns, served),
-        amountField: servedAmountField(detail.amountField, served),
+        columns,
+        amountField,
+        // objectstack#45096 — the total's column, worked out though the group leaves it out.
+        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
       };
     } catch {
       return null;
@@ -376,7 +385,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const saving = session?.saving;
   useLayoutEffect(() => {
     if (!rows || !derived || saving) return;
-    const columns = derived.columns as GridColumn[];
+    const columns = [...derived.columns, ...derived.offGridColumns];
     const settled = settleRows(rows, {
       childSchema,
       relationshipField,
@@ -461,6 +470,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
+          offGridColumns={derived.offGridColumns}
           newRowValues={newRowValues}
           // objectstack#35816 — a new line's empty required cell reads red
           // once a save was refused, not the moment the line appears; the

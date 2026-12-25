@@ -1292,7 +1292,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "类型",
-        help: "仅用于分类和报表，不会改变该单元在组织中的位置和覆盖范围。",
+        help: "用于分类和报表。类型为“公司”的单元，表单上还可以填写公司资料：公司全称、税号、注册地址、银行账号和徽标。类型不会改变该单元在组织中的位置和覆盖范围。",
         options: {
           company: "公司",
           division: "事业部",
@@ -1304,6 +1304,30 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "该单元所在的省和市，例如：浙江省绍兴市。AI 助手据此回答因地点而异的制度，例如省内、省外不同的差旅补贴。留空则使用上级单元的所在地。每次对话开始时读取一次，修改后从下一次对话起生效。"
+      },
+      legal_name: {
+        label: "公司全称",
+        help: "公司的登记全称，合同和发票上按此打印。"
+      },
+      tax_id: {
+        label: "税号",
+        help: "公司的税号，发票上按此打印。"
+      },
+      registered_address: {
+        label: "注册地址",
+        help: "公司的注册地址，按打印时的样子填写。"
+      },
+      bank_name: {
+        label: "开户银行",
+        help: "公司收款账户的开户银行和支行。"
+      },
+      bank_account: {
+        label: "银行账号",
+        help: "客户付款的收款账号。默认所有内部成员都能看到，只有管理员能修改。"
+      },
+      logo: {
+        label: "徽标",
+        help: "打印在公司单据上的徽标。"
       },
       parent_business_unit_id: {
         label: "上级业务单元",
@@ -4995,7 +5019,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "组织、用户与保存键的哈希值。"
+        help: "带调用方的键时：组织、用户与该键的哈希值；否则为随机 ID。"
       },
       state: {
         label: "状态",
@@ -5015,7 +5039,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "创建时间",
-        help: "该次保存开始的时间。"
+        help: "该行写入的时间。"
       }
     }
   },

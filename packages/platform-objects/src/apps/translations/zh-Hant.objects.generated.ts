@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "僅用於分類和報表，不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "用於分類和報表。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
+      },
+      legal_name: {
+        label: "公司全名",
+        help: "公司的登記全名，合約和發票上依此列印。"
+      },
+      tax_id: {
+        label: "稅號",
+        help: "公司的稅號，發票上依此列印。"
+      },
+      registered_address: {
+        label: "註冊地址",
+        help: "公司的註冊地址，依列印時的樣子填寫。"
+      },
+      bank_name: {
+        label: "開戶銀行",
+        help: "公司收款帳戶的開戶銀行和分行。"
+      },
+      bank_account: {
+        label: "銀行帳號",
+        help: "客戶付款的收款帳號。預設所有內部成員都能看到，只有管理員能修改。"
+      },
+      logo: {
+        label: "徽標",
+        help: "列印在公司單據上的徽標。"
       },
       parent_business_unit_id: {
         label: "上級業務單位",
@@ -4995,7 +5019,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "組織、使用者與儲存鍵的雜湊值。"
+        help: "帶呼叫方的鍵時：組織、使用者與該鍵的雜湊值；否則為隨機 ID。"
       },
       state: {
         label: "狀態",
@@ -5015,7 +5039,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "建立時間",
-        help: "該次儲存開始的時間。"
+        help: "該列寫入的時間。"
       }
     }
   },

@@ -62,7 +62,7 @@ export const SysWriteReceipt = ObjectSchema.create({
     id: Field.text({
       label: 'ID',
       readonly: true,
-      description: 'A hash of the organization, the user and the key of the save.',
+      description: 'With a key of the caller: a hash of the organization, the user and that key. Otherwise a random id.',
     }),
 
     state: Field.select(
@@ -94,7 +94,7 @@ export const SysWriteReceipt = ObjectSchema.create({
     created_at: Field.datetime({
       label: 'Created At',
       readonly: true,
-      description: 'When the save began.',
+      description: 'When this row was written.',
     }),
   },
 

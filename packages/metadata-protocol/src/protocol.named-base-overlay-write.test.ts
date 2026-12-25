@@ -639,7 +639,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(rows(VIEW.type, VIEW.name)).toEqual([]);
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: BASE, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: BASE, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: false, revertedCount: 0, failedCount: 1, reverted: [] });
         expect(result.failed).toEqual([expect.objectContaining({ type: VIEW.type, name: VIEW.name, code: 'NOT_OVERRIDABLE' })]);
@@ -685,7 +685,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(rows(VIEW.type, VIEW.name)).toEqual([]);
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: PAIR, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: PAIR, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: true, revertedCount: 1, failed: [], reverted: [{ type: VIEW.type, name: VIEW.name, action: 'restored' }] });
         expect(rows(VIEW.type, VIEW.name)).toEqual([{ package_id: PAIR, state: 'active', label: 'PairFirst' }]);
@@ -699,7 +699,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(await protocol.deleteMetaItem({ type: VIEW.type, name: VIEW.name, packageId: WRITABLE })).toMatchObject({ success: true });
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: WRITABLE, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: WRITABLE, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: true, revertedCount: 1, failed: [], reverted: [{ type: VIEW.type, name: VIEW.name, action: 'restored' }] });
         expect(rows(VIEW.type, VIEW.name)).toEqual([{ package_id: WRITABLE, state: 'active', label: 'First' }]);
