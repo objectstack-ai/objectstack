@@ -2,19 +2,29 @@
 
 /**
  * The words Setup's permission-set pages say (objectstack#41280, epic
- * objectstack#41276 phase 1), in the designer locale (`useMetadataLocale`):
- * `zh` for a Chinese session, `en` for every other language.
+ * objectstack#41276 phase 1).
+ *
+ * The list, its dialogs and what a set's page says outside its editor are
+ * `setupAccess.permissionSets.*` of the lazy `setup-access` namespace
+ * (`@object-ui/i18n`), read through `../positions/setupAccessWords.tsx`
+ * (objectstack#44832): in the console's language under a `SetupAccessFrame`,
+ * in two languages where none stands.
+ *
+ * What the editor and the adjustments say is still the table below, in the
+ * designer locale (`useMetadataLocale`): `zh` for a Chinese session, `en` for
+ * every other language. ⛔ So a page that says any of it (one set's page) stands
+ * under no frame, and speaks one language throughout. No key is added here.
  *
  * The `zh` values are the approved mockup's copy, word for word
  * (`mockups/positions-v6.html`, phase 1, at the evidence commit the epic
  * names); the states the mockup does not draw (loading, a failed read, a
  * refused or concurrent save) are said the way the positions pages say them.
  *
- * Placeholders are `{token}`, filled by `fill` (shared with the positions copy).
+ * Placeholders of the table are `{token}`, filled by `fill`.
  *
  * The operation words (`obj.allowRead`, `obj.fieldReadable`, …), the record
  * scopes (`scope.own`, …) and the app visibility values (`apps.hidden`, …) are
- * not in this table: they are the served access vocabulary
+ * in neither: they are the served access vocabulary
  * (`../accessVocabularyWords.ts`), the words the upgrade notices and the
  * server's access notice say too, and the formatter answers them from it.
  */
@@ -22,61 +32,10 @@
 import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
-import { fill } from '../positions/positionsCopy.js';
+import { fill, twoLanguageTable, useSetupAccessWords, type SetupAccessKey, type WordValues } from '../positions/setupAccessWords.js';
 import { fillAccessWord, isAccessWordKey, scopeWordValues, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
-  'list.title': 'Permission sets',
-  'list.subtitle':
-    'A permission set is a bundle of permissions that reaches people through positions. A set that comes with an app can be adjusted in place, or copied with “New similar”.',
-  'list.search': 'Search permission sets or apps',
-  'list.colSet': 'Permission set',
-  'list.colSource': 'Source',
-  'list.colPositions': 'Used by positions',
-  'list.colPeople': 'People',
-  'list.here': 'People are counted in this organization only; permission sets are shared by the whole environment.',
-  'list.unused': 'Not used',
-  'list.direct': 'Personal exceptions: {n}',
-  'list.noMatch': 'No permission set matches.',
-  'list.empty': 'There are no permission sets yet.',
-  'list.loadFailed': 'Could not read the permission sets.',
-  'list.retry': 'Try again',
-  'list.loading': 'Loading…',
-  'list.new': 'New permission set',
-  'list.high': 'High privilege',
-  'list.highTitle': 'Holds system functions, view/modify all, delete, manage recycle bin, transfer or export',
-  'people.unknown': 'No count: you may not read who holds positions, or no organization is active.',
-  'people.systemGrant': '{n} (system grant)',
-  'people.systemGrantTitle':
-    'The platform grants this set itself (for example to the administrator who set up the environment); no position and no personal exception gives it.',
-
-  'page.crumb': 'Permission sets',
-  'page.usage': 'Used by {positions} {positions|position|positions}, {people} {people|person|people}',
-  'page.usagePositionsOnly': 'Used by {positions} {positions|position|positions}',
-  'page.usageDirect': ', personal exceptions: {n}',
-  'page.usageHere': 'people counted in this organization only',
-  'page.edit': 'Edit',
-  'page.more': 'More',
-  'page.newSimilar': 'New similar',
-  'page.template': 'New from this template',
-  'page.delete': 'Delete permission set',
-  'page.notFound': 'Permission set “{name}” was not found.',
-  'page.back': 'Back to permission sets',
-  'page.readOnly':
-    'You can view permission sets but not change them: that needs the matching admin permission.',
-  'page.readOnlyApp':
-    'Provided by {app} and updated with the app. To change it, use “Adjust” at the top right: you change cells on top of the app default, and every other cell keeps following app updates. “New similar” makes a separate copy instead.',
-  'page.readOnlyAppViewer': 'Provided by {app} and updated with the app.',
-  'page.readOnlyPlatform': 'Provided by the platform; it cannot be changed.',
-
-  'tab.objects': 'Object permissions',
-  'tab.system': 'System functions',
-  'tab.rules': 'Record access rules',
-  'tab.apps': 'App visibility',
-  'tab.usage': 'Usage ({n})',
-  'tab.usageBare': 'Usage',
-  'tab.history': 'Change log',
-
   'obj.object': 'Object',
   'obj.allTitle': 'Not limited by sharing rules',
   'obj.fields': 'Fields',
@@ -138,71 +97,6 @@ const EN = {
   'apps.unset': 'Not set',
   'apps.empty': 'No apps are installed.',
 
-  'usage.positions': 'Positions ({n})',
-  'usage.position': 'Position',
-  'usage.source': 'Source',
-  'usage.people': 'People',
-  'usage.none': 'No position uses it yet. Add it on a position with “Add permission set”.',
-  'usage.here': 'People and personal exceptions are counted in this organization only. The permission set is shared by the whole environment.',
-  'ex.title': 'Personal exceptions ({n})',
-  'ex.titleNoCount': 'Personal exceptions',
-  'ex.hint': 'Given directly to a person, not through a position. For temporary needs; a new one must have an end date.',
-  'ex.person': 'Member',
-  'ex.until': 'Ends',
-  'ex.reason': 'Reason',
-  'ex.addedBy': 'Added by',
-  'ex.system': 'Long-term (granted by the system)',
-  'ex.systemKept': 'Maintained by the platform',
-  'ex.noEnd': 'Long-term · no end date',
-  'ex.atCreation': 'Long-term · given when the account was created',
-  'ex.untilDate': 'Until {date}',
-  'ex.left': '({n} {n|day|days} left)',
-  'ex.from': 'From {date}',
-  'ex.systemBy': 'System',
-  'ex.fix': 'Add an end date',
-  'ex.end': 'End early',
-  'ex.add': '+ Give it to one person',
-  'ex.none': 'No personal exceptions.',
-  'ex.loading': 'Loading personal exceptions',
-  'ex.readFailed': 'Couldn’t read the personal exceptions: {reason}',
-  'ex.notShown': 'Personal exceptions are not shown here: you cannot read grant records.',
-  'ex.truncated': 'Only the first {n} are shown.',
-  'ex.noEdit': 'You can add personal exceptions but not end them or set their end date: changing an existing one needs the edit permission on these records.',
-  'ex.readOnly': 'You can view the personal exceptions but not add, end or change them: that needs the matching admin permission.',
-  'ex.conflict': 'Someone changed these personal exceptions just now; they have been read again.',
-  'ex.systemRowEnded': "This person's earlier grant of this set is one the platform maintains, and it has ended. It can't be replaced from here; the platform keeps that record as it wrote it.",
-  'ex.failed': 'Not saved: {reason}',
-  'ex.reAddRefused': "Not saved: {reason}\nNothing was changed: this person's ended exception is kept as it was.",
-  'ex.refused': 'the server refused the change',
-  'ex.addTitle': 'Give “{set}” to one person',
-  'ex.addPerson': 'Member',
-  'ex.addPersonPick': 'Choose a member',
-  'ex.addNoCandidates': 'Everyone in the organization already has it, or there is nobody to choose.',
-  'ex.addCandidatesFailed': 'Couldn’t read the people to choose from: {reason}',
-  'ex.addEnd': 'Ends (required)',
-  'ex.addEndHint': 'Ends at the close of that day; 30 days by default',
-  'ex.addReason': 'Reason (required)',
-  'ex.addReasonPlaceholder': 'Why this person needs it on their own',
-  'ex.addHigh': 'This is a high-privilege permission set (holds {what}). Make sure it is really needed.',
-  'ex.addWhere': 'If it is needed long-term, put the person in the matching position instead.',
-  'ex.addSubmit': 'Add',
-  'ex.addMissingPerson': 'Choose a member',
-  'ex.addMissingEnd': 'Choose an end date from today on',
-  'ex.addMissingReason': 'Enter a reason',
-  'ex.added': 'Personal exception added',
-  'ex.fixTitle': 'Add an end date to {name}’s personal exception',
-  'ex.fixBody': 'This personal exception was added earlier with no end date.',
-  'ex.fixEnd': 'Ends',
-  'ex.fixReason': 'Reason',
-  'ex.fixSubmit': 'Save',
-  'ex.fixed': 'End date added',
-  'ex.endTitle': 'End {name}’s personal exception early?',
-  'ex.endBody': '{name} loses “{set}” at once, unless a position also gives it.',
-  'ex.endSubmit': 'End early',
-  'ex.ended': '{name}’s personal exception ended',
-  'ex.cancel': 'Cancel',
-  'ex.retry': 'Try again',
-
   'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} {n|person|people}.',
   'save.dirtyHere':
     'Unsaved changes. Saving takes effect at once for {n} {n|person|people} in this organization, and for anyone who holds it in another.',
@@ -231,43 +125,6 @@ const EN = {
   'bit.export': 'export on “{obj}”',
   'bit.guestWildcard': 'access to every object',
   'bit.guestEdit': 'edit on “{obj}”',
-
-  'new.title': 'New permission set',
-  'new.name': 'Name',
-  'new.namePlaceholder': 'e.g. South China export',
-  'new.nameSuffix': '{label} (new)',
-  'new.description': 'Description',
-  'new.start': 'Starting point',
-  'new.blank': 'Blank',
-  'new.copyOf': 'Copy the contents of “{label}”',
-  'new.copyHint': 'Copying is only a starting point: the new set is not linked to the original, and updates to the original are not announced.',
-  'new.systemName': 'System name: {key} (generated)',
-  'new.systemNameHint': 'Used for import/export and code references; it cannot be changed after creation.',
-  'new.where': 'Saved in “Organization customization”.',
-  'new.whereReadOnly': 'The save did not go through: “Organization customization” is read-only in this deployment, so no permission set can be created in it.',
-  'new.whereRefused': 'The save did not go through: “Organization customization” could not be set up. {reason}',
-  'new.cancel': 'Cancel',
-  'new.create': 'Create',
-  'new.nameRequired': 'Enter a name.',
-  'new.created': 'Created permission set “{label}”',
-
-  'edit.title': 'Edit permission set',
-  'edit.save': 'Save',
-
-  'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”. Take it out of them first; it cannot be deleted while a position uses it.',
-  'delete.unused': 'No position or person uses it.',
-  'delete.final': 'This cannot be undone.',
-  'delete.confirm': 'Delete permission set',
-  'delete.done': 'Deleted permission set “{label}”',
-  'delete.listSep': '”, “',
-
-  'write.working': 'Saving…',
-  'write.failed': 'The save did not go through: {reason}',
-  'edit.scopeNotEnforced':
-    'Not saved: the permission set “{set}” uses the record scope “{scopeOwnAndReports}”, “{scopeUnit}” or “{scopeUnitAndBelow}” on at least one object, and this environment does not enforce them. Close this window, set those scopes to “{scopeOwn}” or “{scopeOrg}” under “Object permissions”, and try again.',
-  'new.scopeNotEnforced':
-    'Nothing was created: the permission set “{set}” uses the record scope “{scopeOwnAndReports}”, “{scopeUnit}” or “{scopeUnitAndBelow}” on at least one object, and this environment does not enforce them. Choose another starting point, or change those scopes in “{set}” first.',
 
   'adj.adjust': 'Adjust',
   'adj.done': 'Finish adjusting',
@@ -368,66 +225,17 @@ const EN = {
   'adj.history.someone': 'Someone',
   'adj.history.noCells': '{who}: saved the adjustment.',
   'adj.history.widened': 'Gives more',
-
-  'list.adjusted': '{n} adjusted',
-  'list.positionOnly': 'Only for this position',
-  'list.positionOnlyTitle': 'The extra permissions of position “{position}”',
 };
 
-/** A key of this module's own table. */
-export type PermissionSetsTableKey = keyof typeof EN;
+type OwnKey = keyof typeof EN;
 
-/** A key the formatter answers: this table's, or an access word's. */
+/** A key the namespace or this module's own table spells. */
+export type PermissionSetsTableKey = SetupAccessKey<'permissionSets'> | OwnKey;
+
+/** A key the formatter answers: one of those, or an access word's. */
 export type PermissionSetsCopyKey = PermissionSetsTableKey | AccessWordKey;
 
-const ZH: Record<PermissionSetsTableKey, string> = {
-  'list.title': '权限集',
-  'list.subtitle': '权限集是一组权限，通过岗位给到人。应用自带的权限集可以直接调整，也可以新建相似另做一份。',
-  'list.search': '搜索权限集或应用',
-  'list.colSet': '权限集',
-  'list.colSource': '来源',
-  'list.colPositions': '用于岗位',
-  'list.colPeople': '人数',
-  'list.here': '人数只算本组织；权限集由整个环境共用。',
-  'list.unused': '未使用',
-  'list.direct': '个人例外 {n} 人',
-  'list.noMatch': '没有匹配的权限集。',
-  'list.empty': '还没有权限集。',
-  'list.loadFailed': '读取权限集没有成功。',
-  'list.retry': '重试',
-  'list.loading': '正在加载…',
-  'list.new': '新建权限集',
-  'list.high': '高权限',
-  'list.highTitle': '含系统功能、查看全部/修改全部、删除、管理回收站、转移或导出',
-  'people.unknown': '没有人数：你可能无权查看谁担任岗位，或当前没有选中组织。',
-  'people.systemGrant': '{n}（系统授予）',
-  'people.systemGrantTitle': '由平台直接授予（例如创建环境的管理员），不经过岗位，也不是个人例外。',
-
-  'page.crumb': '权限集',
-  'page.usage': '用于 {positions} 个岗位、{people} 人',
-  'page.usagePositionsOnly': '用于 {positions} 个岗位',
-  'page.usageDirect': '，个人例外 {n} 人',
-  'page.usageHere': '人数只算本组织',
-  'page.edit': '编辑',
-  'page.more': '更多',
-  'page.newSimilar': '新建相似',
-  'page.template': '以此为模板新建',
-  'page.delete': '删除权限集',
-  'page.notFound': '没有找到权限集「{name}」。',
-  'page.back': '返回权限集',
-  'page.readOnly': '你可以查看权限集，但不能修改：修改需要相应的管理权限。',
-  'page.readOnlyApp': '随 {app} 提供，随应用升级更新。需要改时点右上角「调整」：在应用默认之上改动格子，没改的格子继续随应用升级更新。「新建相似」则是另做一份。',
-  'page.readOnlyAppViewer': '随 {app} 提供，随应用升级更新。',
-  'page.readOnlyPlatform': '平台提供，不能修改。',
-
-  'tab.objects': '对象权限',
-  'tab.system': '系统功能',
-  'tab.rules': '记录范围规则',
-  'tab.apps': '应用可见',
-  'tab.usage': '使用情况（{n}）',
-  'tab.usageBare': '使用情况',
-  'tab.history': '调整记录',
-
+const ZH: Record<OwnKey, string> = {
   'obj.object': '对象',
   'obj.allTitle': '不受共享规则限制',
   'obj.fields': '字段',
@@ -488,71 +296,6 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'apps.unset': '不设置',
   'apps.empty': '没有已安装的应用。',
 
-  'usage.positions': '岗位（{n}）',
-  'usage.position': '岗位',
-  'usage.source': '来源',
-  'usage.people': '人数',
-  'usage.none': '还没有岗位使用。到岗位上「添加权限集」。',
-  'usage.here': '人数和个人例外只算本组织；权限集由整个环境共用。',
-  'ex.title': '个人例外（{n}）',
-  'ex.titleNoCount': '个人例外',
-  'ex.hint': '不通过岗位、直接给某个人。用于临时情况，新加的必须填到期时间。',
-  'ex.person': '成员',
-  'ex.until': '到期',
-  'ex.reason': '原因',
-  'ex.addedBy': '添加人',
-  'ex.system': '长期（系统授予）',
-  'ex.systemKept': '由平台维护',
-  'ex.noEnd': '长期 · 没有到期时间',
-  'ex.atCreation': '长期 · 创建账号时授予',
-  'ex.untilDate': '至 {date}',
-  'ex.left': '（还剩 {n} 天）',
-  'ex.from': '{date} 起',
-  'ex.systemBy': '系统',
-  'ex.fix': '补填到期',
-  'ex.end': '提前结束',
-  'ex.add': '＋ 给某个人单独开',
-  'ex.none': '没有个人例外。',
-  'ex.loading': '正在读取个人例外',
-  'ex.readFailed': '读取个人例外失败：{reason}',
-  'ex.notShown': '这里没有显示个人例外：你无权查看授权记录。',
-  'ex.truncated': '只显示了前 {n} 条。',
-  'ex.noEdit': '你可以添加个人例外，但不能提前结束或补填到期：修改已有的个人例外需要这些记录的编辑权限。',
-  'ex.readOnly': '你可以查看个人例外，但不能添加、结束或修改：这需要相应的管理权限。',
-  'ex.conflict': '刚刚有人改过这里的个人例外，已重新读取。',
-  'ex.systemRowEnded': '此人之前的这项授权由平台维护，且已结束，不能在这里替换；这条记录由平台保留原样。',
-  'ex.failed': '没有保存：{reason}',
-  'ex.reAddRefused': '没有保存：{reason}\n什么都没有改：此人已结束的那条记录原样保留。',
-  'ex.refused': '服务器拒绝了这次修改',
-  'ex.addTitle': '给某个人单独开「{set}」',
-  'ex.addPerson': '成员',
-  'ex.addPersonPick': '选择成员',
-  'ex.addNoCandidates': '组织里的人都已经有它了，或者没有可选的人。',
-  'ex.addCandidatesFailed': '读取可选的人失败：{reason}',
-  'ex.addEnd': '到期（必填）',
-  'ex.addEndHint': '当天结束，默认 30 天',
-  'ex.addReason': '原因（必填）',
-  'ex.addReasonPlaceholder': '为什么这个人需要单独开',
-  'ex.addHigh': '这是高权限权限集（含{what}），请确认确有必要。',
-  'ex.addWhere': '长期需要的话，应该把这个人放进对应的岗位。',
-  'ex.addSubmit': '添加',
-  'ex.addMissingPerson': '请选择成员',
-  'ex.addMissingEnd': '请选择今天或以后的到期日',
-  'ex.addMissingReason': '请填写原因',
-  'ex.added': '已添加个人例外',
-  'ex.fixTitle': '给 {name} 的个人例外补填到期',
-  'ex.fixBody': '这条个人例外是以前加的，没有到期时间。',
-  'ex.fixEnd': '到期',
-  'ex.fixReason': '原因',
-  'ex.fixSubmit': '保存',
-  'ex.fixed': '已补填到期',
-  'ex.endTitle': '提前结束 {name} 的个人例外？',
-  'ex.endBody': '{name} 将立即失去「{set}」，除非从岗位也拿到它。',
-  'ex.endSubmit': '提前结束',
-  'ex.ended': '已结束 {name} 的个人例外',
-  'ex.cancel': '取消',
-  'ex.retry': '重试',
-
   'save.dirty': '有未保存的修改，保存后 {n} 人立即生效。',
   'save.dirtyHere': '有未保存的修改，保存后本组织 {n} 人立即生效，其他组织里如果有人持有，也一样。',
   'save.dirtyNoCount': '有未保存的修改，保存后立即生效。',
@@ -579,43 +322,6 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'bit.export': '「{obj}」的导出',
   'bit.guestWildcard': '全部对象的权限',
   'bit.guestEdit': '「{obj}」的编辑',
-
-  'new.title': '新建权限集',
-  'new.name': '名称',
-  'new.namePlaceholder': '例如：华南导出',
-  'new.nameSuffix': '{label}（新）',
-  'new.description': '说明',
-  'new.start': '起点',
-  'new.blank': '空白',
-  'new.copyOf': '复制「{label}」的内容',
-  'new.copyHint': '复制只是起点：新权限集和原来的没有关联，原来的更新不会提醒。',
-  'new.systemName': '系统名称：{key}（自动生成）',
-  'new.systemNameHint': '用于导入导出和代码引用，创建后不能修改。',
-  'new.where': '保存在「组织定制」。',
-  'new.whereReadOnly': '保存没有成功：「组织定制」在这个部署里是只读的，不能在其中新建权限集。',
-  'new.whereRefused': '保存没有成功：「组织定制」没能准备好。{reason}',
-  'new.cancel': '取消',
-  'new.create': '创建',
-  'new.nameRequired': '请填写名称。',
-  'new.created': '已新建权限集「{label}」',
-
-  'edit.title': '编辑权限集',
-  'edit.save': '保存',
-
-  'delete.title': '删除权限集「{label}」？',
-  'delete.used': '正在被「{positions}」使用，要先从这些岗位中移出，才能删除。',
-  'delete.unused': '没有岗位或个人在用。',
-  'delete.final': '删除后无法恢复。',
-  'delete.confirm': '删除权限集',
-  'delete.done': '已删除权限集「{label}」',
-  'delete.listSep': '」「',
-
-  'write.working': '正在保存…',
-  'write.failed': '保存没有成功：{reason}',
-  'edit.scopeNotEnforced':
-    '保存没有成功：权限集「{set}」里有对象用了「{scopeOwnAndReports}」「{scopeUnit}」或「{scopeUnitAndBelow}」这几档记录范围，当前环境不支持。请先关闭这个窗口，在「对象权限」里把它们改为「{scopeOwn}」或「{scopeOrg}」，再重试。',
-  'new.scopeNotEnforced':
-    '没有新建：权限集「{set}」里有对象用了「{scopeOwnAndReports}」「{scopeUnit}」或「{scopeUnitAndBelow}」这几档记录范围，当前环境不支持。请换一个起点，或先改掉「{set}」里的这几档。',
 
   'adj.adjust': '调整',
   'adj.done': '结束调整',
@@ -709,15 +415,13 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'adj.history.someone': '有人',
   'adj.history.noCells': '{who}：保存了调整。',
   'adj.history.widened': '放宽',
-
-  'list.adjusted': '已调整 {n} 项',
-  'list.positionOnly': '仅此岗位使用',
-  'list.positionOnlyTitle': '岗位「{position}」的补充权限',
 };
 
-/** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
+const ownTable = (locale: string): Record<OwnKey, string> => (isZhLocale(locale) ? ZH : EN);
+
+/** The words for a two-language surface: `zh` for a Chinese locale, `en` otherwise. */
 export function permissionSetsCopy(locale: string): Record<PermissionSetsTableKey, string> {
-  return isZhLocale(locale) ? ZH : EN;
+  return { ...twoLanguageTable('permissionSets', locale), ...ownTable(locale) };
 }
 
 /** The publish gate's rule for a hierarchy record depth this deployment does not enforce. */
@@ -740,19 +444,21 @@ export function refusedForHierarchyScope(error: unknown): boolean {
   );
 }
 
-export type PermissionSetsC = (key: PermissionSetsCopyKey, values?: Record<string, string | number>) => string;
+export type PermissionSetsC = (key: PermissionSetsCopyKey, values?: WordValues) => string;
 
-/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
+/** The formatter over the namespace's words, this module's table and the access words, and the language of the first. */
 export function usePermissionSetsCopy(): { locale: string; c: PermissionSetsC } {
-  const locale = useMetadataLocale();
-  const table = permissionSetsCopy(locale);
+  const { locale, say } = useSetupAccessWords('permissionSets');
+  const own = ownTable(useMetadataLocale());
   const words = useAccessWords();
-  const c = React.useCallback<PermissionSetsC>(
-    (key, values) => {
+  // Effects and memos of these pages key on the formatter: one identity for as long as the words are the same.
+  const c = React.useMemo<PermissionSetsC>(
+    () => (key, values) => {
       if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
-      return fill(table[key], { ...scopeWordValues(words), ...values });
+      const all = { ...scopeWordValues(words), ...values };
+      return key in own ? fill(own[key as OwnKey], all) : say(key as SetupAccessKey<'permissionSets'>, all);
     },
-    [table, words],
+    [say, own, words],
   );
   return { locale, c };
 }
