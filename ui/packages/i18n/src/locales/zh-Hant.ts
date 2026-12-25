@@ -4819,7 +4819,7 @@ const zhHant = {
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
-    carryOverHint: '原樣帶入（只讀）',
+    carryOverHint: '只讀',
     preflight: {
       heading: '確認前請檢視',
       waiting: '填寫{{fields}}後即可檢視此操作將執行的內容。',
