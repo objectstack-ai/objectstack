@@ -90,6 +90,18 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook c4').capabilities).toEqual(['api.write']);
   });
 
+  it('infers api.write from a lone updateEach, directly and on a bound handle', () => {
+    const direct = async (ctx: any) => {
+      await ctx.api.object('crm_deal').updateEach([{ where: { id: ctx.recordId }, data: { stage: 'won' } }]);
+    };
+    const bound = async (ctx: any) => {
+      const deals = ctx.api.object('crm_deal');
+      await deals.updateEach([{ where: { id: ctx.recordId }, data: { stage: 'won' } }]);
+    };
+    expect(extractHookBody(direct, 'hook c5').capabilities).toEqual(['api.write']);
+    expect(extractHookBody(bound, 'hook c6').capabilities).toEqual(['api.write']);
+  });
+
   // [#35143] The shapes the publish check `action-body-write-capability-undeclared`
   // reads (`bodyApiWriteCalls`) beyond a direct chain. Each lowered without a
   // grant before, so `os build` lowered a handler and then refused it.
@@ -540,7 +552,7 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `updateEach` \/ `delete`/);
     // Installed names no body can run are not offered as a way to write.
     expect(message).not.toMatch(/updateMany|deleteMany|upsert/);
     expect(message).toMatch(/no `create` leaf/);

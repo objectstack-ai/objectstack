@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { PLATFORM_CAPABILITY_NAMES } from './capabilities';
-import { describeHighPrivilegeBits, describeAnchorForbiddenBits } from './high-privilege';
+import { anchorForbiddenBitOf, describeHighPrivilegeBits, describeAnchorForbiddenBits } from './high-privilege';
 
 /** The app token from the filing consumer: declared by the app, gates its own nav. */
 const APP_TOKEN = 'clm_requester.access';
@@ -187,5 +187,28 @@ describe('[field-axis split, ruling 6912661484] viewAllFields is high-privilege,
   it('control: the same set without the bit binds, and an explicit false is not the bit', () => {
     expect(describeHighPrivilegeBits({ objects: { a: { allowRead: true } } })).toBeNull();
     expect(describeHighPrivilegeBits({ objects: { a: { allowRead: true, viewAllFields: false } } })).toBeNull();
+  });
+});
+
+describe('[ADR-0090 D5] a delete, purge or transfer class grant never sits on an audience anchor', () => {
+  // `manageRecycleBin` is the purge grant (ADR-0148 D5).
+  const holding = (grant: Record<string, boolean>): Array<[string, object]> => [
+    ['authored', { objects: { a: { allowRead: true, ...grant } } }],
+    ['row', { object_permissions: JSON.stringify({ a: { allowRead: true, ...grant } }) }],
+  ];
+
+  it.each(holding({ manageRecycleBin: true }))('both tiers refuse manageRecycleBin, as they refuse allowDelete (%s shape)', (_shape, def) => {
+    const bit = { kind: 'delete_transfer', object: 'a' };
+    expect(anchorForbiddenBitOf(def, 'everyone')).toEqual(bit);
+    expect(anchorForbiddenBitOf(def, 'guest')).toEqual(bit);
+    expect(describeAnchorForbiddenBits(def, 'everyone')).toBe("delete/purge/transfer on 'a'");
+  });
+
+  it.each(holding({ allowRestoreOwnDeleted: true }))('allowRestoreOwnDeleted alone stays bindable to everyone (%s shape)', (_shape, def) => {
+    expect(anchorForbiddenBitOf(def, 'everyone')).toBeNull();
+  });
+
+  it.each(holding({ allowPurge: true }))('the retired key allowPurge is not read: it grants nothing (%s shape)', (_shape, def) => {
+    expect(anchorForbiddenBitOf(def, 'everyone')).toBeNull();
   });
 });
