@@ -22,6 +22,7 @@ import {
   RECORD_RESTORED_EVENT,
 } from '@objectstack/spec/data';
 import { ObjectQL } from '../engine.js';
+import { TREE_PARENT_MAX_DEPTH } from '../tree-parent-cycle.js';
 import { relinkedValue } from './restore.js';
 
 type Row = Record<string, unknown>;
@@ -215,6 +216,21 @@ const area = {
   },
 };
 
+/** A hierarchy whose delete takes the branches below with it. */
+const branch = {
+  ...area,
+  name: 'branch',
+  label: 'Branch',
+  fields: { ...area.fields, parent: { ...area.fields.parent, deleteBehavior: 'cascade' } },
+};
+/** A hierarchy of details: a section sits under an account and under another section. */
+const section = {
+  ...area,
+  name: 'section',
+  label: 'Section',
+  fields: { ...area.fields, account: { name: 'account', type: 'master_detail' as const, reference: 'account' } },
+};
+
 interface Dispatch { object: string; operation: string; hasAst: boolean; hasId: boolean }
 
 async function makeEngine(options: { withBin?: boolean } = {}) {
@@ -223,7 +239,7 @@ async function makeEngine(options: { withBin?: boolean } = {}) {
   const driver = makeDriver();
   engine.registerDriver(driver, true);
   await engine.init();
-  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice, area];
+  const objects: any[] = [account, contact, task, customer, order, line, deal, invoice, area, branch, section];
   if (options.withBin !== false) objects.push(bin);
   for (const o of objects) engine.registry.registerObject(o as any, '__test__');
   const dispatches: Dispatch[] = [];
@@ -1021,34 +1037,161 @@ describe('RESTORE_APPROVAL_CANCELLED: the approvals judge, read off the engine s
   });
 });
 
-describe('[#43730] a restore that would close a parent loop', () => {
-  /** b sits under a, a under x. a is deleted, which leaves b on top. */
-  async function deleteMiddle() {
+/**
+ * [#43730, #44008] A restore is judged by the tree as it would leave it, its
+ * rows and its re-links together, before its first write. A driver without
+ * transactions would show a write that was made and undone, so each refusal
+ * also pins that none was made.
+ */
+describe('a restore that would close a parent loop', () => {
+  type Made = Awaited<ReturnType<typeof makeEngine>>;
+  const parentOf = (made: Made, id: string) => made.driver.rowOf('area', id)?.parent ?? null;
+  const move = (made: Made, id: string, parent: string | null) =>
+    made.engine.update('area', { id, parent } as any, { where: { id }, ...ORG1_USER } as any);
+  async function drop(made: Made, id: string, object = 'area') {
+    await made.engine.delete(object, { where: { id }, ...ORG1_USER });
+    return entryOf(made.driver, id).id as string;
+  }
+  async function grow(parents: Record<string, string | null>, object = 'area') {
     const made = await makeEngine();
-    for (const [id, parent] of [['x', null], ['a', 'x'], ['b', 'a']]) {
-      made.driver.seed('area', { id, name: id, parent, organization_id: 'org_1' });
+    for (const [id, parent] of Object.entries(parents)) {
+      made.driver.seed(object, { id, name: id, parent, organization_id: 'org_1' });
     }
-    await made.engine.delete('area', { where: { id: 'a' }, ...ORG1_USER });
-    expect(made.driver.rowOf('area', 'b').parent).toBeNull();
-    return { ...made, entryId: entryOf(made.driver, 'a').id as string };
+    return made;
+  }
+  /** Restores, and answers the refusal's sentence, having pinned its envelope and that nothing was written. */
+  async function refusal(made: Made, entryId: string, options: any = ORG1_USER) {
+    const writes = ['create', 'update', 'delete'].map((verb) => vi.spyOn(made.driver, verb));
+    const entries = entriesOf(made.driver).length;
+    made.published.length = 0;
+    const error: any = await made.engine.restore(entryId, options).then(() => undefined, (e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fields: [expect.objectContaining({ field: 'parent', code: 'invalid_value', label: 'Parent' })],
+    });
+    expect(writes.map((spy) => spy.mock.calls)).toEqual([[], [], []]);
+    expect(entriesOf(made.driver)).toHaveLength(entries);
+    expect(made.published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
+    for (const spy of writes) spy.mockRestore();
+    return error.message as string;
   }
 
-  it('is refused whole: nothing comes back, nothing is re-linked and the entry stays', async () => {
-    const { engine, driver, entryId } = await deleteMiddle();
-    await engine.update('area', { id: 'x', parent: 'b' } as any, { where: { id: 'x' }, ...ORG1_USER } as any);
+  /** b sits under a, a under x. a is deleted, which leaves b on top. */
+  async function deleteMiddle() {
+    const made = await grow({ x: null, a: 'x', b: 'a' });
+    const entryId = await drop(made, 'a');
+    expect(parentOf(made, 'b')).toBeNull();
+    return { made, entryId };
+  }
 
-    await expect(engine.restore(entryId, ORG1_USER)).rejects.toMatchObject({
-      code: 'VALIDATION_FAILED',
-      fields: [expect.objectContaining({ field: 'parent', code: 'invalid_value' })],
-    });
-    expect(driver.rowOf('area', 'a')).toBeUndefined();
-    expect(driver.rowOf('area', 'b').parent).toBeNull();
-    expect(entriesOf(driver)).toHaveLength(1);
+  it('through a re-link: refused as a restore, naming the record, its parent, the loop and what to do', async () => {
+    const { made, entryId } = await deleteMiddle();
+    await move(made, 'x', 'b');
+
+    expect(await refusal(made, entryId)).toBe(
+      "This record cannot be restored: 'a' would come back with 'x' as its Parent, and 'x' would then sit below 'a', "
+      + "which makes a loop ('a' → 'x' → 'b' → 'a'). Change the Parent of 'x' so that it no longer sits below 'a', then restore again.",
+    );
+    await move(made, 'x', null);
+    await made.engine.restore(entryId, ORG1_USER);
+    expect([parentOf(made, 'x'), parentOf(made, 'a'), parentOf(made, 'b')]).toEqual([null, 'x', 'a']);
   });
 
-  it('goes through once the tree leaves room for it', async () => {
-    const { engine, driver, entryId } = await deleteMiddle();
-    await engine.restore(entryId, ORG1_USER);
-    expect([driver.rowOf('area', 'a').parent, driver.rowOf('area', 'b').parent]).toEqual(['x', 'a']);
+  it('through a row alone, with no reference to re-link', async () => {
+    // a sits under p, p under r. a goes, then p, so p's delete clears nothing.
+    const made = await grow({ r: null, p: 'r', a: 'p' });
+    const entryA = await drop(made, 'a');
+    const entryP = await drop(made, 'p');
+    // a is back under a parent that is not there, and r moves under a.
+    await made.engine.restore(entryA, ORG1_USER);
+    await move(made, 'r', 'a');
+
+    expect(await refusal(made, entryP)).toContain("'p' would come back with 'r' as its Parent, and 'r' would then sit below 'p'");
+    expect([parentOf(made, 'r'), parentOf(made, 'a'), made.driver.rowOf('area', 'p')]).toEqual(['a', 'p', undefined]);
+    await move(made, 'r', null);
+    await made.engine.restore(entryP, ORG1_USER);
+    expect([parentOf(made, 'r'), parentOf(made, 'p'), parentOf(made, 'a')]).toEqual([null, 'r', 'p']);
+  });
+
+  it('through a loop stored before the check, between a row and a live record', async () => {
+    const made = await grow({ a: 'b', b: 'a', x: null });
+    const entryId = await drop(made, 'a');
+    expect(await refusal(made, entryId)).toContain("('a' → 'b' → 'a')");
+    // Any other parent for b keeps the restore from re-linking it.
+    await move(made, 'b', 'x');
+    await made.engine.restore(entryId, ORG1_USER);
+    expect([parentOf(made, 'a'), parentOf(made, 'b')]).toEqual(['b', 'x']);
+  });
+
+  it('through a loop stored before the check, wholly in the entry: no change to a live record lets it back', async () => {
+    const made = await grow({ m: 'n', n: 'm' }, 'branch');
+    const entryId = await drop(made, 'm', 'branch');
+    expect(made.driver.rowsOf('branch')).toEqual([]);
+    expect(await refusal(made, entryId)).toBe(
+      "This record cannot be restored: what it would bring back was already in a loop by its Parent when it was deleted ('m' → 'n' → 'm'), "
+      + 'and a restore brings records back as they were. Create them again instead.',
+    );
+
+    const self = await grow({ s: 's' }, 'branch');
+    expect(await refusal(self, await drop(self, 's', 'branch'))).toContain("('s' → 's')");
+  });
+
+  it('is found through a record the restorer may not read, which the refusal does not name', async () => {
+    const { made, entryId } = await deleteMiddle();
+    made.driver.seed('area', { id: 'secret', name: 'secret', parent: 'b', organization_id: 'org_1' });
+    made.driver.seed('area', { id: 'x', name: 'x', parent: 'secret', organization_id: 'org_1' });
+    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.object === 'area' && opCtx.context?.isSystem !== true && Array.isArray(opCtx.result)) {
+        opCtx.result = opCtx.result.filter((r: Row) => r.id !== 'secret');
+      }
+    });
+    const message = await refusal(made, entryId);
+    expect(message).toContain("('a' → 'x' → … → 'b' → 'a')");
+    expect(message).not.toContain('secret');
+  });
+
+  it('is answered before a parent in the recycle bin: restoring that one first would not let this one through', async () => {
+    const made = await makeEngine();
+    made.driver.seed('account', ACME);
+    for (const [id, parent] of [['x', null], ['a', 'x'], ['b', 'a']]) {
+      made.driver.seed('section', { id, account: 'acc1', parent, organization_id: 'org_1' });
+    }
+    const entryId = await drop(made, 'a', 'section');
+    await made.engine.update('section', { id: 'x', parent: 'b' } as any, { where: { id: 'x' }, ...ORG1_USER } as any);
+    for (const id of ['x', 'b']) made.driver.seed('section', { ...made.driver.rowOf('section', id), account: null });
+    await drop(made, 'acc1', 'account');
+    expect(await refusal(made, entryId)).toContain("('a' → 'x' → 'b' → 'a')");
+  });
+
+  it('goes through where the tree leaves room: a parent below nothing, a child moved since, a loop above that it does not join', async () => {
+    const plain = await deleteMiddle();
+    await plain.made.engine.restore(plain.entryId, ORG1_USER);
+    expect([parentOf(plain.made, 'a'), parentOf(plain.made, 'b')]).toEqual(['x', 'a']);
+
+    // b was moved to y since, so it is not re-linked and x may sit below it.
+    const moved = await deleteMiddle();
+    moved.made.driver.seed('area', { id: 'y', name: 'y', parent: null, organization_id: 'org_1' });
+    await move(moved.made, 'b', 'y');
+    await move(moved.made, 'x', 'b');
+    await moved.made.engine.restore(moved.entryId, ORG1_USER);
+    expect([parentOf(moved.made, 'a'), parentOf(moved.made, 'b'), parentOf(moved.made, 'x')]).toEqual(['x', 'y', 'b']);
+
+    const above = await grow({ p: 'q', q: 'p', a: 'p' });
+    await above.engine.restore(await drop(above, 'a'), ORG1_USER);
+    expect(parentOf(above, 'a')).toBe('p');
+  });
+
+  it('brings a whole subtree back, each row under the one above it', async () => {
+    const made = await grow({ top: null, m: 'top', n: 'm', o: 'n' }, 'branch');
+    const result = await made.engine.restore(await drop(made, 'm', 'branch'), ORG1_USER);
+    expect(result!.rows.map((r) => r.id)).toEqual(['m', 'n', 'o']);
+    expect(['m', 'n', 'o'].map((id) => made.driver.rowOf('branch', id).parent)).toEqual(['top', 'm', 'n']);
+  });
+
+  it('refuses a chain it cannot check within the bound', async () => {
+    const chain = Array.from({ length: TREE_PARENT_MAX_DEPTH + 1 }, (_, i) => [`n${i}`, `n${i + 1}`]);
+    const made = await grow({ ...Object.fromEntries(chain), a: 'n0' });
+    expect(await refusal(made, await drop(made, 'a'))).toContain(`more than ${TREE_PARENT_MAX_DEPTH} levels deep`);
   });
 });

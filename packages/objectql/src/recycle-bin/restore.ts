@@ -34,8 +34,9 @@
  *
  * Every row of the entry comes back, the master first and its details after it
  * in the order the snapshot lists them, or none does. A restore that would
- * write something it should not refuses BEFORE it writes, with one of the 409
- * codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`), and the entry stays:
+ * write something it should not refuses BEFORE it writes, and the entry stays.
+ * One reason is answered as the write doors answer it (below); each other one
+ * is one of the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
  *
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
@@ -59,6 +60,18 @@
  *     where the caller cannot read (a `unique: 'global'` field across
  *     organizations) is refused by the store's own constraint at the write, and
  *     that violation is answered with the same code.
+ *
+ * [#44008] The one that is not a 409 is a loop: a row that would come back
+ * below itself through a `tree` field is refused `400 VALIDATION_FAILED`, one
+ * `invalid_value` on the field, as an edit that closes a loop is
+ * (`tree-parent-cycle.ts`), in a restore's own words. The entry's rows and its
+ * re-links are judged together, as the restore would leave them: a row alone
+ * can close one (its parent moved below a record that still names the row), and
+ * so can a re-link. A loop that was stored when the rows were deleted is
+ * refused the same way, never repaired. Nothing is locked between this check
+ * and the writes, so each re-link is judged once more, by `engine.update`; a
+ * record moved in between, or by a hook of that update, is refused there in the
+ * edit's words, and the restore undone.
  *
  * The writes then run in one unit of work: in one transaction when every
  * object involved is stored by the bin's driver, and otherwise with each write
@@ -93,6 +106,7 @@ import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-
 import { displayLabels } from '../duplicate-record-error.js';
 import type { ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
+import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 
 /**
@@ -519,7 +533,7 @@ export async function restoreRecycleBinEntry(
   return await this.executeWithMiddleware(opCtx, async () => {
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
-    await judgeRestore.call(this, id, snapshot.rows, instantOf(entry.deleted_at), opCtx.context);
+    await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
     const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, opCtx.context);
 
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
@@ -569,7 +583,9 @@ function instantOf(value: unknown): string | undefined {
  * approval cancelled, parent purged, id or unique value taken), and only then is a parent that is
  * in the bin answered: `RESTORE_PARENT_IN_RECYCLE_BIN` tells the caller that
  * restoring another entry first lets this one through, which is false while a
- * permanent reason stands, so it never hides one.
+ * permanent reason stands, so it never hides one. A parent loop is judged
+ * between the two: a person can open one by moving a record, but restoring
+ * another entry does not.
  *
  * The parents that are neither live nor in this entry are collected across
  * every row and field first, and the bin is asked about all of them at once
@@ -580,6 +596,7 @@ async function judgeRestore(
   this: RecycleBinRestoreHost,
   entryId: string,
   rows: RecycleBinSnapshotRow[],
+  clearedReferences: RecycleBinClearedReference[],
   deletedAt: string | undefined,
   context: ExecutionContext | undefined,
 ): Promise<void> {
@@ -656,15 +673,73 @@ async function judgeRestore(
   //    through another door. Judged before anything is written; a restore in
   //    a system context passes.
   await judgeClosedStateRestore.call(this, liveParents, context);
-  if (missing.length === 0) return;
   // 4. The bin, asked once about every missing parent: one not held is purged
   //    (permanent); then, nothing permanent standing, one held is the reason.
-  const heldBy = await parentEntriesOf.call(this, [...missingParents.values()], entryId, context);
+  const heldBy = missing.length === 0 ? new Map<string, string>() : await parentEntriesOf.call(this, [...missingParents.values()], entryId, context);
   for (const m of missing) {
     if (!heldBy.has(keyOf(m.parent.object, m.parent.id))) throw parentPurgedRefusal(entryId, m.row, m.field, m.parent);
   }
+  await judgeParentLoops.call(this, rows, clearedReferences, context);
+  if (missing.length === 0) return;
   const first = missing[0];
   throw parentInRecycleBinRefusal(entryId, first.row, first.field, first.parent, heldBy.get(keyOf(first.parent.object, first.parent.id))!);
+}
+
+/**
+ * [#44008] Refuse a restore that would put a record below itself through a
+ * `tree` field, judged on the rows and the re-links together
+ * (`TreeParentGuard.judgeRestore`). Read through the driver, as the writes go:
+ * a record the caller may not read still closes a loop.
+ */
+async function judgeParentLoops(
+  this: RecycleBinRestoreHost,
+  rows: RecycleBinSnapshotRow[],
+  clearedReferences: RecycleBinClearedReference[],
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  for (const object of new Set(rows.map((r) => r.object))) {
+    const schema = this._registry.getObject(object);
+    const driver = this.getDriver(object);
+    const driverOptions = this.buildDriverOptions(object, context);
+    const guard = treeParentGuard(
+      schema as Parameters<typeof treeParentGuard>[0],
+      async (_object, { where, fields, limit }) => (await driver.find(object, { object, where, fields, limit }, driverOptions)) ?? [],
+      context,
+      this.validationMessageContext(object, context),
+    );
+    if (!guard) continue;
+    // A `tree` field names its own object, so only that object's references count.
+    const relinks: TreeRelink[] = [];
+    for (const ref of clearedReferences) {
+      if (ref.object !== object || fieldsOf(schema)[ref.field]?.type !== 'tree') continue;
+      const relink = await pendingRelink.call(this, ref, driverOptions);
+      if (relink) relinks.push({ id: ref.id, field: ref.field, parent: relink.next });
+    }
+    await guard.judgeRestore(rows.filter((r) => r.object === object), relinks);
+  }
+}
+
+/**
+ * What re-linking `ref` would write now: the value the field holds and the one
+ * it gets, or `undefined` when the restore leaves it as it is (the object or
+ * the row is gone, or the reference was changed since, {@link relinkedValue}).
+ */
+async function pendingRelink(
+  this: RecycleBinRestoreHost,
+  ref: RecycleBinClearedReference,
+  driverOptions: unknown,
+): Promise<{ previous: unknown; next: unknown } | undefined> {
+  const schema = this._registry.getObject(ref.object);
+  if (!schema) return undefined;
+  const live = ((await this.getDriver(ref.object).find(
+    ref.object,
+    { object: ref.object, where: { id: ref.id }, fields: ['id', ref.field], limit: 1 },
+    driverOptions,
+  )) ?? []) as Array<Record<string, unknown>>;
+  if (live.length === 0) return undefined;
+  const previous = live[0][ref.field];
+  const next = relinkedValue(fieldsOf(schema)[ref.field], previous, ref.value);
+  return next === undefined ? undefined : { previous, next };
 }
 
 /** How many entries one page of {@link parentEntriesOf}'s snapshot walk reads. */
@@ -794,15 +869,9 @@ async function writeBack(
         const field = fieldsOf(schema)[ref.field];
         const driver = this.getDriver(ref.object);
         const driverOptions = this.buildDriverOptions(ref.object, writeContext);
-        const live = ((await driver.find(
-          ref.object,
-          { object: ref.object, where: { id: ref.id }, fields: ['id', ref.field], limit: 1 },
-          driverOptions,
-        )) ?? []) as Array<Record<string, unknown>>;
-        if (live.length === 0) continue;
-        const previous = live[0][ref.field];
-        const next = relinkedValue(field, previous, ref.value);
-        if (next === undefined) continue;
+        const pending = await pendingRelink.call(this, ref, driverOptions);
+        if (!pending) continue;
+        const { previous, next } = pending;
         // The re-link is the engine's referential write, the inverse of the
         // delete walk's `set_null` clear, so it rides the same module-private
         // channel (`REFERENTIAL_CLEAR_OPTION`): `update()` leaves exactly this
