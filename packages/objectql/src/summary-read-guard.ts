@@ -153,7 +153,8 @@ export function summaryReadRefusal(
   };
   if (typeof child !== 'string' || typeof fn !== 'string') return unjudged('field', 'its object and function are not names');
   if (relationshipField && typeof relationshipField !== 'string') return unjudged('relationshipField', 'it is not a name');
-  if (fn !== 'count' && field && typeof field !== 'string') return unjudged('field', 'it is not a name');
+  const readsField = fn !== 'count' && field !== undefined && field !== null;
+  if (readsField && typeof field !== 'string') return unjudged('field', 'it is not a name');
   let failedRead: { error: unknown } | undefined;
   const read = (name: string) => {
     try {
@@ -197,7 +198,7 @@ export function summaryReadRefusal(
 
   const reads = [
     ...(key === undefined ? [] : [{ key: 'relationshipField' as const, object: child, column: column(key) }]),
-    ...(fn === 'count' || field === undefined || field === null ? [] : [{ key: 'field' as const, object: child, column: column(field as string) }]),
+    ...(readsField ? [{ key: 'field' as const, object: child, column: column(field as string) }] : []),
     ...(isPlainRecord(filter) ? filterReadsOf(filterConditionsOf(child, filter, schemaOf)) : []).map((name) => ({ key: 'filter' as const, ...name })),
   ];
   for (const { key: place, object, column: name } of reads) {

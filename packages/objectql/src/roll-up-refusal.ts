@@ -22,9 +22,8 @@
  *    (`crossFieldComparisonVerdict`), and the filter passes the doors every
  *    `where` passes ({@link judgeWhereAdmission}).
  *
- * The filter is read by the walk of the internal-column guard
- * ({@link collectFilterReads}), so the two cannot disagree about which names a
- * filter reads. A child object nobody registered is not judged: nothing
+ * The names of the filter are the engine's own reading of it for a roll-up
+ * ({@link filterReadsOf}), each on the object it is read on. A child object nobody registered is not judged: nothing
  * recomputes the roll-up. No I/O, and nothing of a row is read.
  */
 

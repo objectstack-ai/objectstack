@@ -76,6 +76,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['a filter key the child does not have', { filter: { nope: 1 } }, 'filter', 'nope'],
     ['a filter key the related object does not have', { filter: { person_id: { nope: 1 } } }, 'filter', 'nope'],
     ['a filter that cannot be read', { filter: 'place' as never }, 'filter', undefined],
+    ['a comparison two relations away with a column only the nearer one has', { filter: { visit_id: { person_id: { email: { $eq: { $field: 'place' } } } } } }, 'filter', 'place'],
     ['a dotted filter key', { filter: { 'person_id.email': 'a' } }, 'filter', undefined],
     ['a formula as a filter key', { filter: { long: true } }, 'filter', undefined],
     ['an operator there is none of', { filter: { person_id: { email: { $near: 'a' } } } }, 'filter', undefined],

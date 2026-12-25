@@ -107,10 +107,11 @@ describe('a roll-up names no column the platform never returns: the engine', () 
 
   it('refuses a name that is not a string, for it cannot be judged', () => {
     const { computed, errors } = engineOf(line, order({
-      keyed: over({ relationshipField: ['mark'] }), summed: over({ function: 'sum', field: ['rank'] }), all: over({}),
+      keyed: over({ relationshipField: ['mark'] }), summed: over({ function: 'sum', field: ['rank'] }),
+      zero: over({ function: 'sum', field: 0 }), no: over({ function: 'max', field: false }), all: over({}),
     }));
     expect(computed()).toEqual(['all']);
-    expect(errors).toEqual([expect.stringContaining('cannot be told'), expect.stringContaining('cannot be told')]);
+    expect(errors).toEqual(Array.from({ length: 4 }, () => expect.stringContaining('cannot be told')));
   });
 
   it('judges the parent reference the engine reads through: the authored link, not the first one', () => {
