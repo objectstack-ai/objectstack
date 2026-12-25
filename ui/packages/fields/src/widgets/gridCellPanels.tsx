@@ -239,6 +239,15 @@ export interface GridPanelCellProps<V> {
 }
 
 /**
+ * Draws a panel's face only where the panel is drawn. A closed cell renders
+ * nothing of it, so the face's own work (a unit cell names every unit of the
+ * catalog, objectstack#44856) is not done for each line of the grid.
+ */
+function PanelFace({ draw }: { draw: () => React.ReactNode }) {
+  return <>{draw()}</>;
+}
+
+/**
  * A cell whose editor is a widget's own in-cell face (objectstack#36043), the
  * face the main list's cell editor draws: a click, Enter, Space, F2 or
  * Alt+ArrowDown opens it in a panel under the cell, which keeps drawing its
@@ -357,15 +366,19 @@ export function GridPanelCell<V>({
           (neighbourTabbable(trigger, e.shiftKey) ?? trigger).focus();
         }}
       >
-        {children({
-          draft,
-          setDraft,
-          initialQuery,
-          commit: () => {
-            close(true);
-            triggerRef.current?.focus();
-          },
-        })}
+        <PanelFace
+          draw={() =>
+            children({
+              draft,
+              setDraft,
+              initialQuery,
+              commit: () => {
+                close(true);
+                triggerRef.current?.focus();
+              },
+            })
+          }
+        />
       </PopoverContent>
     </Popover>
   );

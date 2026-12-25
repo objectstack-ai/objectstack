@@ -18,6 +18,7 @@ import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
 import { isRightToLeft, startEdgeX } from './dataTableDirection';
+import { rowSurfaceText } from './dataTableRowText';
 import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
@@ -5133,6 +5134,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   const rowHasChanges = rowPending !== undefined;
                   const rowChanges = rowPending?.changes || {};
                   const rowCellErrors = cellErrors.get(rowKey);
+                  const rowInlineStyle = rowStyle ? rowStyle(row, rowIndex) : undefined;
                   
                   return (
                     // objectstack#27545 — the row of the record a pane beside
@@ -5164,9 +5166,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
                         !selectFirst && schema.onRowClick && "cursor-pointer",
                         // objectstack#35685 — the select-first model marks the cell, never the row.
+                        rowSurfaceText(rowInlineStyle),
                         rowClassName && rowClassName(row, rowIndex)
                       )}
-                      style={rowStyle ? rowStyle(row, rowIndex) : undefined}
+                      style={rowInlineStyle}
                       // objectstack#28434 — the row context menu: a
                       // right-click, the context-menu key or Shift+F10 on a
                       // focused row (see `openRowContextMenu`).
