@@ -4,6 +4,7 @@
 '@objectstack/objectql': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/plugin-security': patch
+'@objectstack/plugin-auth': patch
 '@objectstack/mcp': patch
 '@objectstack/runtime': patch
 ---
@@ -53,6 +54,10 @@ it is caught before deploy.
   (`OBJECT_NOT_FOUND` / 404). A route that names its object in its own
   declaration, such as a custom endpoint, is unaffected. The refusal is one
   shared check (`@objectstack/core`) both MCP transports raise.
+- The sign-in adapter (`@objectstack/plugin-auth`) names the sort column as the
+  object declares it: a read whose sort key comes from the auth library is
+  ordered by the column the object's schema maps that key to, so it names a
+  declared field like every other read.
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
