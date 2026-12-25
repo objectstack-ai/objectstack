@@ -911,6 +911,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大ファイルサイズ",
         helpText: "許可する最大ファイルサイズ（バイト単位の正の整数）。書き込み時にサーバー側で保存済みのファイルサイズと照合します。サイズが記録されていないファイルは判定対象になりません。"
       },
+      requiredParts: {
+        label: "必須の住所項目",
+        helpText: "住所のうち入力が必要な項目: 番地、市区町村、都道府県、郵便番号、国。フィールド自体が必須でなければ、住所全体を空のままにできます。いずれかの項目を入力した場合、またはフィールドが必須の場合は、ここで選んだ項目をすべて入力する必要があります。未設定: いずれか 1 項目の入力で足ります。"
+      },
       accept: {
         label: "許可するファイル形式",
         helpText: "アップロードを許可する形式。MIME タイプ、type/* ワイルドカード、または .ext 拡張子で指定します（例：image/*、.pdf）。ファイルピッカーに渡され、書き込み時にサーバー側で保存済みのファイルと照合して再チェックされます。未設定の場合はすべての形式を許可します。"
@@ -3213,7 +3217,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "フロー ID と開始方法。"
+        description: "フローの名前と用途。"
       },
       canvas: {
         label: "キャンバス",

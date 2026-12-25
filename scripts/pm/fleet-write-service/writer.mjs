@@ -4,7 +4,7 @@
  * fleet-write-service/writer — the one queue every write of the service goes through, a Durable Object.
  *
  * One object for the whole fleet (`WRITER_NAME`), so one place decides order, pace and "was this request done before".
- * It runs only with an App key and the mode `trial` or `write` (`writes`); without them the service records, as in step 1, and what
+ * It runs only with an App key and a mode that writes (`writes`); without them the service records, as in step 1, and what
  * this object still holds is closed with zero writes (`standDown`).
  *
  * ## The life of a request
@@ -31,9 +31,9 @@
  */
 
 import { judgeRelayAge, neverStartedAfterMs } from '../fleet-write/dead-letter.mjs';
-import { CONTENT_CREATING_OPS, strokePacing } from '../fleet-write/dispatch.mjs';
+import { CONTENT_CREATING_OPS, relayAnnotationMessage, strokePacing } from '../fleet-write/dispatch.mjs';
 import { executeFleetWrite } from '../fleet-write/execute.mjs';
-import { SERVICE_LIMIT_MS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, SAYS, answerName, serviceTakes, statusId } from '../fleet-write/service-route.mjs';
+import { ALL_SERVICE_OPS, PRIVATE_STAYS, ROUTE_ENV, SERVICE_LIMIT_MS, SERVICE_OPS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, SAYS, answerName, needsPublic, serviceTakes, statusId, takesText } from '../fleet-write/service-route.mjs';
 import { validatePayload } from '../fleet-write/validate.mjs';
 import { createGitHub, githubFetch } from './github.mjs';
 import { createPace } from './pace.mjs';
@@ -43,7 +43,9 @@ export const WRITER_NAME = 'fleet';
 export const MODE_WRITE = 'write';
 /** Writes like `write`, for the seats that ask for the service alone (`service-route.mjs`). */
 export const MODE_TRIAL = 'trial';
-export const WRITING_MODES = Object.freeze([MODE_TRIAL, MODE_WRITE]);
+/** Writes like `write`, and takes `ALL_SERVICE_OPS`. */
+export const MODE_WRITE_ALL = 'write-all';
+export const WRITING_MODES = Object.freeze([MODE_TRIAL, MODE_WRITE, MODE_WRITE_ALL]);
 /** The service says it is writing only while deliveries arrive: with the App's webhook off it falls silent by itself. */
 export const DELIVERY_FRESH_MS = 15 * 60_000;
 export const KEEP_MS = 7 * 24 * 60 * 60_000;
@@ -73,18 +75,23 @@ const TABLES = [
 
 export const writes = (env) => WRITING_MODES.includes(env.FLEET_WRITE_SERVICE_MODE) && Boolean(env.OS_FLEET_PRIVATE_KEY && env.OS_FLEET_APP_ID && env.WRITER);
 
+const opsOf = (env) => (env.FLEET_WRITE_SERVICE_MODE === MODE_WRITE_ALL ? ALL_SERVICE_OPS : SERVICE_OPS);
+
 /** How many of a payload's actions create content, in GitHub's sense of its hourly limit. */
 export const contentOf = (payload) => (Array.isArray(payload?.actions) ? payload.actions.filter((action) => CONTENT_CREATING_OPS.includes(action?.op)).length : 0);
 const outcome = (conclusion, title, summary = title) => ({ conclusion, title, summary });
 const interrupted = (why) => outcome('timed_out', 'interrupted: read the target before any resend', `${why}, so some of its writes may have landed. It is not run again. Read the target first.`);
 
-/** Why the service will not write this payload, or `null`. ⛔ Never quotes it. */
-function refusalOf(payload, nowMs) {
+/** What the seat reads of a run: the number of each card it made, as the relay annotates it (`serviceAnnotations`), and the relay's summary. */
+const summaryOf = ({ annotations = [], summary }) => (annotations.length > 0 ? `${annotations.map(relayAnnotationMessage).join('\n')}\n\n${summary}` : summary);
+
+/** Why a service that takes `ops` will not write this payload, or `null`. ⛔ Never quotes it. */
+function refusalOf(payload, ops, nowMs) {
   try {
     const judged = validatePayload(payload, { nowMs });
     if (!judged.ok) return `${judged.errors.length} problem(s)`;
     if (payload.dead_letter_ms !== SERVICE_LIMIT_MS) return `the stroke must declare the service's age limit, ${SERVICE_LIMIT_MS} ms`;
-    return serviceTakes(payload, strokePacing(payload)) ? null : 'the service does not take this stroke';
+    return serviceTakes(payload, strokePacing(payload), ops) ? null : 'the service does not take this stroke';
   } catch {
     return 'the payload could not be judged';
   }
@@ -115,14 +122,16 @@ export class FleetWriter {
     if (body.origin) this.meta.set('origin', body.origin);
     // A relay request is executed by the relay: here it is a count to pace around, and a sign that deliveries arrive.
     if (pathname === '/relay') this.pace.countContent(body.content);
-    else this.accept(body);
+    else await this.accept(body);
     await this.wake(this.now());
     return Response.json({});
   }
 
-  accept({ requestId, sender, payload }) {
+  /** ⛔ Judged before it is stored: of a stroke the service does not take, no text is kept. */
+  async accept({ requestId, sender, payload }) {
     const at = this.now();
-    const refusal = refusalOf(payload, at);
+    let refusal = refusalOf(payload, opsOf(this.env), at);
+    if (!refusal && needsPublic(payload) && !(await this.github.isPublic(payload.repo))) refusal = `${PRIVATE_STAYS} (send it again with ${ROUTE_ENV}=relay)`;
     const stored = this.sql(
       "INSERT INTO requests (request_id, state, sender, payload, content, received_at, due_at) VALUES (?, 'pending', ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING RETURNING request_id",
       requestId, sender, refusal ? null : JSON.stringify(payload), refusal ? 0 : contentOf(payload), at, at,
@@ -218,19 +227,28 @@ export class FleetWriter {
   }
 
   async handle(row) {
-    const { request_id: id, sender } = row;
+    const { request_id: id } = row;
     const late = this.tooLate(row);
     if (late) return this.finish(id, late);
     const payload = JSON.parse(row.payload);
 
-    let checkId;
     let token;
     try {
-      token = await this.github.writeToken(payload.repo);
+      token = await this.github.writeToken(payload);
     } catch (error) {
       if (error.final) return this.finish(id, outcome('failure', `GitHub gives the service no token for the target (HTTP ${error.status}): zero writes`));
       return void this.sql('UPDATE requests SET due_at = ? WHERE request_id = ?', this.retryAt(), id);
     }
+    try {
+      return await this.strokeWith(token, payload, row);
+    } finally {
+      await this.github.release(token);
+    }
+  }
+
+  async strokeWith(token, payload, row) {
+    const { request_id: id, sender } = row;
+    let checkId;
     try {
       // One made just before a restart is used, not joined by a second.
       checkId = row.check_id ?? (await this.makeCheck(row, { status: 'in_progress', started_at: new Date(this.now()).toISOString() }));
@@ -246,12 +264,12 @@ export class FleetWriter {
     await this.storage.sync();
     this.pace.countContent(row.content);
     const run = await executeFleetWrite({ payload, sender, token }, { fetch: this.fetchImpl, pace: { pacer: this.pace.pacer }, sleep: this.sleep, now: this.now, log: () => {} });
-    if (run.exit === 0) return this.finish(id, outcome('success', 'written', run.summary));
+    if (run.exit === 0) return this.finish(id, outcome('success', 'written', summaryOf(run)));
     if (run.rows.some(({ status }) => status === 0 || status >= 500)) {
       const cut = interrupted('GitHub gave no answer, or a server error, to a write of this stroke');
-      return this.finish(id, { ...cut, summary: `${cut.summary}\n\n${run.summary}` });
+      return this.finish(id, { ...cut, summary: `${cut.summary}\n\n${summaryOf(run)}` });
     }
-    return this.finish(id, outcome('failure', `failed (exit ${run.exit}): ${run.rows.length === 0 ? 'zero writes' : 'the summary names what landed'}`, run.summary));
+    return this.finish(id, outcome('failure', `failed (exit ${run.exit}): ${run.rows.length === 0 ? 'zero writes' : 'the summary names what landed'}`, summaryOf(run)));
   }
 
   /** `tried` is stored first: whoever tries again, after a restart too, looks before making a second one. */
@@ -297,17 +315,19 @@ export class FleetWriter {
     const at = this.now();
     const said = this.meta.get('status') === MODE_WRITE;
     const writing = this.canWrite();
-    const waits = at < Number(this.meta.get('status_due'));
+    // The first look after a deploy says at once what the new version does: its mode may have changed.
+    const waits = at < Number(this.meta.get('status_due')) && this.meta.get('status_deploy') === String(this.env.FLEET_WRITE_SERVICE_DEPLOY);
     if (waits && Number(this.meta.get('status_failed')) > 0) return;
     if (writing ? said && waits : !said) return;
     // No seat believes a status this old any more, so there is nothing left to take back.
     if (!writing && at - Number(this.meta.get('status_at')) > STATUS_FRESH_MS) return void this.meta.set('status', 'idle');
+    this.meta.set('status_deploy', this.env.FLEET_WRITE_SERVICE_DEPLOY);
     const fields = {
       status: 'completed',
       conclusion: 'neutral',
       external_id: statusId(!writing ? SAYS.idle : this.env.FLEET_WRITE_SERVICE_MODE === MODE_TRIAL ? SAYS.trial : SAYS.writing, at),
       details_url: `${this.meta.get('origin')}/version`,
-      output: { title: !writing ? 'not writing' : this.env.FLEET_WRITE_SERVICE_MODE === MODE_TRIAL ? 'writing, on trial' : 'writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.` },
+      output: { title: !writing ? 'not writing' : this.env.FLEET_WRITE_SERVICE_MODE === MODE_TRIAL ? 'writing, on trial' : 'writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.`, text: takesText(opsOf(this.env)) },
     };
     try {
       let id = Number(this.meta.get('status_check')) || null;

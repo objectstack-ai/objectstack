@@ -911,6 +911,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "最大檔案大小",
         helpText: "允許的最大檔案大小，單位為位元組（正整數）。寫入時在伺服器端依已記錄的檔案大小驗證——沒有記錄大小的檔案不會被它攔下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必須填寫的部分：街道、城市、省 / 州、郵遞區號、國家 / 地區。除非欄位本身必填，否則整個地址仍可留空；只要填寫了任一部分，或欄位本身必填，這裡選取的每一部分都必須填寫。未設定：填寫任一部分即可。"
+      },
       accept: {
         label: "允許的檔案類型",
         helpText: "允許上傳的類型，可寫 MIME 類型、type/* 萬用字元或 .ext 字尾（例如 image/*、.pdf）。提供給檔案選擇器，並在寫入時於伺服器端對照已儲存的檔案再次檢查。未設定：任何類型。"
@@ -3213,7 +3217,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     sections: {
       basics: {
         label: "基礎資訊",
-        description: "流程識別資訊與啟動方式"
+        description: "流程的名稱和用途"
       },
       canvas: {
         label: "畫布",

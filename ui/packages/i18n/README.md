@@ -552,7 +552,10 @@ and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 
 `setupAccess.*` holds the words of Setup's access pages, one sub-group per
 surface. `setupAccess.positions.*` (the positions list, a position's page and
-its dialogs) and `setupAccess.members.*` (its Members tab) live in
+its dialogs), `setupAccess.members.*` (its Members tab),
+`setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
+line) and `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
+save really affects) live in
 [`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
 reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
 like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's

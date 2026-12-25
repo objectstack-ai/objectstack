@@ -911,6 +911,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tamanho máximo",
         helpText: "Tamanho máximo permitido do arquivo em BYTES (inteiro positivo). Aplicado no servidor na gravação contra o tamanho do arquivo armazenado — um arquivo sem tamanho registrado não pode falhar nesta verificação."
       },
+      requiredParts: {
+        label: "Partes obrigatórias",
+        helpText: "Partes do endereço que devem ser preenchidas: rua, cidade, estado / província, CEP / código postal, país. Um endereço sem nenhuma parte preenchida continua permitido, a menos que o campo seja obrigatório; assim que uma parte é preenchida, ou se o campo é obrigatório, todas as partes escolhidas aqui devem ser preenchidas. Não definido: qualquer parte basta."
+      },
       accept: {
         label: "Aceitar",
         helpText: "Tipos de envio permitidos, como tipos MIME, curingas tipo/* ou sufixos .ext (por exemplo image/*, .pdf). Oferecidos ao seletor de arquivos e verificados de novo no servidor na gravação contra o arquivo armazenado. Não definido: qualquer tipo."
@@ -3213,7 +3217,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Informações básicas",
-        description: "Identidade do fluxo e como ele começa."
+        description: "Como o fluxo se chama e para que serve."
       },
       canvas: {
         label: "Tela",

@@ -911,6 +911,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "최대 크기",
         helpText: "허용되는 최대 파일 크기(바이트, 양의 정수)입니다. 쓰기 시 저장된 파일 크기에 대해 서버에서 강제됩니다. 크기가 기록되지 않은 파일은 이 검사에 실패하지 않습니다."
       },
+      requiredParts: {
+        label: "필수 주소 항목",
+        helpText: "주소에서 반드시 입력해야 하는 항목: 도로명, 시/군/구, 시/도, 우편번호, 국가. 필드 자체가 필수가 아니면 주소 전체를 비워 둘 수 있습니다. 한 항목이라도 입력하거나 필드가 필수이면 여기서 선택한 항목을 모두 입력해야 합니다. 설정하지 않으면 한 항목만 입력해도 됩니다."
+      },
       accept: {
         label: "허용 형식",
         helpText: "허용되는 업로드 유형으로, MIME 유형, type/* 와일드카드 또는 .ext 접미사(예: image/*, .pdf)입니다. 파일 선택기에 제공되며 쓰기 시 저장된 파일에 대해 서버에서 다시 확인합니다. 설정하지 않으면 모든 유형이 허용됩니다."
@@ -3213,7 +3217,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "기본 정보",
-        description: "플로우 ID와 시작 방식."
+        description: "플로우의 이름과 용도."
       },
       canvas: {
         label: "캔버스",

@@ -31,6 +31,7 @@
  * (objectstack#39930): a page that names no flow never asks for them.
  */
 
+import { getI18n } from 'react-i18next';
 import { platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle, TranslationData } from '@objectstack/spec/system';
 
@@ -50,6 +51,16 @@ export interface TranslationResourceReader {
    * locale is never fetched, and its rows stay out of the bundle.
    */
   addResourceBundle?: (lng: string, ns: string, resources: unknown, deep?: boolean, overwrite?: boolean) => unknown;
+}
+
+/**
+ * The i18next instance react-i18next holds, as the reader the functions below
+ * take: for a caller outside a component, which has no hook to read it from.
+ * `undefined` when the host initialised none, and then a flow keeps its
+ * authored label.
+ */
+export function activeTranslationResources(): TranslationResourceReader | undefined {
+  return getI18n() as TranslationResourceReader | undefined;
 }
 
 /**

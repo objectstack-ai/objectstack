@@ -225,6 +225,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'options.kind': { label: '类型' },
       reference: { label: '引用对象' },
       referenceNameVisible: { label: '不可读时显示名称' },
+      requiredParts: { label: '必填的地址部分' },
       deleteBehavior: { label: '删除行为' },
       relatedListFilter: { label: '关联列表筛选' },
       displayField: { label: '候选项标题字段' },

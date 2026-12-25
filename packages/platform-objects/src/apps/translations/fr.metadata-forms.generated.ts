@@ -911,6 +911,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Taille maximale",
         helpText: "Taille de fichier maximale autorisée en OCTETS (entier positif). Appliquée côté serveur à l’écriture par rapport à la taille du fichier stocké — un fichier sans taille enregistrée ne peut pas la dépasser."
       },
+      requiredParts: {
+        label: "Parties obligatoires",
+        helpText: "Parties de l'adresse à remplir : rue, ville, état ou province, code postal, pays. Une adresse entièrement vide reste acceptée sauf si le champ est obligatoire ; dès qu'une partie est remplie, ou si le champ est obligatoire, toutes les parties choisies ici doivent l'être. Non défini : une partie quelconque suffit."
+      },
       accept: {
         label: "Types acceptés",
         helpText: "Types de fichiers autorisés au téléversement, sous forme de types MIME, de jokers type/* ou de suffixes .ext (par ex. image/*, .pdf). Proposés au sélecteur de fichiers et revérifiés côté serveur à l’écriture par rapport au fichier stocké. Non défini : tout type."
@@ -3213,7 +3217,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Informations de base",
-        description: "Identité du flux et manière dont il démarre."
+        description: "Nom du flux et à quoi il sert."
       },
       canvas: {
         label: "Canevas",

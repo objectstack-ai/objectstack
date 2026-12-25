@@ -271,6 +271,11 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'a federated master declines the line probe, so no subquery is compiled against it; it reads no row',
   },
+  // [#45182] The references of a multi-row insert, read in batches.
+  'reference-check-batch.ts#readBatches :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated target is not read in a batch, so each reference to it is asked by the single check; it reads no row',
+  },
   // [latest per group] A federated object refuses the one-row-per-group read
   // before anything is read, so no window is compiled against its remote table.
   'latest-per.ts#latestPerRegistryRefusal :: isFederatedObject()': {

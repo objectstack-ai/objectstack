@@ -2572,6 +2572,13 @@ async function applyRecordAttribution(
       delegatorComposed +
       '. No master is consulted for it.'
     : undefined;
+  // [#44501] The read door returns it, and a pending approval step waits on the
+  // principal for it: that alone admits it, whether or not they can read its
+  // master. Narration only, as the arm above is.
+  const masterReadApprovalAdmits: string | undefined = masterReadOrFault === false && approvalRequests.length > 0
+    ? `Read is granted via approval request ${approvalRequests.join(', ')}, whether or not the principal can read the ` +
+      "record's master: the principal is on its pending step's slate or holds the override, and the grant ends when the step resolves."
+    : undefined;
   // One master leg per verb: the write check for a by-id write, the read
   // door's master scope for a read. At most one of the two is ever asked.
   const masterLegRefusal = masterRefusal ?? masterReadRefusal;
@@ -2648,7 +2655,7 @@ async function applyRecordAttribution(
       rules: shareRules,
       // A fault is only ever recorded against an existing record, and the
       // master leg [ADR-0055] is only ever asked of one.
-      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadNullArmAdmits ?? (!recordExists
+      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
         ? 'Record not found; sharing not evaluated.'
         : owd.effect !== 'private'
           ? 'Baseline is not private — sharing adds nothing beyond it for this record.'

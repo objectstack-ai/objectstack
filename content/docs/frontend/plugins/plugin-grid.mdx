@@ -377,7 +377,9 @@ passes one `rowAdornment` that draws both.
 
 On a phone, and wherever a host asks for the card view, each row is a card. Its
 title is the object's declared `nameField`, whether or not a column shows it, or
-the field a host names with `cardTitleField`. When the object has no name of its
+the field a host names with `cardTitleField`. A title field that points at a
+record is drawn as that record's name, and a choice field as its option's label
+in the reader's language, as the table cell draws them. When the object has no name of its
 own (it declares none, or its name field is `id`), the first shown column titles
 the card, drawn as its table cell is, and is not repeated below; an `id` column
 counts last, so it titles the card only when nothing else is shown. Such a title
