@@ -727,9 +727,7 @@
             "\"type\": \"user\"",
             "Field.user(",
             "defineObjectExtension(",
-            "extend: 'sys_user'",
-            "extend: \"sys_user\"",
-            "\"extend\": \"sys_user\""
+            "com.objectstack.organization-customization"
           ],
           [
             "kernel",
@@ -740,7 +738,9 @@
         ],
         "must_not_contain": [
           "ObjectSchema.create({ name: 'sys_user'",
-          "ObjectSchema.create({ name: \"sys_user\""
+          "ObjectSchema.create({ name: \"sys_user\"",
+          "ObjectSchema.create({\n  name: 'sys_user'",
+          "ObjectSchema.create({\n  name: \"sys_user\""
         ]
       }
     },
