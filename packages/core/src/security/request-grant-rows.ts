@@ -42,15 +42,17 @@
  *
  * ## When a held row is served: only while a fresh read would agree
  *
- *  - **No write to a grant object has started, landed or stayed in flight on
- *    the engine since the read opened**: {@link GRANTS_CACHE_WATCHED_OBJECTS},
+ *  - **No write to a grant object has started or stayed in flight on the engine
+ *    since the read opened**: {@link GRANTS_CACHE_WATCHED_OBJECTS},
  *    the objects these reads read. Any such write, by this request or another,
  *    to any row, drops everything held; so does every non-write bump of the
  *    engine's epoch, a peer's hint among them. A hook that runs inside such a
  *    write finds it in flight and reads for itself.
+ *  - **A write in a transaction is in flight until the transaction ends.** A
+ *    read outside it answers the rows before the write until the commit, so
+ *    nothing is held on the engine from the write to the commit or rollback.
  *  - **Never across a transaction that wrote one.** Such a transaction reads
- *    its own uncommitted rows, which a rollback takes back with no event, so it
- *    is served nothing and stores nothing. Rows any other transaction read are
+ *    its own uncommitted rows, so it is served nothing and stores nothing. Rows any other transaction read are
  *    served inside that transaction only, because its snapshot may be older
  *    than the request's.
  *  - **Not older than {@link MAX_HELD_MS}.** A write by another process is not
@@ -66,10 +68,10 @@
  * whose write observer is younger than the scope (a write already in flight
  * would have passed it by), hold nothing.
  *
- * ⚠️ What the observer cannot see: the commit of ANOTHER transaction. A read
- * made between that transaction's last statement and its commit answers the
- * rows before it, and may be served until the request ends or the bound
- * passes, the answer the request had already been given by its identity step.
+ * ⚠️ What the observer cannot see: the end of a transaction the engine did not
+ * open (one begun on the driver itself). Its write counts as over when the
+ * statement lands, so a row read between that and its commit may be served
+ * until the request ends or the bound passes.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';

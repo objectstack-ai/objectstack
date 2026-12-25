@@ -981,10 +981,10 @@ describe('request grant rows — one request reads a person\'s grant rows once',
   const resolveMember = (ql: Ql, over: object = {}) => resolveUserAuthzGrants(ql, 'u_member', { ...asMember, ...over });
   const alone = (over: object = {}) => resolveMember(makeQl(makeTables()), over);
   /** Give the double the engine's ambient unit, and run `fn` inside `handle`'s. */
-  const inTransaction = async <T>(ql: Ql, handle: object, fn: () => Promise<T>, scope?: object): Promise<T> => {
+  const inTransaction = async <T>(ql: Ql, handle: object, fn: () => Promise<T>): Promise<T> => {
     const holder = ql as unknown as { txStore?: { getStore: () => unknown } };
     const outer = holder.txStore;
-    holder.txStore = { getStore: () => ({ transaction: handle, scope }) };
+    holder.txStore = { getStore: () => ({ transaction: handle }) };
     try {
       return await fn();
     } finally {
@@ -1102,20 +1102,33 @@ describe('request grant rows — one request reads a person\'s grant rows once',
     });
   });
 
-  it('⭐ a write in a savepoint marks the whole transaction: rows read outside it meanwhile never answer it', async () => {
-    const tables = makeTables();
-    const ql = await armedQl(tables);
-    const [unit, outer] = [{}, {}];
-    await withRequestGrantRows(async () => {
-      const committed = tables.sys_user_position;
-      const uncommitted = withoutMembersAuditor(committed);
-      await inTransaction(ql, {}, () => ql.write('sys_user_position', 'delete', async () => {}), unit);
-      // Read outside the transaction, which has not committed: the rows before it, held for the request.
-      expect((await resolveMember(ql)).positions).toContain('auditor');
-      tables.sys_user_position = uncommitted;
-      expect((await inTransaction(ql, outer, () => resolveMember(ql), unit)).positions).not.toContain('auditor');
-      expect((await inTransaction(ql, {}, () => resolveMember(ql), unit)).positions).not.toContain('auditor');
-    });
+  it('⭐ a grant written in a transaction is final at its end: nothing is held on the engine until then, and what was read before it is dropped', async () => {
+    for (const end of ['commit', 'rollback'] as const) {
+      const tables = makeTables();
+      const ql = await armedQl(tables);
+      // The engine's own seam: it reports the end of the unit a write rode.
+      const waiting: Array<() => void> = [];
+      const named: unknown[] = [];
+      (ql as any).runWhenOpenUnitSettles = (settled: () => void, transaction?: unknown) => { named.push(transaction); waiting.push(settled); };
+      await withRequestGrantRows(async () => {
+        const before = tables.sys_user_position;
+        await resolveMember(ql);
+        await inTransaction(ql, {}, () => ql.write('sys_user_position', 'delete', async () => {}));
+        // Read outside the open transaction, twice: the rows before the write, and none of them kept.
+        expect((await resolveMember(ql)).positions).toContain('auditor');
+        expect((await resolveMember(ql)).positions).toContain('auditor');
+        expect(ql.calls.length).toBe(18);
+        if (end === 'commit') tables.sys_user_position = withoutMembersAuditor(before);
+        expect(waiting.length).toBe(1);
+        waiting.forEach((settled) => settled());
+        expect((await resolveMember(ql)).positions.includes('auditor')).toBe(end === 'rollback');
+        expect(ql.calls.length).toBe(24);
+        // From here on the rows are held again.
+        await resolveMember(ql);
+        expect(ql.calls.length).toBe(24);
+      });
+      expect(named).toEqual([undefined]);
+    }
   });
 
   it('a transaction that wrote none is served the request\'s rows, and keeps its own reads to itself', async () => {

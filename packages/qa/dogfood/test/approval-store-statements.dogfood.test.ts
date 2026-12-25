@@ -30,7 +30,8 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { resolveUserAuthzGrants } from '@objectstack/core';
+import { readAccountRow, resolveAuthzContext, resolveUserAuthzGrants, withRequestGrantRows } from '@objectstack/core';
+import { ObjectQL, runInSavepoint, ScopedContext } from '@objectstack/objectql';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import type { VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
@@ -188,4 +189,96 @@ describe('the store statements of an approval', () => {
     expect(seen.inside).toEqual([true, true, true, true, true]);
     expect(seen.after).toEqual([false, false, false]);
   }, 60_000);
+});
+
+/**
+ * On the real engine, over a store where a read outside an open transaction does
+ * not wait for it and answers the committed rows, as PostgreSQL and MySQL do.
+ * The showcase above runs on SQLite's one connection, where such a read waits.
+ */
+describe('a grant written in a transaction of the request, on a store that reads beside it', () => {
+  const EMAIL = { before: 'before@verify.test', after: 'after@verify.test' };
+
+  /** One committed `sys_user` row, and each open transaction's own version of it. */
+  function readCommittedStore() {
+    let committed: Record<string, unknown> = { id: 'u1', email: EMAIL.before };
+    interface Handle { row?: Record<string, unknown>; transaction: (body: (nested: object) => Promise<unknown>) => Promise<unknown> }
+    const open = (): Handle => {
+      const handle: Handle = { transaction: (body) => body({ get row() { return handle.row; }, set row(row) { handle.row = row; } }) };
+      return handle;
+    };
+    const seen = (options: any) => ({ ...(options?.transaction?.row ?? committed) });
+    const store = {
+      name: 'primary', version: '0.0.0', supports: {}, reads: 0,
+      async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; }, async syncSchema() {},
+      async find(_object: string, _ast: unknown, options: any) { store.reads += 1; return [seen(options)]; },
+      async findOne(_object: string, _ast: unknown, options: any) { return seen(options); },
+      async count() { return 1; },
+      async update(_object: string, _id: string, data: Record<string, unknown>, options: any) {
+        const row = { ...seen(options), ...data };
+        if (options?.transaction) options.transaction.row = row; else committed = row;
+        return row;
+      },
+      async beginTransaction() { return open(); },
+      async commit(handle: Handle) { committed = handle.row ?? committed; },
+      async rollback() {},
+    };
+    return store;
+  }
+
+  async function engineOn(store: ReturnType<typeof readCommittedStore>) {
+    const log = () => {};
+    const engine = new ObjectQL({ logger: { debug: log, info: log, warn: log, error: log } } as any);
+    engine.registerDriver(store as any, true);
+    await engine.init();
+    engine.registry.registerObject({ name: 'sys_user', label: 'User', fields: { email: { name: 'email', label: 'Email', type: 'text' } } } as any, '__test__');
+    // A booted kernel's first request registers the write observer.
+    await resolveAuthzContext({ ql: engine, headers: {} } as any);
+    return engine;
+  }
+
+  const change = { id: 'u1', email: EMAIL.after };
+  type End = 'commit' | 'rollback';
+  /** Each face writes the grant, asks `beside` outside its open transaction, and ends as told. */
+  const FACES: Record<string, (engine: ObjectQL, end: End, beside: () => Promise<void>) => Promise<void>> = {
+    'the callback face (POST /batch)': async (engine, end, beside) => {
+      await engine.transaction(async () => {
+        await engine.update('sys_user', change, SYSTEM);
+        await engine.runOutsideOpenUnits(beside);
+        if (end === 'rollback') throw new Error('undo');
+      }).catch((err: Error) => { if (err.message !== 'undo') throw err; });
+    },
+    'the begin/commit face (ctx.api.transaction of a stored body)': async (engine, end, beside) => {
+      const api = new ScopedContext({ isSystem: true } as any, engine as any);
+      const begun = (await api.beginTransaction())!;
+      await begun.ctx.object('sys_user').update(change);
+      await beside();
+      await (end === 'commit' ? api.commitTransaction(begun.handle) : api.rollbackTransaction(begun.handle));
+    },
+    'a savepoint of the transaction': async (engine, end, beside) => {
+      await engine.transaction(async () => {
+        await runInSavepoint(engine, () => engine.update('sys_user', change, SYSTEM));
+        await engine.runOutsideOpenUnits(beside);
+        if (end === 'rollback') throw new Error('undo');
+      }).catch((err: Error) => { if (err.message !== 'undo') throw err; });
+    },
+  };
+
+  for (const [face, run] of Object.entries(FACES)) {
+    it.each(['commit', 'rollback'] as const)(`${face}: after the %s the request reads the rows as they are`, async (end) => {
+      const store = readCommittedStore();
+      const engine = await engineOn(store);
+      const email = async () => (await readAccountRow(engine, 'u1')).email;
+      const beside: unknown[] = [];
+      await withRequestGrantRows(async () => {
+        expect(await email()).toBe(EMAIL.before);
+        await run(engine, end, async () => { beside.push(await email(), await email()); });
+        expect(beside, 'read outside the open transaction').toEqual([EMAIL.before, EMAIL.before]);
+        expect(await email()).toBe(end === 'commit' ? EMAIL.after : EMAIL.before);
+        const reads = store.reads;
+        await email();
+        expect(store.reads, 'held again once the transaction is over').toBe(reads);
+      });
+    });
+  }
 });

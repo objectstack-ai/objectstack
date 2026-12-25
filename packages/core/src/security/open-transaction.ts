@@ -13,15 +13,6 @@ export function openTransactionOf(ql: any): unknown {
   return typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
 }
 
-/**
- * The scope of the unit of work open on `ql` where the caller runs. The engine
- * gives a savepoint a handle of its own and the scope of the transaction around
- * it, so this names the whole unit. `undefined` where the entry carries none.
- */
-export function openUnitScopeOf(ql: any): unknown {
-  return typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.scope : undefined;
-}
-
 /** Can `value` key a `WeakMap`: is it a handle that can be told from every other? */
 export const isWeakKey = (value: unknown): value is object =>
   (typeof value === 'object' && value !== null) || typeof value === 'function';

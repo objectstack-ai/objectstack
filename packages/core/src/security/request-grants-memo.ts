@@ -32,8 +32,9 @@
  * nothing and stores nothing. No envelope survives the request — ⛔ this is not
  * a cache and must not become one; the cross-request cache is
  * `resolve-user-grants-cache.ts`, behind its own ruled default-off switch. The
- * only module-level state is the per-engine write observer below: counters
- * per engine, no grant data.
+ * only module-level state is the per-engine write observer below, with its
+ * counters and the handles of the transactions that wrote a grant, and a clock
+ * that orders registrations: no grant data.
  *
  * The rest of an inbound request, after this call settled, shares the ROWS the
  * grants are resolved from and no envelope: `request-grant-rows.ts`, a hold of
@@ -152,7 +153,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { SystemObjectName } from '@objectstack/spec/system';
 
 import type { ResolveUserAuthzGrantsOptions, UserAuthzGrants } from './resolve-authz-context.js';
-import { isWeakKey, openTransactionOf, openUnitScopeOf } from './open-transaction.js';
+import { isWeakKey, openTransactionOf } from './open-transaction.js';
 import { GRANTS_CACHE_WATCHED_OBJECTS } from './resolve-user-grants-cache.js';
 
 // ── The engine write observer ────────────────────────────────────────────────
@@ -171,13 +172,9 @@ interface EngineWriteObserver {
   unwatchedCompleted: number;
   /** Of `started`, the writes to an object a person's grants are read from ({@link GRANTS_CACHE_WATCHED_OBJECTS}). */
   grantStarted: number;
-  /** Of `completed`, the writes to an object a person's grants are read from. */
+  /** Of `grantStarted`, the writes that are over: landed, and their unit of work ended ({@link whenUnitSettles}). */
   grantCompleted: number;
-  /**
-   * The open transactions with such a write, from its start: what one reads may
-   * roll back. Each is named by its handle and by its unit's scope, so a write
-   * in a savepoint marks the transaction around it too.
-   */
+  /** The open transactions with such a write, from its start: what one reads may roll back. */
   readonly grantWriters: WeakSet<object>;
   /** The engine epoch's bumps for a reason other than `'write'`, counted since registration. */
   nonWriteBumps: number;
@@ -227,6 +224,29 @@ interface MiddlewareSeam {
   registerMiddleware?: unknown;
 }
 
+/** What the observer reads of a write's operation context. */
+interface ObservedWrite {
+  operation?: unknown;
+  object?: unknown;
+  context?: { transaction?: unknown } | null;
+}
+
+/**
+ * Run `settled` once the write `ctx` describes is final: at once when no unit
+ * of work was open, else when the unit it rode has committed or rolled back
+ * (`ObjectQL.runWhenOpenUnitSettles`; a savepoint ends with the transaction
+ * around it). Until the commit every other reader is answered the rows before
+ * the write, so a row read in between is not one to keep.
+ *
+ * ⚠️ At once too for an engine without that seam, and for a transaction the
+ * engine did not open and so is never told the end of.
+ */
+function whenUnitSettles(ql: object, ctx: ObservedWrite, settled: () => void): void {
+  const seam = (ql as { runWhenOpenUnitSettles?: unknown }).runWhenOpenUnitSettles;
+  if (typeof seam !== 'function') return settled();
+  (seam as (settled: () => void, transaction?: unknown) => void).call(ql, settled, ctx?.context?.transaction);
+}
+
 /**
  * Fetch — and on first sight of an engine, register — the write observer.
  * Returns `{ observer, attachedNow }`, or `undefined` for an engine without
@@ -245,7 +265,7 @@ function observeEngineWrites(ql: object): { observer: EngineWriteObserver; attac
   };
   try {
     (register as (
-      fn: (ctx: { operation?: unknown; object?: unknown }, next: () => Promise<void>) => Promise<void>,
+      fn: (ctx: ObservedWrite, next: () => Promise<void>) => Promise<void>,
     ) => void).call(ql, async (ctx, next) => {
       const operation = ctx?.operation;
       if (typeof operation === 'string' && READ_OPERATIONS.has(operation)) return next();
@@ -256,16 +276,15 @@ function observeEngineWrites(ql: object): { observer: EngineWriteObserver; attac
       const writesGrants = typeof object === 'string' && GRANTS_CACHE_WATCHED_OBJECTS.has(object);
       if (writesGrants) {
         observer.grantStarted += 1;
-        for (const holder of [openTransactionOf(ql), openUnitScopeOf(ql)]) {
-          if (isWeakKey(holder)) observer.grantWriters.add(holder);
-        }
+        const transaction = openTransactionOf(ql);
+        if (isWeakKey(transaction)) observer.grantWriters.add(transaction);
       }
       try {
         await next();
       } finally {
         observer.completed += 1;
         if (unwatched) observer.unwatchedCompleted += 1;
-        if (writesGrants) observer.grantCompleted += 1;
+        if (writesGrants) whenUnitSettles(ql, ctx, () => { observer.grantCompleted += 1; });
       }
     });
     // A bump that carries no object — a declared permission set, a peer's
@@ -349,7 +368,8 @@ export interface GrantWriteMark {
  * outside one), or `undefined` where its rows may be neither served from a hold
  * nor put in one: an engine with no write observer, or with one registered
  * after `scopeOpenedAt` ({@link observerClock}), which a write already in
- * flight never passed; and a transaction that wrote a grant object, or whose
+ * flight never passed; one with a write to a grant object in flight, or in a
+ * unit of work that has not ended; and a transaction that wrote a grant object, or whose
  * handle cannot be told from another. ⛔ Like {@link engineWriteMark} it never
  * registers the observer.
  */
@@ -357,18 +377,16 @@ export function grantWriteMark(ql: unknown, transaction: unknown, scopeOpenedAt:
   if (!ql || typeof ql !== 'object') return undefined;
   const observer = engineWriteObservers.get(ql);
   if (!observer || observer.attachedAt > scopeOpenedAt) return undefined;
-  if (transaction !== undefined) {
-    if (!isWeakKey(transaction) || observer.grantWriters.has(transaction)) return undefined;
-    const scope = openUnitScopeOf(ql);
-    if (isWeakKey(scope) && observer.grantWriters.has(scope)) return undefined;
-  }
+  if (transaction !== undefined && (!isWeakKey(transaction) || observer.grantWriters.has(transaction))) return undefined;
   const { grantStarted, grantCompleted, nonWriteBumps } = observer;
+  if (grantStarted !== grantCompleted) return undefined;
   return { grantStarted, grantCompleted, nonWriteBumps };
 }
 
 /**
- * Has no write to a grant object started on `ql`, landed on it or stayed in
- * flight since `mark` was read, and no epoch bump that names no object?
+ * Has no write to a grant object started on `ql` or stayed in flight since
+ * `mark` was read, its unit of work included, and was there no epoch bump that
+ * names no object?
  */
 export function grantWritesQuietSince(ql: object, mark: GrantWriteMark): boolean {
   const observer = engineWriteObservers.get(ql);
