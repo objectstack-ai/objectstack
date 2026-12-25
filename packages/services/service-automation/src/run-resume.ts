@@ -904,7 +904,8 @@ async function refuseUnendedCalledRun(
         ? `which is being resumed and has neither parked again nor ended`
         : `which is no longer suspended and has no end on record`;
     const remedy = standing === 'advancing'
-        ? `Retry once run '${childRunId}' has parked again or ended. If this answer stays, because the process resuming it ` +
+        ? `Once run '${childRunId}' has parked again or ended, read the run again before resuming it: it can be at another ` +
+          `step by then. If this answer stays, because the process resuming run '${childRunId}' ` +
           `stopped or its result could not be handed over, retrying does not help: cancel run '${run.runId}' to end it`
         : `Retrying does not help unless its run history was unreachable: cancel run '${run.runId}' to end it`;
     this.logger.warn(
@@ -2047,7 +2048,7 @@ export async function resumeInternal(
                 }
                 // Gone between the read above and the called run's own: another
                 // resume took it, and it is going on or has just ended. Not
-                // this run's end, and a retry reads which.
+                // this run's end, and a read of the run tells which.
                 if (foundNoSuspension.has(childRes)) {
                     delegatedRunId = undefined;
                     return {
@@ -2055,7 +2056,7 @@ export async function resumeInternal(
                         code: 'RESUME_IN_PROGRESS',
                         error:
                             `Run '${runId}' is waiting on run '${childRunId}', which another resume has just taken — ` +
-                            `nothing was changed. Retry once run '${childRunId}' has parked again or ended`,
+                            `nothing was changed. That resume carries run '${childRunId}' on. Read the run again before resuming it`,
                         durationMs: Date.now() - run.startTime,
                     };
                 }
