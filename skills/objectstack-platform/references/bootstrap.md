@@ -227,9 +227,8 @@ The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
 
 `objectstack.config.ts` may export `onEnable` beside its default stack.
 `AppPlugin` invokes it during boot with live runtime handles, to register action
-handlers or provision a fixture datasource. A job needs none of them: its
-`handler` is handed `ql`, and the `executionContext` to pass as each call's
-`context`.
+handlers or provision a fixture datasource. A job `handler` named in `functions`
+needs none: it gets `ql`, and the `executionContext` for each call's `context`.
 
 ```typescript
 export const onEnable = async (ctx: { ql: { registerAction: (...a: unknown[]) => void } }) => {
