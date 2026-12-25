@@ -174,7 +174,9 @@ const CELLS = [
   },
 ];
 
-beforeAll(() => { root = mkdtempSync(join(tmpdir(), 'os-45343-')); });
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'os-45343-'));
+});
 afterAll(async () => {
   for (const cleanup of cleanups) await cleanup();
   rmSync(root, { recursive: true, force: true });
