@@ -35,6 +35,7 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
+import { refuseDishonestBaseQuantity } from './base-quantity';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -5814,6 +5815,10 @@ const ObjectSchemaBase = strictObject(
   // `text` sibling with no marker of its own — the same door: only the object
   // holds the map.
   refuseDishonestRecordUnitField(object.name, object.fields, ctx);
+  // [ADR-0158 U7 R2] Its `baseQuantity` names a readonly base quantity field
+  // with a unit and a scale, a readonly factor field and an optional app
+  // factor — the same door: only the object holds the map.
+  refuseDishonestBaseQuantity(object.name, object.fields, ctx);
   // [ADR-0144 D6, amended] A `summary` carries a currency only where one is
   // admitted; the half its own object can see — same door.
   refuseUnadmittedSummaryCurrency(object.name, object.fields, ctx);
@@ -7658,6 +7663,9 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   // [#14892] The same rule as on `ObjectSchema`: the fields merge into
   // `extend`, so that is the object a `tree` field's `reference` must name.
   refuseForeignTreeReference(extension.extend, extension.fields, ctx);
+  // [ADR-0158 U7 R2] The object's rule, over the fields this extension adds:
+  // a base quantity and its factor are stored in fields of its own.
+  refuseDishonestBaseQuantity(extension.extend, extension.fields, ctx, { extension: true });
   // [ADR-0146 D10] A `__c` name is the customer's own field, not a patch target…
   refuseExtensionFieldPatchKeys(extension.fieldPatches, ctx);
   // …and a field the extension takes over in `fields` is not one either.

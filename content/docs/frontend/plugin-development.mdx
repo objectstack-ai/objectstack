@@ -192,8 +192,7 @@ onto an element and stringifies objects, so a component that ends in a bare
 and every authored key the widget never declared. Nothing warns: React stays
 silent for lowercase names.
 
-**The contract for a registered widget's host element** (objectui#4425,
-phase-2 ruling, comment 5270759246): it receives only what `toDomProps` from `@object-ui/core`
+**The contract for a registered widget's host element**: it receives only what `toDomProps` from `@object-ui/core`
 passes — the SDUI contract's declared DOM keys (`id`, `className`, `role`,
 `tabIndex` and the rest of `SDUI_DOM_PASS_THROUGH_KEYS`) and the open `aria-*`
 and `data-*` families. Everything else the renderer hands a widget is either
@@ -232,11 +231,11 @@ Field widgets follow the same rule with their own declared set: `@object-ui/fiel
 exports a `toDomProps` that adds the form-control keys `name` and `disabled`
 (see [Field Widget Props](/docs/data-modeling/field-types)).
 
-**The gate.** `packages/app-shell/src/__tests__/widget-dom-leak-sweep.test.tsx`
+**The gate.** A sweep test in `@object-ui/app-shell`
 renders every registered widget of the packages it covers through the real
 `SchemaRenderer`, with planted canary keys from every family above, and fails
 on any attribute HTML does not define. A known leak is a ledger row in that
-file naming the issue that owns its fix, and the ledger is a two-way ratchet: a
+test's file naming the issue that owns its fix, and the ledger is a two-way ratchet: a
 new leak fails the gate, and so does a fixed one until its row is deleted.
 
 ## Implementing a Custom Field Widget

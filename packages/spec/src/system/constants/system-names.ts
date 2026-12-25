@@ -74,6 +74,21 @@ export const SystemObjectName = {
 export type SystemObjectName = typeof SystemObjectName[keyof typeof SystemObjectName];
 
 /**
+ * The sign-in tables that take added fields (ADR-0092 D2, ADR-0146 D3): from an
+ * installed code package, and from the organization customization package, where
+ * an administrator's go. The one list for the identity write guard and the save
+ * gate of an object extension.
+ */
+export const EXTENSIBLE_IDENTITY_OBJECTS = Object.freeze(
+  [SystemObjectName.USER, SystemObjectName.ORGANIZATION] as const,
+);
+
+/** Whether `object` is one of {@link EXTENSIBLE_IDENTITY_OBJECTS}. */
+export function isExtensibleIdentityObject(object: unknown): boolean {
+  return typeof object === 'string' && (EXTENSIBLE_IDENTITY_OBJECTS as readonly string[]).includes(object);
+}
+
+/**
  * Well-known `sys_user` ids — deterministic identities the platform relies on.
  *
  * The actual rows are provisioned by the runtime at boot; these constants are

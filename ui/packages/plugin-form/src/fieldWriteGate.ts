@@ -414,14 +414,12 @@ export function gateFormFields<T extends Record<string, any>>(
 }
 
 /**
- * The CEL predicate a line-items cell reads as "locked on every row".
+ * The CEL predicate a STORED line's cell reads as "locked". The form half's
+ * `disabled` / `readOnly` marks are keys a grid column does not carry.
  *
- * A grid column has exactly one per-cell lock channel: `readonlyWhen`, which
- * the grid evaluates per row and renders as a disabled control when TRUE. The
- * form half's `disabled` / `readOnly` marks are keys a grid column does not
- * carry, so handing the grid {@link applyFieldPermissions}' output would drop
- * the unreadable columns and lock nothing. A field-level refusal does not
- * depend on the row, so the predicate that expresses it is the constant one.
+ * The grid does not judge `readonlyWhen` on a new line (objectstack#45082), so
+ * the predicate alone would open a refused cell there. `writeDenied`, set
+ * beside it, is what locks the cell on every row.
  */
 const LOCKED_ON_EVERY_ROW = 'true';
 
@@ -451,5 +449,6 @@ export function applyColumnPermissions<T extends Record<string, any>>(
   return gateByPermission(columns, perms, objectName, mode, (c) => ({
     ...c,
     readonlyWhen: LOCKED_ON_EVERY_ROW,
+    writeDenied: true,
   }));
 }

@@ -31,9 +31,11 @@ import {
   masterDetailRequiredOmitted,
   referenceCarrierOf,
   resolveEffectiveApiMethods,
+  summaryRelationOf,
   type AggregationFunction,
 } from '@objectstack/spec/data';
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
+import { SystemObjectName } from '@objectstack/spec/system';
 import { injectedColumnDefsFor } from './system-fields.js';
 import { servedFieldGroupsByObject } from './object-graph.js';
 
@@ -941,8 +943,10 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * ({@link ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE}): does the roll-up have a
  * column to match a child row to its parent by? `ObjectQL.buildSummaryIndex`
  * (`engine-summaries-and-expansion.ts`) takes `summaryOperations.relationshipField`
- * when it is written, and otherwise the first `lookup` / `master_detail` field
- * of the child whose `reference` names the parent. With neither, the index
+ * when it is written, and otherwise the first authored `lookup` / `master_detail`
+ * field of the child whose `reference` names the parent, then, for a roll-up on
+ * Users, the first authored `user` field, and last a column the platform adds
+ * (`summaryRelationOf` in `@objectstack/spec/data`). With none of them, the index
  * build `continue`s past the summary with nothing logged: it is never seeded
  * and never recomputed, so it reads 0 / null on every parent while every child
  * write reports success. Refused at `error`, mirroring that scan exactly — the
@@ -954,6 +958,11 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * parent id, so it is never recomputed and reads the same. One naming a field
  * that exists is not second-guessed (a text column holding the parent id
  * matches by equality all the same).
+ *
+ * A roll-up left with only the platform's column is computed, through a link
+ * the author never wrote: on Users, the records a person CREATED. That is
+ * {@link ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE}, a warning, because a count
+ * of created records can be what is meant; naming the column says so (#44748).
  *
  * ## Silence, never a guess
  *
@@ -979,21 +988,10 @@ export function lintSummaryRollups(objects: any[]): LocatedLintIssue[] {
 const ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE = 'rollup/child-without-parent-reference';
 
 /**
- * Does the engine's foreign-key scan take this child field as the parent's
- * foreign key? A `reference` that is not a string makes `refOf` throw; the
- * engine's scan catches exactly that and moves on to the next field, so one
- * unreadable sibling hides no readable foreign key, and so does this: such a
- * field does not point back. (A served child can carry one — a raw
- * registration, or a row stored before the parse tightened.)
+ * The rule id for a roll-up that names no `relationshipField` and whose child
+ * points at the parent only through a column the platform adds.
  */
-function pointsBackTo(def: any, parent: string): boolean {
-  if (def?.type !== 'master_detail' && def?.type !== 'lookup') return false;
-  try {
-    return refOf(def) === parent;
-  } catch {
-    return false;
-  }
-}
+const ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE = 'rollup/platform-column-as-parent-reference';
 
 /**
  * {@link lintSummaryRollups}, with the child's fields AS SERVED when the
@@ -1056,10 +1054,26 @@ export function summaryRollupFindings(
           });
         }
       } else {
-        const hasForeignKey =
-          childFields.some((f) => pointsBackTo(f.def, obj.name)) ||
-          [...injected.values()].some((def) => pointsBackTo(def, obj.name));
-        if (!hasForeignKey) {
+        const relation = summaryRelationOf(
+          { ...child, fields: Object.fromEntries(childFields.map((f) => [f.name, f.def])) }, obj.name,
+        );
+        if (relation?.platformColumn) {
+          const platformColumn = relation.field;
+          issues.push({
+            severity: 'warning',
+            rule: ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE,
+            where: fieldWhere(obj, fieldName),
+            message:
+              `summary field "${obj.name}.${fieldName}" rolls up ${childName}, whose only link to ${obj.name} is ` +
+              `'${platformColumn}', a column the platform adds: each ${obj.name} totals the ${childName} records whose ` +
+              `${platformColumn} is that record`,
+            path: `${fieldPath}.summaryOperations`,
+            fix:
+              `Add a field to ${childName} that points to ${obj.name} and name it in summaryOperations.relationshipField. ` +
+              `If '${platformColumn}' is what you mean, name that: relationshipField: '${platformColumn}'.`,
+          });
+        } else if (relation === undefined) {
+          const onUsers = obj.name === SystemObjectName.USER;
           issues.push({
             severity: 'error',
             rule: ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE,
@@ -1067,12 +1081,12 @@ export function summaryRollupFindings(
             // One verdict: why the engine skips it is the docblock's text.
             message:
               `summary field "${obj.name}.${fieldName}" rolls up ${childName}, which has no lookup or ` +
-              `master_detail field referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
+              `master_detail field${onUsers ? ', nor a user field for one person,' : ''} referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
               `so the summary is never computed and reads 0 or empty`,
             path: `${fieldPath}.summaryOperations.object`,
             fix:
               `Add a field to ${childName} that points back: { type: 'master_detail', reference: '${obj.name}' } ` +
-              `(or a lookup), or roll up a child object that already references ${obj.name}.`,
+              `(or a lookup${onUsers ? ", or { type: 'user' }" : ''}), or roll up a child object that already references ${obj.name}.`,
           });
         }
       }

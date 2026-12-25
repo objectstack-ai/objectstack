@@ -120,11 +120,19 @@ A day depends on where you stand: `new Date().toISOString().slice(0, 10)` is the
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date()); // '2026-12-24'
 ```
 
-This is the day `today()` answers in a formula for a signed-in user of that organization.
+This is the day `today()` answers in a formula for a signed-in user of that organization. A record that a job, or a hook under a system write, saves or reads through `ctx.api` names the same day in its formulas, default values and dated autonumbers.
 
 - **A job** reads the zone of its [`organization`](/docs/automation/jobs), or the deployment's when it declares none. The `timezone` of its schedule is another thing: it only says when the job fires.
 - **An anonymous request** reads `UTC`, as `today()` does there. So does a hook that fires on a read of a platform table (`sys_*`) made by the system, since the zone itself is read from one.
-- **Known limits.** In a record that a job, or a hook under a system write, saves or reads through `ctx.api`, a formula, a default value or an autonumber that names the day still uses the UTC day. Name the day in the body and write it. An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+- **Known limit.** An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+
+### Taking from or adding to a stored number
+
+For stock, points or a balance, pass the amount and not a result the body worked out. Two bodies that both read 5 and take 3 would both write 2, and 6 of 5 are sold. The bound is part of the same write, and past it nothing is written and `e.code` is `INCREMENT_OUT_OF_BOUNDS` ([all rules](/docs/kernel/contracts/data-engine#updateincrementoptions--change-a-number-by-an-amount)):
+
+```js
+await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
+```
 
 ### Writes a body cannot run
 
@@ -442,16 +450,16 @@ A body may write *other* objects — e.g. `await ctx.api.object('parent').update
 
 ### Writing a `readonly` field
 
-There is an asymmetry here that costs data if you learn it the hard way, so learn it here. A field declared `readonly: true` can still be **maintained by automation** from a body — but only through the own-hook stamp, or under a **system** context. A nested `ctx.api` write on a non-system trigger is **not** a channel, and since the maintainer ruling of 2026-09-03 that is as true of `insert` as of `update`.
+There is an asymmetry here that costs data if you learn it the hard way, so learn it here. A field declared `readonly: true` can still be **maintained by automation** from a body — but only through the own-hook stamp, or under a **system** context. A nested `ctx.api` write on a non-system trigger is **not** a channel, and that is as true of `insert` as of `update`.
 
-`readonly` governs the *caller* surface. On every non-system write — UPDATE, and INSERT too since that ruling moved the create-side strip into `engine.insert` — the engine strips read-only keys from the payload, but only the ones the **caller supplied** and only when the value is still the caller's. So:
+`readonly` governs the *caller* surface. On every non-system write — UPDATE, and INSERT too, where the strip runs inside `engine.insert` — the engine strips read-only keys from the payload, but only the ones the **caller supplied** and only when the value is still the caller's. So:
 
 | How the body writes it | What happens |
 |:---|:---|
 | `ctx.input.<field> = …` in `beforeInsert`/`beforeUpdate` | **Lands.** The stamp is a *server* value, not a caller-supplied one, so the strip leaves it alone. This is the recommended shape. |
 | `ctx.api.object('x').update({ <field> })` | **Silently dropped** — unless the hook declares `runAs: 'system'`. `ctx.api` is scoped to the *triggering* operation's context, so on any non-system trigger the payload is an ordinary caller payload and the key is stripped, and the call still returns success. Declaring [`runAs: 'system'`](/docs/automation/hooks#elevation--runas) gives that `ctx.api` a system context, which the strip skips, so the write lands. |
 | `ctx.api.sudo().object('x').update({ <field> })` | **`TypeError` — not available here.** `sudo()` is a member of the *in-process* `ScopedContext`; the VM's `ctx.api` carries `object()` and `transaction()` and nothing else, so a **body** cannot reach it. Worse than unavailable: the same source *works* when the handler runs in-process, so it passes a native `hook.handler(ctx)` test and throws only once the build lowers it into a body — aborting the triggering write under the default `onError: 'abort'`. `objectstack build` now refuses to lower such a handler and keeps it bundled instead. The knob to reach for is [`runAs: 'system'`](/docs/automation/hooks#elevation--runas) on the hook itself, which is declarative and works on **both** surfaces. |
-| `ctx.api.object('x').insert({ <field> })` | **Silently dropped** — unless the hook declares `runAs: 'system'`, exactly as the `update` row. `engine.insert` runs the same static strip under the same `isSystem` gate, so a non-system create no longer seeds a read-only column: the key is removed, the field falls back to its `defaultValue`, and the call still returns success. Seeding a read-only column at create time is a **system** act — `runAs: 'system'` here, or a `beforeInsert` stamp on the target object. (Before the 2026-09-03 ruling this row read "Lands — INSERT is exempt"; that row is superseded.) |
+| `ctx.api.object('x').insert({ <field> })` | **Silently dropped** — unless the hook declares `runAs: 'system'`, exactly as the `update` row. `engine.insert` runs the same static strip under the same `isSystem` gate, so a non-system create no longer seeds a read-only column: the key is removed, the field falls back to its `defaultValue`, and the call still returns success. Seeding a read-only column at create time is a **system** act — `runAs: 'system'` here, or a `beforeInsert` stamp on the target object. (In earlier releases this row read "Lands — INSERT is exempt"; that row is superseded.) |
 
 The dropped case is the dangerous one: nothing fails, the step reports success, and the column is simply always null. Because both halves of that judgement are declared in your own stack, it is checked at author time and **gates the build**:
 
@@ -514,10 +522,11 @@ An error your body lets escape — or re-throws — keeps `code` and `fields` on
 When a body fails, its `[BodyRunner]` log line says where. `at` names the body, the line and the column of `body.source`, and, for a failure inside a helper, the lines that called it:
 
 ```text
-ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;", …}
+ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;","checksum":"3f9c12ab34cd", …}
 ```
 
-- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position alone.
+- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position and the body's `checksum` alone.
+- **A `handler` from `logic/` is traced to its file.** `os build` writes a source map for each to `dist/body-maps/`, beside the artifact and never in it. In development the log line then has `source` too: `src/logic/price.ts:12:9 (called from src/logic/stock.ts:30:3)`. For a production log, keep that folder with the release and run `os locate server.log`, or pipe the log into `os locate`: it finds the map by the checksum, and says so when the folder is of another build.
 - **A refusal is logged at `info`.** `os dev` and `bootStack` print from `warn`, so a crash (a wrong name, a `TypeError`) shows at once, and the place of a thrown business error or of a write the platform refused shows with `OS_LOG_LEVEL=info`.
 - **Only the log has it.** API answers, job and automation run records and the message a user reads never carry the position or the text.
 - **Throw an `Error`.** A thrown plain object or string has no position, and neither has a call you `return` without `await`, nor a body stopped at its time limit. The same goes for a change to `ctx.result` that is refused because it cannot be carried back, and for a body that passes on the refusal of a stored write.
@@ -544,8 +553,8 @@ export const whole = (quantity: unknown) => Math.round(Number(quantity) * 1e5);
 import type { HookContext } from '@objectstack/spec/data';
 import { whole } from './quantities.js';
 
-export async function keepWarehouse(ctx: HookContext) {
-  const balance = await ctx.api!.object('stock_balance').findOne({ where: { warehouse: ctx.previous!.id } });
+export async function keepWarehouse(ctx: HookContext<'warehouse', 'beforeUpdate'>) {
+  const balance = await ctx.api.object('stock_balance').findOne({ where: { warehouse: ctx.previous.id } });
   if (balance && whole(balance.on_hand) > 0) throw { code: 'WAREHOUSE_HOLDS_STOCK' };
 }
 
@@ -586,6 +595,8 @@ The top level of such a file runs again in every run of the script, so a value k
 - A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
 - A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
 - A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+
+**Types.** `objectstack build` and `validate` also check the types of the files in a bundle, with the options of your `tsconfig.json`, so they say what `tsc` says about them. A type error stops the build, in code as in the slot: a function that expects another object, another event, or a context the definition does not have is refused with its line. `// @ts-expect-error` works as in `tsc`, and a `.js` file is checked only under `checkJs`. Object and field names are checked when the app holds the file that `os generate types` writes ([above](#checking-names-with-typescript)); the build says so when it does not. `lint`, `dev --no-compile` and `serve` do not check types.
 
 **What only a build can run.** The build reads the stack's own hooks, actions and jobs and those of its `packages`. A hook of this form that reaches the server in another way, in a plain bundle under `plugins` or from a host that composes its own kernel, is not bound: it never runs outside the sandbox. An action there answers as not found, and a job there is not scheduled. The server's log names each of them. Build the package that declares it, or write a `body`.
 

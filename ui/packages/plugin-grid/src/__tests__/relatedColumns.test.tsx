@@ -20,7 +20,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 const { perms } = vi.hoisted(() => ({ perms: { isLoaded: true, denied: [] as string[] } }));
@@ -40,7 +40,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { I18nProvider } from '@object-ui/i18n';
 import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
-import { RelatedColumnCell, awaitRelatedRecords, type RelatedColumnFace } from '../relatedColumns';
+import { RelatedColumnCell, awaitRelatedRecords, useRelatedColumns, type RelatedColumnFace } from '../relatedColumns';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 
 registerAllFields();
@@ -348,7 +348,7 @@ describe('the rows after a save', () => {
 
   it('a row just pointed at another record draws nothing, not a refusal, until it is read again', () => {
     const face: RelatedColumnFace = {
-      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry',
+      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry', shortLabel: 'Industry', offered: true,
       def: { name: 'industry', type: 'text' }, declared: true, targetFields: {}, targetListed: true,
     };
     const saved = { id: 'd1', account: 'a9' };
@@ -362,5 +362,41 @@ describe('the rows after a save', () => {
     expect(container.textContent).toBe('');
     rerender(<RelatedColumnCell face={face} row={{ ...saved }} />);
     expect(container.textContent).toBe('No access');
+  });
+});
+
+// objectstack#43834: one answer for 「Add column」, the filter panel and the column menu.
+describe('whether a field picker may offer a related column', () => {
+  it.each([
+    ['a field', 'account.industry', [], true],
+    ['a field declared hidden', 'account.margin', [], false],
+    ['a field that is a reference itself', 'account.parent', [], false],
+    ['a field the object does not declare', 'account.gone', [], false],
+    ['a lookup declared hidden', 'agent.industry', [], false],
+    ['a field the reader may not read', 'account.industry', ['account.industry'], false],
+    ['a lookup the reader may not read', 'account.industry', ['deal.account'], false],
+    ['an object the reader may not read', 'account.industry', ['account.id'], false],
+  ])('%s', async (_name, column, denied, offered) => {
+    perms.denied = denied;
+    const target = {
+      ...ACCOUNT,
+      fields: { ...ACCOUNT.fields, margin: { type: 'number', hidden: true }, parent: { type: 'lookup', reference: 'account' } },
+    };
+    const args = {
+      dataSource: { getObjectSchema: vi.fn(async () => target) },
+      objectName: 'deal',
+      fields: { ...DEAL.fields, agent: { type: 'lookup', label: 'Agent', reference: 'account', hidden: true } },
+      columns: [column],
+    };
+    const { result } = renderHook(() => useRelatedColumns(args));
+    expect(result.current.relatedColumn(column)).toMatchObject({ status: 'pending', offered: false });
+    await waitFor(() => expect(result.current.relatedColumn(column)?.status).toBe('ready'));
+    expect(result.current.relatedColumn(column)!.offered).toBe(offered);
+  });
+
+  it('carries the field\'s own label beside the whole one', async () => {
+    const args = { dataSource: { getObjectSchema: vi.fn(async () => ACCOUNT) }, objectName: 'deal', fields: DEAL.fields, columns: ['account.industry'] };
+    const { result } = renderHook(() => useRelatedColumns(args));
+    await waitFor(() => expect(result.current.relatedColumn('account.industry')).toMatchObject({ label: 'Account › Industry', shortLabel: 'Industry' }));
   });
 });

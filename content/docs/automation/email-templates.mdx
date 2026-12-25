@@ -368,10 +368,10 @@ the localizable path:
   that member. **The locale is resolved per recipient, after fan-out**: the
   recipient's own `sys_user.locale` when set, else the deployment default
   (`II18nService.getDefaultLocale()`) — so two recipients of one notification
-  whose `locale` columns differ receive different members of the same bundle
-  (maintainer ruling, 2026-09-01). A recipient whose column is empty or unset
+  whose `locale` columns differ receive different members of the same bundle.
+  A recipient whose column is empty or unset
   always falls back to the deployment default; no value ever dead-letters a
-  delivery. A `payload.locale` set by the producer — the pre-ruling single
+  delivery. A `payload.locale` set by the producer — once the single
   value for the whole notification — is not consulted. The same chain serves
   the inbox channel's template path and the `sys_notification_template` rows
   the email and SMS channels render, so one notification cannot arrive in two
