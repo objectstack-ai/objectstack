@@ -49,6 +49,9 @@ const LOOSE = [
   '1.0,0004', '1.00000000000000001d0', '1d0', '1\u0000', '1\u0000abc', '1.4\u0085', '1.4-', '1 000',
 ];
 
+/** Texts that are an empty key to SQL Server. */
+const EMPTY_KEYS = ['\u0000', '\u0000abc', ' \u0000abc', '\u00001'];
+
 /** Digits outside ASCII. */
 const OTHER_DIGITS = ['\uff11.\uff14', '\uff11\uff0e\uff14', '\uff11', '\u0661.\u0664'];
 
@@ -66,12 +69,12 @@ const TYPES: readonly KeyType[] = [
   },
   { type: 'money', digits: 4, keys: ['1', '1.5'], names: [['1.0000', '1.00000'], ['1.50']], refused: ['1.00004', '1.50001', '1e0'] },
   { type: 'smallmoney', digits: 4, keys: ['-1.5', '1'], names: [['-1.5', '-1.50000'], ['1.0']], refused: ['-1.50001', '1.00004', '-1.5e0'] },
-  { type: 'real', digits: null, keys: ['-1.5', '2'], names: [['-1.50', '-15e-1'], ['2.0', '2e0']], refused: ['-1.50000000000000000001'] },
+  { type: 'real', digits: null, keys: ['-1.5', '2'], names: [['-1.50', '-15e-1'], ['2.0', '2e0', '2.', '+2.', '2.e0', '.2e1']], refused: ['-1.50000000000000000001', '-1.50000001', '2.0000001', '20000001e-7'] },
   { type: 'bit', digits: 0, keys: ['0', '1'], names: [['0'], ['1']], refused: ['1.4', '0.5', '-0.5', '1.0', '1e0'] },
   {
     type: 'float', digits: null, keys: ['1.5', '9007199254740992'],
-    names: [['1.50', '1.5e0', '15e-1'], ['9007199254740992']],
-    refused: ['9007199254740993.0', '9007199254740992.5'],
+    names: [['1.50', '1.5e0', '15e-1', '.15e1', '+.15e1'], ['9007199254740992']],
+    refused: ['9007199254740993.0', '9007199254740992.5', '9007199254740993.', '.90071992547409931'],
   },
   { type: 'bigint', digits: 0, keys: ['1', '2'], names: [['1'], ['2']], refused: ['1.0', '1.4', '1e0'] },
 ];
@@ -196,17 +199,63 @@ if (!MSSQL_FEDERATION_CELL.available) {
       });
     }
 
+    for (const type of ['float', 'real', 'decimal(20,0)', 'money', 'int']) {
+      it(`an empty key over a ${type} one is refused, and no row changes`, async () => {
+        await createTables(type, ['0', '1']);
+        for (const id of EMPTY_KEYS) {
+          const label = JSON.stringify(id);
+          await expect(titles(NUMBERS, { id }), label).rejects.toMatchObject(refusedFilter);
+          await expect(titles(CHILDREN, { parent: { $in: [id] } }), label).rejects.toMatchObject(refusedFilter);
+          await expect(driver.updateMany(NUMBERS, { where: { id } } as never, { title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedFilter);
+          await expect(driver.deleteMany(NUMBERS, { where: { id } } as never, BYPASS), label).rejects.toMatchObject(refusedFilter);
+          await expect(driver.update(NUMBERS, id, { title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedWrite);
+          await expect(driver.delete(NUMBERS, id, BYPASS), label).rejects.toMatchObject(refusedWrite);
+          await expect(driver.create(NUMBERS, { id, title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedWrite);
+        }
+        expect(await stored()).toEqual(['0', '1']);
+      });
+    }
+
     for (const type of ['decimal(20,0)', 'money', 'float']) {
       it(`digits outside ASCII name no row over a ${type} key`, async () => {
         await createTables(type, ['1', '2']);
         for (const id of OTHER_DIGITS) {
-          await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
-          await expect(driver.updateMany(NUMBERS, { where: { id } } as never, { title: 'x' }, BYPASS), id).rejects.toThrow();
-          await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toThrow();
+          const where = { id };
+          // A read answers the driver's own code; a write leaves with the server's.
+          for (const [door, call] of [
+            ['find', () => titles(NUMBERS, where)],
+            ['lookup', () => titles(CHILDREN, { parent: id })],
+          ] as const) {
+            await expect(call(), `${door} ${id}`).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+          }
+          for (const [door, call] of [
+            ['updateMany', () => driver.updateMany(NUMBERS, { where } as never, { title: 'x' }, BYPASS)],
+            ['update', () => driver.update(NUMBERS, id, { title: 'x' }, BYPASS)],
+            ['delete', () => driver.delete(NUMBERS, id, BYPASS)],
+            ['create', () => driver.create(NUMBERS, { id, title: 'x' }, BYPASS)],
+          ] as const) {
+            await expect(call(), `${door} ${id}`).rejects.toMatchObject({ code: 'EREQUEST', number: type === 'money' ? 235 : 8114 });
+          }
         }
         expect(await stored()).toEqual(['1', '2']);
       });
     }
+
+    it('over a real key: a key as the record answers it names its row, and so do six digits', async () => {
+      const keys = ['0.1', '1.1', '1234.56', '16777216'];
+      await createTables('real', keys);
+      const rows = await driver.find(NUMBERS, {} as never, BYPASS);
+      expect(rows).toHaveLength(keys.length);
+      for (const { id, title } of rows) {
+        for (const text of [String(id), String(title)]) expect(await titles(NUMBERS, { id: text }), text).toEqual([title]);
+      }
+      for (const id of ['0.10000001', '1.1000001', '1234.5601', '16777216.5', '16777217.0']) {
+        await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
+        await expect(titles(CHILDREN, { parent: id }), id).rejects.toMatchObject(refusedFilter);
+        await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toMatchObject(refusedWrite);
+      }
+      expect(await stored()).toEqual(keys);
+    });
 
     it('over a float key: digits name a whole number past 2^53, and an exponent does not', async () => {
       // JavaScript prints 10^21 as `1e+21`. The other databases refuse that text over a float too.
@@ -308,6 +357,16 @@ describe('the SQL Server rule for a fraction, with no server', () => {
           await expect(keys(id), label).resolves.toBeUndefined();
           await expect(filter(id), label).resolves.toBeUndefined();
         }
+      }
+    }
+  });
+
+  it('refuses an empty key over each number type', async () => {
+    for (const type of ['float', 'real', 'decimal', 'money', 'bigint']) {
+      const { keys, filter } = column(type, 0);
+      for (const id of EMPTY_KEYS) {
+        await expect(keys(id), `${type} ${JSON.stringify(id)}`).rejects.toMatchObject(refusedWrite);
+        await expect(filter(id), `${type} ${JSON.stringify(id)}`).rejects.toMatchObject(refusedFilter);
       }
     }
   });

@@ -46,6 +46,9 @@
  * integers and `bit` neither that nor a fraction: such a text was a fault that
  * left as a 500, and is refused with the others.
  *
+ * Over a `real` a fraction or an exponent is taken as the record answers the key,
+ * or with at most six digits, which every `real` tells apart ({@link heldBySingle}).
+ *
  * Over a type that rounds (`decimal`, `numeric`, `money`, `float`, `real`) a text
  * with digits that is not a plain number is refused too ({@link isLooseNumber}).
  * An integer or a `bit` answers one as before.
@@ -82,9 +85,7 @@
  * For that cost no whole number is judged on SQL Server. One the column cannot
  * hold is the server's own fault, but three types take it for another key: over a
  * `bit` every whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`), a
- * `float` rounds one past 2^53, as MySQL's does, and a `real` one past 2^24. A
- * `real` also rounds a fraction that a double holds: `'16777216.5'` reaches the
- * row keyed 16777216.
+ * `float` or `real` rounds one of more digits than it keeps, as MySQL's does.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -125,6 +126,8 @@ interface KeyColumn {
   readonly exact: boolean;
   /** Takes no text with digits but a plain number: {@link isLooseNumber}. */
   readonly loose?: boolean;
+  /** Keeps 32 bits, so fewer digits than a JavaScript number: {@link heldBySingle}. */
+  readonly single?: boolean;
   /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
   readonly scale?: number;
 }
@@ -157,8 +160,8 @@ const isLooseNumber = (text: string): boolean =>
 const MISREADS: Readonly<Record<string, (text: string) => boolean>> = {
   // `'1x'` is 1, and `'x'` is 0.
   mysql: (text) => !MYSQL_NUMBER.test(text),
-  // `''`, `' '` and `'-'` are 0; `'x'` and `'1x'` are faults.
-  mssql: (text) => !LETTER_OR_DIGIT.test(text),
+  // `''`, `' '` and `'-'` are 0; `'x'` and `'1x'` are faults. It reads up to a NUL.
+  mssql: (text) => !LETTER_OR_DIGIT.test(text.split('\0', 1)[0]!),
 };
 
 const PG_INTEGER: KeyColumn = { whole: true, largest: LARGEST_SIGNED, exact: false };
@@ -170,6 +173,7 @@ const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
 const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
 const MSSQL_INTEGER: KeyColumn = { ...PG_INTEGER, misreads: MISREADS.mssql };
 const MSSQL_FLOAT: KeyColumn = { ...MSSQL_INTEGER, whole: false, loose: true };
+const MSSQL_REAL: KeyColumn = { ...MSSQL_FLOAT, single: true };
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
 function longInteger(text: string): bigint | undefined {
@@ -184,6 +188,16 @@ function fitsScale(number: string, scale: number): boolean {
   let end = number.length;
   while (number[end - 1] === '0') end -= 1;
   return end - 1 - point <= scale;
+}
+
+/** `number`, a match of {@link FRACTION_OR_EXPONENT}, with a digit before its point and no bare point: `.5` as `0.5`, `1.` as `1`. */
+const withDigits = (number: string): string =>
+  number.replace(/^\+/, '').replace(/^(-?)\./, (_, sign: string) => `${sign}0.`).replace(/\.(?=e|$)/i, '');
+
+/** Whether a 32-bit float names `number`: it is the value itself, or spells it in six digits. */
+function heldBySingle(number: number): boolean {
+  const single = Math.fround(number);
+  return single === number || Number(single.toPrecision(6)) === number;
 }
 
 const dialectOf = (client: unknown): string => String((client as { dialect?: unknown }).dialect);
@@ -207,10 +221,9 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   if (column.loose && isLooseNumber(text)) return NOT_PLAIN;
   const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
   if (number !== undefined) {
-    const held = column.scale !== undefined
-      ? fitsScale(number, column.scale)
-      : !column.whole && exactNumberOf(number.replace(/^\+/, '')) !== undefined;
-    return held ? undefined : ROUNDED;
+    if (column.scale !== undefined) return fitsScale(number, column.scale) ? undefined : ROUNDED;
+    const exact = column.whole ? undefined : exactNumberOf(column.loose ? withDigits(number) : number.replace(/^\+/, ''));
+    return exact === undefined || (column.single && !heldBySingle(exact)) ? ROUNDED : undefined;
   }
   const value = column.whole ? longInteger(text) : undefined;
   return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
@@ -329,7 +342,8 @@ async function mssqlColumns(_runner: Pick<Knex, 'raw'>, _path: string[], table: 
 
 function mssqlKind({ name, digits }: FederatedColumnType): KeyColumn | undefined {
   if (/^(?:(?:tiny|small|big)?int|bit)$/.test(name)) return MSSQL_INTEGER;
-  if (/^(?:float|real)$/.test(name)) return MSSQL_FLOAT;
+  if (name === 'float') return MSSQL_FLOAT;
+  if (name === 'real') return MSSQL_REAL;
   return /^(?:decimal|numeric|(?:small)?money)$/.test(name) ? { ...MSSQL_FLOAT, scale: digits } : undefined;
 }
 
