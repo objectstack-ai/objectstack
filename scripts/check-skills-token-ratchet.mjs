@@ -3452,8 +3452,17 @@ export const CEILINGS = new Map([
   // letter B). PAID DOWN FIRST: the old sentence is replaced. CHECKED: the file was read whole;
   // no sentence restates another of this file. 7578 -> 7722 bytes; the measured remainder,
   // pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(7722 / 4)
-  ['skills/objectstack-data/references/seeds.md', 1931], // was 1895, itself -3 to the measurement (was 1898)
+  // 1931 -> 2179 (#44628, lines 14 and 15): a new last section, "A file that keeps arriving:
+  // a named import mapping": one type-checked `defineMapping` example, where it is registered and
+  // which request applies it, and one bullet each for `children`, `absentLines` and
+  // `blankKeyFields`. No skill taught a named import mapping. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the Quick
+  // start's second seed (its `env` is a row of the field table) and the `applyOn` example block
+  // (its one new line, `columns: { status: { applyOn: 'create' } }`, moved into the sentence
+  // above it). The section is 1386 bytes and the cuts take 393 net; 7722 -> 8715 bytes; the measured
+  // remainder (+248), pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(8715 / 4)
+  ['skills/objectstack-data/references/seeds.md', 2179], // was 1931 (#44791), 1895 before it
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
   // 1340 -> 4389 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,

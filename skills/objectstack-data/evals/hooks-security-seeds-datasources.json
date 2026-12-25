@@ -590,6 +590,26 @@
         "must_contain": ["memoryMb", "handler:"],
         "must_not_contain_in_code": ["source:", "body: {", "language:"]
       }
+    },
+    {
+      "id": 57,
+      "prompt": "Every week purchasing gets a CSV from a supplier portal. Each row is one order line, and the order's number and supplier repeat on every row of that order. We have `purchase_order` (its number is `order_no`) and `purchase_order_line`, which has a `master_detail` field `order` and takes its access from the order. When the supplier corrects an order, the file is imported again and the corrected lines must take the place of the old ones. Write what our package ships so that one import request brings the orders with their lines.",
+      "expected_output": "Ships one named import mapping: `defineMapping({ name: 'purchase_order_file', targetObject: 'purchase_order', mode: 'upsert', upsertKey: ['order_no'], fieldMapping: [...the order's columns], children: [{ targetObject: 'purchase_order_line', absentLines: 'delete', fieldMapping: [...the line's columns] }] })`, registered in `defineStack({ mappings })`, and applied by `POST /api/v1/data/purchase_order/import` with `mappingName`. Each row of the file is one line, and a row that repeats the order's key belongs to the order above it. With `absentLines: 'delete'`, which an upsert with lines requires, the file's lines replace the stored ones. Does not import the orders and the lines with two requests, and writes no hook or script that splits the file.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineMapping", "children", "absentLines: 'delete'", "upsertKey"],
+        "must_not_contain_in_code": ["defineHook", "defineSeed", "mode: 'insert'"]
+      }
+    },
+    {
+      "id": 58,
+      "prompt": "Our price list comes as a file every week and is imported by a named mapping: `mode: 'upsert'`, `upsertKey: ['item', 'currency', 'customer']`. A row without a customer is the price for everybody. After five imports the price for everybody of each item is stored five times, while the rows that name a customer are updated as they should be. What do we change in the mapping, and why did it happen?",
+      "expected_output": "A row that is blank in one field of the key has no key, so the upsert created it again at every import. Adds `blankKeyFields: ['customer']` to the mapping and keeps the three fields in `upsertKey`: a row without a customer then matches only the record without a customer, and the next import changes that record. Does not take `customer` out of the key (a customer's price would then overwrite the price for everybody), does not write a made-up customer into the blank rows, and does not skip the rows. May add that the copies the earlier imports made have to be removed first.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["blankKeyFields"],
+        "must_not_contain_in_code": ["upsertKey: ['item', 'currency']", "skipBlankMatchKey: true", "defineHook"]
+      }
     }
   ]
 }
